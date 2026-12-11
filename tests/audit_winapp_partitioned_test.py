@@ -5,14 +5,17 @@
 #   - Keep archived schema-one and current marked proof shapes distinct.
 #   - Retain canonical identity proofs for baseline-validated schema-two reports.
 #   - Ensure portable plans keep Qt whole and Windows plans use exact Qt chunks.
+#   - Verify atomic coordinator progress checkpoints survive state replacement.
 # File: tests/audit_winapp_partitioned_test.py
 # Repository: https://github.com/klusik/PHP_gallery
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Focused schema and plan regressions for the WinApp partition coordinator."""
 
+import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -32,10 +35,59 @@ from scripts.audit_winapp_partitioned import (
     partition_test_ids,
     qt_backend_plan_matches,
     split_canonical_ids,
+    write_progress_snapshot,
     windows_diagnostic_segments,
     windows_segment_expected_ids,
     windows_segments_match_canonical,
 )
+
+
+class ProgressSnapshotTests(unittest.TestCase):
+    """Keep the atomic checkpoint readable across interrupted coordinator phases."""
+
+    def test_progress_snapshot_replaces_prior_state_without_a_partial_file(self) -> None:
+        """Persist only the latest JSON-safe state using atomic replacement.
+
+        Returns:
+            None: The exact phase and last child survive replacement and the
+                temporary write file is not left behind.
+        """
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / 'winapp-progress.json'
+            write_progress_snapshot(path, {
+                'phase': 'discovering',
+                'last_started_child': {
+                    'id': 'canonical-discovery',
+                    'status': 'running',
+                    'report_file': None,
+                    'log_file': None,
+                },
+                'completed_children': [],
+            })
+            write_progress_snapshot(path, {
+                'phase': 'partition-child-running',
+                'last_started_child': {
+                    'id': 'partition-3',
+                    'status': 'running',
+                    'report_file': 'partition-3-report.json',
+                    'log_file': 'partition-3.log',
+                },
+                'completed_children': [
+                    {
+                        'id': 'partition-2',
+                        'status': 'completed',
+                        'report_file': 'partition-2-report.json',
+                        'log_file': 'partition-2.log',
+                    },
+                ],
+            })
+            snapshot = json.loads(path.read_text(encoding='utf-8'))
+            self.assertEqual(snapshot['schema_version'], 1)
+            self.assertEqual(snapshot['phase'], 'partition-child-running')
+            self.assertEqual(snapshot['last_started_child']['id'], 'partition-3')
+            self.assertEqual(snapshot['last_started_child']['log_file'], 'partition-3.log')
+            self.assertEqual(len(snapshot['completed_children']), 1)
+            self.assertFalse(Path(str(path) + '.tmp').exists())
 
 
 class BaselineCanonicalProofTests(unittest.TestCase):

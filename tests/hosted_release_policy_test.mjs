@@ -59,6 +59,8 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         'cli_http_boundary_test.php','gallery_workflow_browser_test.php',
         'public_widget_persistence_browser_test.php'].sort();
     const runtimeNames=['include_probe','route_probe'];
+    const registry={route_probe:{expected_outcome:'success',auth_mode:'anonymous',
+        max_peak_memory_bytes:32}};
     const cliSkip='SKIP: Built-in-server CLI SAPI and query-string checks passed; Apache protected-tree behavior requires the configured Apache fixture.';
     const gallerySkip='SKIP gallery workflow Chromium explicitly disabled by GALLERY_WORKFLOW_BROWSER';
     const widgetSkip='SKIP public widget persistence browser explicitly disabled by GALLERY_WORKFLOW_BROWSER';
@@ -74,6 +76,29 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
             +(name==='cli_http_boundary_test.php'
                 ? 'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: '
                     +'PASS built-in-server checks passed: PASS '+reason:reason));
+        // Distinct nonces identify the independent first/warm samples for each tree.
+        const phpVersion='8.5.1',includes=['public/index.php'];
+        const cliReference=[{probe:'route_probe',http_status:200,actual_outcome:'success',
+            auth_mode:'anonymous',included_paths:includes,included_php_files:includes.length,
+            php_version:phpVersion,fatal_error:false,response_contract_matches:true,peak_memory_bytes:16}];
+        const sampleRoutes=role=>({route_probe:{expected_outcome:'success',
+            wall_ms:{summary_sample_count:3,median:2,mad:0},
+            samples:Array.from({length:4},(_,index)=>({sample_index:index,
+                nonce:(role+String(index)).padStart(32,'0'),
+                temperature:index===0?'first':'warm',php_version:phpVersion,sapi:'cli-server',
+                http_status:200,outcome:'success',response_contract_matches:true,included_paths:includes,
+                wall_ms:2,curl_total_time_ms:3,bootstrap_ms:1,peak_memory_scope:'request',peak_memory_bytes:16,
+                query_count:0,failed_query_count:0,
+                filesystem_activity:{observable:true,read_block_operations:0,write_block_operations:0}}))}});
+        const databaseVersion=database.split(':')[1]+'.1'+(database.startsWith('mariadb:')?'-MariaDB':'');
+        const routeEvidence={schema_version:2,scope:'disposable-mysql-cms-run-route-lifecycle',
+            status:'PASS',base_sha:base,baseline_observed_sha:base,candidate_sha:candidate,
+            observed_sha:candidate,php_version:phpVersion,database:{driver:'mysql',version:databaseVersion},
+            baseline_database:{driver:'mysql',version:databaseVersion},
+            fixture:{kind:'generated-migrated-disposable-mysql-application',gallery_count:1,image_count:2,cache_state:'warm'},
+            baseline_fixture:{gallery_count:1,image_count:2,cache_state:'warm'},
+            problems:[],routes:sampleRoutes('a'),baseline_routes:sampleRoutes('b'),
+            cli_reference:cliReference,baseline_cli_reference:cliReference};
         const report={status:'PASS',profile:'hosted-full-db',
             source:{head_sha:candidate,comparison_base:base,worktree_dirty:false},
             parallel_owner:{profile:'hosted-full-db',owner:'hosted-full-db',database,
@@ -87,7 +112,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
                     failed:0,blocked:0},details:{tests,gaps}},
                 {id:'runtime-performance',status:'PASS',counts:{total:runtimeNames.length,
                     passed:runtimeNames.length,skipped:0},
-                    details:{metrics:runtimeNames.map(probe=>({probe}))}},
+                    details:{metrics:runtimeNames.map(probe=>({probe})),route_evidence:routeEvidence}},
             ]};
         const reportBytes=Buffer.from(JSON.stringify(report));
         const logicalShards=Array.from({length:4},(_,offset)=>{
@@ -109,7 +134,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         'real-database-browser':{result:'success'},'runtime-compatibility':{result:'success'},
         'browser-tests':{result:'success'}};
     const proofInput={results:ownerResults,databaseEvidence,candidate,base,
-        workflow:workflowSha,profile:'full'};
+        workflow:workflowSha,profile:'full',registry};
     const logicalProof=createFullOwnerLogicalProof(proofInput);
     assert.equal(logicalProof.logical_owners.length,27,
         'Logical aggregate retains 27 outcomes from 18 native owners.');
@@ -131,6 +156,36 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         evidence.proof.raw_report_sha256=createHash('sha256')
             .update(evidence.reportBytes).digest('hex');
     };
+    assert.equal(logicalProof.runtime_route_evidence.length,3,
+        'Each database owner must retain its paired, source-bound runtime measurements.');
+    const noisyTiming=structuredClone(databaseEvidence);
+    // One slow warm observation leaves the median and median absolute deviation unchanged.
+    const slowSample=noisyTiming[0].report.tasks.find(task=>task.id==='runtime-performance')
+        .details.route_evidence.routes.route_probe.samples[1];
+    slowSample.wall_ms=800;
+    slowSample.curl_total_time_ms=801;
+    refreshReportDigest(noisyTiming[0]);
+    assert.equal(createFullOwnerLogicalProof({...proofInput,databaseEvidence:noisyTiming})
+        .runtime_route_evidence.length,3,'A slow warm request below the transport deadline is observational.');
+    for (const [field,change,problem] of [
+        ['baseline_observed_sha','d'.repeat(40),/bound to other sources/],
+        ['baseline_routes',{},/baseline route identities/],
+    ]) {
+        const altered=structuredClone(databaseEvidence);
+        altered[0].report.tasks.find(task=>task.id==='runtime-performance')
+            .details.route_evidence[field]=change;
+        refreshReportDigest(altered[0]);
+        assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:altered}),
+            problem,'Stale or missing runtime evidence must block the full logical proof.');
+    }
+    const resourceRegression=structuredClone(databaseEvidence);
+    resourceRegression[0].report.tasks.find(task=>task.id==='runtime-performance')
+        .details.route_evidence.routes.route_probe.samples[0].peak_memory_bytes
+        =registry.route_probe.max_peak_memory_bytes+1;
+    refreshReportDigest(resourceRegression[0]);
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:resourceRegression}),
+        /HTTP memory budget exceeded/,
+        'A measured memory regression blocks qualification without any increase in files or modules.');
     const changedSkipReason=structuredClone(databaseEvidence);
     changedSkipReason[0].report.tasks.find(task=>task.id==='php-regression')
         .details.gaps[0]='cli_http_boundary_test.php: PASS built-in-server checks passed SKIP: changed reason';
@@ -429,7 +484,7 @@ const schema3Call=path=>{
     if (path.endsWith('/actions/runs/456/attempts/1')) return {id:456,run_attempt:1,name:'Integrate into develop',
         path:'.github/workflows/develop-integration.yml',event:'workflow_dispatch',head_branch:'main',
         head_sha:'5'.repeat(40),status:'completed',conclusion:'success'};
-    if (path.endsWith(`/commits/${releaseA}/check-runs?per_page=100&filter=all`))
+    if (path.endsWith(`/commits/${releaseA}/check-runs?per_page=100&page=1&filter=all`))
         return {total_count:integrationChecks.length,check_runs:integrationChecks};
     if (path.endsWith(`/compare/${'5'.repeat(40)}...${'7'.repeat(40)}`))
         return {status:'ahead',merge_base_commit:{sha:'5'.repeat(40)}};
@@ -461,6 +516,31 @@ const schema3Adapters={api:schema3Call,
         {id:710,name:'Develop integration / Authoritative release audit',status:'completed',conclusion:'skipped'}]
         .map(job=>({...job,workflow_name:'Integrate into develop',run_id:456,run_attempt:1,
             html_url:'https://github.com/owner/gallery/actions/runs/456'}))};
+{
+    const checkPrefix=`/commits/${releaseA}/check-runs?per_page=100&page=`;
+    const first=Array.from({length:100},(_,index)=>({id:80000+index,name:'Other native check'}));
+    const stored=schema3Call(checkPrefix+'1&filter=all').check_runs;
+    for (const [outcome,error] of [
+        ['complete',null],['duplicate',/duplicate or malformed coverage provider row/],
+        ['truncated',/provider collection is incomplete/],
+        ['superseded',/integration qualification check is missing, stale or red/],
+    ]) {
+        const second=[...stored];
+        if (outcome==='duplicate') second.push(first[0]);
+        if (outcome==='superseded') second.push({...stored[0],id:99999,external_id:`integration:999:1:${releaseA}`});
+        const count=first.length+second.length;
+        const api=path=>{
+            if (path.endsWith(checkPrefix+'1&filter=all')) return {total_count:count,check_runs:first};
+            if (path.endsWith(checkPrefix+'2&filter=all')) {
+                return {total_count:count,check_runs:outcome==='truncated'?second.slice(1):second};
+            }
+            return schema3Call(path);
+        };
+        const verify=()=>verifyIntegrationEvidence(schema3Record,record.repository,{...schema3Adapters,api});
+        if (error) assert.throws(verify,error);
+        else assert.equal(verify().candidate_sha,releaseA);
+    }
+}
 const basicJobs=[workflowJob('Select release coverage owner',800),
     ...['Prepare release candidate','Basic release delta checks','Release qualification gate',
         'Prepare manual release assets','Open qualified release PR']
@@ -573,7 +653,7 @@ for (const currentVersion of [2,3]) {
             digest:checksum(inheritedArchive),size_in_bytes:inheritedArchive.length,workflow_run:{id:789}};
         if (path.endsWith('/collaborators/owner/permission')) return {permission:'maintain'};
         if (path.endsWith('/actions/runs/789/attempts/1')) return currentRun;
-        if (path.endsWith('/commits/'+integrated+'/check-runs?per_page=100&filter=all')) return {total_count:checks.length,check_runs:checks};
+        if (path.endsWith('/commits/'+integrated+'/check-runs?per_page=100&page=1&filter=all')) return {total_count:checks.length,check_runs:checks};
         if (path.endsWith('/commits/'+source)) return {sha:source,parents:[{sha:authority}],commit:{tree:{sha:sourceTree}}};
         if (path.endsWith('/commits/'+integrated)) return {sha:integrated,parents:[{sha:source}],commit:{tree:{sha:integratedTree}}};
         if (path.endsWith('/compare/'+authority+'...'+ '7'.repeat(40))) return {base_commit:{sha:authority},

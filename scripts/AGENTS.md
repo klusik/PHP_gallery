@@ -40,9 +40,9 @@ file-set equality alone does not prove complete inventory freshness.
 Hosted `prepare_candidate.php` prepares reviewed runtime modules, production
 inventory and final complete-file manifest hashes in dependency order, followed
 by read-only `--check`. Identical inputs must not rewrite artifacts/timestamps.
-Edit authored runtime roots/dependencies, not generated modules.php. Inspect the
-full closure and duplicate/transitive/file-count ratchets as required by
-[app instructions](../app/AGENTS.md). Local preparation is maintainer recovery
+Edit authored runtime roots/dependencies, not generated modules.php. Preserve
+graph invariants and treat closure/count changes as review evidence, as described
+in [app instructions](../app/AGENTS.md). Local preparation is maintainer recovery
 only when explicitly requested or hosted preparation is unavailable.
 
 `scripts/package_production.php` is the canonical PHP folder/ZIP builder. It
@@ -106,9 +106,10 @@ release lifecycle. None of these profile interfaces grants agent execution or
 release approval. Use installed workflow ownership, not profile names, to claim
 coverage. Missing required runtime/base/parser coverage is BLOCKED.
 
-Preserve include-probe ceilings: early runtime one file/16 MiB; application
-bootstrap 40 files/16 MiB (24-file baseline). Route probes cover nine routes
-with
-an owned disposable fixture (otherwise explicit SKIP); route ceilings are
-160-300 files and 32-48 MiB. Wall time is observational. Detailed runtime and
-parallel ownership remains in TESTING.md and the CI technical contract.
+Preserve hard include-probe and request-memory ceilings where declared by the
+trusted registry. Route probes cover their registered routes with an owned
+disposable fixture (otherwise explicit SKIP). Route file/include totals are
+structural observations, not growth gates. Route HTTP timing is informational;
+isolated CLI allocation and supported per-request HTTP allocation retain their
+absolute memory checks. Detailed runtime and parallel ownership remains in
+TESTING.md and the CI technical contract.

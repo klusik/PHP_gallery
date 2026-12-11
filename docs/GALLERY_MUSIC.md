@@ -45,9 +45,9 @@ music route and the Admin route reuse one HTTP audio responder with the existing
 MIME, inline disposition, private/no-store, HEAD, byte-range and If-Range rules.
 Missing originals stay opaque. There is no new SQL table, source PHP file,
 logical runtime owner or public playback UI. The existing HTTP helper is the
-shared transport owner; the expected Admin closure addition is that existing
-file, under unchanged route/duplicate budgets and the consumed 98-module limit.
-Hosted preparation establishes actual closure counts.
+shared transport owner; the expected Admin closure addition was that existing
+file. Hosted preparation and exact plan comparison establish the actual closure;
+structural growth is review evidence rather than a historical count gate.
 
 ## Upload directly into an album
 
@@ -77,9 +77,9 @@ creating an original. Legacy promotion and gallery quota locks precede that
 transaction. A proven rollback removes only this attempt's verified unregistered
 bytes; an ambiguous commit or unreadable database retains them. Missing or
 unknown schema refuses ingestion. No new schema, route or runtime owner is
-introduced; expected PHP file/module closure deltas are zero against the
-existing 98-module plan and unchanged limits. Hosted preparation establishes
-actual counts.
+introduced; the implementation estimate added no PHP file/module closure.
+Hosted preparation establishes the actual plan, with structural changes
+reported for review.
 
 The batch stops at the first failure and displays acknowledged files separately.
 A lost or invalid response never triggers automatic upload retry; the editor
@@ -357,13 +357,12 @@ cross-site archives must be reconciled locally rather than importing foreign
 song IDs. Photo ZIP and gallery transfer formats still do not export audio or
 the global catalog. See [database recovery](../DATABASE.md#gallery-music-storage).
 
-Catalog runtime impact starts from 98 logical modules, 4,072 direct file entries,
-437 unique PHP files and 3,635 duplicated entries in the tracked source plan.
-The global logical allowance is already consumed. The new Admin route therefore
-shares the existing taxonomy administration root; public metadata projection
-extends the deferred attachment owner. Limits and baselines remain unchanged.
-Hosted preparation establishes final file counts and duplicate/route conformance;
-these source-plan counts are static observations, not executed evidence.
+Historical catalog source-plan review recorded 98 logical modules, 4,072 direct
+file entries, 437 unique PHP files and 3,635 duplicated entries. These are
+static observations, not executed evidence or current thresholds. The Admin
+route shares the existing taxonomy administration root; public metadata
+projection extends the deferred attachment owner. Hosted preparation and exact
+plan comparison establish current structure; resource probes remain separate.
 
 **Admin → Features → Gallery music** is the independent global master. It starts
 ON on new installations and upgrades without a saved preference. Explicit OFF
@@ -568,23 +567,22 @@ acceptance remains separate from synthetic fixtures.
 
 ## Runtime impact review
 
-Before adding the music owner, the tracked generated plan contains 98 modules,
+Historical source-plan review before the music owner recorded 98 modules,
 4,052 direct file entries, 431 unique files and 3,621 duplicated entries.
-The complete `public-gallery` closure contains eight modules / 164 files with
-zero internal duplicates; `public-home` contains six / 117 and `public-media`
-six / 85. The editor contains eight / 181. These are source-plan observations,
-not executed runtime evidence. The gallery baseline permits eight modules plus
-two and 156 files plus eight: its file allowance is already consumed.
+The `public-gallery` closure had eight modules / 164 files; `public-home` had
+six / 117 and `public-media` six / 85. The editor had eight / 181. These are
+source-plan observations, not executed runtime evidence or current thresholds.
+The former gallery baseline allowed eight modules plus two and 156 files plus
+eight; these relative allowances are retained only as historical context.
 
 Music presentation is therefore deferred until a gallery index exists and does
 not add files to ordinary gallery closures. PDF and audio reuse the existing
 attachment owner, whose historical machine name is `gallery-pdf-documents`.
 Its whole routing/access closure is retained; no dependency edge borrows only
-part of an existing owner. The global baseline permits 96 logical modules plus
-two, already consumed by the pre-music plan. The combined attachment owner
-keeps the estimate at 98 modules
-and adds four unique PHP files, with unchanged probe roots, limits and ratchets.
-Hosted preparation/FULL must establish final counts and loaded-route behavior.
+part of an existing owner. The pre-music plan recorded 96 logical modules;
+the combined attachment owner was estimated at 98 modules and four unique PHP
+files. These are historical estimates. Hosted exact-plan comparison reports
+structural changes for review, while runtime probes own resource evidence.
 
 ## Playback and duration lifecycle
 
@@ -657,10 +655,9 @@ one Audio owner, authorization and editor mutation semantics.
 
 This redesign adds one browser module and no PHP source file, route, schema or
 logical runtime owner. The existing attachment closure already contains the
-shared view helper. Expected PHP module/file deltas are zero against the
-prepared
-music baseline; global logical-module allowance remains fully consumed. Hosted
-preparation/FULL owns the actual unchanged-budget proof.
+shared view helper. The implementation estimate added no PHP source file or
+logical runtime owner. Hosted preparation and exact-plan comparison establish
+the actual structural delta; runtime probes report request-resource evidence.
 
 ## Smart Gallery source union
 

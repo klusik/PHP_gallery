@@ -17,21 +17,50 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {command,api} from './release-promotion.mjs';
 import {readCoverageArtifact} from './coverage-artifacts.mjs';
-import {deriveRequiredCapacityOwners,verifyCapacityReports,logCapacityPolicy} from './log-capacity-policy.mjs';
-import {deriveRuntimeCapacityImpact} from './log-capacity-dependencies.mjs';
-import {deriveTestCapacityImpact} from './log-capacity-test-dependencies.mjs';
+import {deriveRequiredCapacityOwners,verifySelectedCapacityReports,logCapacityPolicy} from './log-capacity-policy.mjs';
+import {deriveRuntimeCapacityImpact,runtimeOwnerInventory} from './log-capacity-dependencies.mjs';
+import {analyzeRegisteredTestGraph,deriveTestCapacityImpact} from './log-capacity-test-dependencies.mjs';
+import {capacityDigest,capacityPolicyInputs,independentPortableRoot,ownerCapacityInputs} from './log-capacity-inputs.mjs';
+import {createCapacityLifecycle} from './log-capacity-lifecycle.mjs';
 
 /** Injectable hosted/Git transports used only by hermetic fixtures.
- * @typedef {{api?:(path:string,method?:string,payload?:unknown|null)=>unknown,dispatch?:(path:string,payload:unknown)=>unknown,execute?:(executable:string,args:string[])=>string,download?:(repository:string,artifactId:number)=>Buffer,pause?:(milliseconds:number)=>Promise<void>,now?:()=>number,reportImpact?:(report:object)=>void}} CapacityAdapters
+ * @typedef {{api?:(path:string,method?:string,payload?:unknown|null)=>unknown,dispatch?:(path:string,payload:unknown)=>unknown,execute?:(executable:string,args:string[])=>string,download?:(repository:string,artifactId:number)=>Buffer,pause?:(milliseconds:number)=>Promise<void>,now?:()=>number,wallTime?:()=>number,checkWaiting?:()=>void,reportImpact?:(report:object)=>void}} CapacityAdapters
  */
 /** Git and protected workflow identities for one capacity selection.
- * @typedef {{repository:string,sourceBranch:string,candidate:string,base:string,requiredOwners:string[],changedPaths:string[],runtimeImpact:Map<string,string[]>,proofs:Map<string,{reason:string,evidence:string[]}>}} ExpectedCapacity
+ * @typedef {{repository:string,sourceBranch:string,candidate:string,base:string,requiredOwners:string[]}} ExpectedCapacity
+ */
+/** Observed runtime identity of the protected target runner and PHP provisioning.
+ * @typedef {{php:string,image_os:string,image_version:string,arch:string}} CapacityRuntime
+ */
+/** Run metadata supplied by GitHub for one original Actions attempt.
+ * @typedef {{id:number,run_attempt:number,path:string,event:string,head_branch:string,head_sha:string,display_title:string,actor?:{login:string},triggering_actor?:{login:string},status:string,conclusion:string|null,created_at:string,repository:{full_name:string},head_repository:{full_name:string}}} ProviderCapacityRun
+ */
+/** Server-owned identity and measured timestamps for a single attempt job.
+ * @typedef {{id:number,run_id:number,run_attempt:number,head_sha:string,name:string,workflow_name:string,status:string,conclusion:string|null,started_at:string,completed_at:string}} ProviderCapacityJob
+ */
+/** Verified original artifact reference and its measured environment.
+ * @typedef {{owner:string,engine:string,name:string,artifact_id:number,artifact_digest:string,php_version:string,runtime:CapacityRuntime|null,engine_digest:string|null}} CapacityArtifactReference
+ */
+/** Verified original run identity and all required lane artifacts.
+ * @typedef {{candidate_sha:string,base_sha:string,decision:'verified',owners:string[],workflow_run:string,workflow_attempt:string,workflow_sha:string,source_branch:string,workflow_path:string,event:'workflow_dispatch',artifacts:CapacityArtifactReference[]}} CapacityRunEvidence
+ */
+/** Workload equality proof for two immutable sibling source trees.
+ * @typedef {{equivalent:boolean,retained:string|null,target:string|null,reasons:string[]}} OwnerInputProof
+ */
+/** Authenticated qualification of one required owner for the exact target.
+ * @typedef {{owner:string,decision:'applicable_fresh'|'applicable_reused',method:'dispatched'|'joined'|'retained',input_fingerprint:string|null,origin:CapacityRunEvidence,equivalence:OwnerInputProof|null}} OwnerCapacityReceipt
+ */
+/** Target receipt sealed by the integration workflow and checked at publication.
+ * @typedef {{candidate_sha:string,base_sha:string,decision:'verified'|'not_applicable',owners:string[],results:OwnerCapacityReceipt[],runtime:CapacityRuntime|null,impact:{schema_version:number,sha256:string,decisions:Record<string,string>,capacity_jobs_dispatched:number}}} CapacityReceipt
+ */
+/** Bounded report-only observations for one owner's evidence lookup.
+ * @typedef {{rejected?:string[],state?:string,run_id?:number,method?:string,error?:string,jobs?:Array<{id:number,name:string,started_at:string,completed_at:string}>,lifecycle?:{action:string,reason:string}}} OwnerCapacityTrace
  */
 /** Complete impact analysis retained separately from the compact seal.
- * @typedef {{schema_version:number,base_sha:string,candidate_sha:string,changed_paths:string[],changes:Array<{path:string,statuses:string[],classification:string,reason:string,owners:string[],evidence:string[]}>,dependency_objects:object[],unresolved_paths:string[],required_owners:string[],decisions:Record<string,'required'|'not_applicable'>}} CapacityImpact
+ * @typedef {{schema_version:number,base_sha:string,candidate_sha:string,changed_paths:string[],changes:Array<{path:string,statuses:string[],classification:string,reason:string,owners:string[],evidence:string[]}>,dependency_objects:Array<{side:string,path:string,oid:string|null,mode:string|null}>,inputs:{before:ReturnType<typeof ownerCapacityInputs>,after:ReturnType<typeof ownerCapacityInputs>},unresolved_paths:string[],required_owners:string[],decisions:Record<string,'required'|'not_applicable'>}} CapacityImpact
  */
 /** Git object evidence exposed by the classifier's cached immutable input reader.
- * @typedef {{readBlob:function(string,string):(?string),regularModification:function(string):boolean,objectEvidence:function():Array<{side:string,path:string,oid:string|null,mode:string|null}>}} CapacityInputReader
+ * @typedef {{readBlob:(side:string,path:string)=>string|null,listPaths:(side:string)=>string[],object:(side:string,path:string)=>{path:string,oid:string|null,mode:string|null},regularModification:(path:string)=>boolean,objectEvidence:()=>Array<{side:string,path:string,oid:string|null,mode:string|null}>}} CapacityInputReader
  */
 
 /** Fixed registered workflow which produces capacity evidence.
@@ -51,13 +80,31 @@ const CAPACITY_WAIT_TIMEOUT_MS=28*60*1000;
  * Consumers: dispatch discovery and job completion polling.
  * Rationale: avoid tight provider polling while keeping run discovery responsive.
  */
-const CAPACITY_POLL_INTERVAL_MS=5000;
+const CAPACITY_POLL_INTERVAL_MS=15000;
+/** Keep initial dispatch discovery responsive while budgeting longer result polling.
+ * Type: number. Units: milliseconds. Scope: one submitted dispatch.
+ * Consumers: discoverDispatchedCapacityRun.
+ * Rationale: register the new provider run before starting the longer workload observation.
+ */
+const CAPACITY_DISCOVERY_INTERVAL_MS=5000;
 /** Bound the number of complete REST collection pages consumed for each provider inventory.
  * Type: number. Units: pages. Scope: one filtered run/job/artifact collection.
  * Consumers: completeRows.
  * Rationale: enough for the expected retained run history while rejecting truncated or unbounded inventories.
  */
 const CAPACITY_MAX_PAGES=10;
+/** Limit automatic discovery to evidence within the producer's artifact retention.
+ * Type: number. Units: milliseconds. Scope: cross-run capacity evidence.
+ * Consumers: findCapacityRuns, originCapacityRequest.
+ * Rationale: two weeks bounds discovery and hosted environment drift within the configured toolchain class.
+ */
+const CAPACITY_EVIDENCE_MAX_AGE_MS=14*24*60*60*1000;
+/** Bound candidate Git fetches/closure comparisons for unindexed historic evidence.
+ * Type: number. Units: workflow candidates. Scope: one owner's evidence lookup.
+ * Consumers: selectCapacityRun.
+ * Rationale: current exact and matching automatic records receive priority over older manual evidence.
+ */
+const CAPACITY_DISCOVERY_COMPARISONS=12;
 /** Bound each Git diff capture before path parsing.
  * Type: number. Units: bytes. Scope: one immutable P-to-A source delta.
  * Consumers: readChangedPaths.
@@ -74,12 +121,24 @@ const CAPACITY_BLOB_MAX_BYTES=4*1024*1024;
  * Consumers: capacityGit. Rationale: 60 seconds matches the repository transport limit.
  */
 const CAPACITY_GIT_TIMEOUT_MS=60*1000;
+/** Batch text objects while inspecting source and test dependencies.
+ * Type: number. Units: Git objects per process. Scope: immutable source graph prefetch.
+ * Consumers: prefetchCapacityBlobs.
+ * Rationale: avoid one subprocess per PHP or test source while bounding each capture.
+ */
+const CAPACITY_GIT_BATCH_SIZE=64;
+/** Bound the read of a preinstalled PHP version when an older caller supplies no probe.
+ * Type: number. Units: milliseconds. Scope: one applicable target runner.
+ * Consumers: capacityTargetRuntime.
+ * Rationale: recover observable environment identity without installing tools from a legacy workflow.
+ */
+const CAPACITY_RUNTIME_PROBE_MS=5000;
 /** Version the proof retained with the integration receipt.
  * Type: number. Units: schema version. Scope: capacity impact evidence.
  * Consumers: impact analysis, receipt validation and retained workflow artifacts.
- * Rationale: version 1 binds exact Git changes and per-owner reasons to the seal.
+ * Rationale: version 2 binds canonical per-owner inputs and reasons to the seal.
  */
-const CAPACITY_IMPACT_SCHEMA=1;
+const CAPACITY_IMPACT_SCHEMA=2;
 /** Identify the workflow artifact that carries the full classification report.
  * Type: string. Units: artifact name. Scope: one integration run.
  * Consumers: verifyImpactArtifact. Rationale: bind the sealed digest to a discoverable report.
@@ -101,20 +160,6 @@ const GENERATED_PREPARATION_OUTPUTS=new Set([
     'app/production-files.json',
     'app/runtime/modules.php',
 ]);
-/** Reviewable paths used only for integration control and its source contracts.
- * Type: string set. Units: canonical repository paths. Scope: explicit capacity evidence reuse.
- * Consumers: readEquivalentCapacityInputs.
- * Rationale: permit a qualification handoff repair while preserving every workload, selector and capacity workflow byte.
- */
-const INTEGRATION_ONLY_CAPACITY_REUSE_PATHS=new Set([
-    '.github/scripts/develop-integration.mjs',
-    '.github/scripts/develop-log-capacity.mjs',
-    '.github/scripts/feature-qualification.mjs',
-    '.github/workflows/develop-integration.yml',
-    'docs/CI_COVERAGE_REUSE_CONTRACT.md',
-    'tests/develop_log_capacity_test.mjs',
-    'tests/feature_qualification_test.mjs',
-]);
 /** Required fields of each verified owner and engine result.
  * Type: string array. Units: JSON keys. Scope: normalized capacity report.
  * Consumers: verifyCapacityReports and receipt construction.
@@ -128,6 +173,12 @@ const REPORT_KEYS=['owner','engine','source_sha','base_sha','workflow_run','work
  */
 const ATTESTATION_KEYS=['schema_version','owner','engine','source_sha','base_sha','workflow_run',
     'workflow_attempt','workflow_sha','workload','status','report_sha256'];
+/** Runtime family required by the producer and its three capacity database lanes.
+ * Type: RegExp. Units: PHP runtime series and patch. Scope: original audit report.
+ * Consumers: capacityReportRuntime.
+ * Rationale: reuse remains within the supported PHP 8.5 series of the unchanged workflow.
+ */
+const CAPACITY_PHP_RUNTIME=/^(8\.5\.\d+) \(\/[^\r\n]+\)$/;
 /** Accept a complete immutable Git object identifier.
  * Type: RegExp. Units: lowercase hexadecimal digits. Scope: capacity Git identity.
  * Consumers: source selection and evidence validation.
@@ -140,6 +191,62 @@ const SHA_PATTERN=/^[a-f0-9]{40}$/;
  * Rationale: require a full SHA-256 digest before downloading and verifying the ZIP.
  */
 const DIGEST_PATTERN=/^sha256:[a-f0-9]{64}$/;
+
+/** Validate the actual runner and PHP identities used to compare capacity environments.
+ * @param {unknown} value Reported runtime observation.
+ * @returns {boolean} True for one supported GitHub Ubuntu x64/PHP 8.5 environment.
+ */
+function validCapacityRuntime(value) {
+    return Boolean(value) && Object.keys(value).sort().join('|')==='arch|image_os|image_version|php'
+        && value.image_os==='ubuntu24' && value.arch==='X64'
+        && /^\d{8}\.\d+\.\d+$/.test(value.image_version ?? '')
+        && /^8\.5\.\d+$/.test(value.php ?? '');
+}
+
+/** Capture the actual observed environment of the trusted target qualification gate.
+ * @param {Record<string,string|undefined>} env Workflow-provided environment.
+ * @returns {CapacityRuntime|null} Complete target environment, or no comparable observation.
+ */
+function capacityTargetRuntime(env) {
+    const observed={php:env.CAPACITY_RUNTIME_PHP,image_os:env.ImageOS,image_version:env.ImageVersion,arch:env.RUNNER_ARCH};
+    if (!observed.php && observed.image_os==='ubuntu24' && observed.arch==='X64') {
+        const probe=spawnSync('php8.5',['-r','echo PHP_VERSION;'],{
+            encoding:'utf8',timeout:CAPACITY_RUNTIME_PROBE_MS,maxBuffer:CAPACITY_BLOB_MAX_BYTES,
+        });
+        if (probe.status===0) observed.php=probe.stdout.trim();
+    }
+    return validCapacityRuntime(observed) ? observed : null;
+}
+
+/** Require all three original lanes for this owner to match the trusted target runner and PHP version.
+ * @param {CapacityRunEvidence} evidence Fully authenticated original capacity receipt.
+ * @param {string} owner Owner proposed for reuse.
+ * @param {CapacityRuntime|null} target Trusted target environment observation.
+ * @returns {void} Throws if a lane was qualified under a different or unavailable environment.
+ */
+function requireEquivalentRuntime(evidence,owner,target) {
+    const lanes=evidence.artifacts.filter(artifact=>artifact.owner===owner);
+    if (!validCapacityRuntime(target) || lanes.length!==logCapacityPolicy().engines.length
+        || lanes.some(lane=>!lane.runtime || lane.runtime.php!==target.php
+            || lane.runtime.image_os!==target.image_os || lane.runtime.image_version!==target.image_version
+            || lane.runtime.arch!==target.arch || !DIGEST_PATTERN.test(lane.engine_digest ?? ''))) {
+        throw new Error('BLOCKED original capacity lanes do not prove the target PHP, runner image and pinned database environment.');
+    }
+}
+
+/** Require environment attestations once the frozen authority contains this input contract.
+ * @param {CapacityRunEvidence} evidence Fully authenticated original capacity run receipt.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Exact target and authority input model.
+ * @returns {void} Throws if a new protected run attempts to supply a legacy environment-less result.
+ */
+function requireCurrentEnvironmentEvidence(evidence,selection) {
+    const installed=Object.values(selection.before.inputs).some(owner=>owner.inputs.some(input=>
+        input.path==='.github/scripts/log-capacity-inputs.mjs' && Boolean(input.oid)));
+    if (installed && evidence.artifacts.some(artifact=>!validCapacityRuntime(artifact.runtime)
+        || !DIGEST_PATTERN.test(artifact.engine_digest ?? ''))) {
+        throw new Error('BLOCKED the frozen capacity authority requires environment attestations on every original lane.');
+    }
+}
 
 /** Parse Git's NUL-delimited name-status records, retaining both sides of renames/copies.
  * @param {string} bytes Complete `git diff --name-status -z` output.
@@ -177,53 +284,21 @@ export function parseNameStatus(bytes) {
  * @param {string} base Protected develop SHA P.
  * @param {string} candidate Prepared source SHA A.
  * @param {function(string,string[]):string} execute Bounded Git command adapter.
+ * @param {boolean} [siblings=false] Compare already authenticated siblings, allowing identical trees.
  * @returns {Array<{status:string,path?:string,oldPath?:string,newPath?:string}>} Git name-status paths.
  */
-export function readChangedPaths(base,candidate,execute=command) {
+export function readChangedPaths(base,candidate,execute=command,siblings=false) {
     if (!SHA_PATTERN.test(base ?? '') || !SHA_PATTERN.test(candidate ?? '')) {
         throw new Error('BLOCKED exact source and base commit SHAs are required.');
     }
     execute('git',['cat-file','-e',`${base}^{commit}`]);
     execute('git',['cat-file','-e',`${candidate}^{commit}`]);
-    execute('git',['merge-base','--is-ancestor',base,candidate]);
+    if (!siblings) execute('git',['merge-base','--is-ancestor',base,candidate]);
     const raw=execute('git',['diff','--name-status','-z','--find-renames','--find-copies',base,candidate]);
     if (Buffer.byteLength(raw,'utf8')>CAPACITY_DIFF_MAX_BYTES) {
         throw new Error('BLOCKED immutable source delta exceeds its bounded evidence size.');
     }
-    return parseNameStatus(raw);
-}
-
-/** Prove that the retained and prepared candidates share every capacity input.
- * @param {string} base Frozen develop parent for both prepared commits.
- * @param {string} retained Exact source SHA of the original capacity workflow and reports.
- * @param {string} candidate Exact prepared SHA that requires the proof.
- * @param {function(string,string[]):string} execute Trusted Git transport.
- * @returns {string[]} Sorted changed integration-control paths, with no workload changes.
- */
-export function readEquivalentCapacityInputs(base,retained,candidate,execute=command) {
-    if (![base,retained,candidate].every(sha=>SHA_PATTERN.test(sha ?? ''))) {
-        throw new Error('BLOCKED capacity reuse requires full immutable Git identities.');
-    }
-    try { execute('git',['cat-file','-e',`${retained}^{commit}`]); }
-    catch { execute('git',['fetch','--no-tags','--no-recurse-submodules','origin',retained]); }
-    for (const sha of [retained,candidate]) {
-        if (execute('git',['rev-list','--parents','-n','1',sha]).trim()!==`${sha} ${base}`) {
-            throw new Error('BLOCKED capacity reuse requires both candidates to be directly based on frozen develop.');
-        }
-    }
-    const raw=execute('git',['diff','--name-status','-z','--no-renames',retained,candidate]);
-    if (raw==='') return [];
-    if (Buffer.byteLength(raw,'utf8')>CAPACITY_DIFF_MAX_BYTES) {
-        throw new Error('BLOCKED capacity reuse delta exceeds its bounded evidence size.');
-    }
-    const paths=[];
-    for (const {status,path} of parseNameStatus(raw)) {
-        if (status!=='M' || !INTEGRATION_ONLY_CAPACITY_REUSE_PATHS.has(path)) {
-            throw new Error('BLOCKED capacity evidence reuse changes a workload or an unreviewed input: '+path);
-        }
-        paths.push(path);
-    }
-    return paths.sort();
+    return raw==='' && siblings ? [] : parseNameStatus(raw);
 }
 
 /** Remove only deterministic generated preparation outputs from classified source impact.
@@ -283,6 +358,40 @@ function capacityTreeEntry(sha,path,execute) {
     return {mode:match[1],type:match[2],sha:match[3]};
 }
 
+/** Prefetch only text graph inputs using Git's byte-counted blob protocol.
+ * @param {Map<string,{mode:string,type:string,sha:string}>} files Indexed immutable tree.
+ * @param {Map<string,string>} blobs Cache of authenticated text by Git object ID.
+ * @returns {void} Populates verified inputs. Nontext or oversized blobs remain subject to guarded individual reads.
+ */
+function prefetchCapacityBlobs(files,blobs) {
+    const ids=[...new Set([...files].filter(([path,entry])=>
+        /^(?:app|public|tests|scripts|\.github\/scripts)\/.*\.(?:php|html|[cm]?js|css)$/.test(path)
+        && ['100644','100755'].includes(entry.mode) && !blobs.has(entry.sha)).map(([,entry])=>entry.sha))];
+    for (let offset=0;offset<ids.length;offset+=CAPACITY_GIT_BATCH_SIZE) {
+        const batch=ids.slice(offset,offset+CAPACITY_GIT_BATCH_SIZE);
+        const result=spawnSync('git',['cat-file','--batch'],{
+            input:batch.join('\n')+'\n',timeout:CAPACITY_GIT_TIMEOUT_MS,maxBuffer:CAPACITY_DIFF_MAX_BYTES,
+        });
+        if (result.error || result.status!==0) continue;
+        const bytes=result.stdout;
+        let index=0;
+        for (const id of batch) {
+            const newline=bytes.indexOf(10,index);
+            const header=newline<0 ? [] : bytes.subarray(index,newline).toString('ascii').split(' ');
+            const size=Number(header[2]);
+            const end=newline+1+size;
+            if (header[0]!==id || header[1]!=='blob' || !Number.isSafeInteger(size)
+                || size<0 || bytes[end]!==10) break;
+            const raw=bytes.subarray(newline+1,end);
+            index=end+1;
+            if (size>CAPACITY_BLOB_MAX_BYTES
+                || createHash('sha1').update('blob '+size+'\0').update(raw).digest('hex')!==id) continue;
+            try { blobs.set(id,new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(raw)); }
+            catch { /* The individual blob reader rejects nontext graph input if reached. */ }
+        }
+    }
+}
+
 /** Create a bounded immutable Git reader shared by dependency proofs.
  * @param {string} base Frozen develop commit.
  * @param {string} candidate Exact prepared feature commit.
@@ -292,9 +401,29 @@ function capacityTreeEntry(sha,path,execute) {
 function capacityInputs(base,candidate,execute) {
     const entries=new Map();
     const blobs=new Map();
+    const trees=new Map();
+    const tree=side=>{
+        if (trees.has(side)) return trees.get(side);
+        const sha=side==='before'?base:candidate;
+        const raw=execute('git',['ls-tree','-r','-z','--full-tree',sha]);
+        const files=new Map();
+        for (const row of raw.split('\0').filter(Boolean)) {
+            const match=/^([0-7]{6}) (blob|commit) ([a-f0-9]{40})\t([^\0]+)$/.exec(row);
+            if (!match || files.has(match[4])) throw new Error('BLOCKED ambiguous immutable Git tree.');
+            files.set(match[4],{mode:match[1],type:match[2],sha:match[3]});
+        }
+        trees.set(side,files);
+        if (execute===capacityGit) prefetchCapacityBlobs(files,blobs);
+        return files;
+    };
     const entry=(side,path)=>{
         const key=side+'\0'+path;
-        if (!entries.has(key)) entries.set(key,capacityTreeEntry(side==='before'?base:candidate,path,execute));
+        if (!entries.has(key)) {
+            const files=tree(side);
+            const selected=files.size ? files.get(path) ?? null
+                : capacityTreeEntry(side==='before'?base:candidate,path,execute);
+            entries.set(key,selected);
+        }
         return entries.get(key);
     };
     const regular=value=>value?.type==='blob' && (value.mode==='100644' || value.mode==='100755');
@@ -317,23 +446,46 @@ function capacityInputs(base,candidate,execute) {
         }
         return blobs.get(selected.sha);
     };
+    const object=(side,path)=>{
+        const item=entry(side,path);
+        return {path,oid:item?.sha ?? null,mode:item?.mode ?? null};
+    };
     const objectEvidence=()=>[...entries.keys()].sort().map(key=>{
         const [side,path]=key.split('\0');
-        const item=entries.get(key);
-        return {side,path,oid:item?.sha ?? null,mode:item?.mode ?? null};
+        return {side,...object(side,path)};
     });
-    return {readBlob,regularModification,objectEvidence};
+    const listPaths=side=>[...tree(side).keys()];
+    return {readBlob,listPaths,object,regularModification,objectEvidence};
+}
+
+/** Resolve the immutable graph and qualify the effective input identity for one tree.
+ * @param {'before'|'after'} side Selected immutable tree.
+ * @param {CapacityInputReader} reader Verified Git content reader.
+ * @returns {{plan:string|null,test:ReturnType<typeof analyzeRegisteredTestGraph>,runtime:ReturnType<typeof runtimeOwnerInventory>,inputs:ReturnType<typeof ownerCapacityInputs>,portableRoot:string|null}} Runtime, test and effective capacity input inventories.
+ */
+function capacityTreeModel(side,reader) {
+    const {readBlob,listPaths,object}=reader;
+    const plan=readBlob(side,'app/runtime/modules.php');
+    const paths=listPaths(side);
+    const test=analyzeRegisteredTestGraph({side,readBlob,listPaths});
+    const runtime=runtimeOwnerInventory(plan,readBlob,side,listPaths,test.pathsByOwner);
+    const policy=capacityPolicyInputs(path=>readBlob(side,path),paths);
+    const inputs=ownerCapacityInputs({runtime,test,policy,object:path=>object(side,path),read:path=>readBlob(side,path)});
+    return {plan,test,runtime,inputs,portableRoot:independentPortableRoot(path=>readBlob(side,path))};
 }
 
 /** Derive capacity impact from complete immutable inputs and reviewed ownership.
  * @param {string} base Frozen develop commit.
  * @param {string} candidate Exact prepared feature commit.
  * @param {function(string,string[]):string} [execute=capacityGit] Bounded Git command adapter preserving exact source bytes.
- * @returns {{changedPaths:string[],runtimeImpact:Map<string,string[]>,proofs:Map<string,{reason:string,evidence:string[]}>,owners:string[],impact:CapacityImpact}} Selected owners and the complete explainable impact report.
+ * @param {boolean} [siblings=false] Compare two already authenticated sibling trees.
+ * @returns {{changedPaths:string[],runtimeImpact:Map<string,string[]>,proofs:Map<string,{reason:string,evidence:string[]}>,owners:string[],impact:CapacityImpact,before:ReturnType<typeof capacityTreeModel>,after:ReturnType<typeof capacityTreeModel>}} Required owners, immutable models and complete impact report.
  */
-export function readCapacityImpact(base,candidate,execute=capacityGit) {
-    const changes=readChangedPaths(base,candidate,execute);
-    const {readBlob,regularModification,objectEvidence}=capacityInputs(base,candidate,execute);
+export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=false) {
+    const changes=readChangedPaths(base,candidate,execute,siblings);
+    const reader=capacityInputs(base,candidate,execute);
+    const {readBlob,listPaths,regularModification,objectEvidence}=reader;
+    const before=capacityTreeModel('before',reader),after=capacityTreeModel('after',reader);
     const statuses=new Map();
     for (const change of changes) {
         const paths=change.path===undefined ? [change.oldPath,change.newPath] : [change.path];
@@ -352,31 +504,86 @@ export function readCapacityImpact(base,candidate,execute=capacityGit) {
     const phpPaths=changedPaths.filter(path=>path.startsWith('app/') && path.endsWith('.php'));
     const modifiedPaths=new Set(changes.filter(({status,path})=>status==='M' && phpPaths.includes(path)
         && regularModification(path)).map(({path})=>path));
-    const runtimeImpact=phpPaths.length===0 && !statuses.has('app/runtime/modules.php')
-        ? new Map() : deriveRuntimeCapacityImpact(
-        readBlob('before','app/runtime/modules.php'),readBlob('after','app/runtime/modules.php'),
-        phpPaths,modifiedPaths,readBlob,proofs,
+    const runtimeImpact=phpPaths.length===0 ? new Map() : deriveRuntimeCapacityImpact(
+        before.plan,after.plan,phpPaths,modifiedPaths,readBlob,proofs,{listPaths,before:before.runtime,after:after.runtime},
     );
     const testPaths=changedPaths.filter(path=>path.startsWith('tests/'));
     if (testPaths.length>0) {
         const testProofs=new Map();
-        for (const [path,owners] of deriveTestCapacityImpact(testPaths,changes,readBlob,testProofs)) {
+        const graphs={beforeGraph:before.test,afterGraph:after.test};
+        for (const [path,owners] of deriveTestCapacityImpact(testPaths,changes,readBlob,testProofs,graphs)) {
             if (statuses.get(path)?.includes('M') && !regularModification(path) && owners.length===0) continue;
             runtimeImpact.set(path,owners);
         }
         for (const [path,proof] of testProofs) proofs.set(path,proof);
     }
+    const portableRoot=before.portableRoot===after.portableRoot ? before.portableRoot : null;
+    const complete=[before,after].every(tree=>Object.values(tree.inputs).every(owner=>!owner.unresolved.length));
+    for (const path of changedPaths) {
+        const catalogDisjoint=[];
+        const inventoryOwners=logCapacityPolicy().owners.filter(owner=>{
+            const prior=before.inputs[owner].inputs.find(input=>input.path===path);
+            const proposed=after.inputs[owner].inputs.find(input=>input.path===path);
+            if (prior?.effective_digest && prior.effective_digest===proposed?.effective_digest
+                && prior.mode===proposed.mode) {
+                catalogDisjoint.push(owner);
+                return false;
+            }
+            return Boolean(prior || proposed);
+        });
+        const proof=proofs.get(path);
+        if (complete && portableRoot && path.startsWith(portableRoot+'/') && !inventoryOwners.length) {
+            runtimeImpact.set(path,[]);
+            proofs.set(path,{reason:'independent-portable-owner',evidence:[
+                'central portable test entrypoint has an independent source root',
+                'outside the disposable application copy and effective log capacity inputs in both trees',
+            ]});
+            continue;
+        }
+        if (catalogDisjoint.length) {
+            const owners=[...new Set([...inventoryOwners,...(runtimeImpact.get(path) ?? [])
+                .filter(owner=>!catalogDisjoint.includes(owner))])];
+            runtimeImpact.set(path,owners);
+            proofs.set(path,{reason:'capacity-catalog-key-projection',
+                evidence:['effective lookup values match for '+catalogDisjoint.join(', ')]});
+            continue;
+        }
+        if (!inventoryOwners.length || ['cms-version-only','read-only-log-navigation'].includes(proof?.reason)) continue;
+        const owners=logCapacityPolicy().owners.filter(owner=>
+            inventoryOwners.includes(owner) || runtimeImpact.get(path)?.includes(owner));
+        runtimeImpact.set(path,owners);
+        if (!proof) proofs.set(path,{reason:'effective-capacity-input',
+            evidence:['immutable input inventory contains the path for '+owners.join(', ')]});
+    }
+    // The generated plan affects the workload through the resolved per-owner projection.
+    const planChange=generated.find(row=>row.path==='app/runtime/modules.php');
+    if (planChange) {
+        const affected=logCapacityPolicy().owners.filter(owner=>
+            !before.runtime[owner].modulePlan || !after.runtime[owner].modulePlan
+            || capacityDigest(before.runtime[owner].modulePlan)!==capacityDigest(after.runtime[owner].modulePlan));
+        if (affected.length) {
+            generated.splice(generated.indexOf(planChange),1);
+            changedPaths.push(planChange.path);
+            runtimeImpact.set(planChange.path,affected);
+            proofs.set(planChange.path,{reason:'generated-runtime-plan-impact',
+                evidence:['effective module order, files, routes or dependency edges changed']});
+        }
+    }
+    changedPaths.sort();
     const selection=changedPaths.length===0 ? {owners:[],unknownPaths:[],decisions:[]}
         : deriveRequiredCapacityOwners(changedPaths,runtimeImpact,proofs);
     const byPath=new Map([...selection.decisions,...generated].map(row=>[row.path,row]));
     const changed_paths=[...statuses.keys()].sort();
+    const unresolved_paths=[...new Set([...selection.unknownPaths,
+        ...selection.decisions.filter(row=>row.reason.includes('unresolved')).map(row=>row.path)])].sort();
     const impact={schema_version:CAPACITY_IMPACT_SCHEMA,base_sha:base,candidate_sha:candidate,
         changed_paths,changes:changed_paths.map(path=>({...byPath.get(path),statuses:statuses.get(path)})),
-        dependency_objects:objectEvidence(),unresolved_paths:selection.unknownPaths,required_owners:selection.owners,
+        dependency_objects:objectEvidence(),unresolved_paths,required_owners:selection.owners,
+        inputs:{before:before.inputs,after:after.inputs},
         decisions:Object.fromEntries(logCapacityPolicy().owners.map(owner=>[
             owner,selection.owners.includes(owner)?'required':'not_applicable',
         ]))};
-    return {changedPaths,runtimeImpact,proofs,owners:selection.owners,impact};
+    return {changedPaths,runtimeImpact,proofs,owners:selection.owners,impact,before,after};
 }
 
 /** Read a bounded, complete GitHub REST collection and reject duplicate or truncated pages.
@@ -420,7 +627,7 @@ export function completeRows(call,path,key) {
  */
 export function capacityInputForOwners(owners) {
     const policy=logCapacityPolicy();
-    if (!Array.isArray(owners) || owners.length===0
+    if (!Array.isArray(owners) || owners.length===0 || new Set(owners).size!==owners.length
         || owners.some(owner=>!policy.owners.includes(owner))) {
         throw new Error('BLOCKED capacity owner selection is empty or unsupported.');
     }
@@ -435,7 +642,7 @@ export function capacityInputForOwners(owners) {
  */
 export function capacityRunInput(title,candidate,requiredOwners) {
     if (typeof title!=='string') return null;
-    const match=/^Log capacity (archive|export|all) ([a-f0-9]{40})$/.exec(title);
+    const match=/^Log capacity (archive|export|all) ([a-f0-9]{40})(?: \| automatic [1-9]\d*\.[1-9]\d*\.[a-f0-9]{64})?$/.exec(title);
     if (!match || match[2]!==candidate) return null;
     const selected=match[1]==='all' ? logCapacityPolicy().owners : [match[1]];
     return requiredOwners.every(owner=>selected.includes(owner)) ? match[1] : null;
@@ -455,6 +662,22 @@ function parseJsonObject(bytes) {
     return value;
 }
 
+/** Authenticate the observed PHP runtime in the sealed central capacity report.
+ * @param {Record<string,unknown>} report Original capacity audit report.
+ * @returns {string} Observed PHP patch version on the qualified platform.
+ */
+function capacityReportRuntime(report) {
+    const components=Array.isArray(report.environment) ? report.environment : [];
+    const php=components.filter(component=>component?.component==='PHP');
+    const version=CAPACITY_PHP_RUNTIME.exec(php[0]?.value ?? '');
+    if (php.length!==1 || php[0].status!=='PASS' || !version
+        || !['PHP GD','pdo_mysql'].every(name=>components.filter(component=>
+            component?.component===name && component.status==='PASS' && component.value==='loaded').length===1)) {
+        throw new Error('BLOCKED original capacity report does not prove its PHP runtime and required extensions.');
+    }
+    return version[1];
+}
+
 /** Require one report and its workflow-created attestation to describe the exact measured owner.
  * @param {Map<string,Buffer>} entries Provider-authenticated archive entries.
  * @param {{owner:string,engine:string,runId:string,attempt:number,candidate:string,base:string,workflowSha:string}} expected Server-owned identities.
@@ -468,8 +691,9 @@ export function validateCapacityArtifact(entries,expected) {
     const reportBytes=entries.get('latest.json');
     const report=parseJsonObject(reportBytes);
     const proof=parseJsonObject(entries.get('log-capacity-attestation.json'));
-    if (Object.keys(proof).sort().join('|')!==ATTESTATION_KEYS.slice().sort().join('|')
-        || proof.schema_version!==1 || proof.owner!==expected.owner || proof.engine!==expected.engine
+    const keys=proof.schema_version===2 ? [...ATTESTATION_KEYS,'environment'] : ATTESTATION_KEYS;
+    if (Object.keys(proof).sort().join('|')!==keys.slice().sort().join('|')
+        || ![1,2].includes(proof.schema_version) || proof.owner!==expected.owner || proof.engine!==expected.engine
         || proof.source_sha!==expected.candidate || proof.base_sha!==expected.base
         || proof.workflow_run!==expected.runId || proof.workflow_attempt!==String(expected.attempt)
         || proof.workflow_sha!==expected.workflowSha || proof.workload!==200000
@@ -483,6 +707,13 @@ export function validateCapacityArtifact(entries,expected) {
         || report.source?.worktree_dirty!==false || !Array.isArray(report.tasks)
         || report.tasks.length!==1) {
         throw new Error('BLOCKED central capacity report identity or PASS outcome differs.');
+    }
+    const php=capacityReportRuntime(report);
+    if (proof.schema_version===2) {
+        const {engine_digest,...runtime}=proof.environment ?? {};
+        if (!DIGEST_PATTERN.test(engine_digest ?? '') || !validCapacityRuntime({php,...runtime})) {
+            throw new Error('BLOCKED capacity attestation has an incomplete or unsupported environment.');
+        }
     }
     const taskId=expected.owner==='archive' ? 'log-archive-capacity' : 'log-export-capacity';
     const expectedTest=expected.owner==='archive'
@@ -550,9 +781,10 @@ function encodedBranch(branch) {
 /** Validate exact candidate, base, run, attempt and workflow owner identity.
  * @param {unknown} run GitHub Actions run row.
  * @param {{repository:string,sourceBranch:string,candidate:string,base:string}} expected Immutable source identity.
+ * @param {boolean} [observeFailure=false] Accept an otherwise authenticated failed outcome for diagnosis only.
  * @returns {Record<string,unknown>} Exact accepted workflow run.
  */
-export function validateCapacityRun(run,expected) {
+export function validateCapacityRun(run,expected,observeFailure=false) {
     const attempt=run?.run_attempt;
     const allowedActors=new Set([expected.repository.split('/')[0].toLowerCase(),'github-actions[bot]']);
     const actorLogins=[run?.actor?.login,run?.triggering_actor?.login].filter(value=>value!==undefined);
@@ -562,9 +794,11 @@ export function validateCapacityRun(run,expected) {
         || run.head_repository?.full_name!==expected.repository
         || actorLogins.length===0
         || actorLogins.some(login=>typeof login!=='string' || !allowedActors.has(login.toLowerCase()))
+        || (typeof run.display_title==='string' && run.display_title.includes(' | automatic ')
+            && run.actor?.login!=='github-actions[bot]')
         || run.head_branch!==expected.sourceBranch || run.head_sha!==expected.candidate
         || !['queued','requested','waiting','pending','in_progress','completed'].includes(run.status)
-        || (run.status==='completed' && run.conclusion!=='success')
+        || (!observeFailure && run.status==='completed' && run.conclusion!=='success')
         || !capacityRunInput(run.display_title,expected.candidate,expected.requiredOwners)) {
         throw new Error('BLOCKED capacity workflow run differs from the exact selected A/P request.');
     }
@@ -614,23 +848,30 @@ export async function waitForCapacityRun(repository,runId,attempt,expected,adapt
     const now=adapters.now ?? (()=>performance.now());
     const deadline=now()+CAPACITY_WAIT_TIMEOUT_MS;
     while (now()<deadline) {
+        await adapters.checkWaiting?.();
         const current=await retryKnownRunRead(
             ()=>call(`repos/${repository}/actions/runs/${runId}`),pause,now,deadline,
         );
         if (current?.run_attempt!==attempt) {
             throw new Error('BLOCKED capacity workflow attempt was rerun or superseded.');
         }
-        const run=await retryKnownRunRead(
-            ()=>call(`repos/${repository}/actions/runs/${runId}/attempts/${attempt}`),pause,now,deadline,
-        );
-        validateCapacityRun(run,expected);
-        if (run.status==='completed') {
-            if (run.conclusion!=='success') throw new Error('BLOCKED capacity workflow run failed.');
+        validateCapacityRun(current,expected,true);
+        if (current.status==='completed') {
+            if (current.conclusion!=='success') {
+                throw new Error('FAILED capacity workflow '+runId+' concluded '+String(current.conclusion)+'.');
+            }
+            const run=await retryKnownRunRead(
+                ()=>call(`repos/${repository}/actions/runs/${runId}/attempts/${attempt}`),pause,now,deadline,
+            );
+            validateCapacityRun(run,expected);
+            if (run.id!==runId || run.run_attempt!==attempt || run.status!=='completed' || run.conclusion!=='success') {
+                throw new Error('BLOCKED exact capacity workflow attempt is not successful.');
+            }
             const jobs=completeRows(call,
                 `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs`,'jobs');
             return {run,jobs};
         }
-        if (!['queued','requested','waiting','pending','in_progress'].includes(run.status)) {
+        if (!['queued','requested','waiting','pending','in_progress'].includes(current.status)) {
             throw new Error('BLOCKED capacity workflow returned an unsupported run state.');
         }
         await pause(CAPACITY_POLL_INTERVAL_MS);
@@ -707,7 +948,10 @@ export function readCapacityArtifacts(repository,run,jobs,owners,source,adapters
                 candidate:source.candidate,base:source.base,workflowSha:run.head_sha,
             });
             normalized.push(report);
-            records.push({owner,engine,name,artifact_id:artifact.id,artifact_digest:artifact.digest});
+            const php_version=capacityReportRuntime(parseJsonObject(transport.entries.get('latest.json')));
+            const {engine_digest=null,...runtime}=parseJsonObject(transport.entries.get('log-capacity-attestation.json')).environment ?? {};
+            records.push({owner,engine,name,artifact_id:artifact.id,artifact_digest:artifact.digest,php_version,
+                runtime:engine_digest ? {php:php_version,...runtime} : null,engine_digest});
         }
     }
     return {reports:normalized,artifacts:records};
@@ -717,36 +961,34 @@ export function readCapacityArtifacts(repository,run,jobs,owners,source,adapters
  * @param {string} repository Exact owner/repository.
  * @param {Record<string,unknown>} run Known exact workflow-run identity.
  * @param {string[]} owners Required capacity owners.
- * @param {{sourceBranch:string,candidate:string,base:string,changedPaths:object[]}} source Immutable source and changed-path evidence.
+ * @param {{sourceBranch:string,candidate:string,base:string,jobs:ProviderCapacityJob[]}} source Immutable original source and complete attempt jobs.
  * @param {CapacityAdapters} adapters Optional read-only server and artifact transports.
- * @returns {Record<string,unknown>} Compact, verified run/artifact receipt.
+ * @returns {CapacityRunEvidence} Compact, verified run/artifact receipt.
  */
 export function verifyCapacityRunEvidence(repository,run,owners,source,adapters={}) {
     validateCapacityRun(run,{...source,requiredOwners:owners});
     if (run.status!=='completed' || run.conclusion!=='success') {
         throw new Error('BLOCKED capacity workflow is not complete and successful.');
     }
-    const jobs=validateCapacityJobs(source.jobs,owners,run);
-    const artifactEvidence=readCapacityArtifacts(repository,run,jobs,owners,source,adapters);
-    const policy=verifyCapacityReports({
-        changedPaths:source.changedPaths,
-        runtimeImpact:source.runtimeImpact,
-        proofs:source.proofs,
+    const input=capacityRunInput(run.display_title,source.candidate,owners);
+    const selected=input==='all' ? [...logCapacityPolicy().owners] : [input];
+    const jobs=validateCapacityJobs(source.jobs,selected,run);
+    const artifactEvidence=readCapacityArtifacts(repository,run,jobs,selected,source,adapters);
+    const policy=verifySelectedCapacityReports({
         reports:artifactEvidence.reports,
         sourceSha:source.candidate,
         baseSha:source.base,
         workflowRun:run.id,
         workflowSha:run.head_sha,
-    });
-    if (!policy.ok || policy.status!=='verified'
-        || JSON.stringify(policy.requiredOwners)!==JSON.stringify(owners)) {
+    },selected);
+    if (!policy.ok || policy.status!=='verified') {
         throw new Error('BLOCKED independent capacity policy rejected the authenticated owner evidence.');
     }
     return {
         candidate_sha:source.candidate,
         base_sha:source.base,
         decision:'verified',
-        owners,
+        owners:selected,
         workflow_run:String(run.id),
         workflow_attempt:String(run.run_attempt),
         workflow_sha:run.head_sha,
@@ -774,79 +1016,6 @@ export function parseLastCapacityReport(raw) {
     return value;
 }
 
-/** Require the compact report to use exactly one documented decision shape.
- * @param {Record<string,unknown>} value Prior trusted output parsed from JSON.
- * @returns {void} Throws if fields are missing, extra or malformed.
- */
-function validatePriorReportShape(value) {
-    const impact=value.impact;
-    const impactKeys=['schema_version','sha256','decisions','dispatch','capacity_jobs_dispatched'];
-    if (!impact || typeof impact!=='object' || Array.isArray(impact)
-        || Object.keys(impact).sort().join('|')!==impactKeys.sort().join('|')
-        || impact.schema_version!==CAPACITY_IMPACT_SCHEMA || !DIGEST_PATTERN.test(impact.sha256 ?? '')
-        || !['none','new_run','matching_run','retained_equivalent'].includes(impact.dispatch)) {
-        throw new Error('BLOCKED prior capacity impact receipt is missing or malformed.');
-    }
-    if (value.decision==='not_applicable') {
-        const keys=['candidate_sha','base_sha','decision','owners','impact'];
-        if (Object.keys(value).sort().join('|')!==keys.sort().join('|')
-            || !SHA_PATTERN.test(value.candidate_sha ?? '') || !SHA_PATTERN.test(value.base_sha ?? '')
-            || !Array.isArray(value.owners) || value.owners.length!==0 || impact.dispatch!=='none') {
-            throw new Error('BLOCKED prior not-applicable capacity report shape differs.');
-        }
-        return;
-    }
-    const keys=['candidate_sha','base_sha','decision','owners','workflow_run','workflow_attempt',
-        'workflow_sha','source_branch','workflow_path','event','artifacts','impact'];
-    if (Object.hasOwn(value,'evidence_candidate_sha')) {
-        keys.push('evidence_candidate_sha','integration_only_paths');
-        if (!SHA_PATTERN.test(value.evidence_candidate_sha ?? '') || !Array.isArray(value.integration_only_paths)
-            || !value.integration_only_paths.every(path=>INTEGRATION_ONLY_CAPACITY_REUSE_PATHS.has(path))
-            || impact.dispatch!=='retained_equivalent') {
-            throw new Error('BLOCKED capacity reuse receipt has invalid source or integration-control paths.');
-        }
-    } else if (!['new_run','matching_run'].includes(impact.dispatch)) {
-        throw new Error('BLOCKED verified capacity receipt has no exact dispatched workflow.');
-    }
-    if (Object.keys(value).sort().join('|')!==keys.sort().join('|')
-        || value.decision!=='verified' || !SHA_PATTERN.test(value.candidate_sha ?? '')
-        || !SHA_PATTERN.test(value.base_sha ?? '') || !/^[1-9]\d*$/.test(value.workflow_run ?? '')
-        || !/^[1-9]\d*$/.test(value.workflow_attempt ?? '') || !SHA_PATTERN.test(value.workflow_sha ?? '')
-        || typeof value.source_branch!=='string' || value.workflow_path!==CAPACITY_WORKFLOW_PATH
-        || value.event!=='workflow_dispatch' || !Array.isArray(value.owners)
-        || !Array.isArray(value.artifacts)) {
-        throw new Error('BLOCKED prior verified capacity report shape differs.');
-    }
-}
-
-/** Bind the complete impact analysis to the compact receipt used by publication.
- * @param {ReturnType<typeof readCapacityImpact>} selection Immutable classification and reasons.
- * @param {'none'|'new_run'|'matching_run'|'retained_equivalent'} dispatch How this invocation obtained evidence.
- * @returns {{schema_version:number,sha256:string,decisions:object,dispatch:string,capacity_jobs_dispatched:number}} Digest and observed dispatch scope in the integration seal.
- */
-function capacityImpactReceipt(selection,dispatch) {
-    return {schema_version:CAPACITY_IMPACT_SCHEMA,
-        sha256:'sha256:'+createHashHex(JSON.stringify(selection.impact)),decisions:selection.impact.decisions,
-        dispatch,capacity_jobs_dispatched:dispatch==='new_run'?selection.owners.length*logCapacityPolicy().engines.length:0};
-}
-
-/** Retain explanations separately from the compact workflow output.
- * @param {Record<string,unknown>} receipt Original authenticated capacity result.
- * @param {ReturnType<typeof readCapacityImpact>} selection Immutable classification and reasons.
- * @param {'none'|'new_run'|'matching_run'|'retained_equivalent'} dispatch How this invocation obtained evidence.
- * @param {CapacityAdapters} adapters Optional complete report callback.
- * @returns {Record<string,unknown>} Original capacity result with a bound impact receipt.
- */
-function retainCapacityImpact(receipt,selection,dispatch,adapters) {
-    const impact=capacityImpactReceipt(selection,dispatch);
-    const report={...receipt,impact};
-    const reuse_reason=dispatch==='matching_run' ? 'Existing workflow matches the exact source, base, owners and attempt.'
-        : dispatch==='retained_equivalent' ? 'Original verified candidate and prepared candidate share a frozen parent and differ only in reviewed integration controls.'
-            : null;
-    adapters.reportImpact?.({analysis:selection.impact,receipt:report,reuse_reason});
-    return report;
-}
-
 /** Write one trusted output row for the root workflow.
  * @param {string} path GitHub-provided output-file path.
  * @param {Record<string,unknown>} report Compact verified/not-applicable report.
@@ -870,10 +1039,11 @@ export function writeWorkflowOutput(path,report) {
  * @param {string[]} owners Required owner selection.
  * @param {Set<number>} before Run IDs visible before dispatch.
  * @param {CapacityAdapters} adapters API and delay/clock adapters.
+ * @param {string} [request=''] Exact automatic owner marker, blank for legacy runs.
  * @returns {Promise<Record<string,unknown>>} Newly discovered exact run.
  */
 export async function discoverDispatchedCapacityRun(
-    repository,sourceBranch,candidate,owners,before,adapters={},
+    repository,sourceBranch,candidate,owners,before,adapters={},request='',
 ) {
     const call=adapters.api ?? api;
     const pause=adapters.pause ?? (milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds)));
@@ -887,13 +1057,15 @@ export async function discoverDispatchedCapacityRun(
             const fresh=runs.filter(run=>!before.has(run.id)
                 && run.path===CAPACITY_WORKFLOW_PATH && run.event==='workflow_dispatch'
                 && run.head_branch===sourceBranch && run.head_sha===candidate
-                && capacityRunInput(run.display_title,candidate,owners));
+                && capacityRunInput(run.display_title,candidate,owners)===capacityInputForOwners(owners)
+                && (!request || run.actor?.login==='github-actions[bot]'
+                    && run.display_title.endsWith(' | automatic '+request)));
             if (fresh.length>1) throw new Error('BLOCKED dispatched capacity run discovery is ambiguous.');
             if (fresh.length===1) return validateCapacityRun(fresh[0],expected);
         } catch (error) {
             if (!isTransientReadError(error)) throw error;
         }
-        await pause(CAPACITY_POLL_INTERVAL_MS);
+        await pause(CAPACITY_DISCOVERY_INTERVAL_MS);
     }
     throw new Error('BLOCKED dispatched capacity workflow run was not discoverable before its deadline.');
 }
@@ -910,166 +1082,410 @@ export async function waitForSelectedCapacityRun(repository,selected,expected,ad
     return waitForCapacityRun(repository,selected.id,attempt,expected,adapters);
 }
 
-/** Authenticate the explicit retained run and bind its capacity results to an equivalent candidate.
- * @param {string} runId Explicit original capacity workflow run ID.
- * @param {ExpectedCapacity} expected New candidate and required owners from its immutable Git delta.
- * @param {CapacityAdapters} adapters Read-only API, Git and artifact transports.
- * @returns {Promise<Record<string,unknown>>} Verified receipt preserving both candidate identities.
+/** Require exact frozen parentage before admitting cross-candidate evidence.
+ * @param {string} base Authorized develop parent.
+ * @param {string} candidate Exact prepared candidate SHA.
+ * @param {function(string,string[]):string} execute Trusted Git transport.
+ * @returns {void} Throws if the candidate is unavailable or has different ancestry.
  */
-async function reuseEquivalentCapacity(runId,expected,adapters) {
-    if (!/^[1-9]\d*$/.test(runId)) throw new Error('BLOCKED invalid retained capacity run ID.');
-    const {repository,base,candidate,sourceBranch,requiredOwners}=expected;
-    const call=adapters.api ?? api;
-    const execute=adapters.execute ?? capacityGit;
-    const selected=call(`repos/${repository}/actions/runs/${runId}`);
-    if (String(selected?.id)!==runId || selected.status!=='completed' || selected.conclusion!=='success') {
-        throw new Error('BLOCKED retained capacity run is missing, unfinished or unsuccessful.');
+function checkCapacityParent(base,candidate,execute) {
+    if (![base,candidate].every(sha=>SHA_PATTERN.test(sha ?? ''))) {
+        throw new Error('BLOCKED capacity reuse requires full immutable Git identities.');
     }
-    const retained=selected.head_sha;
-    const integrationOnlyPaths=readEquivalentCapacityInputs(base,retained,candidate,execute);
-    const earlierImpact=readCapacityImpact(base,retained,execute);
-    if (JSON.stringify(earlierImpact.owners)!==JSON.stringify(requiredOwners)) {
-        throw new Error('BLOCKED retained and prepared candidates require different capacity owners.');
+    try { execute('git',['cat-file','-e',candidate+'^{commit}']); }
+    catch { execute('git',['fetch','--no-tags','--no-recurse-submodules','origin',candidate]); }
+    const parent=execute('git',['rev-list','--parents','-n','1',candidate]).trim();
+    if (parent!==candidate+' '+base) {
+        throw new Error('BLOCKED capacity reuse requires both candidates to be directly based on frozen develop.');
     }
-    if (call(`repos/${repository}/git/ref/heads/${encodedBranch(sourceBranch)}`)?.object?.sha!==candidate) {
-        throw new Error('BLOCKED source branch no longer points at the prepared candidate.');
-    }
-    const previous={...expected,candidate:retained,changedPaths:earlierImpact.changedPaths,
-        runtimeImpact:earlierImpact.runtimeImpact,proofs:earlierImpact.proofs};
-    const {run,jobs}=await waitForSelectedCapacityRun(repository,selected,previous,adapters);
-    const evidence=verifyCapacityRunEvidence(repository,run,requiredOwners,{...previous,jobs},adapters);
-    return {...evidence,candidate_sha:candidate,evidence_candidate_sha:retained,integration_only_paths:integrationOnlyPaths};
 }
 
-/** Dispatch or reuse one exact capacity run and authenticate its raw reports.
- * @param {Record<string,string|undefined>} env Workflow input/environment identity.
- * @param {CapacityAdapters} adapters Optional injectable Git, REST, artifact, wait and output transports.
- * @returns {Promise<Record<string,unknown>>} Compact trusted outcome.
+/** Prove owner equivalence under the trusted evaluator using both immutable sibling trees.
+ * @param {string} base Authorized develop parent.
+ * @param {string} retained Original capacity workflow SHA.
+ * @param {string} candidate Prepared target SHA.
+ * @param {function(string,string[]):string} [execute=capacityGit] Trusted Git transport.
+ * @returns {Record<string,OwnerInputProof>} Independent proofs and any rejection reasons.
+ */
+export function readEquivalentCapacityInputs(base,retained,candidate,execute=capacityGit) {
+    checkCapacityParent(base,retained,execute);
+    checkCapacityParent(base,candidate,execute);
+    const delta=readCapacityImpact(retained,candidate,execute,true);
+    return Object.fromEntries(logCapacityPolicy().owners.map(owner=>{
+        const original=delta.before.inputs[owner],target=delta.after.inputs[owner];
+        const reasons=[...original.unresolved,...target.unresolved];
+        if (delta.owners.includes(owner)) {
+            reasons.push(...delta.impact.changes.filter(change=>change.owners.includes(owner))
+                .map(change=>change.path+' ('+change.reason+')'));
+        }
+        if (original.fingerprint!==target.fingerprint) reasons.push('Effective workload input fingerprint differs.');
+        return [owner,{equivalent:reasons.length===0 && Boolean(target.fingerprint),
+            retained:original.fingerprint,target:target.fingerprint,reasons:[...new Set(reasons)].sort()}];
+    }));
+}
+
+/** Bind the deterministic input analysis and verified dispositions to the integration seal.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Immutable classification and reasons.
+ * @param {OwnerCapacityReceipt[]} results Exactly one verified outcome per applicable owner.
+ * @param {CapacityRuntime|null} runtime Trusted runner and PHP observation made before evidence selection.
+ * @returns {CapacityReceipt} Compact deterministic receipt carrying the original evidence references.
+ */
+function capacityReceipt(selection,results,runtime) {
+    const {base_sha,candidate_sha}=selection.impact;
+    const decisions=Object.fromEntries(logCapacityPolicy().owners.map(owner=>[
+        owner,results.find(result=>result.owner===owner)?.decision ?? 'not_applicable',
+    ]));
+    const dispatched=new Map(results.filter(result=>result.method==='dispatched')
+        .map(result=>[result.origin.workflow_run,result.origin.owners.length]));
+    const capacity_jobs_dispatched=[...dispatched.values()].reduce((total,count)=>
+        total+count*logCapacityPolicy().engines.length,0);
+    return {candidate_sha,base_sha,decision:results.length?'verified':'not_applicable',
+        owners:selection.owners,results,runtime,impact:{schema_version:CAPACITY_IMPACT_SCHEMA,
+            sha256:capacityDigest(selection.impact),decisions,capacity_jobs_dispatched}};
+}
+
+/** Derive a discovery key from trusted inputs, including the scope of any opaque input.
+ * @param {string} owner Capacity owner whose workload is being qualified.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Frozen input graph.
+ * @param {CapacityRuntime|null} runtime Effective target runner and PHP observation.
+ * @returns {string} SHA-256 key without the algorithm prefix for the dispatch marker.
+ */
+function capacityRequestKey(owner,selection,runtime) {
+    return capacityDigest({owner,base:selection.impact.base_sha,runtime,
+        inputs:selection.after.inputs[owner].fingerprint ?? selection.impact.candidate_sha}).split(':')[1];
+}
+
+/** Parse an original workflow attempt and prove eligibility for a target owner.
+ * @param {ProviderCapacityRun} run GitHub-owned workflow metadata.
+ * @param {string} owner Applicable target owner.
+ * @param {ExpectedCapacity} expected Target repository, source and frozen base.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Trusted target input model.
+ * @param {CapacityAdapters} adapters Trusted transport and optional wall clock.
+ * @param {Map<string,ReturnType<typeof readEquivalentCapacityInputs>>} cache Immutable sibling proofs by source SHA.
+ * @returns {{candidate:string,sourceBranch:string,repository:string,base:string,requiredOwners:string[],equivalence:OwnerInputProof|null}} Authenticated original request and optional sibling proof.
+ */
+function originCapacityRequest(run,owner,expected,selection,adapters,cache) {
+    const execute=adapters.execute ?? capacityGit;
+    const original={...expected,candidate:run?.head_sha,sourceBranch:run?.head_branch,requiredOwners:[owner]};
+    encodedBranch(original.sourceBranch);
+    validateCapacityRun(run,original);
+    const created=Date.parse(run.created_at);
+    const now=adapters.wallTime?.() ?? Date.now();
+    if (!Number.isFinite(created) || created>now || now-created>CAPACITY_EVIDENCE_MAX_AGE_MS) {
+        throw new Error('BLOCKED original capacity run is outside the evidence retention window.');
+    }
+    if (run.head_sha===expected.candidate) {
+        if (run.head_branch!==expected.sourceBranch) {
+            throw new Error('BLOCKED exact source capacity run has a different feature branch.');
+        }
+        return {...original,equivalence:null};
+    }
+    if (!selection.after.inputs[owner].fingerprint) {
+        throw new Error('BLOCKED target capacity inputs contain unresolved dependencies.');
+    }
+    if (selection.before.inputs[owner].policy_fingerprint!==selection.after.inputs[owner].policy_fingerprint) {
+        throw new Error('BLOCKED a changed qualification policy or toolchain requires fresh evidence.');
+    }
+    if (!cache.has(run.head_sha)) {
+        cache.set(run.head_sha,readEquivalentCapacityInputs(expected.base,run.head_sha,expected.candidate,execute));
+    }
+    const proof=cache.get(run.head_sha)[owner];
+    if (!proof.equivalent || proof.target!==selection.after.inputs[owner].fingerprint) {
+        throw new Error('BLOCKED effective capacity inputs differ or are unresolved. '+proof.reasons.slice(0,3).join(' '));
+    }
+    return {...original,equivalence:proof};
+}
+
+/** Observe existing runs within the retained provider window.
+ * @param {string} repository Exact repository.
+ * @param {CapacityAdapters} adapters Authenticated API and optional wall clock.
+ * @returns {ProviderCapacityRun[]} Recent workflow dispatches potentially holding capacity evidence.
+ */
+function findCapacityRuns(repository,adapters) {
+    const now=adapters.wallTime?.() ?? Date.now();
+    const since=new Date(now-CAPACITY_EVIDENCE_MAX_AGE_MS).toISOString();
+    return completeRows(adapters.api ?? api,'repos/'+repository
+        +'/actions/workflows/gallery-workflows.yml/runs?event=workflow_dispatch&created='+encodeURIComponent('>='+since),
+    'workflow_runs');
+}
+
+/** Match a run marker as an index, then independently authenticate Git and provider identities.
+ * @param {ProviderCapacityRun[]} runs Complete recent provider dispatch inventory.
+ * @param {string} owner Applicable target owner.
+ * @param {ExpectedCapacity} expected Target repository, branch and base.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Immutable target input model.
+ * @param {CapacityRuntime|null} runtime Trusted current environment.
+ * @param {CapacityAdapters} adapters Trusted input transports.
+ * @param {Map<string,ReturnType<typeof readEquivalentCapacityInputs>>} cache Already computed sibling comparisons.
+ * @param {string[]} rejected Bounded concrete diagnostic reasons for this owner.
+ * @returns {Promise<{run:ProviderCapacityRun,origin:ReturnType<typeof originCapacityRequest>,evidence?:CapacityRunEvidence,jobs?:ProviderCapacityJob[]}|null>} Authenticated completed evidence or a matching running qualification.
+ */
+async function selectCapacityRun(runs,owner,expected,selection,runtime,adapters,cache,rejected) {
+    if (!runtime) {
+        rejected.push('The current PHP and hosted runner image could not be observed for reuse.');
+        return null;
+    }
+    const key=capacityRequestKey(owner,selection,runtime);
+    const candidates=runs.filter(run=>capacityRunInput(run.display_title,run.head_sha,[owner]));
+    // A marker limits lookup cost but never proves the original workload identity.
+    candidates.sort((left,right)=>
+        Number(right.status==='completed')-Number(left.status==='completed')
+        || Number(right.head_sha===expected.candidate)-Number(left.head_sha===expected.candidate)
+        || Number(right.display_title.endsWith('.'+key))-Number(left.display_title.endsWith('.'+key))
+        || right.id-left.id);
+    let unindexed=0;
+    for (const run of candidates) {
+        const indexed=run.head_sha===expected.candidate || run.display_title.endsWith('.'+key);
+        if (!indexed && ++unindexed>CAPACITY_DISCOVERY_COMPARISONS) continue;
+        try {
+            const origin=originCapacityRequest(run,owner,expected,selection,adapters,cache);
+            if (run.status!=='completed') return {run,origin};
+            const completed=await waitForSelectedCapacityRun(expected.repository,run,origin,adapters);
+            const evidence=verifyCapacityRunEvidence(expected.repository,completed.run,[owner],
+                {...origin,jobs:completed.jobs},adapters);
+            requireEquivalentRuntime(evidence,owner,runtime);
+            return {run,origin,evidence,jobs:completed.jobs};
+        } catch (error) {
+            if (rejected.length<logCapacityPolicy().engines.length) {
+                rejected.push(String(run.id)+' '+String(error?.message ?? error));
+            }
+        }
+    }
+    return null;
+}
+
+/** Start a missing owner while its frozen branch leases and FULL attempt remain live.
+ * @param {string} owner Missing capacity owner.
+ * @param {ExpectedCapacity} expected Exact target source request.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Trusted current input model.
+ * @param {CapacityRuntime|null} runtime Trusted target PHP and runner image.
+ * @param {Record<string,string|undefined>} env Workflow run and attempt identity.
+ * @param {ProviderCapacityRun[]} beforeRuns Provider inventory seen before dispatch.
+ * @param {CapacityAdapters} adapters Trusted API, delay and dispatch transports.
+ * @returns {Promise<{run:ProviderCapacityRun,request:string}>} Newly dispatched provider run and ownership marker.
+ */
+async function dispatchCapacityOwner(owner,expected,selection,runtime,env,beforeRuns,adapters) {
+    const {repository,sourceBranch,candidate,base}=expected;
+    const call=adapters.api ?? api;
+    if (call('repos/'+repository+'/git/ref/heads/'+encodedBranch(sourceBranch))?.object?.sha!==candidate
+        || call('repos/'+repository+'/git/ref/heads/develop')?.object?.sha!==base) {
+        throw new Error('BLOCKED source or frozen develop lease no longer matches.');
+    }
+    adapters.checkWaiting?.();
+    const request=env.GITHUB_RUN_ID
+        ? env.GITHUB_RUN_ID+'.'+env.GITHUB_RUN_ATTEMPT+'.'+capacityRequestKey(owner,selection,runtime) : '';
+    const inputs={log_capacity:owner,checkout_ref:candidate,source_base:base};
+    if (request) inputs.capacity_request=request;
+    try {
+        (adapters.dispatch ?? ((path,payload)=>call(path,'POST',payload)))(
+            'repos/'+repository+'/actions/workflows/gallery-workflows.yml/dispatches',{ref:sourceBranch,inputs});
+    } catch (error) {
+        // Do not repeat a POST whose response may have been lost.
+        if (!isTransientReadError(error)) throw error;
+    }
+    const run=await discoverDispatchedCapacityRun(repository,sourceBranch,candidate,[owner],
+        new Set(beforeRuns.map(row=>row.id)),adapters,request);
+    return {run,request};
+}
+
+/** Stop waiting when FULL fails and preserve safe independent capacity evidence.
+ * @param {ReturnType<typeof createCapacityLifecycle>} lifecycle Current integration lifecycle.
+ * @param {ProviderCapacityRun|null} run Selected capacity workflow metadata or null before dispatch.
+ * @param {string} request Exact ownership marker for a newly dispatched run, or empty.
+ * @param {OwnerCapacityTrace} trace Mutable report-only observations for this owner.
+ * @returns {void} Throws on terminal required FULL failure.
+ */
+function requireLiveFull(lifecycle,run,request,trace) {
+    const reason=lifecycle.stopReason();
+    if (!reason) return;
+    if (run) {
+        try { trace.lifecycle=lifecycle.handleStop(run,{owned:Boolean(request),shared:!request,request}); }
+        catch (error) { trace.lifecycle={action:'preserved',reason:String(error?.message ?? error)}; }
+    }
+    throw new Error('BLOCKED mandatory ordinary qualification failed. '+reason.reason);
+}
+
+/** Form a per-owner receipt preserving the exact original capacity execution.
+ * @param {string} owner Applicable owner.
+ * @param {'dispatched'|'joined'|'retained'} method How this integration obtained the result.
+ * @param {ReturnType<typeof originCapacityRequest>} original Authenticated original input identities.
+ * @param {CapacityRunEvidence} evidence Fully verified provider result for the entire original invocation.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Trusted candidate input model.
+ * @returns {OwnerCapacityReceipt} Exact target and original evidence binding for the requested owner.
+ */
+function ownerCapacityReceipt(owner,method,original,evidence,selection) {
+    return {owner,decision:method==='dispatched'?'applicable_fresh':'applicable_reused',method,
+        input_fingerprint:selection.after.inputs[owner].fingerprint,origin:evidence,equivalence:original.equivalence};
+}
+
+/** Dispatch or reuse independent successful capacity evidence for an exact candidate.
+ * @param {Record<string,string|undefined>} env Workflow identity and protected input parameters.
+ * @param {CapacityAdapters} adapters Optional immutable Git, provider, time and artifact transports.
+ * @returns {Promise<CapacityReceipt>} Compact receipt bound to this candidate and original provider evidence.
  */
 export async function qualifyLogCapacity(env=process.env,adapters={}) {
-    const repository=env.REPOSITORY;
-    const sourceBranch=env.SOURCE_BRANCH;
-    const candidate=env.CANDIDATE_SHA;
-    const base=env.DEVELOP_SHA;
+    const started=performance.now();
+    const {REPOSITORY:repository,SOURCE_BRANCH:sourceBranch,CANDIDATE_SHA:candidate,DEVELOP_SHA:base}=env;
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '') || !SHA_PATTERN.test(candidate ?? '')
         || !SHA_PATTERN.test(base ?? '')) {
         throw new Error('BLOCKED exact repository, candidate and develop base are required.');
     }
-    const execute=adapters.execute ?? capacityGit;
-    const selection=readCapacityImpact(base,candidate,execute);
-    // Keep the reasons available even if a required workload later fails.
-    adapters.reportImpact?.({analysis:selection.impact,receipt:null,reuse_reason:null});
-    if (selection.owners.length===0) {
-        if (env.CAPACITY_EVIDENCE_RUN) throw new Error('BLOCKED capacity reuse was requested for an unrelated candidate.');
-        return retainCapacityImpact({candidate_sha:candidate,base_sha:base,decision:'not_applicable',owners:[]},
-            selection,'none',adapters);
+    let selection;
+    try { selection=readCapacityImpact(base,candidate,adapters.execute ?? capacityGit); }
+    catch (error) {
+        adapters.reportImpact?.({analysis:null,receipt:null,observations:{state:'blocked',
+            error:String(error?.message ?? error),analysis_ms:Math.round(performance.now()-started)}});
+        throw error;
     }
-    encodedBranch(sourceBranch);
-    const ownerInput=capacityInputForOwners(selection.owners);
-    const call=adapters.api ?? api;
-    const expected={repository,sourceBranch,candidate,base,requiredOwners:selection.owners,
-        changedPaths:selection.changedPaths,runtimeImpact:selection.runtimeImpact,proofs:selection.proofs};
-    if (env.CAPACITY_EVIDENCE_RUN) {
-        const receipt=await reuseEquivalentCapacity(env.CAPACITY_EVIDENCE_RUN,expected,adapters);
-        return retainCapacityImpact(receipt,selection,'retained_equivalent',adapters);
-    }
-    const runsPath=`repos/${repository}/actions/workflows/gallery-workflows.yml/runs`
-        +`?branch=${encodeURIComponent(sourceBranch)}&head_sha=${candidate}&event=workflow_dispatch`;
-    const beforeRuns=completeRows(call,runsPath,'workflow_runs');
-    const matching=beforeRuns.filter(run=>run.path===CAPACITY_WORKFLOW_PATH
-        && run.event==='workflow_dispatch' && run.head_branch===sourceBranch
-        && run.head_sha===candidate && capacityRunInput(run.display_title,candidate,selection.owners));
-    if (matching.length>1) {
-        throw new Error('BLOCKED multiple exact capacity workflow runs are ambiguous.');
-    }
-    let selected=matching[0] ?? null;
-    const dispatch=selected?'matching_run':'new_run';
-    if (selected) {
-        validateCapacityRun(selected,expected);
-    } else {
-        const ref=call(`repos/${repository}/git/ref/heads/${encodedBranch(sourceBranch)}`);
-        if (ref?.object?.sha!==candidate) {
-            throw new Error('BLOCKED source branch no longer points at the selected candidate.');
+    const planMs=Number(env.CAPACITY_PLAN_ANALYSIS_MS ?? 0);
+    const analysis_ms=Math.round(performance.now()-started)
+        +(Number.isSafeInteger(planMs) && planMs>=0 ? planMs : 0);
+    const trace={analysis_ms,owners:Object.fromEntries(selection.owners.map(owner=>[owner,{
+        state:selection.after.inputs[owner].unresolved.length ? 'unresolved' : 'applicable',rejected:[],
+    }]))};
+    const report=(receipt,error=null)=>{
+        const jobs=new Map(Object.values(trace.owners).flatMap(owner=>owner.jobs ?? []).map(job=>[job.id,job]));
+        const job_seconds=[...jobs.values()].reduce((total,job)=>
+            total+Math.max(0,Date.parse(job.completed_at)-Date.parse(job.started_at))/1000,0);
+        adapters.reportImpact?.({analysis:selection.impact,receipt,observations:{...trace,
+            gate_elapsed_ms:Math.round(performance.now()-started),source_capacity_jobs:jobs.size,
+            source_capacity_job_seconds:job_seconds,error}});
+    };
+    report(null);
+    const explicit=env.CAPACITY_EVIDENCE_RUN;
+    const runtime=selection.owners.length ? capacityTargetRuntime(env) : null;
+    try {
+        if (!selection.owners.length) {
+            if (explicit) throw new Error('BLOCKED capacity evidence was selected for an unrelated candidate.');
+            const receipt=capacityReceipt(selection,[],null);
+            report(receipt);
+            return receipt;
         }
-        const beforeIds=new Set(beforeRuns.map(run=>run.id));
-        try {
-            (adapters.dispatch ?? ((path,payload)=>call(path,'POST',payload)))(
-                `repos/${repository}/actions/workflows/gallery-workflows.yml/dispatches`,
-                {ref:sourceBranch,inputs:{log_capacity:ownerInput,checkout_ref:candidate,source_base:base}},
-            );
-        } catch (error) {
-            // A transport failure may happen after GitHub accepted the dispatch.
-            // Search once boundedly; never issue a second POST in this invocation.
-            if (!isTransientReadError(error)) throw error;
+        encodedBranch(sourceBranch);
+        if (explicit && !/^[1-9]\d*$/.test(explicit)) throw new Error('BLOCKED invalid retained capacity run ID.');
+        const expected={repository,sourceBranch,candidate,base,requiredOwners:selection.owners};
+        const call=adapters.api ?? api;
+        const lifecycle=createCapacityLifecycle(env,{api:call});
+        requireLiveFull(lifecycle,null,'',{});
+        const runs=explicit ? [call('repos/'+repository+'/actions/runs/'+explicit)] : findCapacityRuns(repository,adapters);
+        if (explicit && (String(runs[0]?.id)!==explicit || runs[0].status!=='completed' || runs[0].conclusion!=='success')) {
+            throw new Error('BLOCKED selected capacity evidence is missing, unfinished or unsuccessful.');
         }
-        selected=await discoverDispatchedCapacityRun(repository,sourceBranch,candidate,
-            selection.owners,beforeIds,adapters);
+        const cache=new Map();
+        const results=await Promise.allSettled(selection.owners.map(async owner=>{
+            const observation=trace.owners[owner];
+            let match=await selectCapacityRun(runs,owner,expected,selection,runtime,adapters,cache,observation.rejected);
+            let method='retained';
+            if (match && !match.evidence) {
+                const waiting={...adapters,checkWaiting:()=>requireLiveFull(lifecycle,match.run,'',observation)};
+                try {
+                    observation.run_id=match.run.id;
+                    observation.method='joined';
+                    const {run,jobs}=await waitForSelectedCapacityRun(repository,match.run,match.origin,waiting);
+                    const evidence=verifyCapacityRunEvidence(repository,run,[owner],{...match.origin,jobs},adapters);
+                    requireEquivalentRuntime(evidence,owner,runtime);
+                    match={...match,evidence,jobs};
+                    method='joined';
+                } catch (error) {
+                    requireLiveFull(lifecycle,match.run,'',observation);
+                    observation.rejected.push(String(match.run.id)+' '+String(error?.message ?? error));
+                    match=null;
+                }
+            }
+            if (!match) {
+                if (explicit) throw new Error('BLOCKED selected run cannot qualify '+owner+'. '+observation.rejected.join(' '));
+                const {run,request}=await dispatchCapacityOwner(owner,expected,selection,runtime,env,runs,{
+                    ...adapters,checkWaiting:()=>requireLiveFull(lifecycle,null,'',observation),
+                });
+                observation.run_id=run.id;
+                observation.method='dispatched';
+                const origin=originCapacityRequest(run,owner,expected,selection,adapters,cache);
+                const waiting={...adapters,checkWaiting:()=>requireLiveFull(lifecycle,run,request,observation)};
+                const completed=await waitForSelectedCapacityRun(repository,run,origin,waiting);
+                const evidence=verifyCapacityRunEvidence(repository,completed.run,[owner],{...origin,jobs:completed.jobs},adapters);
+                requireCurrentEnvironmentEvidence(evidence,selection);
+                match={run,origin,evidence,jobs:completed.jobs};
+                method='dispatched';
+            }
+            observation.run_id=match.run.id;
+            observation.method=method;
+            observation.state=method==='dispatched'?'applicable_fresh':'applicable_reused';
+            observation.jobs=match.jobs.filter(job=>job.name.startsWith('Log capacity ')).map(job=>({
+                id:job.id,name:job.name,started_at:job.started_at,completed_at:job.completed_at,
+            }));
+            return ownerCapacityReceipt(owner,method,match.origin,match.evidence,selection);
+        }));
+        for (const [index,result] of results.entries()) {
+            if (result.status==='rejected') {
+                const state=trace.owners[selection.owners[index]];
+                state.error=String(result.reason?.message ?? result.reason);
+                state.state=state.error.startsWith('BLOCKED')?'blocked':'failed';
+            }
+        }
+        const failed=results.find(result=>result.status==='rejected');
+        if (failed) throw failed.reason;
+        const receipt=capacityReceipt(selection,results.map(result=>result.value),runtime);
+        report(receipt);
+        return receipt;
+    } catch (error) {
+        report(null,String(error?.message ?? error));
+        throw error;
     }
-    const {run,jobs}=await waitForSelectedCapacityRun(repository,selected,expected,adapters);
-    const verified=verifyCapacityRunEvidence(repository,run,selection.owners,
-        {...expected,jobs},adapters);
-    return retainCapacityImpact(verified,selection,dispatch,adapters);
 }
 
-/** Re-read one existing successful capacity run without dispatching a replacement.
- * @param {Record<string,string|undefined>} env Exact source/run input environment.
- * @param {CapacityAdapters} adapters Optional injectable Git, REST and artifact transports.
- * @returns {Promise<Record<string,unknown>>} Reverified compact trusted outcome.
+/** Reauthenticate original provider evidence and its immutable exact-target binding during publication.
+ * @param {Record<string,string|undefined>} env Workflow source/base and prior receipt.
+ * @param {CapacityAdapters} adapters Optional read-only Git and provider transports.
+ * @returns {Promise<CapacityReceipt>} Independently verified exact receipt without any new dispatch.
  */
 export async function verifyLogCapacity(env=process.env,adapters={}) {
     const prior=parseLastCapacityReport(env.LAST_CAPACITY_REPORT);
-    validatePriorReportShape(prior);
-    const repository=env.REPOSITORY,candidate=env.CANDIDATE_SHA,base=env.DEVELOP_SHA;
+    const {REPOSITORY:repository,SOURCE_BRANCH:sourceBranch,CANDIDATE_SHA:candidate,DEVELOP_SHA:base}=env;
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository ?? '') || !SHA_PATTERN.test(candidate ?? '')
         || !SHA_PATTERN.test(base ?? '') || prior.candidate_sha!==candidate || prior.base_sha!==base) {
         throw new Error('BLOCKED prior capacity report differs from the selected exact source/base.');
     }
-    if (env.CAPACITY_EVIDENCE_RUN || Object.hasOwn(prior,'evidence_candidate_sha')) {
-        if (!env.CAPACITY_EVIDENCE_RUN || prior.workflow_run!==env.CAPACITY_EVIDENCE_RUN) {
-            throw new Error('BLOCKED prior capacity reuse differs from the explicitly requested run.');
-        }
-        const verified=await qualifyLogCapacity(env,adapters);
-        if (JSON.stringify(prior)!==JSON.stringify(verified)) {
-            throw new Error('BLOCKED the retained evidence or integration-control delta changed.');
-        }
-        return verified;
-    }
     const selection=readCapacityImpact(base,candidate,adapters.execute ?? capacityGit);
-    const impact=capacityImpactReceipt(selection,prior.impact.dispatch);
-    if (JSON.stringify(impact)!==JSON.stringify(prior.impact)) {
-        throw new Error('BLOCKED immutable capacity input classification differs from the prior receipt.');
+    const runtime=prior.runtime ?? null;
+    if (runtime!==null && (!selection.owners.length || !validCapacityRuntime(runtime))) {
+        throw new Error('BLOCKED capacity receipt has an unsupported target environment observation.');
     }
-    if (selection.owners.length===0) {
-        if (prior.decision!=='not_applicable') {
-            throw new Error('BLOCKED prior report contradicts the unrelated source delta.');
-        }
-        return {candidate_sha:candidate,base_sha:base,decision:'not_applicable',owners:[],impact};
-    }
-    if (prior.decision!=='verified' || JSON.stringify(prior.owners)!==JSON.stringify(selection.owners)
-        || typeof prior.workflow_run!=='string' || !/^[1-9]\d*$/.test(prior.workflow_run)
-        || typeof prior.workflow_attempt!=='string' || !/^[1-9]\d*$/.test(prior.workflow_attempt)
-        || !SHA_PATTERN.test(prior.workflow_sha ?? '') || !Array.isArray(prior.artifacts)) {
-        throw new Error('BLOCKED prior verified capacity run identity is malformed.');
+    if (!Array.isArray(prior.results) || JSON.stringify(prior.results.map(result=>result?.owner))!==JSON.stringify(selection.owners)) {
+        throw new Error('BLOCKED capacity receipt fails exact owner admission.');
     }
     const call=adapters.api ?? api;
-    const current=call(`repos/${repository}/actions/runs/${prior.workflow_run}`);
-    if (String(current?.id)!==prior.workflow_run || current.path!==CAPACITY_WORKFLOW_PATH
-        || current.head_branch!==env.SOURCE_BRANCH || current.head_sha!==candidate
-        || current.event!=='workflow_dispatch' || current.run_attempt!==Number(prior.workflow_attempt)) {
-        throw new Error('BLOCKED prior capacity workflow is no longer the exact current run attempt.');
+    const expected={repository,sourceBranch,candidate,base,requiredOwners:selection.owners};
+    const cache=new Map();
+    const results=[];
+    for (const result of prior.results) {
+        const runId=result.origin?.workflow_run;
+        if (!/^[1-9]\d*$/.test(runId ?? '') || !['dispatched','joined','retained'].includes(result.method)
+            || (env.CAPACITY_EVIDENCE_RUN && env.CAPACITY_EVIDENCE_RUN!==runId)) {
+            throw new Error('BLOCKED capacity receipt original provenance is malformed.');
+        }
+        const current=call('repos/'+repository+'/actions/runs/'+runId);
+        if (String(current?.id)!==runId || String(current.run_attempt)!==result.origin.workflow_attempt
+            || current.status!=='completed' || current.conclusion!=='success') {
+            throw new Error('BLOCKED original capacity run is unavailable, failed or superseded.');
+        }
+        const original=originCapacityRequest(current,result.owner,expected,selection,adapters,cache);
+        if (result.method==='dispatched' && (original.equivalence || (env.GITHUB_RUN_ID
+            && (current.actor?.login!=='github-actions[bot]'
+                || !current.display_title.endsWith(' | automatic '+env.GITHUB_RUN_ID+'.'
+                    +env.GITHUB_RUN_ATTEMPT+'.'+capacityRequestKey(result.owner,selection,runtime)))))) {
+            throw new Error('BLOCKED fresh capacity receipt does not identify this integration dispatch.');
+        }
+        const {run,jobs}=await waitForSelectedCapacityRun(repository,current,original,adapters);
+        const evidence=verifyCapacityRunEvidence(repository,run,[result.owner],{...original,jobs},adapters);
+        requireCurrentEnvironmentEvidence(evidence,selection);
+        if (result.method!=='dispatched') requireEquivalentRuntime(evidence,result.owner,runtime);
+        results.push(ownerCapacityReceipt(result.owner,result.method,original,evidence,selection));
     }
-    const expected={repository,sourceBranch:env.SOURCE_BRANCH,candidate,base,
-        requiredOwners:selection.owners,changedPaths:selection.changedPaths,
-        runtimeImpact:selection.runtimeImpact,proofs:selection.proofs};
-    const {run,jobs}=await waitForSelectedCapacityRun(repository,current,expected,adapters);
-    const verified=verifyCapacityRunEvidence(repository,run,selection.owners,{...expected,jobs},adapters);
-    const same=(left,right)=>JSON.stringify(left)===JSON.stringify(right);
-    if (verified.workflow_run!==prior.workflow_run || verified.workflow_attempt!==prior.workflow_attempt
-        || verified.workflow_sha!==prior.workflow_sha || verified.source_branch!==prior.source_branch
-        || !same(verified.artifacts,prior.artifacts)) {
-        throw new Error('BLOCKED re-read capacity artifacts differ from the prior verified receipt.');
+    const verified=capacityReceipt(selection,results,runtime);
+    if (JSON.stringify(prior)!==JSON.stringify(verified)) {
+        throw new Error('BLOCKED original capacity evidence or exact candidate input binding differs.');
     }
-    return {...verified,impact};
+    return verified;
 }
 
 /** Bind the retained full report's original provider bytes to the verified receipt.
@@ -1088,30 +1504,82 @@ function verifyImpactArtifact(env,receipt) {
     }
 }
 
-/** Select qualify or read-only verify mode and publish its result to GITHUB_OUTPUT.
+/** Classify once before optional toolchain probing and seal an unrelated candidate immediately.
+ * @param {Record<string,string|undefined>} env Exact source/base and trusted workflow outputs.
+ * @returns {{applicable:true,analysis_ms:number}|CapacityReceipt} Applicability plan or complete not-applicable receipt.
+ */
+function planLogCapacity(env) {
+    if (!env.GITHUB_OUTPUT || !env.CAPACITY_IMPACT_REPORT) {
+        throw new Error('BLOCKED capacity plan needs trusted workflow output files.');
+    }
+    const started=performance.now();
+    const selection=readCapacityImpact(env.DEVELOP_SHA,env.CANDIDATE_SHA);
+    const analysis_ms=Math.round(performance.now()-started);
+    if (selection.owners.length) {
+        appendFileSync(env.GITHUB_OUTPUT,`applicable=true\nplan_analysis_ms=${analysis_ms}\n`);
+        return {applicable:true,analysis_ms};
+    }
+    if (env.CAPACITY_EVIDENCE_RUN) throw new Error('BLOCKED capacity evidence was selected for an unrelated candidate.');
+    const receipt=capacityReceipt(selection,[],null);
+    const observations={analysis_ms,gate_elapsed_ms:analysis_ms,owners:{},source_capacity_jobs:0,source_capacity_job_seconds:0};
+    writeFileSync(env.CAPACITY_IMPACT_REPORT,JSON.stringify({analysis:selection.impact,receipt,observations},null,2)+'\n');
+    writeWorkflowOutput(env.GITHUB_OUTPUT,receipt);
+    appendFileSync(env.GITHUB_OUTPUT,'applicable=false\n');
+    if (env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(env.GITHUB_STEP_SUMMARY,
+            `### Log capacity qualification\n\nArchive and export both \`not_applicable\`.\n\n0 capacity jobs dispatched · ${analysis_ms} ms dependency analysis\n`);
+    }
+    return receipt;
+}
+
+/** Select plan, qualify or read-only verify mode and publish its result to GITHUB_OUTPUT.
  * @param {string[]} argv Node command arguments.
  * @param {Record<string,string|undefined>} env Workflow environment.
- * @returns {Promise<Record<string,unknown>>} Compact trusted report.
+ * @returns {Promise<CapacityReceipt|{applicable:true,analysis_ms:number}>} Compact trusted report or applicable plan.
  */
 export async function main(argv=process.argv.slice(2),env=process.env) {
     const mode=argv[0];
-    if (argv.length!==1 || !['qualify','verify'].includes(mode)) {
-        throw new Error('Usage: node .github/scripts/develop-log-capacity.mjs qualify|verify');
+    if (argv.length!==1 || !['plan','qualify','verify'].includes(mode)) {
+        throw new Error('Usage: node .github/scripts/develop-log-capacity.mjs plan|qualify|verify');
     }
-    const report=mode==='qualify'
-        ? await qualifyLogCapacity(env,{reportImpact:impact=>{
-            if (env.CAPACITY_IMPACT_REPORT) {
-                writeFileSync(env.CAPACITY_IMPACT_REPORT,JSON.stringify(impact,null,2)+'\n');
-            }
-        }})
-        : await verifyLogCapacity(env);
+    if (mode==='plan') return planLogCapacity(env);
+    let observations=null;
+    let report;
+    try {
+        report=mode==='qualify'
+            ? await qualifyLogCapacity(env,{reportImpact:impact=>{
+                observations=impact.observations;
+                if (env.CAPACITY_IMPACT_REPORT) {
+                    writeFileSync(env.CAPACITY_IMPACT_REPORT,JSON.stringify(impact,null,2)+'\n');
+                }
+            }})
+            : await verifyLogCapacity(env);
+    } catch (error) {
+        if (mode==='qualify' && env.GITHUB_STEP_SUMMARY) {
+            const details=Object.entries(observations?.owners ?? {}).map(([owner,status])=>
+                '- '+owner+' — '+status.state+(status.run_id ? ' · run '+status.run_id : ''));
+            appendFileSync(env.GITHUB_STEP_SUMMARY,['### Log capacity qualification blocked','',
+                String(error?.message ?? error).replace(/[\r\n]/g,' '),'',...details,''].join('\n'));
+        }
+        throw error;
+    }
     if (typeof env.GITHUB_OUTPUT!=='string' || env.GITHUB_OUTPUT.length===0) {
         throw new Error('BLOCKED GitHub workflow output file is unavailable.');
     }
     if (mode==='verify') verifyImpactArtifact(env,report);
     if (mode==='qualify' && env.GITHUB_STEP_SUMMARY) {
         const {decisions,capacity_jobs_dispatched}=report.impact;
-        appendFileSync(env.GITHUB_STEP_SUMMARY,`Archive: ${decisions.archive}\n\nExport: ${decisions.export}\n\nCapacity jobs dispatched: ${capacity_jobs_dispatched}\n`);
+        const rows=logCapacityPolicy().owners.map(owner=>{
+            const result=report.results.find(row=>row.owner===owner);
+            const provenance=result ? `[Run ${result.origin.workflow_run}](https://github.com/${env.REPOSITORY}/actions/runs/${result.origin.workflow_run}/attempts/${result.origin.workflow_attempt})` : '—';
+            return `| ${owner} | ${decisions[owner]} | ${provenance} |`;
+        });
+        appendFileSync(env.GITHUB_STEP_SUMMARY,[
+            '### Log capacity qualification','',
+            '| Owner | Decision | Original evidence |','| --- | --- | --- |',...rows,'',
+            `${capacity_jobs_dispatched} capacity jobs dispatched · ${observations.analysis_ms} ms dependency analysis · ${Math.round(observations.gate_elapsed_ms/1000)} s gate elapsed`,'',
+            `${observations.source_capacity_jobs} authenticated original capacity jobs · ${observations.source_capacity_job_seconds} s original capacity job time`,'',
+        ].join('\n'));
     }
     writeWorkflowOutput(env.GITHUB_OUTPUT,report);
     return report;

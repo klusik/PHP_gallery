@@ -18,9 +18,8 @@ import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {readCoverageArtifact} from './coverage-artifacts.mjs';
-import {bindTrustedBasicReport} from './trusted-basic.mjs';
-import {loadFeatureExecution,verifyFeatureBasic} from './feature-qualification.mjs';
+import {completeCollection,readCoverageArtifact} from './coverage-artifacts.mjs';
+import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,verifyFeatureBasic} from './feature-qualification.mjs';
 import {verifyPredecessor,isMaintenanceMainBridge,verifyMaintenanceMainBridge} from './release-origin.mjs';
 import {requireBotPullRequest,effectiveOwnerReview,qualificationCheckBinding,integrationCheckBinding} from './release-owner-authorization.mjs';
 
@@ -204,8 +203,11 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
             || !exactFields(anchor.evidence.provider,['artifact_id','artifact_digest','run_id'])
             || !anchor.evidence.payload || typeof anchor.evidence.payload!=='object'
             || Object.hasOwn(anchor.evidence.payload,'authority_update')
-            || !exactFields(basic,['schema_version','authority_sha','source_sha','source_tree','comparison_base',
+            || !(exactFields(basic,['schema_version','authority_sha','source_sha','source_tree','comparison_base',
                 'profile','suites','successful','report_sha256','root_binding','artifact_id','artifact_sha256'])
+                || exactFields(basic,['schema_version','authority_sha','source_sha','source_tree','comparison_base',
+                    'profile','suites','successful','report_sha256','root_binding','runtime_plan_admission',
+                    'artifact_id','artifact_sha256']))
             || anchor.identity.candidate_sha!==identity.workflow_sha || identity.workflow_sha!==developBase
             || basic.schema_version!==1 || basic.authority_sha!==identity.workflow_sha || basic.source_sha!==sourceSha
             || !sha(basic.source_tree) || basic.comparison_base!==developBase || basic.profile!=='basic'
@@ -232,22 +234,8 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
         // PHP 8.1/8.5 workflow. This read path cannot authorize a live publisher.
         const ownerVersion=JSON.stringify(requiredLabels)===JSON.stringify(fullMatrixOwners(2))?2:3;
         requireCurrentWorkflowOwners(repository,identity.workflow_sha,call,ownerVersion);
-        const inherited=readCoverageArtifact(repository,basic.artifact_id,identity.run_id,basic.artifact_sha256,
-            'develop-integration-inherited-basic',['trusted-basic.json','trusted-basic.json.report.json'],
-            {...adapters.inheritedBasicArtifacts,api:call});
-        const originalBasic=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(inherited.entries.get('trusted-basic.json')));
-        const recordedBasic={...basic};
-        delete recordedBasic.artifact_id;delete recordedBasic.artifact_sha256;
-        if (!isDeepStrictEqual(originalBasic,recordedBasic)) {
-            throw new Error('BLOCKED inherited BASIC evidence differs from its independent native job archive.');
-        }
-        const reportBytes=inherited.entries.get('trusted-basic.json.report.json');
-        const centralReport=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(reportBytes));
-        const bound=bindTrustedBasicReport(centralReport,{authority:identity.workflow_sha,source:sourceSha,
-            tree:basic.source_tree,base:developBase},reportBytes);
-        if (!isDeepStrictEqual(bound,originalBasic)) {
-            throw new Error('BLOCKED inherited BASIC central report bytes do not reproduce the recorded successful evidence.');
-        }
+        verifyFeatureBasic(basic,{authority:identity.workflow_sha,source:sourceSha,tree:basic.source_tree,
+            base:developBase,run:identity.run_id},repository,{...adapters.inheritedBasicArtifacts,api:call});
     }
     if (authorityMode && ![2,3].some(version=>JSON.stringify(requiredLabels)===JSON.stringify(fullMatrixOwners(version)))) {
         throw new Error('BLOCKED authority update requires the current PHP 8.1/8.5 native FULL owners.');
@@ -276,13 +264,12 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
             throw new Error('BLOCKED protected-develop authority update requires the repository owner with maintainer permission.');
         }
     }
-    const checkInventory=call(`repos/${repository}/commits/${identity.candidate_sha}/check-runs?per_page=100&filter=all`);
-    if (!Array.isArray(checkInventory?.check_runs) || checkInventory.total_count!==checkInventory.check_runs.length
-        || checkInventory.total_count>=100) throw new Error('BLOCKED exact-A integration check inventory is incomplete.');
+    const checkInventory=completeCollection(call,`repos/${repository}/commits/${identity.candidate_sha}/check-runs`,
+        'check_runs','filter=all');
     for (const name of ['Develop integration qualification','Complete required CI matrix']) {
-        const matches=checkInventory.check_runs.filter(check=>check.name===name
+        const matches=checkInventory.filter(check=>check.name===name
             && check.external_id===`integration:${identity.run_id}:${identity.run_attempt}:${identity.candidate_sha}`);
-        const newer=checkInventory.check_runs.some(check=>{
+        const newer=checkInventory.some(check=>{
             const binding=integrationCheckBinding(check.external_id);
             return check.name===name && check.app?.id===15368 && check.head_sha===identity.candidate_sha
                 && binding?.sha===identity.candidate_sha && check.id>matches[0]?.id;
@@ -384,7 +371,8 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
         || auxiliaryJobs.some(job=>job.workflow_name!=='Integrate into develop'
             || job.run_id!==Number(identity.run_id) || job.run_attempt!==Number(identity.run_attempt)
             || job.status!=='completed' || job.conclusion!=='success')
-        || nonOwnerJobs.some(job=>job.name===releaseAudit
+        || INTEGRATION_OPTIONAL_JOBS.some(name=>nonOwnerJobs.filter(job=>job.name===name).length>1)
+        || nonOwnerJobs.some(job=>job.name===releaseAudit || INTEGRATION_OPTIONAL_JOBS.includes(job.name)
             ? job.workflow_name!=='Integrate into develop' || job.run_id!==Number(identity.run_id)
                 || job.run_attempt!==Number(identity.run_attempt) || job.status!=='completed' || job.conclusion!=='skipped'
             : !auxiliaryNames.includes(job.name) && !(job.name===inheritedJobName && !authorityMode))) {

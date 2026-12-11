@@ -115,6 +115,12 @@ function changedPathNames(item) {
 function classifyCapacityPath(path, runtimeImpact, evidence) {
     const proof=evidence.get(path);
     const resolved=runtimeImpact.get(path);
+    if (Array.isArray(resolved) && resolved.every(owner=>OWNERS.includes(owner))) {
+        const owners=OWNERS.filter(owner=>resolved.includes(owner));
+        return {path,classification:owners.length===0?'unrelated':'classified',
+            reason:proof?.reason ?? 'registered-runtime-dependencies',owners,
+            evidence:proof?.evidence ?? ['runtime module plan']};
+    }
     if (isExplicitlyUnrelated(path)) {
         return {path,classification:'unrelated',reason:'documentation-catalog-or-static-asset',
             owners:[],evidence:['path is outside the PHP and capacity test inputs']};
@@ -138,12 +144,6 @@ function classifyCapacityPath(path, runtimeImpact, evidence) {
     if (directOwner) {
         return {path,classification:'classified',reason:'owned-capacity-implementation',
             owners:[directOwner],evidence:[`dedicated ${directOwner} worker or storage owner`]};
-    }
-    if (Array.isArray(resolved) && resolved.every(owner=>OWNERS.includes(owner))) {
-        const owners=OWNERS.filter(owner=>resolved.includes(owner));
-        return {path,classification:owners.length===0?'unrelated':'classified',
-            reason:proof?.reason ?? 'registered-runtime-dependencies',owners,
-            evidence:proof?.evidence ?? ['runtime module plan']};
     }
     return {path,classification:'unknown',reason:proof?.reason ?? 'unresolved-capacity-dependency',
         owners:[...OWNERS],evidence:proof?.evidence ?? []};
@@ -209,7 +209,22 @@ export function verifyCapacityReports(evidence) {
             ? {status:'not_applicable',ok:true,requiredOwners,missing:[],invalid:[]}
             : {status:'invalid',ok:false,requiredOwners,missing:[],invalid:['unexpected-reports-for-unrelated-change']};
     }
-    const identityValid=typeof evidence.sourceSha==='string' && SHA_PATTERN.test(evidence.sourceSha)
+    return verifySelectedCapacityReports(evidence,requiredOwners);
+}
+
+/** Validate every atomic owner selected by an authenticated capacity workflow.
+ * @param {{reports:object[],sourceSha:string,baseSha:string,workflowRun:number,workflowSha:string}} evidence Original run identity and authenticated reports.
+ * @param {readonly string[]} requiredOwners Complete owner set selected by the original workflow.
+ * @returns {ReturnType<typeof verifyCapacityReports>} Matrix completeness, identity and result disposition.
+ */
+export function verifySelectedCapacityReports(evidence,requiredOwners) {
+    const empty={requiredOwners:[],missing:[],invalid:[]};
+    if (!Array.isArray(requiredOwners) || !requiredOwners.length
+        || new Set(requiredOwners).size!==requiredOwners.length
+        || !requiredOwners.every(owner=>OWNERS.includes(owner))) {
+        return {status:'malformed',ok:false,...empty,invalid:['owners']};
+    }
+    const identityValid=typeof evidence?.sourceSha==='string' && SHA_PATTERN.test(evidence.sourceSha)
         && typeof evidence.baseSha==='string' && SHA_PATTERN.test(evidence.baseSha)
         && Number.isSafeInteger(evidence.workflowRun) && evidence.workflowRun>0
         && typeof evidence.workflowSha==='string' && SHA_PATTERN.test(evidence.workflowSha);

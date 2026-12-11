@@ -21,6 +21,9 @@ require_once dirname(__DIR__) . '/scripts/generate_runtime_modules.php';
 use function Gallery\Tools\RuntimeModules\compile_runtime_modules;
 use function Gallery\Tools\RuntimeModules\render_runtime_modules;
 use function Gallery\Tools\RuntimeModules\runtime_module_source_is_current;
+use function Gallery\Tools\RuntimeModules\runtime_route_handlers_from_source;
+use function Gallery\Tools\RuntimeModules\runtime_module_transitive_closure;
+use function Gallery\Tools\RuntimeModules\runtime_assert_module_dependency_closure;
 use function PhpGallery\Audit\run_process_pool;
 
 /**
@@ -39,6 +42,94 @@ function assert_contract(bool $condition, string $message): void
 }
 
 $root = dirname(__DIR__);
+$dispatchSource = file_get_contents($root . '/app/bootstrap/dispatch.php');
+assert_contract(
+    is_string($dispatchSource)
+        && (runtime_route_handlers_from_source($dispatchSource)['home'] ?? null)
+            === 'Gallery\\Controllers\\cms_home',
+    'Route parsing must resolve the real canonical dispatcher entries and escaped handler names.',
+);
+$routeFixture = <<<'PHP'
+<?php
+$routes = [
+    'home' => 'Gallery\\Controllers\\cms_home',
+];
+PHP;
+$fixtureHandlers = runtime_route_handlers_from_source($routeFixture);
+assert_contract(
+    $fixtureHandlers === ['home' => 'Gallery\\Controllers\\cms_home'],
+    'Literal route parsing must preserve its unique handler mapping.',
+);
+$duplicateRouteFixture = <<<'PHP'
+<?php
+$routes = [
+    'home' => 'Gallery\\Controllers\\cms_home',
+    'home' => 'Gallery\\Controllers\\cms_not_found',
+];
+PHP;
+$duplicateRouteRejected = false;
+try {
+    runtime_route_handlers_from_source($duplicateRouteFixture);
+} catch (\RuntimeException $exception) {
+    $duplicateRouteRejected = str_contains(
+        $exception->getMessage(),
+        'repeats route key: home',
+    );
+}
+assert_contract(
+    $duplicateRouteRejected,
+    'Duplicate literal route keys must be rejected instead of silently changing ownership.',
+);
+$nonliteralRouteFixture = <<<'PHP'
+<?php
+$routes = [
+    'home' => cms_home_handler(),
+];
+PHP;
+$nonliteralRouteRejected = false;
+try {
+    runtime_route_handlers_from_source($nonliteralRouteFixture);
+} catch (\RuntimeException $exception) {
+    $nonliteralRouteRejected = str_contains(
+        $exception->getMessage(),
+        'not a literal string',
+    );
+}
+assert_contract(
+    $nonliteralRouteRejected,
+    'Route handlers must stay literal so the compiler can verify their source ownership.',
+);
+$overlappingOwnerFixture = [
+    'schema_version' => 2,
+    'route_modules' => [],
+    'file_order' => ['app/services/shared.php'],
+    'modules' => [
+        'owner-one' => ['depends' => [], 'files' => ['app/services/shared.php']],
+        'owner-two' => ['depends' => [], 'files' => ['app/services/shared.php']],
+    ],
+];
+assert_contract(
+    runtime_module_transitive_closure(
+        $overlappingOwnerFixture,
+        'owner-one',
+    )['files'] === ['app/services/shared.php'],
+    'A source file may be directly owned by separate modules when their closures intentionally overlap.',
+);
+$duplicateDirectFileFixture = $overlappingOwnerFixture;
+$duplicateDirectFileFixture['modules']['owner-one']['files'][] = 'app/services/shared.php';
+$duplicateDirectFileRejected = false;
+try {
+    runtime_module_transitive_closure($duplicateDirectFileFixture, 'owner-one');
+} catch (\InvalidArgumentException $exception) {
+    $duplicateDirectFileRejected = str_contains(
+        $exception->getMessage(),
+        'Duplicate direct runtime module file: owner-one',
+    );
+}
+assert_contract(
+    $duplicateDirectFileRejected,
+    'A module must not list one source file more than once in its direct ownership.',
+);
 $target = $root . '/app/runtime/modules.php';
 $lineEndingFixture = "<?php\nreturn ['route' => 'module'];\n";
 assert_contract(
@@ -127,6 +218,33 @@ assert_contract(
 );
 
 $requestMaintenancePaths = $plans['modules']['request-maintenance']['files'];
+$requestMaintenanceClosure = runtime_module_transitive_closure(
+    $plans,
+    'request-maintenance',
+)['files'];
+$updaterWorkClosure = runtime_module_transitive_closure(
+    $plans,
+    'updater-work',
+)['files'];
+$unauthorizedWorkerEdgeRejected = false;
+try {
+    runtime_assert_module_dependency_closure(
+        'Explicit',
+        'request-maintenance',
+        'updater-work',
+        $requestMaintenanceClosure,
+        $updaterWorkClosure,
+    );
+} catch (\RuntimeException $exception) {
+    $unauthorizedWorkerEdgeRejected = str_contains(
+        $exception->getMessage(),
+        'Explicit dependency closure is not contained by request-maintenance: updater-work',
+    );
+}
+assert_contract(
+    $unauthorizedWorkerEdgeRejected,
+    'Request maintenance must reject an eager dependency on the updater worker closure.',
+);
 assert_contract(
     in_array(
         'app/services/updates_job_lookup.php',

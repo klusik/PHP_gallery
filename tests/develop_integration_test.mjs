@@ -19,13 +19,17 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {runInNewContext} from 'node:vm';
 import {buildBootstrapCandidate,requireBrokenAuthority,resolveIntegrationBootstrap,verifyBootstrapChain,validateBootstrapSource} from '../.github/scripts/integration-bootstrap.mjs';
-import {integrateDevelop,recoverDevelop,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validateDevelopIntegration,requireTrustedBasicEvidence,
+import {integrateDevelop,recoverDevelop,cleanupIntegratedBranch,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validateDevelopIntegration,requireTrustedBasicEvidence,
     requireAuthorityUpdateSource,requireAuthorityUpdateSourcePaths,dispatchPreparedBasic,waitForPreparedBasic,
     requireWinappVersion,dispatchAdvisoryMacos} from '../.github/scripts/develop-integration.mjs';
+import {runAdvisoryMacos476Fixture} from './support/advisory_macos_476_fixture.mjs';
+import {runRetainedCapacity476Fixture} from './support/retained_capacity_476_fixture.mjs';
+import {runIntegrationDiagnostics476Fixture} from './support/integration_diagnostics_476_fixture.mjs';
 import {bindTrustedBasicRoot,bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {verifyIntegrationEvidence} from '../.github/scripts/release-promotion.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
 import {fullMatrixLogicalOwners,fullMatrixOwners,requireCurrentWorkflowOwners} from '../.github/scripts/ci-owner-contract.mjs';
+import {createCapacityLifecycle} from '../.github/scripts/log-capacity-lifecycle.mjs';
 
 /** Complete recursive-tree leaf used by version admission fixtures.
  * @typedef {{path:string,mode:string,type:string,sha:string}} WinappTreeRow
@@ -281,36 +285,10 @@ assert.equal(fullMatrixOwners().length,18,
 assert.equal(fullMatrixLogicalOwners().length,27,
     'Contract 5 separately retains every logical result row.');
 
-{
-    const advisoryRequest={repository,branch:'feature/advisory',candidateSha,expectedDevelopSha:developSha};
-    const calls=[];
-    const provider=(path,method='GET',payload=null)=>{
-        calls.push({path,method,payload});
-        if (path===`repos/${repository}/git/ref/heads/feature/advisory`) {
-            return {object:{sha:candidateSha}};
-        }
-        assert.equal(path,`repos/${repository}/actions/workflows/gallery-workflows.yml/dispatches`,
-            'Advisory dispatch never polls its run or writes refs.');
-        assert.equal(method,'POST');
-        assert.deepEqual(payload,{ref:'feature/advisory',
-            inputs:{advisory_macos:true,checkout_ref:candidateSha,source_base:developSha},
-            return_run_details:true});
-        return {workflow_run_id:1001};
-    };
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,provider),
-        {queued:true,runId:'1001',reason:'queued'});
-    assert.equal(calls.filter(call=>call.method==='POST').length,1);
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,()=>({object:{sha:sourceSha}})),
-        {queued:false,reason:'source_moved'});
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,(path,method,payload)=>{
-        if (method==='POST') throw new Error('Private provider diagnostics must not escape.');
-        return provider(path,method,payload);
-    }),{queued:false,reason:'dispatch_unavailable'});
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,(path,method,payload)=>
-        method==='POST'?{}:provider(path,method,payload)),
-    {queued:false,reason:'run_unconfirmed'});
-    assert.throws(()=>dispatchAdvisoryMacos({...advisoryRequest,candidateSha:'moving-branch'},context,provider),/BLOCKED/);
-}
+runAdvisoryMacos476Fixture(dispatchAdvisoryMacos,
+    {repository,branch:'feature/advisory',candidateSha,expectedDevelopSha:developSha,context});
+runRetainedCapacity476Fixture();
+runIntegrationDiagnostics476Fixture();
 
 {
     const source='ebde37ae7bd5c80ad1cb8733b7fb8fd2acb6cac1',tree='4f01e2e5bf24bd5b34137a515075b4105889f87c';
@@ -531,6 +509,7 @@ function fixture(sourceHead=candidateSha) {
         if (path==='repos/'+repository+'/commits/'+candidateSha+'/status?per_page=100&page=1') {
             return {total_count:state.statuses.length,statuses:state.statuses.map(({creator,...status})=>status)};
         }
+        if (path==='repos/'+repository+'/commits/'+candidateSha+'/statuses?per_page=100&page=1') return state.statuses;
         if (path==='repos/'+repository+'/git/refs/heads/develop' && method==='PATCH') {
             state.updates.push({path,method,payload});state.develop=payload.sha;return {ref:'refs/heads/develop',object:{type:'commit',sha:payload.sha}};
         }
@@ -730,11 +709,112 @@ for (const [label,mutate] of [
 {
     const f=fixture();
     const result=integrateDevelop(request,context,repository,f.call);
+    assert.equal(result.state,'published');
     assert.equal(result.sha,candidateSha);
     assert.equal(result.record.check_run_id,3000);
     assert.equal(result.record.matrix_check_run_id,3001);
     assert.equal(result.record.matrix_status_id,4000);
+    assert.equal(result.record.matrix_status_target_url,`https://github.com/${repository}/actions/runs/${context.runId}`);
     assert.deepEqual(f.state.updates[0].payload,{sha:candidateSha,force:false});
+}
+
+{
+    const f=fixture(),original=f.call;
+    f.call=(path,method='GET',payload=null)=>{
+        const result=original(path,method,payload);
+        if (method==='POST' && (path==='repos/'+repository+'/check-runs'
+            || path==='repos/'+repository+'/statuses/'+candidateSha)) {
+            throw new Error('simulated lost provider write response');
+        }
+        return result;
+    };
+    const result=integrateDevelop(request,context,repository,f.call);
+    assert.equal(result.state,'published','read-after-write reconciliation completes exact publication');
+    assert.equal(f.state.checks.length,2,'lost check responses are reconciled without duplicate POST');
+    assert.equal(f.state.statuses.length,1,'lost status response is reconciled without replaying POST');
+    assert.equal(f.state.updates.length,1,'confirmed publication performs one develop update');
+}
+
+for (const [visibility,errorPattern,expectedWaits] of [
+    ['delayed',null,2],
+    ['missing',/required check Complete required CI matrix did not become visible after creation/,5],
+    ['duplicate',/required check is missing or duplicated/,0],
+]) {
+    const f=fixture(),call=f.call,waits=[];
+    const name='Complete required CI matrix';
+    const checkList=`repos/${repository}/commits/${candidateSha}/check-runs?filter=all&per_page=100&page=1`;
+    let readsAfterWrite=0;
+    const transport=(path,method='GET',payload=null)=>{
+        const response=call(path,method,payload);
+        if (visibility==='delayed' && method==='POST' && path===`repos/${repository}/check-runs` && payload.name===name) {
+            throw new Error('GitHub API request failed: ECONNRESET');
+        }
+        if (path!==checkList || !f.state.checks.some(check=>check.name===name)) return response;
+        readsAfterWrite++;
+        if (visibility==='delayed' && readsAfterWrite===1) throw new Error('GitHub API request failed: HTTP 503');
+        if (visibility==='duplicate') {
+            const duplicate={...response.check_runs.find(check=>check.name===name),id:3999};
+            return {total_count:response.total_count+1,check_runs:[...response.check_runs,duplicate]};
+        }
+        if (visibility==='missing' || readsAfterWrite===2) {
+            return {total_count:response.total_count-1,check_runs:response.check_runs.filter(check=>check.name!==name)};
+        }
+        return response;
+    };
+    const publish=()=>integrateDevelop(request,context,repository,transport,delay=>waits.push(delay));
+    if (errorPattern) {
+        assert.throws(publish,errorPattern);
+        assert.equal(f.state.statuses.length,0);
+        assert.equal(f.state.updates.length,0);
+    } else {
+        assert.equal(publish().record.matrix_check_run_id,3001);
+        assert.equal(f.state.updates.length,1);
+    }
+    assert.deepEqual(waits,Array(expectedWaits).fill(2000));
+    assert.equal(f.state.checks.length,2,'Each required check is created once during reconciliation.');
+}
+
+{
+    const f=fixture(),call=f.call,waits=[];
+    const combined=`repos/${repository}/commits/${candidateSha}/status?per_page=100&page=1`;
+    const history=`repos/${repository}/commits/${candidateSha}/statuses?per_page=100&page=1`;
+    let combinedReads=0,historyReads=0;
+    const transport=(path,method='GET',payload=null)=>{
+        const response=call(path,method,payload);
+        if (path===combined && f.state.statuses.length===1 && ++combinedReads===1) {
+            return {total_count:0,statuses:[]};
+        }
+        if (path===history && f.state.statuses.length===1 && ++historyReads===1) return [];
+        return response;
+    };
+    const result=integrateDevelop(request,context,repository,transport,delay=>waits.push(delay));
+    assert.deepEqual(waits,[2000,2000]);
+    assert.equal(result.record.matrix_status_id,4000);
+    assert.equal(f.state.statuses.length,1,'Delayed rollup and history are read again after a single status POST.');
+    assert.equal(f.state.updates.length,1);
+}
+
+{
+    const f=fixture(),original=f.call;
+    f.call=(path,method='GET',payload=null)=>{
+        const result=original(path,method,payload);
+        if (method==='PATCH') throw new Error('GitHub API request failed: gh: read: connection reset by peer (ECONNRESET)');
+        return result;
+    };
+    const result=integrateDevelop(request,context,repository,f.call);
+    assert.equal(result.state,'published','lost PATCH reply is reconciled from exact current refs and checks');
+    assert.equal(f.state.updates.length,1,'ambiguous PATCH is never replayed');
+}
+
+{
+    const f=fixture(),original=f.call;
+    f.call=(path,method='GET',payload=null)=>{
+        const result=original(path,method,payload);
+        return method==='PATCH' ? {} : result;
+    };
+    assert.equal(integrateDevelop(request,context,repository,f.call).state,'published',
+        'a missing success body is resolved by exact read-after-write checks');
+    assert.equal(f.state.updates.length,1);
 }
 
 {
@@ -758,6 +838,51 @@ for (const [label,mutate] of [
     };
     assert.throws(()=>integrateDevelop(request,context,repository,f.call),/BLOCKED/);
     assert.equal(f.state.updates.length,0,'a status from another publisher cannot move develop');
+}
+
+{
+    const repository='owner/gallery',candidate='a'.repeat(40),workflowSha='b'.repeat(40),moved='c'.repeat(40);
+    const record={schema_version:2,repository,source_branch:'feature/cleanup',candidate_sha:candidate,
+        observed_develop_sha:candidate,ref_write:true,matrix_status_id:55,
+        matrix_status_target_url:`https://github.com/${repository}/actions/runs/900`,run_id:'900',run_attempt:'1',
+        workflow_sha:workflowSha,feature_qualification:{execution:{run_id:'900'}}};
+    const context={repository,workflowPath:'.github/workflows/develop-integration.yml',
+        workflowRef:'.github/workflows/develop-integration.yml@refs/heads/develop',eventName:'workflow_dispatch',
+        ref:'refs/heads/develop',runId:'910',runAttempt:'1',headSha:candidate};
+    const checks=['Develop integration qualification','Complete required CI matrix'].map((name,index)=>({
+        id:60+index,name,head_sha:candidate,external_id:`integration:900:1:${candidate}`,
+        status:'completed',conclusion:'success',app:{id:15368},check_suite:{id:70+index},details_url:null}));
+    const status={id:55,state:'success',context:'Complete required CI matrix',
+        target_url:record.matrix_status_target_url,creator:{login:'github-actions[bot]'}};
+    let deleteCalls=0;
+    const call=(path)=>{
+        if (path===`repos/${repository}/actions/runs/910/attempts/1`) return {id:910,run_attempt:1,
+            head_sha:candidate,head_branch:'develop',path:context.workflowPath,event:'workflow_dispatch',status:'in_progress',
+            actor:{login:'owner'},triggering_actor:{login:'owner'}};
+        if (path===`repos/${repository}/collaborators/owner/permission`) return {permission:'admin'};
+        if (path===`repos/${repository}/actions/runs/900/attempts/1`) return {id:900,run_attempt:1,
+            head_sha:workflowSha,path:context.workflowPath,status:'completed',conclusion:'success'};
+        if (path===`repos/${repository}/commits/${candidate}/check-runs?filter=all&per_page=100&page=1`)
+            return {total_count:checks.length,check_runs:checks};
+        if (path===`repos/${repository}/commits/${candidate}/status?per_page=100&page=1`)
+            return {total_count:1,statuses:[{id:55,state:'success',context:status.context,target_url:status.target_url}]};
+        if (path===`repos/${repository}/commits/${candidate}/statuses?per_page=100&page=1`) return [status];
+        if (path===`repos/${repository}/git/ref/heads/develop`) return {object:{sha:candidate}};
+        if (path===`repos/${repository}/git/ref/heads/feature/cleanup`) return {object:{sha:moved}};
+        throw new Error('Unexpected cleanup fixture request: '+path);
+    };
+    assert.throws(()=>cleanupIntegratedBranch(record,context,repository,call,()=>{deleteCalls++;}),/moved/,
+        'cleanup refuses a source branch that advanced after publication');
+    assert.equal(deleteCalls,0,'a moved branch never reaches the exact-lease deletion adapter');
+    const missing=(path)=>{
+        if (path===`repos/${repository}/git/ref/heads/feature/cleanup`) {
+            throw new Error('BLOCKED_API_NOT_FOUND: gh command failed (1).');
+        }
+        return call(path);
+    };
+    assert.equal(cleanupIntegratedBranch(record,context,repository,missing,()=>{deleteCalls++;}).state,
+        'cleanup_complete','an exact provider 404 proves the source branch is already absent');
+    assert.equal(deleteCalls,0);
 }
 
 // Reproduce the exact provider rejection from integration run 38899855917 without network or real delays.
@@ -974,6 +1099,19 @@ for (const [label,change] of [
     assert.throws(()=>publishPreparedCandidate(autoRequest,sourceOnly,autoApi,{api:autoApi,download:()=>archive}),/conditional feature branch update/);
     assert.equal(sourceRef,sourceSha,'a rejected atomic lease preserves the concurrent branch head');
     mutationFailure=false;
+    let refWrites=0;
+    const lostReply=(path,method,payload)=>{
+        const reply=autoApi(path,method,payload);
+        if (path==='graphql') {
+            refWrites++;
+            throw new Error('GitHub API POST failed: HTTP 503');
+        }
+        return reply;
+    };
+    const reconciled=publishPreparedCandidate(autoRequest,sourceOnly,lostReply,{api:lostReply,download:()=>archive});
+    assert.equal(reconciled.candidateSha,candidateSha,'an ambiguous leased write recovers the exact published candidate');
+    assert.equal(refWrites,1,'provider readback must never issue a second feature mutation');
+    sourceRef=sourceSha;
     assert.throws(()=>publishPreparedCandidate({...autoRequest,autoSquashGenerated:'true'},sourceOnly,autoApi,
         {api:autoApi,download:()=>archive}),/BLOCKED/,'non-boolean automatic rewrite consent is refused');
     const autoNoOp=(path,method,payload)=>path==='repos/'+repository+'/git/trees' ? {sha:sourceTree} : autoApi(path,method,payload);
@@ -987,14 +1125,17 @@ for (const [label,change] of [
 }
 
 /** Build an already squashed candidate with a freshly dispatched exact-SHA BASIC attempt.
+ * @param {boolean} [existing=false] Whether an authorized exact BASIC run is visible before a dispatch is attempted.
  * @returns {IntegrationFixture} Inert provider with one-commit ancestry and successful dispatch/native/custom BASIC metadata.
  */
-function preparedBasicFixture() {
+function preparedBasicFixture(existing=false) {
     const f=fixture(sourceSha),original=f.call;
+    let dispatched=existing;
     f.call=(path,method='GET',payload=null)=>{
         if (path==='repos/'+repository+'/actions/workflows/candidate-preparation.yml/dispatches') {
             assert.equal(method,'POST');
             assert.deepEqual(payload,{ref:branch,inputs:{maintenance_full:false},return_run_details:true});
+            dispatched=true;
             return {workflow_run_id:801};
         }
         if (path==='repos/'+repository+'/actions/runs/801/attempts/1/jobs?per_page=100&page=1') {
@@ -1002,9 +1143,13 @@ function preparedBasicFixture() {
             return {...response,jobs:response.jobs.map(job=>({...job,run_attempt:1}))};
         }
         const response=original(path,method,payload);
-        if (path==='repos/'+repository+'/actions/runs/801') return {...response,event:'workflow_dispatch',run_attempt:1};
+        if (path==='repos/'+repository+'/actions/runs/801') return {...response,event:'workflow_dispatch',run_attempt:1,
+            actor:{login:'github-actions[bot]'},triggering_actor:{login:'github-actions[bot]'}};
         if (path.includes('/actions/workflows/candidate-preparation.yml/runs?')) {
-            return {...response,workflow_runs:response.workflow_runs.map(run=>({...run,event:'workflow_dispatch',run_attempt:1}))};
+            if (!dispatched) return {total_count:0,workflow_runs:[]};
+            return {...response,workflow_runs:response.workflow_runs.map(run=>({...run,
+                path:'.github/workflows/candidate-preparation.yml',event:'workflow_dispatch',run_attempt:1,
+                actor:{login:'github-actions[bot]'},triggering_actor:{login:'github-actions[bot]'}}))};
         }
         if (path==='repos/'+repository+'/commits/'+sourceSha+'/check-runs?filter=all&per_page=100&page=1') {
             return {...response,check_runs:response.check_runs.map(check=>({...check,external_id:'basic:801:1:'+sourceSha}))};
@@ -1017,10 +1162,87 @@ function preparedBasicFixture() {
 {
     const preparedRequest={repository,branch,candidateSha:sourceSha,expectedDevelopSha:developSha};
     const f=preparedBasicFixture();
-    assert.equal(dispatchPreparedBasic(preparedRequest,context,f.call),'801');
-    assert.throws(()=>dispatchPreparedBasic(preparedRequest,{...context,authorityUpdate:true},f.call),/BLOCKED/);
-    assert.throws(()=>dispatchPreparedBasic(preparedRequest,context,(path,...args)=>path.endsWith('/dispatches')
-        ? {} : f.call(path,...args)),/run identity/,'dispatch must return an exact run ID');
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,f.call,()=>0,async()=>{}),'801');
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,{...context,authorityUpdate:true},f.call,()=>0,async()=>{}),/BLOCKED/);
+    const lostReply=preparedBasicFixture(),originalPost=lostReply.call;
+    lostReply.call=(path,...args)=>path.endsWith('/dispatches')
+        ? (()=>{originalPost(path,...args);throw new Error('socket hang up');})() : originalPost(path,...args);
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,lostReply.call,()=>0,async()=>{}),'801',
+        'a lost POST reply reconciles the exact server-created workflow run');
+    const malformedReply=preparedBasicFixture(),malformedCall=malformedReply.call;
+    malformedReply.call=(path,...args)=>path.endsWith('/dispatches')
+        ? (malformedCall(path,...args),undefined) : malformedCall(path,...args);
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,malformedReply.call,()=>0,async()=>{}),'801',
+        'a 204 response reconciles through the provider listing');
+    let missingReads=0;
+    const missingRun=preparedBasicFixture(),missingCall=missingRun.call;
+    missingRun.call=(path,...args)=>{
+        if (path.endsWith('/dispatches')) return (missingCall(path,...args),undefined);
+        if (path.includes('/actions/workflows/candidate-preparation.yml/runs?')) {
+            missingReads++;
+            return {total_count:0,workflow_runs:[]};
+        }
+        return missingCall(path,...args);
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,missingRun.call,()=>0,async()=>{}),/outcome was not visible/,
+        'a successful POST with no matching provider run fails after bounded discovery');
+    assert.equal(missingReads,4,'preflight plus three discovery reads are bounded independently of fake clock advancement');
+    const rejectedPost=preparedBasicFixture(),rejectedCall=rejectedPost.call;
+    rejectedPost.call=(path,...args)=>path.endsWith('/dispatches')
+        ? (()=>{throw new Error('HTTP 422 validation failed');})() : rejectedCall(path,...args);
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,rejectedPost.call,()=>0,async()=>{}),/HTTP 422/,
+        'definitive provider rejection is never reconciled as an ambiguous POST');
+    const badActor=preparedBasicFixture(),badActorCall=badActor.call;
+    badActor.call=(path,...args)=>{
+        const result=badActorCall(path,...args);
+        return path.includes('/actions/workflows/candidate-preparation.yml/runs?')
+            ? {...result,workflow_runs:result.workflow_runs.map(run=>({...run,actor:{login:'attacker'}}))} : result;
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,badActor.call,()=>0,async()=>{}),/unauthorized actor/,
+        'foreign actors cannot claim the exact candidate dispatch');
+    const existingSuccess=preparedBasicFixture(true),existingCall=existingSuccess.call;
+    existingSuccess.call=(path,...args)=>{
+        const result=existingCall(path,...args);
+        if (path.includes('/actions/workflows/candidate-preparation.yml/runs?'))
+            return {...result,workflow_runs:result.workflow_runs.map(run=>({...run,event:'push'}))};
+        return path==='repos/'+repository+'/actions/runs/801' ? {...result,event:'push'} : result;
+    };
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,existingSuccess.call,()=>0,async()=>{}),'801',
+        'an exact authorized existing successful BASIC may be adopted');
+    assert.equal((await waitForPreparedBasic({...preparedRequest,basicRunId:'801'},context,existingSuccess.call,
+        async()=>{},()=>0)).basicRunId,'801','the adopted authoritative push attempt remains the selected BASIC proof');
+    const terminalRed=preparedBasicFixture(true),redCall=terminalRed.call;
+    terminalRed.call=(path,...args)=>{
+        const result=redCall(path,...args);
+        return path.includes('/actions/workflows/candidate-preparation.yml/runs?')
+            ? {...result,workflow_runs:result.workflow_runs.map(run=>({...run,status:'completed',conclusion:'failure'}))} : result;
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,terminalRed.call,()=>0,async()=>{}),/terminal: failure/,
+        'an exact terminal failure is never adopted or retried');
+    const movedBeforeDispatch=preparedBasicFixture();
+    movedBeforeDispatch.state.source=candidateSha;
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,movedBeforeDispatch.call,()=>0,async()=>{}),/ref changed/,
+        'a moved source lease blocks dispatch');
+    let visibilityTime=0,listReads=0;
+    const delayedVisibility=preparedBasicFixture(),visibleCall=delayedVisibility.call;
+    delayedVisibility.call=(path,...args)=>{
+        if (path.includes('/actions/workflows/candidate-preparation.yml/runs?') && listReads++<2) {
+            return {total_count:0,workflow_runs:[]};
+        }
+        return visibleCall(path,...args);
+    };
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,delayedVisibility.call,
+        ()=>visibilityTime,async milliseconds=>{visibilityTime+=milliseconds;}),'801',
+    'provider indexing delay is retried within the original deadline');
+    const superseded=preparedBasicFixture(),supersededCall=superseded.call;
+    superseded.call=(path,...args)=>{
+        const result=supersededCall(path,...args);
+        return path.includes('/actions/workflows/candidate-preparation.yml/runs?') && result.total_count===1
+            ? {...result,total_count:2,workflow_runs:[...result.workflow_runs,
+                {...result.workflow_runs[0],id:802,run_attempt:2}]} : result;
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,superseded.call,()=>0,async()=>{}),/superseded/,
+        'a newer exact-SHA workflow attempt cannot be hidden behind the returned older ID');
 
     const waitRequest={...preparedRequest,basicRunId:'801'};
     let elapsed=0,polls=0;
@@ -1141,7 +1363,7 @@ const recoveryRequest={...request,candidateSha:sourceSha};
         if (path.endsWith('/actions/runs/901/attempts/2')) return {id:901,run_attempt:2,
             path:context.workflowPath,event:'workflow_dispatch',head_branch:'main',head_sha:workflowSha,
             name:'Integrate into develop',status:'completed',conclusion:'success'};
-        if (path.endsWith('/commits/'+sourceSha+'/check-runs?per_page=100&filter=all')) {
+        if (path.endsWith('/commits/'+sourceSha+'/check-runs?per_page=100&page=1&filter=all')) {
             return {total_count:f.state.checks.length,check_runs:f.state.checks};
         }
         if (path.endsWith('/commits/'+workflowSha)) return {sha:workflowSha};
@@ -1187,4 +1409,174 @@ for (const mutate of [
     };
     assert.throws(()=>recoverDevelop(recoveryRequest,context,repository,f.call),/BLOCKED/);
     assert.equal(f.state.updates.length,0,'a mid-publication race must never be repaired with a ref write');
+}
+
+/** Complete job rows used by the lifecycle API fixture.
+ * @typedef {Array<Record<string,unknown>>} LifecycleTestJobs
+ */
+/** Data returned by the fake lifecycle API.
+ * @typedef {{requests:Array<{path:string,method:string}>,api:(path:string,method?:string,payload?:unknown|null)=>unknown}} LifecycleApiFixture
+ */
+/** Create a bounded exact-attempt job inventory for lifecycle policy fixtures.
+ * @param {string} runId Exact hosted workflow run ID.
+ * @param {number} attempt Exact hosted workflow attempt.
+ * @param {LifecycleTestJobs} [overrides] Job rows replacing same-name defaults, with an empty list by default.
+ * @returns {LifecycleTestJobs} Complete required-owner rows and one advisory row.
+ */
+function lifecycleJobs(runId,attempt,overrides=[]) {
+    const changed=new Map(overrides.map(job=>[job.name,job]));
+    return [...fullMatrixOwners().map((name,index)=>({id:index+1,run_id:Number(runId),run_attempt:attempt,
+        name:'Develop integration / '+name,status:'in_progress',conclusion:null})),
+    {id:999,run_id:Number(runId),run_attempt:attempt,name:'Develop integration / Advisory macOS production package',
+        status:'completed',conclusion:'failure'}].map(job=>({...job,...changed.get(job.name)}));
+}
+
+/** Create a hermetic lifecycle API with exact workflow metadata and mutable capacity jobs.
+ * @param {LifecycleTestJobs} capacityJobs Exact attempt capacity job rows.
+ * @param {string} [title] Provider run title; defaults to a marked archive request.
+ * @param {string} [actor] Provider actor login; defaults to github-actions[bot].
+ * @param {string} [status=queued] Provider run status; defaults to queued.
+ * @returns {LifecycleApiFixture} Inert adapter and captured calls.
+ */
+function lifecycleApiFixture(capacityJobs,title=`Log capacity archive ${candidateSha} | automatic ${capacityRequest}`,
+    actor='github-actions[bot]',status='queued') {
+    const requests=[];
+    const run={id:Number(capacityRunId),run_attempt:Number(capacityAttempt),path:'.github/workflows/gallery-workflows.yml',
+        event:'workflow_dispatch',name:'Isolated gallery workflows',display_title:title,status,actor:{login:actor},
+        repository:{full_name:repository},head_repository:{full_name:repository},head_branch:'feature/lifecycle',head_sha:candidateSha};
+    return {requests,api:(path,method='GET')=>{
+        requests.push({path,method});
+        if (path===`repos/${repository}/actions/runs/${capacityRunId}/cancel` && method==='POST') return {};
+        if (path===`repos/${repository}/actions/runs/${capacityRunId}`) return run;
+        if (path===`repos/${repository}/actions/runs/${capacityRunId}/attempts/${capacityAttempt}/jobs?per_page=100&page=1`) {
+            return {total_count:capacityJobs.length,jobs:capacityJobs};
+        }
+        if (path===`repos/${repository}/actions/runs/${integrationRunId}/attempts/${integrationAttempt}/jobs?per_page=100&page=1`) {
+            const jobs=lifecycleJobs(integrationRunId,Number(integrationAttempt));
+            return {total_count:jobs.length,jobs};
+        }
+        throw new Error('Unexpected lifecycle fixture API: '+path);
+    }};
+}
+
+const integrationRunId='7001',integrationAttempt='2',capacityRunId='8001',capacityAttempt='1';
+const capacityRequest=`${integrationRunId}.${integrationAttempt}.${'a'.repeat(64)}`;
+const capacityRunRow=actor=>({id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
+    actor:{login:actor ?? 'github-actions[bot]'},repository:{full_name:repository},
+    head_repository:{full_name:repository},head_branch:'feature/lifecycle',head_sha:candidateSha});
+{
+    const workflow=readFileSync(new URL('../.github/workflows/gallery-workflows.yml',import.meta.url),'utf8');
+    assert.match(workflow,/github\.actor == 'github-actions\[bot\]' && inputs\.capacity_request != ''\s+&& format\('automatic-\{0\}', inputs\.capacity_request\)/,
+        'only the token-owned marked dispatch uses automatic fingerprint concurrency');
+    assert.match(workflow,/format\('manual-\{0\}', github\.run_id\)/,
+        'manual capacity invocations receive independent concurrency groups');
+    let reads=0;
+    assert.equal(createCapacityLifecycle({}, {api:()=>{reads++;throw new Error('unexpected API');}}).stopReason(),null,
+        'hermetic callers without GITHUB_RUN_ID do not query hosted state');
+    assert.equal(reads,0);
+    const failed='Develop integration / '+fullMatrixOwners()[0];
+    const failedJobs=lifecycleJobs(integrationRunId,Number(integrationAttempt),[
+        {name:failed,run_id:Number(integrationRunId),run_attempt:Number(integrationAttempt),status:'completed',conclusion:'failure'},
+    ]);
+    const failedApi=(_path)=>({total_count:failedJobs.length,jobs:failedJobs});
+    assert.deepEqual(createCapacityLifecycle({GITHUB_REPOSITORY:repository,GITHUB_RUN_ID:integrationRunId,
+        GITHUB_RUN_ATTEMPT:integrationAttempt},{api:failedApi}).stopReason(),
+    {job:failed,conclusion:'failure',reason:`Required FULL job ${failed} ended with failure.`},
+    'a terminal required FULL failure yields a useful stop diagnosis');
+    const skipped='Develop integration / '+fullMatrixOwners()[1];
+    const skippedJobs=lifecycleJobs(integrationRunId,Number(integrationAttempt),[
+        {name:skipped,run_id:Number(integrationRunId),run_attempt:Number(integrationAttempt),status:'completed',conclusion:'skipped'},
+    ]);
+    assert.equal(createCapacityLifecycle({GITHUB_REPOSITORY:repository,GITHUB_RUN_ID:integrationRunId,
+        GITHUB_RUN_ATTEMPT:integrationAttempt},{api:()=>({total_count:skippedJobs.length,jobs:skippedJobs})}).stopReason().conclusion,'skipped',
+    'skipped required FULL owners are adverse terminal outcomes');
+    const advisoryOnly=lifecycleJobs(integrationRunId,Number(integrationAttempt));
+    assert.equal(createCapacityLifecycle({GITHUB_REPOSITORY:repository,GITHUB_RUN_ID:integrationRunId,
+        GITHUB_RUN_ATTEMPT:integrationAttempt},{api:()=>({total_count:advisoryOnly.length,jobs:advisoryOnly})}).stopReason(),null,
+    'an advisory failure does not stop capacity admission');
+}
+{
+    const queued=[{id:1,run_id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
+        name:'Log capacity archive / mariadb-10-11',status:'queued',conclusion:null}];
+    const make=(jobs,title,actor,status)=>{
+        const fixture=lifecycleApiFixture(jobs,title,actor,status);
+        return {...fixture,lifecycle:createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:fixture.api})};
+    };
+    const owned=make(queued);
+    assert.deepEqual(owned.lifecycle.handleStop(capacityRunRow(),
+        {owned:true,shared:false,request:capacityRequest}),
+    {action:'cancel_requested',reason:'Redundant automatic capacity run had not started capacity work.'});
+    assert.equal(owned.requests.filter(request=>request.method==='POST').length,1,
+        'an exact exclusively owned queued automatic run is cancelled once');
+    for (const [label,options,jobs,title,actor] of [
+        ['manual', {owned:false,shared:false,request:capacityRequest},queued],
+        ['manual marked', {owned:true,shared:false,request:capacityRequest},queued,
+            `Log capacity archive ${candidateSha} | automatic ${capacityRequest}`,'contributor'],
+        ['shared', {owned:true,shared:true,request:capacityRequest},queued],
+        ['spoofed marker', {owned:true,shared:false,request:capacityRequest},queued,
+            'Log capacity archive '+candidateSha+' | automatic '+capacityRequest.replace(/a{64}$/,'b'.repeat(64))],
+        ['started', {owned:true,shared:false,request:capacityRequest},
+            [{...queued[0],status:'in_progress'}]],
+        ['completed', {owned:true,shared:false,request:capacityRequest},
+            [{...queued[0],status:'completed',conclusion:'success'}]],
+    ]) {
+        const fixture=make(jobs,title,actor);
+        const decision=fixture.lifecycle.handleStop(capacityRunRow(actor),options);
+        assert.notEqual(decision.action,'cancel_requested',`${label} capacity must be preserved`);
+        assert.equal(fixture.requests.filter(request=>request.method==='POST').length,0,
+            `${label} capacity never receives a cancellation request`);
+    }
+    const noJobs=make([]);
+    assert.equal(noJobs.lifecycle.handleStop(capacityRunRow(),
+        {owned:true,shared:false,request:capacityRequest}).action,'cancel_requested',
+    'a queued run with no provider jobs yet remains inside the pre-start cancellation boundary');
+    const validating=make([{id:2,run_id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
+        name:'Validate isolated capacity dispatch',status:'in_progress',conclusion:null}],undefined,undefined,'in_progress');
+    assert.equal(validating.lifecycle.handleStop(capacityRunRow(),
+        {owned:true,shared:false,request:capacityRequest}).action,'cancel_requested',
+    'an in-progress input validator can stop before the matrix begins');
+    const validatorCompleted=make([{id:3,run_id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
+        name:'Validate isolated capacity dispatch',status:'completed',conclusion:'success'}],undefined,undefined,'in_progress');
+    assert.equal(validatorCompleted.lifecycle.handleStop(capacityRunRow(),
+        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
+    'a completed validator without an observable matrix boundary is preserved');
+    const incomplete=make(queued);
+    const incompleteLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
+        const result=incomplete.api(path,method,payload);
+        return path.includes('/attempts/') && path.endsWith('/jobs?per_page=100&page=1')
+            ? {...result,total_count:result.total_count+1} : result;
+    }});
+    assert.equal(incompleteLifecycle.handleStop(capacityRunRow(),
+        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
+    'a truncated provider job inventory cannot authorize cancellation');
+    const duplicate=make([...queued,{...queued[0],name:'Log capacity archive / mysql-8-4'}]);
+    const duplicateLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
+        const result=duplicate.api(path,method,payload);
+        if (path.includes('/attempts/') && path.endsWith('/jobs?per_page=100&page=1')) {
+            return {total_count:2,jobs:[result.jobs[0],{...result.jobs[1],id:result.jobs[0].id}]};
+        }
+        return result;
+    }});
+    assert.equal(duplicateLifecycle.handleStop(capacityRunRow(),
+        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
+    'duplicate provider job IDs invalidate the attempt inventory');
+    const moved=make(queued);
+    const movedLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
+        const result=moved.api(path,method,payload);
+        return path===`repos/${repository}/actions/runs/${capacityRunId}`
+            ? {...result,head_sha:'f'.repeat(40)} : result;
+    }});
+    assert.equal(movedLifecycle.handleStop(capacityRunRow(),
+        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
+    'a source identity change between discovery and cancellation prevents the write');
+    const racing=make(queued);
+    const raceLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
+        if (path===`repos/${repository}/actions/runs/${capacityRunId}/cancel`) {
+            throw new Error('provider cancellation race');
+        }
+        return racing.api(path,method,payload);
+    }});
+    assert.equal(raceLifecycle.handleStop({id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
+        actor:{login:'github-actions[bot]'}},{owned:true,shared:false,request:capacityRequest}).action,'preserved',
+    'a cancellation API race is recorded without replacing the original FULL stop diagnosis');
 }

@@ -19,18 +19,43 @@ used or its language changes, allowing a background updater to localize without
 a browser session. Missing history uses the installation language; missing
 catalog entries use English. Public language overrides do not replace this value.
 
-Runtime review before preparation: the persisted base plan has 98 modules,
-4,125 direct file entries, 472 unique files and 3,653 duplicates. The module
-allowance of 98 and duplicate ceiling of 3,653 are fully consumed. Mail stays in
-account/updater consumers; passive maintenance readers do not acquire it.
-Setup reuses the existing `http-not-found` owner: its full response closure is
-already contained in Setup, so the edge removes 42 duplicate entries without
-adding loaded files. Setup gains one logical dependency and is outside the nine
-route ratchets; their module counts stay unchanged. Hosted preparation records
-98 modules, 4,090 direct file entries, 473 unique files and 3,617 duplicates:
-one additional PHP service, zero new logical modules and 36 fewer duplicates
-overall. The unchanged ratchets remain authoritative. Hosted preparation also
-produces the final runtime plan, inventory and manifest.
+Runtime-plan review distinguishes hard graph and request-resource contracts
+from structural observations. The persisted plan records its historical
+post-composition inventory (96 modules, 4,066 direct file entries, 413 unique
+files and 3,653 repeated direct ownership entries) and the pre-refactor
+inventory (93, 6,565, 410 and 6,155). These dated counts explain the earlier
+composition work; they are not current architectural targets or growth caps.
+The legacy allowance of max(4, 5%) more direct entries and two additional
+modules, and the zero-growth duplicate ceiling, are retired as hard ratchets.
+Current reports retain counts, closure overlap and actual includes for
+comparison and review. Route ownership, valid references, acyclic dependencies,
+deterministic generation and equivalent composed/legacy loading remain hard
+contracts. Shared files across routes are legitimate; duplicate route keys are
+invalid.
+
+Ten real HTTP probes cover robots, anonymous home/gallery/thumbnail/media,
+authenticated Admin, telemetry and Maintenance Center, and denied
+Admin/telemetry requests.
+Per-route absolute PHP allocation ceilings remain hard limits. Actual loaded
+paths, structural closure sizes, database query execution counts and repeated
+latency samples are evidence; latency summaries are informational because
+wall-time noise is not a stable gate. Probe reports identify exact base and
+candidate revisions, runtime and database versions, cache state and fixture
+conditions. The test server records application bootstrap duration and block
+I/O where the process exposes those counters.
+Historical baselines and subsequent reviewed reports remain auditable; a
+candidate cannot approve its own changed policy or bless its own baseline.
+See [runtime qualification](TESTING.md#runtime-plan-qualification) for the
+measurement and review procedure.
+
+Mail stays in account/updater consumers; passive maintenance readers do not
+acquire it. Setup reuses the existing `http-not-found` owner: its response
+closure is contained in Setup, removing 42 repeated entries without adding
+loaded files. Setup gains one logical dependency and sits outside the probe
+matrix. The historical review recorded 98 modules, 4,125 direct entries and
+3,653 repeated entries before preparation. The prepared result recorded 98
+modules, 4,090 direct entries, 473 unique files and 3,617 repeated entries.
+Hosted preparation produces the generated plan, inventory and manifest.
 
 The dispatcher applies the dashboard's existing `require_admin()` boundary
 before loading its presentation module, retaining the controller guard too.
@@ -170,9 +195,10 @@ unrelated-field guard, content invalidation and canonical sidecar publication.
 A post-commit sidecar/readback failure is unconfirmed, never a rollback or an
 automatic retry. Display-title edits retain physical folders and stable URLs.
 Visibility retains its existing specialized mutation and recovery protocol.
-No new route, migration or logical runtime module is introduced. Runtime-plan
-impact is estimated at one new service file within the existing Admin-auth
-closure; hosted preparation must verify actual counts and unchanged ratchets.
+No new route, migration or logical runtime module is introduced. The
+implementation estimate was one service file within the existing Admin-auth
+closure; hosted preparation establishes the actual plan, with structural
+changes reported for review.
 
 ## Public native-client discovery
 
@@ -206,7 +232,6 @@ track requests load the existing `gallery-pdf-documents` attachment owner only
 after live bearer scope and public gallery policy pass. The linking plan adds
 no music catalog dependency; older ZIP code can load playlist helpers
 independently of the native music stream controller.
-The module allowance remains 98 and the duplicate ceiling remains 3,653.
 Admin authentication composes the existing public-access policy closure
 already present in its plan. Native typeahead reuses the public query parser
 and matches literal gallery metadata inside its existing authorized SQL model.
@@ -853,10 +878,10 @@ local-history note to explain the current tab's lifetime.
 
 The migration-only model is loaded by its callback, outside ordinary HTTP
 dependency roots. Existing gallery, Smart, layout and presentation-policy owners
-retain runtime responsibilities. The expected plan remains 98 modules with
-unchanged route/file/duplicate limits; hosted preparation establishes actual
-dependency closure deltas. Source BASIC and local browser smoke do not establish
-FULL qualification.
+retain runtime responsibilities. The implementation-era plan estimate was 98
+modules. Current hosted preparation establishes the actual plan, and structural
+deltas are reviewed against the trusted base. Source BASIC and local browser
+smoke do not establish FULL qualification.
 
 ## Unified visitor scheduler
 
@@ -908,26 +933,26 @@ Fresh numeric and child-list caches, plus cached clean-path identity resolution,
 let the triggering render observe the transition. Sidecar writes use the
 existing canonical writer and bounded, non-secret failure diagnostics.
 
-Runtime review before hosted preparation: the installed plan has 98 modules,
-4,072 direct file entries, 446 unique files and 3,626 duplicate entries.
-The unchanged duplicate ceiling is 3,653 and the logical-module allowance is
-already consumed. This feature reuses existing roots and adds two unique PHP
-owners. Expected deltas are zero logical modules and additional writer closure
-files only in the deferred work owner; exact duplication and route budgets
-remain for hosted preparation/FULL to establish. No baseline is raised.
+Historical source-plan review for this feature recorded 98 modules, 4,072
+direct entries, 446 unique files and 3,626 repeated entries. Those counts and
+the former 98-module/3,653-duplicate ceilings are not current policy. The
+feature reused existing roots and added two unique PHP owners. Current
+qualification compares exact base/candidate plans and routes structural growth
+to review; graph invariants and declared absolute resource limits remain hard.
 
-Local Server error recovery regenerated the plan after registering the injected
-publication loader in `runtime_dynamic_dependencies.php`. The prepared plan
-contains 98 modules, 4,094 direct entries, 448 unique files and 3,646 duplicate
-entries, below the unchanged 3,653 ceiling. Shipping an authored hook without
-this generated closure causes an undefined-function HTTP 500 before dispatch;
-source BASIC alone does not exercise that request path.
+Historical Server error recovery regenerated the plan after registering the
+injected publication loader in `runtime_dynamic_dependencies.php`. The then
+prepared plan contained 98 modules, 4,094 direct entries, 448 unique files and
+3,646 duplicate entries. This records the implementation-era output, not a
+current ceiling. Shipping an authored hook without its generated closure can
+cause an undefined-function HTTP 500 before dispatch; source BASIC alone does
+not exercise that request path.
 
 The first hosted integration measured the two separate publication files above
-the existing Home/Gallery/Admin relative include ratchets. Their functions now
-live in the established gallery model/access owners with unchanged SQL and
-deferred work. Generated preparation must verify the final closure; no file,
-duplicate, module or route allowance is increased.
+the then-existing Home/Gallery/Admin relative include thresholds. Their
+functions now live in the established gallery model/access owners with
+unchanged SQL and deferred work. This is retained as historical evidence;
+current structural changes receive review rather than relative count gating.
 
 Updater-owned prune-trash now has an independent scheduled consumer before the
 site-maintenance thumbnail window/enable gate. Maintenance Center dispatches the
@@ -950,7 +975,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.12.1';
+const CMS_VERSION = '1.12.2';
 ```
 
 Update-related code uses:
@@ -965,12 +990,12 @@ const CMS_UPDATE_BRANCHES = ['main', 'master'];
 Thumbnail delivery depends on the existing complete `public-media` owner.
 The compiler requires its full closure to remain contained in
 `public-thumbnails`; this edge adds no PHP files or logical roots. The failed
-archive-media candidate had 98 modules, 4,109 direct file entries, 446 unique
-files and 3,663 duplicate entries, above the unchanged 3,653 duplicate ceiling.
-Sharing the contained owner is expected to remove 44 direct duplicate entries;
-the thumbnail route uses seven transitive modules including its root, within
-its reviewed five-module baseline plus the existing allowance of two. Hosted
-preparation and FULL establish the final metrics. No baseline is raised.
+archive-media candidate historically had 98 modules, 4,109 direct file entries,
+446 unique files and 3,663 duplicate entries, above the then-used 3,653
+duplicate threshold. Sharing the contained owner was expected to remove 44
+direct duplicate entries; the thumbnail route used seven transitive modules
+including its root. These figures explain the earlier repair and are not
+current growth limits. Current exact-plan review handles structural changes.
 
 ## Gallery music ownership
 
@@ -985,16 +1010,13 @@ job imports missing categories once through the deferred attachment reader, then
 aggregates database rows on repeat updates. Import never overwrites a concurrent
 mutation row. The existing storage-statistics SQL owner also owns the derived
 ledger; no extra model file or public filesystem scan is introduced.
-Hosted preparation establishes actual closure counts
-against the unchanged runtime budgets. Original sidecars remain authoritative
-for delivery/integrity. Reporting failure never rolls back committed media.
-Pre-edit generated-plan text contains 98 module-shaped entries and 4,505 PHP
-file references (436 unique); these raw counts are observational, not compiled
-route metrics. The reviewed ratchet baseline records 96 modules with an
-allowance
-of two transitive modules, so that allowance is already consumed. No new logical
-root is introduced. File allowance remains four files or five percent; direct
-duplicate entries may not grow beyond the reviewed composition baseline.
+Hosted preparation establishes the generated plan. Original sidecars remain
+authoritative for delivery/integrity. Reporting failure never rolls back
+committed media. Pre-edit generated-plan text contained 98 module-shaped
+entries and 4,505 PHP file references (436 unique); those raw counts were not
+compiled route metrics. The former allowance of two transitive modules,
+max(4, 5%) more direct files, and no duplicate growth is historical policy.
+Current comparison reports exact structural changes for review.
 
 Explicit Update all diagnostics use the passive numeric Core observer
 `app/runtime/storage_observer.php` and the private part
@@ -1004,11 +1026,10 @@ merged
 counters between requests and emits a sanitized terminal summary after saving
 the terminal state. Media/index readers and the accounting Model can observe
 their existing operations without importing the workflow service. Typed callback
-sites are registered individually in the runtime dependency contract. Expected
-delta for this logging batch: two source files and no new logical root; the
-previously recorded 98-module generated plan and unchanged ratchet allowances
-remain the review reference. Hosted preparation owns actual closure
-verification.
+sites are registered individually in the runtime dependency contract. The
+historical estimate for this logging batch was two source files and no new
+logical root. Hosted preparation establishes the generated plan; current
+structural deltas are compared with the immutable trusted base for review.
 Phase/operation timings overlap, and native file-call counts are not OS I/O
 proof.
 
@@ -1098,11 +1119,11 @@ valid grant and opens the ordinary gallery.
 Missing/unknown link storage refuses creation/resolution with a safe error;
 ordinary galleries and existing long links still work. Lazy System Health
 exposes this storage dependency. No new runtime file or logical module is
-introduced; existing owners contain the new declarations. The observed installed
-plan has 98 modules, 450 unique files, 4,103 direct entries and 3,653
-duplicates,
-exactly at the unchanged duplicate ceiling. Expected logical-module/new-runtime
-file deltas are zero; hosted preparation must establish actual closure metrics.
+introduced; existing owners contain the new declarations. The implementation-era
+installed plan recorded 98 modules, 450 unique files, 4,103 direct entries and
+3,653 duplicates, then described as exactly at the duplicate ceiling. Those
+figures are historical. Hosted preparation establishes current closure metrics
+and reports structural changes for review.
 Public URLs snapshot these options; explicit link values override later gallery
 edits. Missing/unknown gallery-default settings retain prior
 enabled/music/medium behavior. Media delivery and visitor authorization are
@@ -1235,17 +1256,17 @@ exists. Analysis remains read-only. Automatic admission reuses the existing
 `site-maintenance-work` runtime owner, and its private worker explicitly loads
 `gallery-pdf-documents` before the bounded source scan. The public request
 trigger remains lightweight and introduces no logical runtime root. The
-unchanged plan has 98 logical modules with the two-module allowance already
-consumed; the expected delta is one existing source file in the private-worker
-closure, subject to hosted generated-plan checks against unchanged limits.
+historical plan had 98 logical modules; the expected delta was one existing
+source file in the private-worker closure. Current generated-plan comparison
+reports the actual structural delta for review.
 The reviewed dynamic-site registry records the fixed module loader and lexical
 media-ticket transport callbacks; request input cannot choose their targets.
 The prior attachment migration recorded 98 logical modules, 4,085 direct file
-entries, 441 unique PHP files and 3,644 duplicate entries in the tracked plan.
+entries, 441 unique PHP files and 3,644 duplicate entries in its tracked plan.
 That work reused the attachment owner for one central storage service and two
-private playlist parts. No new logical root or raised baseline is authorized.
-Hosted preparation and unchanged route/file/duplicate ratchets establish actual
-closure conformance; historical counts are static source-review observations.
+private playlist parts. These figures are historical observations, not current
+limits. Hosted preparation and exact plan comparison establish current
+ownership and report structural changes for review.
 
 PDF and audio routes share the existing attachment runtime owner under its
 historical `gallery-pdf-documents` machine name. Public presentation loads it
@@ -1289,9 +1310,9 @@ existing logical identities. Asset registration and append-only album
 membership share one catalog transaction. The browser serializes originals,
 carries fresh revisions and retains canonical acknowledgments through its
 single owned fragment refresh. Unknown outcomes stop replay until passive
-reload. There is no new PHP file, route, schema or logical runtime owner;
-expected closure deltas are zero against the existing 98-module plan and
-unchanged limits. See [album upload semantics](docs/GALLERY_MUSIC.md).
+reload. There is no new PHP file, route, schema or logical runtime owner; the
+implementation estimate expected no closure delta. See [album upload
+semantics](docs/GALLERY_MUSIC.md) for user-facing behavior.
 
 The manager also exposes authenticated, read-only original previews and bounded
 album playback pages through its existing route. Controller-prepared URLs and
@@ -1301,21 +1322,20 @@ three-state repeat controls without changing public control markup. The Admin
 scope retains its All/One/Off choice in its rendered control when the exclusive
 owner changes; public players without that control retain repeat-all. One
 restarts the current original without paging, and explicit navigation remains
-independent. This adds no dependency edge, PHP file, module or schema change;
-the existing 98-module plan and limits remain unchanged. A complete album uses
+independent. The existing plan owns repeat-one. A complete album uses
 revision-pinned pages rather than copying all membership into the document;
 source replacement and Stop cancel pending reads. The gallery and Admin preview
 controllers share the HTTP helper's verified-audio responder, preserving the
-existing public GET/HEAD/range protocol. The expected runtime delta is one
-existing HTTP-helper file in the Admin closure, no new source file or logical
-module, against the existing 98-module plan and unchanged ratchets.
+existing public GET/HEAD/range protocol. The implementation estimate was one
+existing HTTP-helper file in the Admin closure and no new source file or
+logical module; current plan comparison reports the actual delta.
 
 The music capability gates the route and navigation together.
 The model batches existing gallery path fields for song usages and repository
 origins. The controller prepares canonical, localized public URLs for both
 rendered links and mutation contexts; a missing gallery contributes no URL.
-The manager shares the existing taxonomy administration runtime root so the
-consumed logical-module allowance does not grow. `tags.media_type` isolates
+The manager shares the existing taxonomy administration runtime root, avoiding
+an unnecessary new logical owner. `tags.media_type` isolates
 image/gallery assignments from music assignments, with PDF reserved. Existing
 image slugs retain their globally unique namespace.
 
@@ -1884,9 +1904,9 @@ Compact Dashboard help and factory-value rendering live in the existing
 `app/views/admin_ui.php` owner, shared with gallery editors. Maintenance-only
 sections remain deferred. Theme and Telemetry reuse their complete, already
 included `public-policy` access closure; scoped-save responses retain the
-canonical mutation owner. This adds no PHP files or
-logical modules and is expected to preserve the 3,653-duplicate ceiling.
-Hosted preparation and FULL establish actual conformance.
+canonical mutation owner. The implementation estimate added no PHP files or
+logical modules. Hosted preparation establishes the actual plan, and the
+comparator reports structural changes for review.
 
 Telemetry's existing controller prepares preference metadata from the telemetry
 settings service, including defaults and numeric bounds. Each scoped POST
@@ -2049,9 +2069,9 @@ compares every compositional closure with its original complete closure before
 emitting the plan; isolated module children verify ordered loading, handler
 availability and absence of include-time response/session effects. Hand-built
 CLI/test module definitions retain the loader's dependency-first compatibility
-mode. Development-only static plan ratchets and disposable route measurements
-protect dependency fan-out, included-file counts and memory; wall time remains
-observational.
+mode. Development-only plan comparison keeps graph validity and route ownership
+hard, reports dependency fan-out and included-file counts for review, and
+enforces declared absolute memory limits. Wall time remains observational.
 
 Automatic-update request eligibility lives in
 `app/services/updates_request.php`. Its active-job lookup uses
@@ -4740,9 +4760,9 @@ migration and recovery boundaries.
 
 Admin authentication reuses the complete pre-existing four-file
 `request-maintenance` dependency instead of directly duplicating its files. The
-passive dashboard retains its existing decomposition allowance. Registry
-persistence remains with the passive owner; public trigger registration does not
-load the worker or registry storage.
+passive dashboard keeps registry persistence with the passive owner; public
+trigger registration does not load the worker or registry storage. Its
+structural footprint is reported for review under the current plan comparison.
 
 `cache_lifecycle.php` and its sibling parts retain sole ownership of producer
 proof, inventory, detachment and reclamation. `visitor.php` admits ordinary
@@ -5607,8 +5627,9 @@ without waiting for worker output. The visitor keeps the lightweight existing
 `site-request-trigger` closure; the separate `domain-site-maintenance` route
 owns
 central-claim checks, schema validation, throttling, locking and retention SQL.
-No new runtime module is introduced. Expected public route/file counts are
-unchanged; hosted preparation and runtime ratchets verify that estimate.
+No new runtime module is introduced. The expected public route/file counts were
+an implementation estimate; exact plan comparison reports structural changes
+for review.
 Cache continuation retains its ticket and runtime-availability gates while
 sharing
 the same transport. Preview, asset, unsuccessful and non-GET requests do not

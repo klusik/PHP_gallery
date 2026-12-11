@@ -223,11 +223,20 @@ try {
                 $task['id'] === 'runtime-performance'
             ),
         ))[0] ?? [];
+        $probeRegistry = require __DIR__ . '/audit_registry.php';
+        $expectedProbes = array_merge(
+            array_keys($probeRegistry['performance_probes']),
+            array_keys($probeRegistry['route_performance_probes']),
+        );
+        $observedProbes = array_column($runtime['details']['metrics'] ?? [], 'probe');
+        sort($expectedProbes, SORT_STRING);
+        sort($observedProbes, SORT_STRING);
         check(
             ($runtime['status'] ?? '') === 'PASS'
-                && ($runtime['counts']['passed'] ?? 0) === 11
+                && $observedProbes === $expectedProbes
+                && ($runtime['counts']['passed'] ?? 0) === count($expectedProbes)
                 && ($runtime['counts']['skipped'] ?? 1) === 0,
-            'The disposable central audit must qualify both include phases and all nine actual route lifecycles.',
+            'The disposable central audit must qualify every registered include and route probe.',
         );
         $regressionId = $profile === 'quick' ? 'php-fast' : 'php-regression';
         $regression = array_values(array_filter(

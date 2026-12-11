@@ -38,10 +38,11 @@ compilation and has no load-all fallback. Public requests never load umbrella
 files. `app/bootstrap_full.php` is the explicit convenience for legacy CLI/test
 consumers that need them together; consumers may continue requiring individual
 compatibility umbrellas directly. Before adding a dependency edge, inspect the
-complete existing closure, reuse an owner only when its whole closure already
-belongs to the consumer, and compare direct duplicates, transitive modules and
-route file counts against unchanged ratchets. Account for decomposition
-allowances: unchanged PHP file counts can still add logical modules. Use named
+complete existing closure and reuse an owner only when its whole closure
+belongs to the consumer. Preserve valid references, acyclic dependencies,
+route ownership, and the prohibition on new duplicate direct ownership within
+a route. Record module/file/closure counts as structural evidence for review;
+historical growth allowances are not current hard caps. Use named
 typed presentation helpers in runtime-scanned views; isolated render fixtures
 explicitly load the view owner and retire obsolete dynamic-call review entries.
 
@@ -51,9 +52,10 @@ Keep the policy explanation with the owning constant instead of embedding a
 multiline comment in a callable signature; keep PHPDoc focused on the callable
 contract.
 
-Before adding runtime owners, record current counts, unchanged limits and
-expected deltas, including allowance already consumed. Label estimates; hosted
-generated-plan checks establish actual conformance.
+Before adding runtime owners, record trusted-base counts and expected
+structural deltas. Label estimates and compare the exact prepared candidate
+plan with the immutable trusted base. Structural growth requires explicit
+review; graph violations and absolute request-resource ceilings remain hard.
 Keep shared media-layout helpers in an existing shared view owner and pass
 prepared description HTML. Leave caller-specific Markdown/link discovery with
 its current owner so sharing a hero does not expand unrelated route closures.

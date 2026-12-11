@@ -81,9 +81,13 @@ final class Fixture
 
     /** Create an owned database, migrate and seed the clone, and start its loopback server.
      * @param list<string> $phpOptions Trusted CLI-only PHP options for the owned server.
+     * @param string|null $routerSource Optional trusted test router source copied into the fixture.
      * @return void The disposable fixture is ready for HTTP requests.
      */
-    public function start(array $phpOptions = []): void
+    public function start(
+        array $phpOptions = [],
+        ?string $routerSource = null,
+    ): void
     {
         check(
             @mkdir($this->directory, 0700),
@@ -146,10 +150,17 @@ final class Fixture
             'migration and seed',
             true,
         );
-        copy(
-            $this->source . '/tests/support/gallery_workflow_router.php',
-            $this->directory . '/router.php',
+        $selectedRouter = $routerSource ?? (
+            $this->source . '/tests/support/gallery_workflow_router.php'
         );
+        $resolvedRouter = realpath($selectedRouter);
+        check(
+            is_string($resolvedRouter)
+                && is_file($resolvedRouter)
+                && !is_link($selectedRouter),
+            'Disposable HTTP router source is unavailable.',
+        );
+        copy($resolvedRouter, $this->directory . '/router.php');
         copy(
             $this->source . '/tests/support/gallery_workflow_browser.js',
             $this->directory . '/browser.js',

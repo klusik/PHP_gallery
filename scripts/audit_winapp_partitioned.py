@@ -8,6 +8,7 @@
 #   - Partition every class deterministically with weighted native Qt chunks
 #   - Require the complete disjoint test identity union before reporting success
 #   - Preserve child reports, process outcomes and elapsed times for the PHP audit
+#   - Atomically checkpoint discovery and each child's state for interrupted runs
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Coordinate complete WinApp discovery across bounded child processes."""
@@ -104,6 +105,13 @@ LINUX_QT_SPLIT_ENV = "PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT"
 # Rationale: make the current Linux plan explicit without changing archived
 # schema-one, portable or Windows report interpretation.
 LINUX_QT_SPLIT_PLAN_MODE = "linux-qt-split-v1"
+
+# Purpose: Version the non-authoritative coordinator progress checkpoint.
+# Type: int. Units: schema version. Scope: one WinApp partitioned audit run.
+# Consumers: write_progress_snapshot() and the central PHP adapter.
+# Rationale: expose discovery and child progress when the coordinator stops
+# before it publishes its complete qualification report.
+WINAPP_PROGRESS_SCHEMA_VERSION = 1
 
 # Purpose: Spread costly native, FIFO and I/O owners across the remainder.
 # Type: dict[str, int]. Units: equivalent ordinary test cases.
@@ -355,6 +363,27 @@ def split_canonical_ids(test_ids: list[str], count: int) -> list[list[str]]:
         chunks.append(test_ids[offset:offset + size])
         offset += size
     return chunks
+
+
+def write_progress_snapshot(path: Path, state: dict[str, object]) -> None:
+    """Atomically retain non-authoritative coordinator progress.
+
+    Args:
+        path (Path): Progress sidecar path beside the complete report.
+        state (dict[str, object]): JSON-safe phase, child and outcome snapshot.
+    Returns:
+        None: Replaces the prior sidecar atomically after writing the new bytes.
+    """
+    snapshot = {
+        "schema_version": WINAPP_PROGRESS_SCHEMA_VERSION,
+        **state,
+    }
+    temporary_path = path.with_name(path.name + ".tmp")
+    temporary_path.write_text(
+        json.dumps(snapshot, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    temporary_path.replace(path)
 
 
 def linux_qt_split_enabled(
@@ -1073,6 +1102,10 @@ def main(arguments: list[str]) -> int:
     if len(arguments) not in (3, 4):
         return 2
     output_path = Path(arguments[0]).expanduser().resolve()
+    progress_path = output_path.with_name(
+        output_path.name.removesuffix("-report.json") + "-progress.json",
+    )
+    progress_state: dict[str, object] | None = None
     try:
         partition_count = int(arguments[1])
         child_timeout = int(arguments[2])
@@ -1097,13 +1130,44 @@ def main(arguments: list[str]) -> int:
             or os.environ.get('PHP_GALLERY_WINAPP_BASELINE_DIR')
         ):
             raise ValueError('Windows distribution requires an ordinary hosted diagnostic.')
+        progress_state = {
+            "phase": "discovering",
+            "last_started_child": {
+                "id": "canonical-discovery",
+                "kind": "discovery",
+                "status": "running",
+                "report_file": None,
+                "log_file": None,
+            },
+            "completed_children": [],
+        }
+        write_progress_snapshot(progress_path, progress_state)
         suite = discover_canonical_suite()
         if unittest.defaultTestLoader.errors:
             details = '\n'.join(unittest.defaultTestLoader.errors)
             raise ValueError('Canonical WinApp discovery failed:\n' + details)
         cases = flatten_suite(suite)
         canonical_ids = [case.id() for case in cases]
+        progress_state["phase"] = "partition-planning"
+        progress_state["last_started_child"] = {
+            "id": "canonical-discovery",
+            "kind": "discovery",
+            "status": "completed",
+            "report_file": None,
+            "log_file": None,
+        }
+        progress_state["canonical_test_count"] = len(canonical_ids)
+        write_progress_snapshot(progress_path, progress_state)
         if os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
+            progress_state["phase"] = "baseline-inventory"
+            progress_state["last_started_child"] = {
+                "id": "baseline-inventory",
+                "kind": "subprocess-group",
+                "status": "running",
+                "report_file": "winapp-baseline-inventory.json",
+                "log_file": None,
+            }
+            write_progress_snapshot(progress_path, progress_state)
             inventory_snapshot: dict[str, object] = {
                 "partition_proof": {
                     "partition_count": 0,
@@ -1120,6 +1184,15 @@ def main(arguments: list[str]) -> int:
                 output_path, inventory_snapshot, child_timeout,
                 inventory_only=True,
             )
+            progress_state["last_started_child"] = {
+                "id": "baseline-inventory",
+                "kind": "subprocess-group",
+                "status": "completed",
+                "report_file": "winapp-baseline-inventory.json",
+                "log_file": None,
+            }
+            progress_state["phase"] = "partition-planning"
+            write_progress_snapshot(progress_path, progress_state)
         expected_ids = canonical_ids
         shards = partition_test_ids(
             expected_ids, partition_count,
@@ -1128,9 +1201,21 @@ def main(arguments: list[str]) -> int:
                 or windows_mode or linux_qt_split
             ),
         )
+        progress_state["partition_count"] = len(shards)
+        progress_state["phase"] = "partition-ready"
+        write_progress_snapshot(progress_path, progress_state)
         if windows_mode:
             windows_segments = windows_diagnostic_segments(shards)
             if windows_mode == 'collect':
+                progress_state["phase"] = "windows-collection"
+                progress_state["last_started_child"] = {
+                    "id": "windows-collection",
+                    "kind": "provider-artifact-collection",
+                    "status": "running",
+                    "report_file": output_path.name,
+                    "log_file": None,
+                }
+                write_progress_snapshot(progress_path, progress_state)
                 source = os.environ.get('GITHUB_SHA', '')
                 base = os.environ.get('PHP_GALLERY_SOURCE_BASE', '')
                 evidence = Path(os.environ['PHP_GALLERY_AUDIT_WINAPP_WINDOWS_ARTIFACTS']).resolve(
@@ -1151,6 +1236,15 @@ def main(arguments: list[str]) -> int:
                 )
                 attach_windows_qt_split_proof(merged, canonical_ids, None)
                 write_complete_report(output_path, merged)
+                progress_state["phase"] = "complete"
+                progress_state["last_started_child"] = {
+                    "id": "windows-collection",
+                    "kind": "provider-artifact-collection",
+                    "status": "completed",
+                    "report_file": output_path.name,
+                    "log_file": None,
+                }
+                write_progress_snapshot(progress_path, progress_state)
                 return 0 if successful else 1
             shards = windows_segments[windows_mode]
             local_ids = {case for shard in shards for case in shard}
@@ -1165,6 +1259,17 @@ def main(arguments: list[str]) -> int:
             report_path = run_directory / f"partition-{index}-report.json"
             log_path = run_directory / f"partition-{index}.log"
             ids_path.write_text(json.dumps(shard), encoding="utf-8")
+            child_progress: dict[str, object] = {
+                "id": f"partition-{index}",
+                "kind": "partition-child",
+                "status": "running",
+                "test_count": len(shard),
+                "report_file": report_path.name,
+                "log_file": log_path.name,
+            }
+            progress_state["phase"] = "partition-child-running"
+            progress_state["last_started_child"] = child_progress
+            write_progress_snapshot(progress_path, progress_state)
             command = [
                 sys.executable, "-m", "scripts.audit_winapp_report",
                 str(report_path), f"--test-ids-file={ids_path}",
@@ -1207,6 +1312,22 @@ def main(arguments: list[str]) -> int:
                 "expected_test_ids": shard,
                 "observed_test_ids": observed_shard_ids,
             })
+            child_progress.update({
+                "status": "timed_out" if timed_out else "completed",
+                "exit_code": exit_code,
+                "report_present": report_file_present,
+                "report_valid": report is not None,
+                "coverage_complete": bool(report)
+                and observed_shard_ids == shard,
+            })
+            progress_state["last_started_child"] = child_progress
+            progress_state["completed_children"] = [
+                *progress_state.get("completed_children", []),
+                dict(child_progress),
+            ]
+            progress_state["phase"] = "partition-child-complete"
+            write_progress_snapshot(progress_path, progress_state)
+            print(json.dumps(process_records[-1], sort_keys=True), file=sys.stderr)
         duration = max(0.0, time.perf_counter() - started)
         merged, successful = merge_reports(
             reports, process_records, expected_ids, duration,
@@ -1226,12 +1347,42 @@ def main(arguments: list[str]) -> int:
             else:
                 attach_portable_whole_class_proof(merged, canonical_ids)
         write_complete_report(output_path, merged)
-        for record in process_records:
-            print(json.dumps(record, sort_keys=True), file=sys.stderr)
+        progress_state["phase"] = "aggregate-report-written"
+        write_progress_snapshot(progress_path, progress_state)
+        if os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
+            progress_state["phase"] = "baseline-inventory-verification"
+            progress_state["last_started_child"] = {
+                "id": "baseline-inventory-verification",
+                "kind": "subprocess-group",
+                "status": "running",
+                "report_file": "winapp-baseline-inventory.json",
+                "log_file": None,
+            }
+            write_progress_snapshot(progress_path, progress_state)
         baseline_complete = verify_baseline_inventory(output_path, merged, child_timeout)
         write_complete_report(output_path, merged)
+        progress_state["phase"] = "complete"
+        if os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
+            progress_state["last_started_child"] = {
+                "id": "baseline-inventory-verification",
+                "kind": "subprocess-group",
+                "status": "completed",
+                "report_file": "winapp-baseline-inventory.json",
+                "log_file": None,
+            }
+        write_progress_snapshot(progress_path, progress_state)
         return 0 if successful and baseline_complete else 1
     except Exception as error:
+        if progress_state is not None:
+            progress_state["phase"] = "coordinator-error"
+            progress_state["error_type"] = type(error).__name__
+            last_child = progress_state.get("last_started_child")
+            if isinstance(last_child, dict) and last_child.get("status") == "running":
+                last_child["status"] = "outcome_unknown"
+            try:
+                write_progress_snapshot(progress_path, progress_state)
+            except OSError:
+                pass
         print(
             f"Partitioned WinApp coordinator failed: {type(error).__name__}: {error}",
             file=sys.stderr,

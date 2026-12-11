@@ -74,6 +74,7 @@ use function PhpGallery\Audit\process_status;
 use function PhpGallery\Audit\browser_required;
 use function PhpGallery\Audit\task_result;
 use function PhpGallery\Audit\write_text_file;
+use function PhpGallery\SourceContracts\changed_header_report;
 use const PhpGallery\Audit\STATUS_BLOCKED;
 use const PhpGallery\Audit\STATUS_FAIL;
 use const PhpGallery\Audit\STATUS_PASS;
@@ -84,6 +85,8 @@ gallery_require_cli_sapi();
 
 require_once __DIR__ . '/audit_lib.php';
 require_once __DIR__ . '/audit_source_evidence.php';
+require_once __DIR__ . '/source_contracts/inventory.php';
+require_once __DIR__ . '/source_contracts/changes.php';
 require_once __DIR__ . '/audit_route_performance.php';
 require_once __DIR__ . '/audit_winapp.php';
 require_once __DIR__ . '/source_contracts/debt_ratchet.php';
@@ -97,6 +100,14 @@ require_once __DIR__ . '/source_contracts/debt_ratchet.php';
  * complete without a separate deadline per task.
  */
 const AUDIT_PHP_COMMAND_TIMEOUT_SECONDS = 45;
+
+/**
+ * Require first plus three warmed HTTP observations per registered route.
+ * Type: int. Units: samples per route. Scope: runtime route evidence admission.
+ * Consumers: audit_run_runtime_performance().
+ * Rationale: repeat samples describe wall-time variability without load testing.
+ */
+const AUDIT_ROUTE_HTTP_SAMPLE_COUNT = 4;
 
 /**
  * Limit the explicit child deadlines for registered PHP regressions.
@@ -224,6 +235,16 @@ const AUDIT_WINAPP_TIMEOUT_SECONDS = 90;
 const AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS = 480;
 
 /**
+ * Bound the optional WinApp coordinator progress sidecar parser.
+ * @var int
+ * Units: bytes. Scope: one untrusted WinApp progress snapshot.
+ * Consumers: audit_run_winapp_partitioned().
+ * Rationale: this summary stores at most fourteen small child records and must
+ *     not allow a malformed sidecar to expand central audit memory use.
+ */
+const AUDIT_WINAPP_PROGRESS_REPORT_MAX_BYTES = 1_048_576;
+
+/**
  * Bound hosted Windows Qt diagnostic discovery without treating runner lag as
  * a functional failure or accepting an incomplete structured result.
  * @var int
@@ -290,7 +311,7 @@ if ($options['help']) {
       release  Full audit plus release consistency, manifest freshness, and Git validation.
       release-preflight  Cheap source-only authoring feedback, including debt budgets; no release actions.
       release-stage-b    Medium-cost source-only MVC and mutation contracts before release generation.
-      candidate-preflight  Read-only generated-artifact and CI-workflow integrity gate before heavy CI.
+      candidate-preflight  Read-only generated-artifact, CI-workflow and changed-source header gate before heavy CI.
       source-contracts  Shared whole-tree syntax, declaration, policy and architecture owners.
       portable  Shared full Node and WinApp owners.
       winapp-partitioned  Complete WinApp inventory in fourteen bounded child processes.
@@ -375,6 +396,7 @@ $knownSuites = [
     'source-contract-inventory',
     'python-import-policy',
     'source-documentation-changed',
+    'source-headers-changed',
     'source-policy-changed',
     'node-fast',
     'node-full',
@@ -1280,6 +1302,7 @@ function audit_run_runtime_performance(array $registry): array
     $started = microtime(true);
     $definitions = $registry['performance_probes'] ?? [];
     $metrics = [];
+    $routeEvidence = null;
     $problems = [];
     $counts = [
         'passed' => 0,
@@ -1361,6 +1384,7 @@ function audit_run_runtime_performance(array $registry): array
         'admin_telemetry',
         'admin_denied',
         'admin_telemetry_denied',
+        'admin_maintenance_center',
     ];
     $routeDefinitions = $registry['route_performance_probes'] ?? null;
     $definitionIds = is_array($routeDefinitions)
@@ -1391,7 +1415,7 @@ function audit_run_runtime_performance(array $registry): array
         || getenv('GALLERY_WORKFLOW_FIXTURE') === ''
     ) {
         $counts['skipped'] += count($expectedRouteIds);
-        $log[] = '[SKIP] All nine real route lifecycles require an explicitly owned disposable workflow fixture.';
+        $log[] = '[SKIP] Registered real route lifecycles require an explicitly owned disposable workflow fixture.';
     } else {
         $process = run_process(
             [PHP_BINARY, $root . '/scripts/audit_route_performance.php'],
@@ -1400,36 +1424,138 @@ function audit_run_runtime_performance(array $registry): array
         );
         $report = json_decode($process['stdout'], true);
         $routeMetrics = is_array($report) ? $report['routes'] ?? null : null;
+        $cliMetrics = is_array($report)
+            ? $report['cli_reference'] ?? null
+            : null;
+        $baselineRoutes = is_array($report)
+            ? $report['baseline_routes'] ?? null
+            : null;
+        $baselineCliMetrics = is_array($report)
+            ? $report['baseline_cli_reference'] ?? null
+            : null;
+        $routeEvidence = $report;
+        $routeHead = run_process(['git', 'rev-parse', 'HEAD'], $root, 10);
+        $expectedObservedSha = trim((string) $routeHead['stdout']);
+        $expectedBaseSha = trim((string) getenv('PHP_GALLERY_ROUTE_BASE_SHA'));
+        $expectedCandidateSha = trim(
+            (string) getenv('PHP_GALLERY_ROUTE_CANDIDATE_SHA'),
+        );
+        if ($expectedCandidateSha === '') {
+            $expectedCandidateSha = $expectedObservedSha;
+        }
+        $baseComparisonRequired = $expectedBaseSha !== '';
+        $httpMemoryScope = str_starts_with(
+            (string) ($report['php_version'] ?? ''),
+            '8.1.',
+        )
+            ? 'server-worker-high-watermark'
+            : 'request';
+        $validBaseIdentity = $baseComparisonRequired
+            ? preg_match('/^[a-f0-9]{40,64}$/D', (string) ($report['base_sha'] ?? '')) === 1
+                && ($report['baseline_observed_sha'] ?? null) === $expectedBaseSha
+            : ($report['base_sha'] ?? null) === null
+                && ($report['baseline_observed_sha'] ?? null) === null;
         $validEnvelope =
             is_array($report)
-            && ($report['schema_version'] ?? null) === 1
+            && ($report['schema_version'] ?? null) === 2
             && ($report['scope'] ?? null)
                 === 'disposable-mysql-cms-run-route-lifecycle'
-            && ($report['status'] ?? null) === 'PASS';
+            && ($report['status'] ?? null) === 'PASS'
+            && preg_match('/^[a-f0-9]{40,64}$/D', (string) ($report['observed_sha'] ?? '')) === 1
+            && preg_match('/^[a-f0-9]{40,64}$/D', (string) ($report['candidate_sha'] ?? '')) === 1
+            && $validBaseIdentity
+            && ($report['observed_sha'] ?? null) === $expectedObservedSha
+            && ($report['candidate_sha'] ?? null) === $expectedCandidateSha
+            && ($report['base_sha'] ?? null) === ($expectedBaseSha === '' ? null : $expectedBaseSha)
+            && is_string($report['php_version'] ?? null)
+            && is_array($report['database'] ?? null)
+            && is_string($report['database']['driver'] ?? null)
+            && is_string($report['database']['version'] ?? null)
+            && is_array($report['fixture'] ?? null)
+            && is_int($report['fixture']['gallery_count'] ?? null)
+            && is_int($report['fixture']['image_count'] ?? null)
+            && is_array($report['filesystem_activity'] ?? null)
+            && ($report['filesystem_activity']['method'] ?? null) === 'getrusage'
+            && is_bool($report['filesystem_activity']['observable'] ?? null)
+            && is_string($report['filesystem_activity']['scope'] ?? null)
+            && is_array($report['measurement_limits'] ?? null)
+            && is_string($report['measurement_limits']['wall_time'] ?? null)
+            && is_string($report['measurement_limits']['http_memory'] ?? null)
+            && is_array($report['run_timing_seconds'] ?? null)
+            && (is_float($report['run_timing_seconds']['candidate_route_capture'] ?? null)
+                || is_int($report['run_timing_seconds']['candidate_route_capture'] ?? null))
+            && is_finite($report['run_timing_seconds']['candidate_route_capture'])
+            && (
+                !$baseComparisonRequired
+                || (
+                    is_array($report['baseline_database'] ?? null)
+                    && ($report['baseline_database']['version'] ?? null)
+                        === ($report['database']['version'] ?? null)
+                    && is_array($report['baseline_fixture'] ?? null)
+                    && ($report['baseline_fixture']['gallery_count'] ?? null)
+                        === ($report['fixture']['gallery_count'] ?? null)
+                    && ($report['baseline_fixture']['image_count'] ?? null)
+                        === ($report['fixture']['image_count'] ?? null)
+                )
+            );
         $validMatrix =
             process_status($process) === STATUS_PASS
             && $validEnvelope
             && is_array($routeMetrics)
-            && array_is_list($routeMetrics)
-            && count($routeMetrics) === count($expectedRouteIds);
+            && count($routeMetrics) === count($expectedRouteIds)
+            && is_array($cliMetrics)
+            && array_is_list($cliMetrics)
+            && count($cliMetrics) === count($expectedRouteIds)
+            && (
+                !$baseComparisonRequired
+                || (
+                    is_array($baselineRoutes)
+                    && count($baselineRoutes) === count($expectedRouteIds)
+                    && is_array($baselineCliMetrics)
+                    && array_is_list($baselineCliMetrics)
+                    && count($baselineCliMetrics) === count($expectedRouteIds)
+                )
+            );
         if (!$validEnvelope) {
             $problems[] = 'Real route matrix report envelope has an invalid schema, scope, or status.';
         }
-        if (!is_array($routeMetrics) || !array_is_list($routeMetrics)) {
-            $problems[] = 'Real route matrix must contain a list of measurements.';
+        if (
+            !is_array($routeMetrics)
+            || !is_array($cliMetrics)
+            || !array_is_list($cliMetrics)
+            || (
+                $baseComparisonRequired
+                && (
+                    !is_array($baselineRoutes)
+                    || !is_array($baselineCliMetrics)
+                    || !array_is_list($baselineCliMetrics)
+                )
+            )
+        ) {
+            $problems[] = 'Real route matrix must contain candidate and baseline HTTP evidence plus CLI references.';
         }
         $seen = [];
-        foreach (is_array($routeMetrics) ? $routeMetrics : [] as $metric) {
+        foreach (array_merge(
+            is_array($cliMetrics) ? $cliMetrics : [],
+            $baseComparisonRequired && is_array($baselineCliMetrics)
+                ? $baselineCliMetrics
+                : [],
+        ) as $metricIndex => $metric) {
             $id = is_array($metric) ? $metric['probe'] ?? '' : '';
+            $baselineMetric = $baseComparisonRequired
+                && $metricIndex >= count($expectedRouteIds);
             if (
                 !is_string($id)
-                || isset($seen[$id])
+                || (!$baselineMetric && isset($seen[$id]))
+                || ($baselineMetric && !isset($seen[$id]))
                 || !isset($routeDefinitions[$id])
             ) {
                 $validMatrix = false;
                 continue;
             }
-            $seen[$id] = true;
+            if (!$baselineMetric) {
+                $seen[$id] = true;
+            }
             $errors = \PhpGallery\Audit\route_metric_problems(
                 $metric,
                 $id,
@@ -1440,19 +1566,110 @@ function audit_run_runtime_performance(array $registry): array
                 foreach ($errors as $error)
                     $problems[] = $id . ': ' . $error;
             }
-            $metric['limits'] = $routeDefinitions[$id];
-            $metrics[] = $metric;
-            $log[] =
-                '['
-                . ($errors === [] ? STATUS_PASS : STATUS_FAIL)
-                . '] route '
-                . $id
-                . ' files='
-                . ($metric['included_php_files'] ?? '?')
-                . ' peak='
-                . ($metric['peak_memory_bytes'] ?? '?')
-                . ' wall_ms='
-                . ($metric['wall_ms'] ?? '?');
+            $httpRoute = $baselineMetric
+                ? ($baselineRoutes[$id] ?? null)
+                : ($routeMetrics[$id] ?? null);
+            $samples = is_array($httpRoute) ? $httpRoute['samples'] ?? null : null;
+            if (
+                !is_array($samples)
+                || !array_is_list($samples)
+                || count($samples)
+                    !== AUDIT_ROUTE_HTTP_SAMPLE_COUNT
+                || ($httpRoute['expected_outcome'] ?? null)
+                    !== $routeDefinitions[$id]['expected_outcome']
+            ) {
+                $validMatrix = false;
+                $problems[] = $id . ': HTTP sample set or expected outcome is missing.';
+                continue;
+            }
+            foreach ($samples as $sampleIndex => $sample) {
+                $status = is_array($sample) ? $sample['http_status'] ?? null : null;
+                $outcome = is_array($sample) ? $sample['outcome'] ?? null : null;
+                $paths = is_array($sample) ? $sample['included_paths'] ?? null : null;
+                $expectedOutcome = $routeDefinitions[$id]['expected_outcome'];
+                $statusMatches = $expectedOutcome === 'success'
+                    ? is_int($status) && $status >= 200 && $status < 300
+                    : in_array($status, [302, 401, 403, 404], true);
+                $safePaths = is_array($paths)
+                    && count(array_filter($paths, static fn(mixed $path): bool =>
+                        is_string($path)
+                            && !str_contains($path, '..')
+                            && !str_contains($path, '\\')
+                            && str_ends_with(strtolower($path), '.php')
+                            && (str_starts_with($path, 'app/')
+                                || $path === 'public/index.php')
+                    )) === count($paths)
+                    && count(array_unique($paths, SORT_STRING)) === count($paths);
+                if (
+                    !is_array($sample)
+                    || ($sample['sample_index'] ?? null) !== $sampleIndex
+                    || ($sample['temperature'] ?? null) !== ($sampleIndex === 0 ? 'first' : 'warm')
+                    || !$statusMatches
+                    || $outcome !== $expectedOutcome
+                    || !$safePaths
+                    || !array_is_list($paths)
+                    || !is_int($sample['peak_memory_bytes'] ?? null)
+                    || ($sample['peak_memory_scope'] ?? null) !== $httpMemoryScope
+                    || (
+                        $sample['peak_memory_scope'] === 'request'
+                        && $sample['peak_memory_bytes'] > $routeDefinitions[$id]['max_peak_memory_bytes']
+                    )
+                    || !is_int($sample['query_count'] ?? null)
+                    || !is_int($sample['failed_query_count'] ?? null)
+                    || $sample['query_count'] < 0
+                    || $sample['failed_query_count'] < 0
+                    || $sample['failed_query_count'] > $sample['query_count']
+                    || !is_string($sample['php_version'] ?? null)
+                    || ($sample['sapi'] ?? null) !== 'cli-server'
+                    || (!is_float($sample['wall_ms'] ?? null)
+                        && !is_int($sample['wall_ms'] ?? null))
+                    || !is_finite((float) $sample['wall_ms'])
+                    || (!is_float($sample['bootstrap_ms'] ?? null)
+                        && !is_int($sample['bootstrap_ms'] ?? null))
+                    || !is_finite((float) $sample['bootstrap_ms'])
+                    || !is_int($sample['http_status'])
+                    || !is_int($sample['sample_index'])
+                    || (!is_float($sample['client_elapsed_ms'] ?? null)
+                        && !is_int($sample['client_elapsed_ms'] ?? null))
+                    || !is_finite((float) $sample['client_elapsed_ms'])
+                    || (!is_float($sample['curl_total_time_ms'] ?? null)
+                        && !is_int($sample['curl_total_time_ms'] ?? null))
+                    || !is_finite((float) $sample['curl_total_time_ms'])
+                    || ($sample['response_contract_matches'] ?? null) !== true
+                    || !is_array($sample['filesystem_activity'] ?? null)
+                    || !is_bool($sample['filesystem_activity']['observable'] ?? null)
+                    || (
+                        ($sample['filesystem_activity']['observable'] ?? false)
+                        && (
+                            !is_int($sample['filesystem_activity']['read_block_operations'] ?? null)
+                            || !is_int($sample['filesystem_activity']['write_block_operations'] ?? null)
+                            || $sample['filesystem_activity']['read_block_operations'] < 0
+                            || $sample['filesystem_activity']['write_block_operations'] < 0
+                        )
+                    )
+                ) {
+                    $validMatrix = false;
+                    $problems[] = $id . ': malformed or over-budget HTTP sample ' . $sampleIndex . '.';
+                }
+            }
+            if (!$baselineMetric) {
+                $summaryMetric = array_merge($metric, $httpRoute);
+                $summaryMetric['probe'] = $id;
+                $summaryMetric['included_paths'] = $samples[0]['included_paths'];
+                $summaryMetric['included_php_files'] = count(
+                    $samples[0]['included_paths'] ?? [],
+                );
+                $summaryMetric['peak_memory_bytes'] = $metric['peak_memory_bytes'] ?? null;
+                $summaryMetric['wall_ms'] = $httpRoute['wall_ms']['median'] ?? null;
+                $summaryMetric['query_count'] = $samples[0]['query_count'] ?? null;
+                $metrics[] = $summaryMetric;
+            }
+            $log[] = '[' . ($errors === [] ? STATUS_PASS : STATUS_FAIL)
+                . '] route ' . $id
+                . ' samples=' . count($samples)
+                . ' files=' . count($samples[0]['included_paths'] ?? [])
+                . ' peak=' . ($samples[0]['peak_memory_bytes'] ?? '?')
+                . ' wall_median_ms=' . ($httpRoute['wall_ms']['median'] ?? '?');
         }
         if (count($seen) !== count($expectedRouteIds)) {
             $validMatrix = false;
@@ -1481,7 +1698,11 @@ function audit_run_runtime_performance(array $registry): array
             . $counts['skipped']
             . ' route cases skipped; wall time observational',
         audit_write_log('runtime-performance', $log),
-        ['problems' => $problems, 'metrics' => $metrics],
+        [
+            'problems' => $problems,
+            'metrics' => $metrics,
+            'route_evidence' => $routeEvidence,
+        ],
     );
 }
 
@@ -1972,13 +2193,101 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
 }
 
 /**
+ * Validate and project only safe identifiers from the optional coordinator checkpoint.
+ * @param array<string,mixed>|null $progress Decoded sidecar JSON, or null when absent/malformed.
+ * @return array{phase:string,last_started_child:?array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool},completed_children:list<array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool}>}|null Safe summary fields only; malformed evidence remains unavailable.
+ */
+function audit_winapp_partition_progress(?array $progress): ?array
+{
+    $phases = [
+        'discovering', 'partition-planning', 'baseline-inventory',
+        'partition-ready', 'partition-child-running',
+        'partition-child-complete', 'aggregate-report-written',
+        'baseline-inventory-verification', 'complete',
+        'coordinator-error', 'windows-collection',
+    ];
+    $statuses = ['running', 'completed', 'timed_out', 'outcome_unknown'];
+    if (!is_array($progress)
+        || ($progress['schema_version'] ?? null) !== 1
+        || !in_array($progress['phase'] ?? null, $phases, true)) {
+        return null;
+    }
+    $normalizeChild = static function (mixed $child, bool $isCompleted) use ($statuses): ?array {
+        if (!is_array($child)
+            || !is_string($child['id'] ?? null)
+            || !is_string($child['status'] ?? null)
+            || !in_array($child['status'], $statuses, true)
+            || ($isCompleted && !in_array($child['status'], ['completed', 'timed_out'], true))) {
+            return null;
+        }
+        $id = $child['id'];
+        if (!in_array($id, [
+            'canonical-discovery', 'baseline-inventory',
+            'baseline-inventory-verification', 'windows-collection',
+        ], true) && preg_match('/^partition-[1-9][0-9]*$/D', $id) !== 1) {
+            return null;
+        }
+        $reportFile = $child['report_file'] ?? null;
+        $logFile = $child['log_file'] ?? null;
+        $exitCode = $child['exit_code'] ?? null;
+        $reportPresent = $child['report_present'] ?? null;
+        $reportValid = $child['report_valid'] ?? null;
+        $coverageComplete = $child['coverage_complete'] ?? null;
+        if (($reportFile !== null && (!is_string($reportFile)
+                || preg_match('/^(?:partition-[1-9][0-9]*-report\.json|winapp-baseline-inventory\.json|winapp-partitioned-report\.json)$/D', $reportFile) !== 1))
+            || ($logFile !== null && (!is_string($logFile)
+                || preg_match('/^partition-[1-9][0-9]*\.log$/D', $logFile) !== 1))
+            || ($exitCode !== null && !is_int($exitCode))
+            || ($reportPresent !== null && !is_bool($reportPresent))
+            || ($reportValid !== null && !is_bool($reportValid))
+            || ($coverageComplete !== null && !is_bool($coverageComplete))) {
+            return null;
+        }
+        return [
+            'id' => $id,
+            'status' => $child['status'],
+            'report_file' => $reportFile,
+            'log_file' => $logFile,
+            'exit_code' => $exitCode,
+            'report_present' => $reportPresent,
+            'report_valid' => $reportValid,
+            'coverage_complete' => $coverageComplete,
+        ];
+    };
+    $lastChild = $progress['last_started_child'] ?? null;
+    if ($lastChild !== null && !is_array($normalizeChild($lastChild, false))) {
+        return null;
+    }
+    $completed = $progress['completed_children'] ?? [];
+    if (!is_array($completed) || !array_is_list($completed)
+        || count($completed) > \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT) {
+        return null;
+    }
+    $normalizedCompleted = [];
+    foreach ($completed as $child) {
+        $normalized = $normalizeChild($child, true);
+        if ($normalized === null) {
+            return null;
+        }
+        $normalizedCompleted[] = $normalized;
+    }
+    return [
+        'phase' => $progress['phase'],
+        'last_started_child' => $lastChild === null
+            ? null
+            : $normalizeChild($lastChild, false),
+        'completed_children' => $normalizedCompleted,
+    ];
+}
+
+/**
  * Run complete WinApp discovery or an explicitly scoped Windows segment.
  *
  * Standard mode uses fourteen weighted processes; QtBackendTests is split into
  * eight exact selected-ID groups to stay within the native child budget.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when unavailable.
- * @return array{id:'winapp-partitioned',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with exact process and identity evidence.
+ * @return array{id:'winapp-partitioned',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,progress_file:?string,progress_snapshot:array{phase:string,last_started_child:?array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool},completed_children:list<array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool}>}|null,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with an optional non-authoritative phase and child checkpoint.
  */
 function audit_run_winapp_partitioned(?array $python): array
 {
@@ -2042,6 +2351,7 @@ function audit_run_winapp_partitioned(?array $python): array
     }
 
     $reportPath = $runDirectory . '/' . $id . '-report.json';
+    $progressPath = $runDirectory . '/' . $id . '-progress.json';
     $command = array_merge($python, [
         '-m', 'scripts.audit_winapp_partitioned', $reportPath,
         (string) \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT,
@@ -2064,6 +2374,14 @@ function audit_run_winapp_partitioned(?array $python): array
     $logPath = audit_write_log($id, [$label, $output]);
     $reportProduced = !$reportExistedBeforeRun && is_file($reportPath);
     $reportContents = $reportProduced ? file_get_contents($reportPath) : false;
+    $progressContents = is_file($progressPath)
+        ? file_get_contents($progressPath)
+        : false;
+    $progressDecoded = is_string($progressContents)
+        && strlen($progressContents) <= AUDIT_WINAPP_PROGRESS_REPORT_MAX_BYTES
+        ? json_decode($progressContents, true)
+        : null;
+    $progressSnapshot = audit_winapp_partition_progress($progressDecoded);
     $evaluated = audit_evaluate_winapp_report(
         is_string($reportContents) ? $reportContents : null,
         [
@@ -2092,6 +2410,9 @@ function audit_run_winapp_partitioned(?array $python): array
     if (!$persistReports && $reportProduced) {
         @unlink($reportPath);
     }
+    if (!$persistReports && is_file($progressPath)) {
+        @unlink($progressPath);
+    }
     $counts = $evaluated['counts'];
     $partitionLabel = match ($windowsMode) {
         'first' => 'PARTIAL: canonical Windows partitions 1–6',
@@ -2113,6 +2434,28 @@ function audit_run_winapp_partitioned(?array $python): array
     if (!$evaluated['valid']) {
         $summary = 'Partitioned WinApp structured report unavailable or invalid.';
     }
+    if ($evaluated['status'] !== STATUS_PASS && is_array($progressSnapshot)) {
+        $summary .= ' Coordinator checkpoint: '
+            . $progressSnapshot['phase'] . '.';
+        $lastChild = $progressSnapshot['last_started_child'];
+        if (is_array($lastChild)) {
+            $summary .= ' Last started '
+                . $lastChild['id'] . ' (' . $lastChild['status'] . ')';
+            if (is_int($lastChild['exit_code'])) {
+                $summary .= ' exit ' . $lastChild['exit_code'];
+            }
+            if (is_string($lastChild['log_file'])) {
+                $summary .= '; log ' . $lastChild['log_file'];
+            }
+            if (is_string($lastChild['report_file'])) {
+                $summary .= '; report ' . $lastChild['report_file'];
+            }
+            $summary .= '.';
+        }
+        $summary .= ' '
+            . count($progressSnapshot['completed_children'])
+            . ' child process(es) have completed.';
+    }
     return task_result(
         $id,
         $label,
@@ -2123,6 +2466,10 @@ function audit_run_winapp_partitioned(?array $python): array
         $logPath,
         [
             'report_file' => $adapterReportPath,
+            'progress_file' => $persistReports && is_array($progressSnapshot)
+                ? relative_path($progressPath, $root)
+                : null,
+            'progress_snapshot' => $progressSnapshot,
             'report_schema_valid' => $evaluated['valid'],
             'successful' => $evaluated['successful'],
             'runtime' => $evaluated['runtime'],
@@ -3245,6 +3592,61 @@ function audit_run_source_contract_inventory(): array
 }
 
 /**
+ * Enforce native headers for exact changed source paths before heavy owners.
+ * @return array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array<string,mixed>} Normalized early header task with retained exact-path evidence.
+ */
+function audit_run_changed_source_headers(): array
+{
+    global $root, $runDirectory, $sourceIdentity;
+    $started = microtime(true);
+    $base = $sourceIdentity['comparison_base'] ?? null;
+    if (!is_string($base) || preg_match('/^[a-f0-9]{40}$/D', $base) !== 1) {
+        $report = [
+            'status' => 'BLOCKED',
+            'base' => null,
+            'summary' => ['changed_paths' => 0, 'checked_sources' => 0, 'finding_count' => 0],
+            'findings' => [],
+            'blocked' => ['Exact immutable comparison base is unavailable.'],
+        ];
+    } else {
+        $report = changed_header_report($root, $base);
+    }
+    $duration = microtime(true) - $started;
+    $path = $runDirectory . '/source-headers-changed.json';
+    write_text_file($path, json_encode(
+        $report + ['duration_seconds' => $duration],
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+    ) . "\n");
+    $status = match ($report['status']) {
+        'PASS' => STATUS_PASS,
+        'FAIL' => STATUS_FAIL,
+        default => STATUS_BLOCKED,
+    };
+    return task_result(
+        'source-headers-changed',
+        'Changed source native headers',
+        $status,
+        $duration,
+        [
+            'changed_paths' => $report['summary']['changed_paths'],
+            'checked_sources' => $report['summary']['checked_sources'],
+            'finding_count' => $report['summary']['finding_count'],
+        ],
+        $status === STATUS_PASS
+            ? 'Passed exact changed-source native header checks.'
+            : 'Changed-source native header admission did not pass.',
+        relative_path($path, $root),
+        ['problems' => array_merge(
+            $report['blocked'],
+            array_map(
+                static fn(array $finding): string => $finding['path'] . ': ' . $finding['rule'],
+                $report['findings'],
+            ),
+        )],
+    );
+}
+
+/**
  * Enforce a registered whole-tree or changed-source contract with normalized evidence.
  *
  * Existing debt is reported separately; this task never creates an allowlist.
@@ -3717,6 +4119,7 @@ function audit_suite_console_label(string $suiteId): string
         'source-contract-inventory' => 'Source contract inventory',
         'python-import-policy' => 'Python import policy (all sources)',
         'source-documentation-changed' => 'Changed declaration documentation',
+        'source-headers-changed' => 'Changed source native headers',
         'source-policy-changed' => 'Changed runtime policy documentation',
         'node-fast' => 'Node regression (fast)',
         'node-full' => 'Node regression',
@@ -3854,6 +4257,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             'check_source_documentation.php',
             'changed_documentation_json',
         ),
+        'source-headers-changed' => audit_run_changed_source_headers(),
         'source-policy-changed' => audit_run_source_contract(
             'source-policy-changed',
             'Changed runtime policy documentation',

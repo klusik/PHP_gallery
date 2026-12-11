@@ -1,5 +1,59 @@
 # Patch notes
 
+## Version 1.12.2
+
+This maintenance patch improves runtime qualification and makes interrupted
+protected integrations easier to recover.
+
+### Highlights
+
+#### Runtime qualification
+
+- Replaced historical file and module growth caps with review of exact
+  dependency changes against protected `develop`. Enforced graph validity,
+  route ownership, loader equivalence and request memory ceilings.
+  [#489](https://github.com/klusik/PHP_gallery/issues/489)
+  · [PR #506](https://github.com/klusik/PHP_gallery/pull/506)
+- Added paired HTTP observations for ten public, Admin, denied and maintenance
+  cases. The reports retain actual includes, peak PHP memory, observed queries,
+  bootstrap timing and latency across MySQL and MariaDB.
+
+#### Log capacity qualification
+
+- Selected archive and export capacity independently from changes to their
+  effective runtime and test dependencies. Reused completed capacity evidence
+  only after verifying equivalent inputs and the original workflow results.
+  [#490](https://github.com/klusik/PHP_gallery/issues/490)
+  · [PR #504](https://github.com/klusik/PHP_gallery/pull/504)
+
+#### Protected integration recovery
+
+- Strengthened recovery for publication of an already qualified candidate and
+  added a separate retry for feature-branch cleanup. Reconciled delayed and
+  paginated GitHub evidence before retrying protected writes.
+  [#476](https://github.com/klusik/PHP_gallery/issues/476)
+  · [PR #505](https://github.com/klusik/PHP_gallery/pull/505)
+
+### Technical Details
+
+#### Qualification and evidence
+
+- Bound runtime comparisons and owner review to the immutable base, exact
+  candidate and retained measurement artifacts. Added regression coverage for
+  invalid graph changes, memory overages and missing or stale evidence.
+- Preserved both original 200,000-row log workloads in their separate capacity
+  profiles. Kept ordinary FULL qualification on the exact candidate.
+- Moved changed-source header checks ahead of the expensive integration jobs.
+  Added failed-stage diagnostics and reuse of matching advisory macOS runs.
+
+### User Impact
+
+#### For maintainers
+
+- Maintainers can review dependency growth using measured request resources,
+  run capacity checks for the workloads affected by a change, and resume
+  protected publication with the original qualification evidence.
+
 ## Version 1.12.1
 
 Fixed caption placement in the web gallery and made the description overlay

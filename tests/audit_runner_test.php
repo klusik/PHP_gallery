@@ -240,6 +240,11 @@ $workflowSource = str_replace(
     "\n",
     (string) file_get_contents($root . '/.github/workflows/gallery-workflows.yml'),
 );
+$developIntegrationSource = str_replace(
+    "\r\n",
+    "\n",
+    (string) file_get_contents($root . '/.github/workflows/develop-integration.yml'),
+);
 $auditRunnerSource = str_replace(
     "\r\n",
     "\n",
@@ -251,13 +256,40 @@ audit_test_assert(
     'Execution inventory must retain the effective child classification and exact arguments.',
 );
 audit_test_assert(
-    str_contains($workflowSource, "group: gallery-qualification-\${{ github.workflow }}-\${{ github.ref }}-\${{ inputs.log_capacity != '' && format('log-capacity-{0}', inputs.log_capacity) || inputs.advisory_macos && 'macos-advisory' || 'required' }}")
+    str_contains($workflowSource, "format('automatic-{0}', inputs.capacity_request)")
+        && str_contains($workflowSource, "github.actor == 'github-actions[bot]' && inputs.capacity_request != ''")
+        && str_contains($workflowSource, "format('manual-{0}', github.run_id)")
+        && str_contains($workflowSource, "format('macos-advisory-{0}', github.run_id)")
+        && str_contains($workflowSource, "cancel-in-progress: \${{ inputs.log_capacity == '' && !inputs.advisory_macos }}")
         && str_contains($workflowSource, "  log-capacity:\n    needs: capacity-input-check")
         && str_contains($workflowSource, "if report.get('status') != 'PASS':")
+        && str_contains($workflowSource, 'image: ${{ matrix.engine.image }}@${{ matrix.engine.digest }}')
+        && str_contains($workflowSource, 'sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738')
+        && str_contains($workflowSource, 'sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476')
+        && str_contains($workflowSource, 'sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378')
+        && str_contains($workflowSource, 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1')
+        && str_contains($workflowSource, 'shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962')
+        && str_contains($workflowSource, 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a')
+        && str_contains($workflowSource, "CAPACITY_RUNTIME_PHP=%s\\n")
+        && str_contains($workflowSource, "if git cat-file -e \"\${EXPECTED_BASE}:.github/scripts/log-capacity-inputs.mjs\"")
+        && str_contains($workflowSource, "attestation['schema_version'] = 2")
+        && str_contains($workflowSource, "'image_os': os.environ['ImageOS']")
+        && str_contains($workflowSource, "'image_version': os.environ['ImageVersion']")
+        && str_contains($workflowSource, "'arch': os.environ['RUNNER_ARCH']")
+        && str_contains($workflowSource, "'engine_digest': os.environ['ENGINE_DIGEST']")
         && str_contains($workflowSource, "inventory = (task.get('details') or {}).get('execution_inventory')")
         && str_contains($workflowSource, "child.get('classification') != 'capacity'")
         && str_contains($workflowSource, "child.get('arguments') != ['--capacity']"),
-    'Protected capacity workflow must own a distinct joined job and verify the actual PASS report evidence.',
+    'Protected capacity dispatches need bot-owned automatic grouping, isolated manual groups, no capacity cancellation, and the original required/advisory separation.',
+);
+audit_test_assert(
+    str_contains($developIntegrationSource, 'node "${authority}/.github/scripts/develop-log-capacity.mjs" plan')
+        && str_contains($developIntegrationSource, "git cat-file -e \"\${DEVELOP_SHA}:.github/scripts/log-capacity-inputs.mjs\"")
+        && str_contains($developIntegrationSource, "steps.plan.outputs.applicable == 'true'")
+        && str_contains($developIntegrationSource, "steps.runtime-probe.outputs.version == ''")
+        && str_contains($developIntegrationSource, "php8.5 -r 'echo PHP_VERSION;'")
+        && str_contains($developIntegrationSource, 'CAPACITY_PLAN_ANALYSIS_MS'),
+    'Protected capacity impact planning uses P and probes PHP 8.5 only for applicable owners.',
 );
 
 $actualNodeFiles = glob(__DIR__ . '/*_test.mjs') ?: [];
@@ -311,7 +343,11 @@ $legacyCandidatePreflight = [
     'ci-workflow-contract',
     'manifest',
 ];
-$parallelCandidatePreflight = ['ci-workflow-contract', 'manifest'];
+$parallelCandidatePreflight = [
+    'source-headers-changed',
+    'ci-workflow-contract',
+    'manifest',
+];
 $parallelSourceProfile = [
     'php-lint',
     'js-lint',

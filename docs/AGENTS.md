@@ -70,6 +70,19 @@ not author the technical/manual prose. `PATCH_NOTES.md` remains reserved
 for explicit maintainer requests or the separate release preparation process;
 do not modify it for ordinary feature, bug-fix, or documentation batches.
 
+## Runtime-plan policy documentation
+
+For runtime-plan policy work, keep architecture and test guidance aligned with
+the implemented authority. Separate hard graph invariants and absolute request
+resource limits from structural observations. Describe exact route coverage,
+measurement conditions, evidence provenance, review outcomes, and unsupported
+metrics explicitly. Never present an aging file/module count or timing sample
+as a current hard limit unless the implementation and trusted policy establish
+that role. Preserve dated baseline/history values as historical evidence.
+Internal CI-only changes record `No TeX manual impact` with a brief reason in
+the implementation handoff or issue; do not make manual changes for maintainer
+workflow behavior.
+
 ## LaTeX Manual Typography
 
 ### TeX and Markdown source readability (advisory)

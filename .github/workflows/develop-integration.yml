@@ -68,6 +68,24 @@ on:
         type: string
         default: ''
 
+      runtime_plan_review:
+        description: Owner review JSON for a sealed runtime-plan report; bind candidate_sha, report_sha256, decision=approve and a reason.
+        required: false
+        type: string
+        default: ''
+
+      cleanup_run:
+        description: Retry only leased source branch cleanup for this already published integration run.
+        required: false
+        type: string
+        default: ''
+
+      fresh_advisory_macos:
+        description: Request a fresh independent advisory macOS packaging run.
+        required: false
+        type: boolean
+        default: false
+
 # Default GITHUB_TOKEN scope. A job-level permissions block replaces this
 # default; permissions omitted from that block receive no access.
 permissions:
@@ -88,6 +106,7 @@ jobs:
   # commit directly above current develop and find its successful BASIC run.
   # Export these frozen identities for every later job.
   select:
+    if: ${{ inputs.cleanup_run == '' }}
     name: Select squashed source
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -131,6 +150,8 @@ jobs:
           RECOVERY_MODE: ${{ inputs.recover_existing }}
           CI_AUTHORITY_UPDATE: ${{ false }}
           QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          QUALIFY_ONLY: ${{ inputs.qualify_only }}
+          CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
           REPOSITORY: ${{ github.repository }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
           WORKFLOW_SHA: ${{ github.sha }}
@@ -161,11 +182,22 @@ jobs:
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
             featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',
             qualifiedRun:process.env.QUALIFIED_RUN};
+          if (context.qualifiedRun && (process.env.RECOVERY_MODE==='true' || process.env.QUALIFY_ONLY==='true'
+              || process.env.CAPACITY_EVIDENCE_RUN)) {
+            throw new Error('BLOCKED publish-only recovery accepts a single sealed run and cannot select a new qualification.');
+          }
           const selected=selectDevelopIntegration(process.env.SOURCE_BRANCH,context,process.env.REPOSITORY,api,process.env.RECOVERY_MODE==='true');
           // Step outputs become job outputs, then needs.select.outputs downstream.
           for(const [name,value] of Object.entries({branch:selected.branch,source_sha:selected.sourceSha,
             develop_sha:selected.expectedDevelopSha,source_base:selected.sourceBase,basic_run_id:selected.basicRunId,
             basic_run_attempt:selected.basicRunAttempt})) appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);
+          const actions=`https://github.com/${context.repository}/actions/runs/`;
+          const summary=['### Source selected', '',
+            `Source \`${selected.sourceSha}\` above develop \`${selected.expectedDevelopSha}\``,
+            `Workflow \`${context.headSha}\` on [run ${context.runId}, attempt ${context.runAttempt}](${actions}${context.runId})`,
+            `[Exact BASIC run ${selected.basicRunId}, attempt ${selected.basicRunAttempt}](${actions}${selected.basicRunId})`];
+          if (context.qualifiedRun) summary.push(`[Authenticated prior execution](${actions}${context.qualifiedRun})`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n\n')+'\n');
           NODE
 
   # Run candidate-owned generation on S without repository write permission
@@ -191,6 +223,7 @@ jobs:
       # Check out the selected snapshot; with.ref pins source identity where set.
       # with: controls checkout depth and whether Git credentials remain available.
       - uses: actions/checkout@v7.0.1
+        if: ${{ inputs.qualified_run == '' }}
         with:
           ref: ${{ needs.select.outputs.source_sha }}
           fetch-depth: 0
@@ -199,6 +232,7 @@ jobs:
       # Provision the PHP runtime/extensions used by the following central helper.
       # coverage: none avoids collecting code-coverage instrumentation here.
       - uses: shivammathur/setup-php@v2
+        if: ${{ inputs.qualified_run == '' }}
         with:
           php-version: '8.5'
           extensions: zip, mbstring
@@ -207,6 +241,7 @@ jobs:
       # Select the Node runtime for repository MJS helpers/fixtures.
       # Package-manager caching is disabled for this framework-free source checkout.
       - uses: actions/setup-node@v7.0.0
+        if: ${{ inputs.qualified_run == '' }}
         with:
           node-version: '22'
           package-manager-cache: false
@@ -214,6 +249,7 @@ jobs:
       # Confirm checkout S has exactly parent P and that both remote refs still
       # match selection. Recovery instead expects develop already equal to S.
       - name: Recheck selected one-commit source and current branch lease
+        if: ${{ inputs.qualified_run == '' }}
         env:
           SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
@@ -239,6 +275,7 @@ jobs:
       # Use the source timestamp for repeatability; recovery performs checks
       # only. Reject symlinks, then copy only the allowed generated payload.
       - name: Generate and verify candidate-owned artifacts
+        if: ${{ inputs.qualified_run == '' }}
         env:
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           RECOVERY_MODE: ${{ inputs.recover_existing }}
@@ -246,8 +283,15 @@ jobs:
         run: |
           set -euo pipefail
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct "${SOURCE_SHA}")"
-          if [[ "${RECOVERY_MODE}" != 'true' ]]; then php scripts/prepare_candidate.php; fi
-          php scripts/prepare_candidate.php --check
+          if [[ "${RECOVERY_MODE}" == 'true' ]]; then
+            php scripts/prepare_candidate.php --check
+          elif git show -s --format=%B "${SOURCE_SHA}" | grep -Eq '^Prepared-From: [a-f0-9]{40}$' \
+            && php scripts/prepare_candidate.php --check; then
+            printf 'Verified existing prepared state for `%s`.\n' "${SOURCE_SHA}" >> "${GITHUB_STEP_SUMMARY}"
+          else
+            php scripts/prepare_candidate.php
+            php scripts/prepare_candidate.php --check
+          fi
           # The archive may contain only regular generated files, not link targets.
           test ! -L app/runtime/modules.php
           test ! -L app/production-files.json
@@ -260,12 +304,20 @@ jobs:
       # Persist the listed evidence/output files beyond this ephemeral runner.
       # The artifact name identifies what downstream jobs or maintainers retrieve.
       - id: upload
+        if: ${{ inputs.qualified_run == '' }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: develop-integration-prepared-state
           path: ${{ runner.temp }}/develop-integration-prepared-state/*
           if-no-files-found: error
           retention-days: 7
+
+      - name: Retain the authenticated prepared tree
+        if: ${{ inputs.qualified_run != '' }}
+        env:
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+        shell: bash
+        run: printf 'Reusing sealed preparation of `%s`.\n' "${SOURCE_SHA}" >> "${GITHUB_STEP_SUMMARY}"
 
   # Independently evaluate final A using the selected workflow revision as
   # BASIC authority. Retain report bytes and provider artifact identity for
@@ -310,6 +362,66 @@ jobs:
           node-version: '22'
           package-manager-cache: false
 
+      # Use only the protected base's parser, comparator and historical policy.
+      # The selected candidate contributes inert generated-plan bytes only.
+      - name: Compare runtime plan under frozen develop policy
+        env:
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          RUNTIME_PLAN_REVIEW: ${{ inputs.runtime_plan_review }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          authority="${RUNNER_TEMP}/runtime-plan-authority"
+          mkdir -p "${authority}"
+          review_path=''
+          if [[ -n "${RUNTIME_PLAN_REVIEW}" ]]; then
+            review_path="${RUNNER_TEMP}/runtime-plan-review.json"
+            printf '%s' "${RUNTIME_PLAN_REVIEW}" > "${review_path}"
+          fi
+          review_arg=()
+          if [[ -n "${review_path}" ]]; then review_arg+=("--owner-review=${review_path}"); fi
+          git archive "${DEVELOP_SHA}" | tar -x -C "${authority}"
+          if [[ -f "${authority}/.github/scripts/runtime-plan-admission.mjs" ]]; then
+            node "${authority}/.github/scripts/runtime-plan-admission.mjs" \
+              --base-plan="${authority}/app/runtime/modules.php" \
+              --candidate-plan="${GITHUB_WORKSPACE}/app/runtime/modules.php" \
+              --baseline="${authority}/scripts/runtime_plan_baseline.json" \
+              --comparator="${authority}/scripts/runtime_plan_metrics.php" \
+              --output="${RUNNER_TEMP}/runtime-plan-admission.json" \
+              --base-sha="${DEVELOP_SHA}" --candidate-sha="${CANDIDATE_SHA}" "${review_arg[@]}"
+          else
+            # One-time transition: retain the legacy protected P test and only
+            # admit the candidate when its generated plan and old baseline are
+            # byte-identical to P. No new candidate-authored policy runs here.
+            if [[ -n "${RUNTIME_PLAN_REVIEW}" ]] || \
+              ! cmp -s "${authority}/app/runtime/modules.php" "${GITHUB_WORKSPACE}/app/runtime/modules.php" || \
+              ! cmp -s "${authority}/scripts/runtime_plan_baseline.json" "${GITHUB_WORKSPACE}/scripts/runtime_plan_baseline.json"; then
+              echo 'BLOCKED bootstrap requires byte-identical legacy plan and historical baseline.' >&2
+              exit 1
+            fi
+            php "${authority}/tests/runtime_plan_ratchet_test.php"
+            node --input-type=module - "${DEVELOP_SHA}" "${CANDIDATE_SHA}" \
+              "${authority}/scripts/runtime_plan_baseline.json" \
+              "${RUNNER_TEMP}/runtime-plan-admission.json" <<'NODE'
+          import {createHash} from 'node:crypto';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const [base,candidate,baselinePath,output]=process.argv.slice(2);
+          const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
+          const baseline=readFileSync(baselinePath);
+          const report={schema_version:1,scope:'runtime-plan-qualification',base_sha:base,
+            candidate_sha:candidate,status:'PASS',plan:{bootstrap:'legacy-identical-plan'},routes:{},
+            dependency_diff:{},problems:[]};
+          const reportBytes=Buffer.from(JSON.stringify(report)+'\n');
+          const admission={schema_version:1,scope:'runtime-plan-admission',base_sha:base,
+            candidate_sha:candidate,policy_sha:base,baseline_sha256:digest(baseline),
+            report_sha256:digest(reportBytes),policy_changes:[],status:'PASS',review:null};
+          writeFileSync(output,JSON.stringify({schema_version:1,scope:'runtime-plan-admission-record',
+            comparator:report,admission},null,2)+'\n');
+          writeFileSync(output+'.report.json',reportBytes);
+          NODE
+          fi
+
       # Extract audit helpers from the immutable selected workflow revision into
       # a separate directory, then evaluate final A without write credentials.
       - name: Evaluate source against trusted BASIC authority
@@ -341,6 +453,8 @@ jobs:
           path: |
             ${{ runner.temp }}/trusted-basic.json
             ${{ runner.temp }}/trusted-basic.json.report.json
+            ${{ runner.temp }}/runtime-plan-admission.json
+            ${{ runner.temp }}/runtime-plan-admission.json.report.json
           if-no-files-found: error
           retention-days: 90
 
@@ -394,6 +508,8 @@ jobs:
           RECOVERY_MODE: ${{ inputs.recover_existing }}
           CI_AUTHORITY_UPDATE: ${{ false }}
           AUTO_SQUASH_GENERATED: ${{ inputs.auto_squash_generated }}
+          QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          FRESH_ADVISORY_MACOS: ${{ inputs.fresh_advisory_macos }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
           BASIC_RUN_ID: ${{ needs.select.outputs.basic_run_id }}
@@ -416,23 +532,29 @@ jobs:
           } from './.github/scripts/develop-integration.mjs';
           const api=(path,method='GET',payload=null)=>{
             const args=['api',path];
-            if(method!=='GET') args.push('--method',method,'--input','-');
+            if (method!=='GET') args.push('--method',method,'--input','-');
             const result=spawnSync('gh',args,{encoding:'utf8',input:payload===null?undefined:JSON.stringify(payload),
               timeout:30000,maxBuffer:8*1024*1024,shell:false});
-            if(result.error||result.status!==0) throw new Error('GitHub API request failed: '+String(result.stderr||result.error));
-            return JSON.parse(result.stdout);
+            if (result.error || result.status!==0) {
+              const status=/HTTP ([1-5]\d\d)\b/.exec(result.stderr ?? '')?.[0];
+              throw new Error('GitHub API '+method+' failed: '+(status ?? result.error?.code ?? 'provider command failed'));
+            }
+            return JSON.parse(result.stdout || 'null');
           };
           const context={repository:process.env.REPOSITORY,workflowPath:'.github/workflows/develop-integration.yml',
             workflowRef:process.env.WORKFLOW_REF,eventName:process.env.WORKFLOW_EVENT,ref:process.env.WORKFLOW_GIT_REF,
             runId:process.env.WORKFLOW_RUN_ID,runAttempt:process.env.WORKFLOW_RUN_ATTEMPT,headSha:process.env.WORKFLOW_SHA,
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
-            featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true'};
+            featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',
+            qualifiedRun:process.env.QUALIFIED_RUN};
+          const recovery=process.env.RECOVERY_MODE==='true';
           let published;
-          if(process.env.RECOVERY_MODE==='true') {
-            // Recovery validates the existing candidate and does not publish files.
-            const selected=selectDevelopIntegration(process.env.SOURCE_BRANCH,context,process.env.REPOSITORY,api,true);
-            if(selected.sourceSha!==process.env.SOURCE_SHA || selected.expectedDevelopSha!==process.env.DEVELOP_SHA) {
-              throw new Error('BLOCKED recovery candidate changed before read-only publication.');
+          if (recovery || context.qualifiedRun) {
+            // Revalidate the exact source, BASIC and sealed tree before skipping generation and feature writes.
+            const selected=selectDevelopIntegration(process.env.SOURCE_BRANCH,context,process.env.REPOSITORY,api,recovery);
+            if (selected.sourceSha!==process.env.SOURCE_SHA || selected.expectedDevelopSha!==process.env.DEVELOP_SHA
+                || selected.basicRunId!==process.env.BASIC_RUN_ID || selected.basicRunAttempt!==process.env.BASIC_RUN_ATTEMPT) {
+              throw new Error('BLOCKED recovery source, develop lease or BASIC identity changed before read-only publication.');
             }
             const candidate=api('repos/'+process.env.REPOSITORY+'/commits/'+selected.sourceSha);
             published={candidateSha:selected.sourceSha,candidateTree:candidate.commit.tree.sha};
@@ -444,6 +566,8 @@ jobs:
             runId:process.env.WORKFLOW_RUN_ID,
             ...(context.authorityUpdate?{basicArtifactId:Number(process.env.BASIC_ARTIFACT_ID),
               basicArtifactDigest:process.env.BASIC_ARTIFACT_DIGEST}:{})},context,api);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `### Prepared candidate\n\nCommit \`${published.candidateSha}\` with tree \`${published.candidateTree}\`.\n`);
           let qualified={
             sourceSha:process.env.SOURCE_SHA,
             basicRunId:process.env.BASIC_RUN_ID,
@@ -463,10 +587,13 @@ jobs:
               branch:process.env.SOURCE_BRANCH,
               candidateSha:published.candidateSha,
               expectedDevelopSha:process.env.DEVELOP_SHA,
+              startedAt:performance.now(),
             };
 
-            const basicRunId=dispatchPreparedBasic(request,context,api);
+            const basicRunId=await dispatchPreparedBasic(request,context,api);
             console.log(`Waiting for BASIC run ${basicRunId} on ${published.candidateSha}.`);
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+              `\n[Prepared BASIC run ${basicRunId}](https://github.com/${context.repository}/actions/runs/${basicRunId})\n`);
 
             qualified=await waitForPreparedBasic(
               {...request,basicRunId},
@@ -484,18 +611,18 @@ jobs:
           })) {
             appendFileSync(process.env.GITHUB_OUTPUT,`${name}=${value}\n`);
           }
-          if(process.env.RECOVERY_MODE!=='true' && !context.authorityUpdate) {
+          if (!recovery && !context.qualifiedRun && !context.authorityUpdate) {
             // This separate run has no authority over the required FULL result.
             // A dispatch/provider error is reported without blocking integration.
             try {
               const advisory=dispatchAdvisoryMacos({repository:process.env.REPOSITORY,
                 branch:process.env.SOURCE_BRANCH,candidateSha:published.candidateSha,
-                expectedDevelopSha:process.env.DEVELOP_SHA},context,api);
+                expectedDevelopSha:process.env.DEVELOP_SHA,fresh:process.env.FRESH_ADVISORY_MACOS==='true'},context,api);
               console.log(`Advisory macOS packaging: ${advisory.reason}${advisory.runId ? ' (run '+advisory.runId+')' : ''}.`);
               const result=advisory.runId
                 ? `[run ${advisory.runId}](https://github.com/${process.env.REPOSITORY}/actions/runs/${advisory.runId})`
                 : advisory.reason;
-              appendFileSync(process.env.GITHUB_STEP_SUMMARY,`Advisory macOS packaging: ${result}. Independent of required integration.\n`);
+              appendFileSync(process.env.GITHUB_STEP_SUMMARY,`\nAdvisory macOS packaging ${result} (${advisory.reason}).\n`);
             } catch {
               console.log('Advisory macOS dispatch unavailable; required qualification continues.');
             }
@@ -517,11 +644,13 @@ jobs:
       contents: read
       actions: write
     outputs:
-      report: ${{ steps.qualify.outputs.report }}
-      impact_artifact_id: ${{ steps.upload-impact.outputs.artifact-id }}
-      impact_artifact_digest: sha256:${{ steps.upload-impact.outputs.artifact-digest }}
+      report: ${{ steps.retained.outputs.report || steps.qualify.outputs.report || steps.plan.outputs.report }}
+      impact_artifact_id: ${{ steps.retained.outputs.artifact_id || steps.upload-impact.outputs.artifact-id }}
+      impact_artifact_digest: ${{ steps.retained.outputs.digest || format('sha256:{0}', steps.upload-impact.outputs.artifact-digest) }}
+      impact_run_id: ${{ steps.retained.outputs.run_id || github.run_id }}
+      impact_run_attempt: ${{ steps.retained.outputs.run_attempt || github.run_attempt }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -530,8 +659,60 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - id: qualify
-        name: Select and authenticate exact capacity evidence
+
+      - id: retained
+        name: Resolve original capacity evidence from the sealed execution
+        if: ${{ inputs.qualified_run != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          CANDIDATE_TREE: ${{ needs.publish-candidate.outputs.candidate_tree }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync} from 'node:fs';
+          import {api} from './.github/scripts/release-promotion.mjs';
+          import {loadRetainedCapacityBinding} from './.github/scripts/integration-retained-capacity.mjs';
+          const e=process.env;
+          const binding=loadRetainedCapacityBinding(e.GITHUB_REPOSITORY,e.QUALIFIED_RUN,{
+            candidate:e.CANDIDATE_SHA,tree:e.CANDIDATE_TREE,base:e.DEVELOP_SHA,branch:e.SOURCE_BRANCH,
+          },{api});
+          for (const [key,value] of Object.entries({...binding,report:JSON.stringify(binding.report)})) {
+            appendFileSync(e.GITHUB_OUTPUT,`${key}=${value}\n`);
+          }
+          NODE
+
+      - name: Reauthenticate sealed capacity under frozen develop without dispatch
+        if: ${{ inputs.qualified_run != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          LAST_CAPACITY_REPORT: ${{ steps.retained.outputs.report }}
+          CAPACITY_IMPACT_ARTIFACT_ID: ${{ steps.retained.outputs.artifact_id }}
+          CAPACITY_IMPACT_ARTIFACT_DIGEST: ${{ steps.retained.outputs.digest }}
+          CAPACITY_IMPACT_RUN_ID: ${{ steps.retained.outputs.run_id }}
+          CAPACITY_IMPACT_RUN_ATTEMPT: ${{ steps.retained.outputs.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          authority="${RUNNER_TEMP}/log-capacity-authority"
+          mkdir -p "${authority}"
+          git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
+          GITHUB_RUN_ID="${CAPACITY_IMPACT_RUN_ID}" GITHUB_RUN_ATTEMPT="${CAPACITY_IMPACT_RUN_ATTEMPT}" \
+            node "${authority}/.github/scripts/develop-log-capacity.mjs" verify
+          printf 'Reauthenticated sealed capacity from run %s, attempt %s. New dispatches 0.\n' \
+            "${CAPACITY_IMPACT_RUN_ID}" "${CAPACITY_IMPACT_RUN_ATTEMPT}" >> "${GITHUB_STEP_SUMMARY}"
+
+      # Use only the protected P policy. Older P snapshots lack the input graph
+      # owner and continue through the legacy qualification path unchanged.
+      - id: plan
+        name: Plan capacity impact under frozen develop policy
+        if: ${{ inputs.qualified_run == '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
@@ -543,6 +724,65 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          authority="${RUNNER_TEMP}/log-capacity-authority"
+          mkdir -p "${authority}"
+          git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
+          if git cat-file -e "${DEVELOP_SHA}:.github/scripts/log-capacity-inputs.mjs" 2>/dev/null; then
+            node "${authority}/.github/scripts/develop-log-capacity.mjs" plan
+          else
+            echo 'Frozen develop policy predates the capacity input graph; using legacy qualification.'
+          fi
+
+      - id: runtime-probe
+        name: Observe capacity PHP runtime when owners apply
+        if: ${{ steps.plan.outputs.applicable == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v php8.5 >/dev/null 2>&1; then
+            runtime_php="$(php8.5 -r 'echo PHP_VERSION;')"
+            [[ "${runtime_php}" =~ ^8\.5\.[0-9]+$ ]]
+            printf 'version=%s\n' "${runtime_php}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Set up capacity PHP runtime when needed
+        if: ${{ steps.plan.outputs.applicable == 'true' && steps.runtime-probe.outputs.version == '' }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring
+          ini-values: error_reporting=E_ALL, display_errors=On
+          coverage: none
+
+      - name: Export exact capacity PHP runtime patch
+        if: ${{ steps.plan.outputs.applicable == 'true' }}
+        env:
+          OBSERVED_CAPACITY_RUNTIME_PHP: ${{ steps.runtime-probe.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_php="${OBSERVED_CAPACITY_RUNTIME_PHP}"
+          if [[ -z "${runtime_php}" ]]; then
+            runtime_php="$(php8.5 -r 'echo PHP_VERSION;')"
+          fi
+          [[ "${runtime_php}" =~ ^8\.5\.[0-9]+$ ]]
+          printf 'CAPACITY_RUNTIME_PHP=%s\n' "${runtime_php}" >> "${GITHUB_ENV}"
+
+      - id: qualify
+        name: Select and authenticate exact capacity evidence
+        if: ${{ inputs.qualified_run == '' && steps.plan.outputs.applicable != 'false' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
+          CAPACITY_IMPACT_REPORT: ${{ runner.temp }}/log-capacity-impact.json
+          CAPACITY_PLAN_ANALYSIS_MS: ${{ steps.plan.outputs.plan_analysis_ms }}
+        shell: bash
+        run: |
+          set -euo pipefail
           # Compare P and A with the capacity evaluator already on protected P.
           # The feature cannot supply a new rule to exempt its own changes.
           authority="${RUNNER_TEMP}/log-capacity-authority"
@@ -550,8 +790,8 @@ jobs:
           git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
           node "${authority}/.github/scripts/develop-log-capacity.mjs" qualify
       - id: upload-impact
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.1
+        if: ${{ !cancelled() && inputs.qualified_run == '' && (steps.qualify.outcome == 'success' || steps.plan.outcome == 'success') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: log-capacity-impact
           path: ${{ runner.temp }}/log-capacity-impact.json
@@ -630,6 +870,8 @@ jobs:
           LOG_CAPACITY_REPORT: ${{ needs.log-capacity.outputs.report }}
           CAPACITY_IMPACT_ARTIFACT_ID: ${{ needs.log-capacity.outputs.impact_artifact_id }}
           CAPACITY_IMPACT_ARTIFACT_DIGEST: ${{ needs.log-capacity.outputs.impact_artifact_digest }}
+          CAPACITY_IMPACT_RUN_ID: ${{ needs.log-capacity.outputs.impact_run_id }}
+          CAPACITY_IMPACT_RUN_ATTEMPT: ${{ needs.log-capacity.outputs.impact_run_attempt }}
         run: |
           node --input-type=module <<'NODE'
           import {writeFileSync,appendFileSync} from 'node:fs';
@@ -657,6 +899,7 @@ jobs:
           record.log_capacity=capacity;
           record.log_capacity_impact_artifact={
             artifact_id:Number(e.CAPACITY_IMPACT_ARTIFACT_ID),digest:e.CAPACITY_IMPACT_ARTIFACT_DIGEST,
+            run_id:e.CAPACITY_IMPACT_RUN_ID,run_attempt:e.CAPACITY_IMPACT_RUN_ATTEMPT,
           };
           // Persist original execution evidence before granting publication success.
           writeFileSync(e.RUNNER_TEMP+'/develop-execution.json',JSON.stringify(record,null,2)+'\n');
@@ -715,13 +958,16 @@ jobs:
           CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
           CAPACITY_IMPACT_ARTIFACT_ID: ${{ needs.log-capacity.outputs.impact_artifact_id }}
           CAPACITY_IMPACT_ARTIFACT_DIGEST: ${{ needs.log-capacity.outputs.impact_artifact_digest }}
+          CAPACITY_IMPACT_RUN_ID: ${{ needs.log-capacity.outputs.impact_run_id }}
+          CAPACITY_IMPACT_RUN_ATTEMPT: ${{ needs.log-capacity.outputs.impact_run_attempt }}
         shell: bash
         run: |
           set -euo pipefail
           authority="${RUNNER_TEMP}/log-capacity-authority"
           mkdir -p "${authority}"
           git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
-          node "${authority}/.github/scripts/develop-log-capacity.mjs" verify
+          GITHUB_RUN_ID="${CAPACITY_IMPACT_RUN_ID}" GITHUB_RUN_ATTEMPT="${CAPACITY_IMPACT_RUN_ATTEMPT}" \
+            node "${authority}/.github/scripts/develop-log-capacity.mjs" verify
 
       # Reauthenticate execution and live leases immediately before the guarded
       # non-force publication. Recovery uses the separate no-ref-write helper.
@@ -750,6 +996,8 @@ jobs:
           LOG_CAPACITY_REPORT: ${{ needs.log-capacity.outputs.report }}
           CAPACITY_IMPACT_ARTIFACT_ID: ${{ needs.log-capacity.outputs.impact_artifact_id }}
           CAPACITY_IMPACT_ARTIFACT_DIGEST: ${{ needs.log-capacity.outputs.impact_artifact_digest }}
+          CAPACITY_IMPACT_RUN_ID: ${{ needs.log-capacity.outputs.impact_run_id }}
+          CAPACITY_IMPACT_RUN_ATTEMPT: ${{ needs.log-capacity.outputs.impact_run_attempt }}
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync,writeFileSync} from 'node:fs';
@@ -768,7 +1016,7 @@ jobs:
             runId:process.env.WORKFLOW_RUN_ID,runAttempt:process.env.WORKFLOW_RUN_ATTEMPT,headSha:process.env.WORKFLOW_SHA,
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
             featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',
-            capacityQualification:process.env.RECOVERY_MODE!=='true'};
+            capacityQualification:process.env.RECOVERY_MODE!=='true',stage:'publication'};
           const request={branch:process.env.SOURCE_BRANCH,sourceSha:process.env.SOURCE_SHA,
             candidateSha:process.env.CANDIDATE_SHA,expectedDevelopSha:process.env.DEVELOP_SHA,
             sourceBase:process.env.DEVELOP_SHA,basicRunId:process.env.BASIC_RUN_ID,
@@ -780,11 +1028,13 @@ jobs:
           if (process.env.RECOVERY_MODE!=='true') {
             result.record.log_capacity=JSON.parse(process.env.LOG_CAPACITY_REPORT);
             result.record.log_capacity_impact_artifact={artifact_id:Number(process.env.CAPACITY_IMPACT_ARTIFACT_ID),
-              digest:process.env.CAPACITY_IMPACT_ARTIFACT_DIGEST};
+              digest:process.env.CAPACITY_IMPACT_ARTIFACT_DIGEST,
+              run_id:process.env.CAPACITY_IMPACT_RUN_ID,run_attempt:process.env.CAPACITY_IMPACT_RUN_ATTEMPT};
           }
           // The result records actual server state; uploading it precedes cleanup.
           writeFileSync(process.env.RECORD_PATH,JSON.stringify(result.record,null,2)+'\n');
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY,`${process.env.RECOVERY_MODE==='true' ? 'Recovered qualification for existing develop without a ref write' : 'Integrated exact candidate into develop'}: ${result.sha}.\n`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `### Protected publication\n\n${result.state} for \`${result.sha}\`.\n`);
           NODE
 
       # Persist the listed evidence/output files beyond this ephemeral runner.
@@ -798,8 +1048,10 @@ jobs:
 
       # After retained integration evidence, delete only the selected feature
       # ref with an exact candidate lease; concurrent new work refuses cleanup.
-      - name: Delete integrated source branch
+      - id: cleanup
+        name: Delete integrated source branch
         if: ${{ success() && !inputs.qualify_only && !inputs.recover_existing }}
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
@@ -807,10 +1059,172 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "${SOURCE_BRANCH}" == feature/* ]]
-          test -n "${CANDIDATE_SHA}"
-          gh auth setup-git
-          # Atomically refuse deletion if newer work reached the source branch.
-          git push --force-with-lease="refs/heads/${SOURCE_BRANCH}:${CANDIDATE_SHA}" \
-            origin ":refs/heads/${SOURCE_BRANCH}"
-          echo "Deleted integrated source branch: ${SOURCE_BRANCH}." >> "${GITHUB_STEP_SUMMARY}"
+          [[ "${SOURCE_BRANCH}" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          [[ "${CANDIDATE_SHA}" =~ ^[a-f0-9]{40}$ ]]
+          state=cleanup_failed
+          if gh auth setup-git \
+            && observed_develop="$(git ls-remote --heads origin refs/heads/develop | cut -f1)" \
+            && [[ "${observed_develop}" == "${CANDIDATE_SHA}" ]]; then
+            # Keep the protected publication and the source deletion separately observable.
+            if git push --force-with-lease="refs/heads/${SOURCE_BRANCH}:${CANDIDATE_SHA}" \
+              origin ":refs/heads/${SOURCE_BRANCH}"; then
+              state=cleanup_complete
+            elif observed_source="$(git ls-remote --heads origin "refs/heads/${SOURCE_BRANCH}")" \
+              && [[ -z "${observed_source}" ]]; then
+              state=cleanup_complete
+            fi
+          fi
+          printf 'Source cleanup `%s` for `%s`.\n' "${state}" "${SOURCE_BRANCH}" >> "${GITHUB_STEP_SUMMARY}"
+          if [[ "${state}" == cleanup_failed ]]; then
+            printf 'Develop was published. To retry only cleanup, select the protected develop workflow and set `cleanup_run=%s`.\n' \
+              "${GITHUB_RUN_ID}" >> "${GITHUB_STEP_SUMMARY}"
+            printf '{"state":"%s","run_id":"%s","run_attempt":"%s","branch":"%s","candidate":"%s"}\n' \
+              "${state}" "${GITHUB_RUN_ID}" "${GITHUB_RUN_ATTEMPT}" "${SOURCE_BRANCH}" "${CANDIDATE_SHA}" \
+              > "${RUNNER_TEMP}/develop-source-cleanup.json"
+            exit 1
+          fi
+
+      - name: Retain cleanup refusal separately from publication
+        if: ${{ !cancelled() && steps.cleanup.outcome == 'failure' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: develop-source-cleanup-failure
+          path: ${{ runner.temp }}/develop-source-cleanup.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  # Authenticate a completed publication and lease only its original feature ref.
+  # Source selection, generation, qualification and develop writes stay skipped.
+  cleanup-source:
+    name: Retry integrated source cleanup
+    if: ${{ inputs.cleanup_run != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Reauthenticate publication and retry only the source lease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLEANUP_RUN: ${{ inputs.cleanup_run }}
+          SOURCE_BRANCH: ${{ inputs.source_branch }}
+          QUALIFIED_RUN: ${{ inputs.qualified_run }}
+          RECOVERY_MODE: ${{ inputs.recover_existing }}
+          QUALIFY_ONLY: ${{ inputs.qualify_only }}
+          CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
+          FRESH_ADVISORY_MACOS: ${{ inputs.fresh_advisory_macos }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync} from 'node:fs';
+          import {api,command} from './.github/scripts/release-promotion.mjs';
+          import {loadIntegrationQualification} from './.github/scripts/coverage-artifacts.mjs';
+          import {cleanupIntegratedBranch} from './.github/scripts/develop-integration.mjs';
+          const e=process.env,repository=e.GITHUB_REPOSITORY;
+          if (!/^[1-9]\d*$/.test(e.CLEANUP_RUN ?? '') || e.QUALIFIED_RUN || e.CAPACITY_EVIDENCE_RUN
+              || [e.RECOVERY_MODE,e.QUALIFY_ONLY,e.FRESH_ADVISORY_MACOS].includes('true')) {
+            throw new Error('BLOCKED cleanup accepts the published run and source branch only.');
+          }
+          const candidate=api(`repos/${repository}/git/ref/heads/develop`)?.object?.sha;
+          const prior=loadIntegrationQualification(repository,candidate,{api});
+          if (prior.identity.run_id!==e.CLEANUP_RUN || prior.evidence.payload.source_branch!==e.SOURCE_BRANCH) {
+            throw new Error('BLOCKED cleanup request differs from the current protected publication record.');
+          }
+          const context={repository,workflowPath:'.github/workflows/develop-integration.yml',
+            workflowRef:e.GITHUB_WORKFLOW_REF,eventName:e.GITHUB_EVENT_NAME,ref:e.GITHUB_REF,
+            runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,headSha:e.GITHUB_SHA};
+          const result=cleanupIntegratedBranch(prior.evidence.payload,context,repository,api,(branch,sha)=>{
+            const ref='refs/heads/'+branch;
+            command('gh',['auth','setup-git']);
+            command('git',['push','--force-with-lease='+ref+':'+sha,'origin',':'+ref]);
+          });
+          appendFileSync(e.GITHUB_STEP_SUMMARY,`Source cleanup \`${result.state}\` for \`${result.branch}\` from publication ${e.CLEANUP_RUN}.\n`);
+          if (result.state!=='cleanup_complete') throw new Error('BLOCKED source lease cleanup was not confirmed.');
+          NODE
+
+  # Read-only, advisory tail: schedule only for adverse outcomes or a missing
+  # predecessor that should have run. It has no consumers and cannot gate a
+  # healthy, sealed, recovered, or qualify-only path.
+  integration-diagnostics:
+    name: Adverse-path integration diagnostics
+    needs: [select, prepare, publish-candidate, inherited-basic, log-capacity, full, issue-445-winapp, retain-execution, publish-develop]
+    if: >-
+      always() && inputs.cleanup_run == '' && (
+        contains(fromJSON('["failure","cancelled"]'), needs.select.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.prepare.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.publish-candidate.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.inherited-basic.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.log-capacity.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.full.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.issue-445-winapp.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.retain-execution.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.publish-develop.result) ||
+        needs.select.result != 'success' ||
+        (needs.select.result == 'success' && needs.prepare.result == 'skipped') ||
+        (needs.prepare.result == 'success' && needs.publish-candidate.result == 'skipped') ||
+        (needs.publish-candidate.result == 'success' && !inputs.recover_existing && needs.inherited-basic.result == 'skipped') ||
+        (needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && !inputs.recover_existing && needs.inherited-basic.result == 'success' && needs.log-capacity.result == 'skipped') ||
+        (needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && inputs.qualified_run == '' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.full.result == 'skipped') ||
+        (needs.full.result == 'success' && needs.log-capacity.result == 'success' && !inputs.recover_existing && needs.retain-execution.result == 'skipped') ||
+        (needs.retain-execution.result == 'success' && !inputs.qualify_only && needs.publish-develop.result == 'skipped')
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      checks: read
+    steps:
+
+      # Use the selected immutable workflow snapshot containing the reporter.
+      # Provider data is read-only and credentials are not persisted to Git.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      # The helper reads only this run's ordinary provider records. Step errors
+      # remain advisory; the job has no downstream or authoritative consumers.
+      - name: Summarize adverse integration run
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INTEGRATION_DIAGNOSTICS_CLI: 'true'
+          INTEGRATION_DIAGNOSTICS_REPORT: ${{ runner.temp }}/develop-integration-diagnostics.json
+          SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
+          SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+          SOURCE_TREE: ''
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          CANDIDATE_TREE: ${{ needs.publish-candidate.outputs.candidate_tree }}
+          DEPENDENCY_RESULTS: ${{ toJSON(needs) }}
+        run: node .github/scripts/integration-diagnostics.mjs
+
+      - name: Retain exact-attempt integration diagnostics
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: develop-integration-diagnostics
+          path: ${{ runner.temp }}/develop-integration-diagnostics.json
+          if-no-files-found: warn
+          retention-days: 90

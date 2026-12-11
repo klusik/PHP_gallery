@@ -11,12 +11,13 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {loadFeatureExecution,verifyFeatureOwners,
+import {loadFeatureExecution,verifyFeatureBasic,verifyFeatureOwners,
     verifyFeatureJobInventory} from '../.github/scripts/feature-qualification.mjs';
 import {bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
+import {bindRuntimePlanAdmission} from '../.github/scripts/runtime-plan-admission.mjs';
 import {loadDevelopSource} from '../.github/scripts/coverage-artifacts.mjs';
 import {releaseStableMain,verifyMaintenanceMainBridge} from '../.github/scripts/release-origin.mjs';
-import {fullMatrixOwners} from '../.github/scripts/ci-owner-contract.mjs';
+import {fullMatrixLogicalOwners,fullMatrixOwners} from '../.github/scripts/ci-owner-contract.mjs';
 import {coverageFixtureZip} from './support/coverage_artifact_fixture.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
 import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
@@ -71,29 +72,59 @@ function featureFixture() {
         tasks:['php-lint','js-lint','source-documentation-changed'].map(id=>({id,status:'PASS'}))};
     const reportBytes=Buffer.from(JSON.stringify(report));
     const basic=bindTrustedBasicReport(report,{authority,source:candidate,tree,base},reportBytes);
-    const basicBytes=coverageFixtureZip([['trusted-basic.json',Buffer.from(JSON.stringify(basic))],['trusted-basic.json.report.json',reportBytes]]);
+    const comparator={schema_version:1,scope:'runtime-plan-qualification',base_sha:base,candidate_sha:candidate,
+        status:'PASS',plan:{base:{},candidate:{}},routes:{},dependency_diff:{},problems:[]};
+    const comparatorBytes=Buffer.from(JSON.stringify(comparator)+'\n');
+    const runtimeAdmission=bindRuntimePlanAdmission(comparator,{base_sha:base,candidate_sha:candidate,policy_sha:base,
+        baseline_sha256:'sha256:'+'1'.repeat(64)},comparatorBytes);
+    const runtimeRecord={schema_version:1,scope:'runtime-plan-admission-record',comparator,admission:runtimeAdmission};
+    const retainedBasic={...basic,runtime_plan_admission:runtimeAdmission};
+    const basicBytes=coverageFixtureZip([['trusted-basic.json',Buffer.from(JSON.stringify(retainedBasic))],
+        ['trusted-basic.json.report.json',reportBytes],['runtime-plan-admission.json',Buffer.from(JSON.stringify(runtimeRecord))],
+        ['runtime-plan-admission.json.report.json',comparatorBytes]]);
     const basicDigest='sha256:'+createHash('sha256').update(basicBytes).digest('hex');
+    const runtimeProof={artifact_id:400,artifact_digest:'',run_id:'100'};
+    const logicalProof={schema:'full-ci-logical-owner-proof-v1',A:candidate,P:base,W:authority,
+        workflow_run:'100',workflow_attempt:'1',
+        logical_owners:fullMatrixLogicalOwners(5).map(owner=>({owner,result:'success'})),
+        runtime_route_evidence:['mariadb:10.11','mariadb:11.4','mysql:8.4'].map(database=>({
+            database,php_version:'8.5.0',database_version:database.split(':')[1]+'.1',route_count:2,
+            samples_per_route:4,report_sha256:'sha256:'+'1'.repeat(64),routes:{route_one:{},route_two:{}},
+        }))};
+    const proofBytes=coverageFixtureZip([['full-ci-logical-owner-proof.json',Buffer.from(JSON.stringify(logicalProof))]]);
+    runtimeProof.artifact_digest='sha256:'+createHash('sha256').update(proofBytes).digest('hex');
     const record={schema_version:2,repository,source_branch:'feature/test-changes',source_sha:candidate,
         candidate_sha:candidate,candidate_tree:tree,source_base:base,expected_develop_sha:base,
         workflow_sha:authority,workflow_path:run.path,run_id:'100',run_attempt:'1',native_owners:jobs.slice(0,-1),
-        feature_qualification:{schema_version:1,input_tree:tree,basic:{...basic,artifact_id:300,artifact_sha256:basicDigest},
-            execution:{run_id:'100',run_attempt:'1',workflow_sha:authority}}};
+        feature_qualification:{schema_version:1,input_tree:tree,basic:{...retainedBasic,artifact_id:300,artifact_sha256:basicDigest},
+            execution:{run_id:'100',run_attempt:'1',workflow_sha:authority},runtime_proof:runtimeProof}};
     const bytes=coverageFixtureZip([['develop-execution.json',Buffer.from(JSON.stringify(record))]]);
     const digest='sha256:'+createHash('sha256').update(bytes).digest('hex');
     const metadata=(id,name,data,hash)=>({id,name,digest:hash,expired:false,size_in_bytes:data.length,workflow_run:{id:100}});
     const executionArtifact=metadata(200,'develop-integration-execution',bytes,digest);
+    const proofArtifact=metadata(400,'full-ci-logical-owner-proof',proofBytes,runtimeProof.artifact_digest);
+    const workflowBlob=Buffer.from('name: Integrate into develop\n- name: Compare runtime plan under frozen develop policy\n');
+    const workflowBlobSha='f'.repeat(40),workflowTreeSha='e'.repeat(40);
     const api=path=>{
         const workflow=ciOwnerWorkflowResponse(path);if (workflow) return workflow;
         if (path.endsWith('/collaborators/owner/permission')) return {permission:'admin'};
+        if (path.endsWith('/commits/'+authority)) return {sha:authority,commit:{tree:{sha:workflowTreeSha}}};
+        if (path.endsWith('/git/trees/'+workflowTreeSha+'?recursive=1')) return {sha:workflowTreeSha,truncated:false,tree:[
+            {path:'.github/scripts/runtime-plan-admission.mjs',mode:'100644',type:'blob',sha:'1'.repeat(40)},
+            {path:'.github/workflows/develop-integration.yml',mode:'100644',type:'blob',sha:workflowBlobSha},
+        ]};
+        if (path.endsWith('/git/blobs/'+workflowBlobSha)) return {sha:workflowBlobSha,encoding:'base64',
+            size:workflowBlob.length,content:workflowBlob.toString('base64')};
         if (path.endsWith('/actions/runs/100')) return structuredClone(run);
         if (path.endsWith('/actions/runs/100/attempts/1/jobs?per_page=100&page=1')) return {total_count:jobs.length,jobs:structuredClone(jobs)};
-        if (path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')) return {total_count:1,artifacts:[executionArtifact]};
+        if (path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')) return {total_count:2,artifacts:[executionArtifact,proofArtifact]};
         if (path.endsWith('/actions/artifacts/200')) return executionArtifact;
+        if (path.endsWith('/actions/artifacts/400')) return proofArtifact;
         if (path.endsWith('/actions/artifacts/300')) return metadata(300,'develop-integration-inherited-basic',basicBytes,basicDigest);
         throw new Error('Unexpected fixture API: '+path);
     };
     return {repository,expected:{candidate,tree,base},record,run,jobs,api,
-        download:(_repository,id)=>id===200?bytes:basicBytes};
+        download:(_repository,id)=>id===200?bytes:id===400?proofBytes:basicBytes};
 }
 
 {
@@ -101,6 +132,8 @@ function featureFixture() {
     const accepted=loadFeatureExecution(f.repository,'100',f.expected,f);
     assert.equal(accepted.record.candidate_sha,f.expected.candidate);
     assert.equal(accepted.record.feature_qualification.execution.workflow_sha,'d'.repeat(40));
+    assert.equal(accepted.record.feature_qualification.runtime_proof.artifact_id,400,
+        'The sealed execution includes the exact original FULL paired-route proof.');
     assert.equal(f.run.conclusion,'failure','a failed publication does not erase sealed successful FULL');
     for (const change of [{candidate:'f'.repeat(40)},{tree:'f'.repeat(40)},{base:'f'.repeat(40)}]) {
         assert.throws(()=>loadFeatureExecution(f.repository,'100',{...f.expected,...change},f),/BLOCKED/);
@@ -119,6 +152,21 @@ function featureFixture() {
         const g=featureFixture();change(g);
         assert.throws(()=>loadFeatureExecution(g.repository,'100',g.expected,g),/BLOCKED/);
     }
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,{...f,
+        api:path=>path.endsWith('/actions/runs/100/artifacts?per_page=100&page=1')
+            ?{total_count:1,artifacts:[{id:200,name:'develop-integration-execution',digest:'sha256:'+'1'.repeat(64)}]}
+            :f.api(path)}),/BLOCKED/,'a missing paired runtime proof cannot be recovered from otherwise successful FULL jobs');
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,{...f,
+        api:path=>path.endsWith('/actions/artifacts/400')?{...f.api(path),expired:true}:f.api(path)}),/BLOCKED/,
+        'an expired full-owner proof artifact cannot authorize publish-only recovery');
+    const changedProofRecord=structuredClone(f.record);
+    changedProofRecord.feature_qualification.runtime_proof.artifact_id=401;
+    const alteredArchive=coverageFixtureZip([['develop-execution.json',Buffer.from(JSON.stringify(changedProofRecord))]]);
+    const alteredDigest='sha256:'+createHash('sha256').update(alteredArchive).digest('hex');
+    assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,{...f,
+        api:path=>path.endsWith('/actions/artifacts/200')?{...f.api(path),digest:alteredDigest,size_in_bytes:alteredArchive.length}:f.api(path),
+        download:(_repository,id)=>id===200?alteredArchive:id===400?f.download(_repository,id):f.download(_repository,id)}),/BLOCKED/,
+        'a sealed execution cannot name a different original runtime proof artifact');
     const ownerRows=f.record.native_owners;
     assert.equal(verifyFeatureOwners(f.repository,f.record.feature_qualification.execution,ownerRows,f.api).length,19,
         'The v5 execution retains 18 native matrix owners and the seal control job.');
@@ -139,6 +187,26 @@ function featureFixture() {
         }
     }
     assert.throws(()=>loadFeatureExecution(f.repository,'100',f.expected,{...f,download:()=>Buffer.from('corrupt archive')}),/BLOCKED/);
+}
+
+{
+    const f=featureFixture();
+    const legacy={...f.record.feature_qualification.basic};
+    delete legacy.runtime_plan_admission;
+    delete legacy.artifact_id;delete legacy.artifact_sha256;
+    const legacyArchive=coverageFixtureZip([
+        ['trusted-basic.json',Buffer.from(JSON.stringify(legacy))],
+        ['trusted-basic.json.report.json',Buffer.from(JSON.stringify({profile:'basic',status:'PASS',
+            source:{head_sha:f.expected.candidate,comparison_base:f.expected.base,worktree_dirty:false},
+            tasks:['php-lint','js-lint','source-documentation-changed'].map(id=>({id,status:'PASS'}))}))],
+    ]);
+    const digest='sha256:'+createHash('sha256').update(legacyArchive).digest('hex');
+    const api=path=>path.endsWith('/actions/artifacts/301')
+        ?{id:301,name:'develop-integration-inherited-basic',digest,size_in_bytes:legacyArchive.length,expired:false,workflow_run:{id:100}}
+        :path.includes('/git/trees/')?{sha:'e'.repeat(40),truncated:false,tree:[]}:f.api(path);
+    verifyFeatureBasic({...legacy,artifact_id:301,artifact_sha256:digest},
+        {authority:'d'.repeat(40),source:f.expected.candidate,tree:f.expected.tree,base:f.expected.base,run:'100'},
+        f.repository,{api,download:()=>legacyArchive});
 }
 
 {

@@ -12,10 +12,28 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {createHash} from 'node:crypto';
-import {appendFileSync,lstatSync,readdirSync,readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {appendFileSync,lstatSync,readdirSync,readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {FULL_CI_DATABASE_LOGICAL_SHARD_COUNT,fullMatrixLogicalOwners,fullMatrixOwners} from './ci-owner-contract.mjs';
+
+/**
+ * Validate one first and three warm request observations per fixture route.
+ * Type: number. Units: requests. Scope: one route on one immutable source tree.
+ * Consumers: verifyRuntimeRouteEvidence.
+ * Rationale: match the bounded fixture contract without relying on candidate-selected sample counts.
+ */
+const RUNTIME_ROUTE_HTTP_SAMPLE_COUNT=4;
+
+/**
+ * Bound a local immutable-object read or literal registry decode.
+ * Type: number. Units: milliseconds. Scope: trusted route-budget registry resolution.
+ * Consumers: trustedRouteRegistry.
+ * Rationale: these small local operations have no service startup or network wait.
+ */
+const RUNTIME_ROUTE_REGISTRY_TIMEOUT_MS=5000;
 
 /** Require one verified aggregation condition with a stable failure label.
  * @param {boolean} condition Whether the evidence satisfies its exact contract.
@@ -71,6 +89,145 @@ function requireStringSet(actual,expected,label) {
     label+' identities are missing, duplicated or unexpected.');
 }
 
+/** Load the request ceilings and expected outcomes from the immutable comparison base.
+ * @param {string} base Frozen develop commit, validated before the command is constructed.
+ * @returns {Record<string,{expected_outcome:string,auth_mode:string,max_peak_memory_bytes:number}>} Original trusted probe definitions.
+ */
+function trustedRouteRegistry(base) {
+    requireEvidence(/^[a-f0-9]{40}$/.test(base),'trusted runtime route base must be an exact SHA.');
+    const bytes=execFileSync('git',['show',base+':scripts/audit_route_probe_registry.php'],
+        {timeout:RUNTIME_ROUTE_REGISTRY_TIMEOUT_MS});
+    const directory=mkdtempSync(join(tmpdir(),'gallery-route-registry-'));
+    try {
+        const path=join(directory,'registry.php');
+        writeFileSync(path,bytes);
+        const registry=execFileSync('php',['-r',
+            'echo json_encode(require $argv[1], JSON_THROW_ON_ERROR);',path],
+        {encoding:'utf8',timeout:RUNTIME_ROUTE_REGISTRY_TIMEOUT_MS});
+        return JSON.parse(registry);
+    } finally {
+        rmSync(directory,{recursive:true});
+    }
+}
+
+/** Recheck paired measured resources against P's immutable route budgets.
+ * @param {Record<string,unknown>} report Paired HTTP and isolated CLI observations from the raw DB audit.
+ * @param {{candidate:string,base:string,database:string,registry:Record<string,{expected_outcome:string,auth_mode:string,max_peak_memory_bytes:number}>}} identity Exact source pair, native DB service and trusted registry.
+ * @returns {{database:string,php_version:string,database_version:string,route_count:number,samples_per_route:number,report_sha256:string,routes:Record<string,{base:Record<string,number|number[]>,candidate:Record<string,number|number[]>}>}} Source-bound summary of the verified measurements.
+ */
+function verifyRuntimeRouteEvidence(report,identity) {
+    const {candidate,base,database,registry}=identity;
+    const [,engineVersion]=database.split(':');
+    const version=report?.database?.version;
+    requireEvidence(report?.schema_version===2
+        && report.scope==='disposable-mysql-cms-run-route-lifecycle'
+        && report.status==='PASS' && report.observed_sha===candidate
+        && report.candidate_sha===candidate && report.base_sha===base && report.baseline_observed_sha===base
+        && typeof report.php_version==='string' && report.php_version.startsWith('8.5.')
+        && report.database?.driver==='mysql' && typeof version==='string'
+        && version.startsWith(engineVersion+'.') && /mariadb/i.test(version)===database.startsWith('mariadb:')
+        && report.baseline_database?.driver===report.database.driver
+        && report.baseline_database.version===version
+        && report.fixture?.kind==='generated-migrated-disposable-mysql-application'
+        && Number.isSafeInteger(report.fixture.gallery_count) && report.fixture.gallery_count>0
+        && Number.isSafeInteger(report.fixture.image_count) && report.fixture.image_count>0
+        && report.baseline_fixture?.gallery_count===report.fixture.gallery_count
+        && report.baseline_fixture.image_count===report.fixture.image_count
+        && typeof report.fixture.cache_state==='string'
+        && report.baseline_fixture.cache_state===report.fixture.cache_state
+        && Array.isArray(report.problems) && report.problems.length===0,
+    'runtime route report is missing, malformed, or bound to other sources or runtime.');
+    const routeIds=Object.keys(report.routes ?? {});
+    const required=Object.keys(registry ?? {});
+    requireEvidence(required.length>0 && required.every(id=>Object.hasOwn(report.routes ?? {},id))
+        && routeIds.every(id=>/^[a-z][a-z0-9_]*$/.test(id)),
+        'runtime route report omitted a trusted probe.');
+    requireStringSet(Object.keys(report.baseline_routes ?? {}),routeIds,'runtime baseline route');
+    const routeSummary=Object.create(null);
+    const nonces=new Set();
+    const measuredPaths=paths=>Array.isArray(paths) && paths.length>0
+        && new Set(paths).size===paths.length && paths.every(path=>typeof path==='string'
+            && /^(?:app\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.php|public\/index\.php|index\.php)$/.test(path));
+    const duration=value=>Number.isFinite(value) && value>=0;
+    for (const [side,routes,cli] of [
+        ['base',report.baseline_routes,report.baseline_cli_reference],
+        ['candidate',report.routes,report.cli_reference],
+    ]) {
+        requireEvidence(Array.isArray(cli),'runtime isolated CLI report is missing.');
+        requireStringSet(cli.map(metric=>metric?.probe),routeIds,'runtime isolated CLI probe');
+        const reference=new Map(cli.map(metric=>[metric.probe,metric]));
+        for (const id of routeIds) {
+            const route=routes[id],metric=reference.get(id);
+            const definition=Object.hasOwn(registry,id)?registry[id]:undefined;
+            const expected=definition?.expected_outcome ?? report.routes[id]?.expected_outcome;
+            const memoryLimit=definition?.max_peak_memory_bytes;
+            const measuredMemory=value=>Number.isSafeInteger(value) && value>0
+                && (definition===undefined || value<=memoryLimit);
+            const statusMatches=status=>Number.isSafeInteger(status) && (expected==='success'
+                ? status>=200 && status<300 : [302,401,403,404].includes(status));
+            requireEvidence((definition===undefined || Number.isSafeInteger(memoryLimit) && memoryLimit>0)
+                && ['success','denied'].includes(expected) && route?.expected_outcome===expected
+                && metric?.actual_outcome===expected && statusMatches(metric.http_status)
+                && (definition===undefined || metric.auth_mode===definition.auth_mode)
+                && metric.php_version===report.php_version && metric.fatal_error===false
+                && metric.response_contract_matches===true && measuredPaths(metric.included_paths)
+                && metric.included_paths.length===metric.included_php_files,
+            'runtime route identity or isolated request outcome differs for '+id+'.');
+            requireEvidence(measuredMemory(metric.peak_memory_bytes),
+                'runtime isolated memory budget exceeded or missing for '+id+'.');
+            const samples=route.samples;
+            requireEvidence(Array.isArray(samples) && samples.length===RUNTIME_ROUTE_HTTP_SAMPLE_COUNT
+                && route.wall_ms?.summary_sample_count===samples.length-1
+                && duration(route.wall_ms?.median) && duration(route.wall_ms?.mad),
+            'runtime HTTP sample set or timing summary is incomplete for '+id+'.');
+            for (const [index,sample] of samples.entries()) {
+                const io=sample?.filesystem_activity;
+                requireEvidence(sample?.sample_index===index && sample.temperature===(index===0?'first':'warm')
+                    && /^[a-f0-9]{32}$/.test(sample.nonce ?? '') && !nonces.has(sample.nonce)
+                    && sample.php_version===report.php_version && sample.sapi==='cli-server'
+                    && sample.outcome===expected && statusMatches(sample.http_status)
+                    && sample.response_contract_matches===true && measuredPaths(sample.included_paths)
+                    && duration(sample.wall_ms) && duration(sample.curl_total_time_ms)
+                    && duration(sample.bootstrap_ms)
+                    && Number.isSafeInteger(sample.query_count) && sample.query_count>=0
+                    && Number.isSafeInteger(sample.failed_query_count) && sample.failed_query_count>=0
+                    && sample.failed_query_count<=sample.query_count
+                    && io?.observable===true
+                    && Number.isSafeInteger(io.read_block_operations) && io.read_block_operations>=0
+                    && Number.isSafeInteger(io.write_block_operations) && io.write_block_operations>=0,
+                'runtime HTTP sample is missing or malformed for '+id+'.');
+                requireEvidence(sample.peak_memory_scope==='request' && measuredMemory(sample.peak_memory_bytes),
+                    'runtime HTTP memory budget exceeded or missing for '+id+'.');
+                nonces.add(sample.nonce);
+            }
+            const warmTimes=samples.slice(1).map(sample=>sample.wall_ms).sort((a,b)=>a-b);
+            const middle=Math.floor(warmTimes.length/2);
+            const median=warmTimes[middle];
+            const deviations=warmTimes.map(time=>Math.abs(time-median)).sort((a,b)=>a-b);
+            requireEvidence(route.wall_ms.median===median && route.wall_ms.mad===deviations[middle],
+                'runtime warm timing summary does not match the retained samples for '+id+'.');
+            const first=samples[0];
+            routeSummary[id] ??= {};
+            routeSummary[id][side]={
+                included_php_files:first.included_paths.length,
+                isolated_peak_memory_bytes:metric.peak_memory_bytes,
+                max_http_peak_memory_bytes:Math.max(...samples.map(sample=>sample.peak_memory_bytes)),
+                observed_query_counts:samples.map(sample=>sample.query_count),
+                first_bootstrap_ms:first.bootstrap_ms,
+                warm_server_median_ms:median,
+                warm_server_mad_ms:deviations[middle],
+                http_latency_ms:samples.map(sample=>sample.curl_total_time_ms),
+                read_block_operations:samples.map(sample=>sample.filesystem_activity.read_block_operations),
+                write_block_operations:samples.map(sample=>sample.filesystem_activity.write_block_operations),
+            };
+        }
+    }
+    return {database,php_version:report.php_version,database_version:version,route_count:routeIds.length,
+        samples_per_route:RUNTIME_ROUTE_HTTP_SAMPLE_COUNT,
+        report_sha256:'sha256:'+createHash('sha256').update(JSON.stringify(report)).digest('hex'),
+        routes:routeSummary};
+}
+
 /** Match one exact registered SKIP marker at the end of each normalized child gap.
  * @param {unknown} actual Observed child gap list.
  * @param {Record<string,string>} allowedSkips Exact child basename to final registered reason.
@@ -104,9 +261,10 @@ function databaseSkipGapsMatch(actual,allowedSkips) {
  * @param {string} workflow Exact selected workflow SHA W.
  * @param {string[]} expectedPhysical Complete v5 physical owner labels.
  * @param {string[]} expectedLogical Complete v5 logical owner labels.
- * @returns {Array<{owner:string,result:'success',evidence:'derived from one complete central report',database:string,selected_tests:number}>} Four validated logical database owner rows.
+ * @param {Record<string,{expected_outcome:string,auth_mode:string,max_peak_memory_bytes:number}>} registry Trusted develop route probes and memory ceilings.
+ * @returns {{rows:Array<{owner:string,result:'success',evidence:'derived from one complete central report',database:string,selected_tests:number}>,routeEvidence:ReturnType<typeof verifyRuntimeRouteEvidence>}} Validated logical owners and paired resource evidence.
  */
-function verifyDatabaseEvidence(evidence,candidate,base,workflow,expectedPhysical,expectedLogical) {
+function verifyDatabaseEvidence(evidence,candidate,base,workflow,expectedPhysical,expectedLogical,registry) {
     const {report,proof,reportBytes}=evidence;
     const database=proof.database;
     const physicalOwner=proof.physical_owner;
@@ -181,6 +339,8 @@ function verifyDatabaseEvidence(evidence,candidate,base,workflow,expectedPhysica
         && runtime.counts?.passed===runtimeNames.length
         && runtime.counts?.skipped===0,
     'database runtime probes are incomplete or did not all pass.');
+    const routeEvidence=verifyRuntimeRouteEvidence(runtime.details?.route_evidence,
+        {candidate,base,database,registry});
 
     const logicalRows=proof.logical_shards;
     const expectedRows=expectedLogical.filter(name=>name.startsWith(
@@ -224,15 +384,15 @@ function verifyDatabaseEvidence(evidence,candidate,base,workflow,expectedPhysica
     requireEvidence(new Set(logicalRows.map(row=>row.owner)).size===expectedRows.length,
         'database derived shard rows are duplicated.');
     requireStringSet(observedUnion,rawNames,'database derived child union');
-    return output;
+    return {rows:output,routeEvidence};
 }
 
 /** Build the complete logical owner proof from successful required groups and downloaded DB reports.
- * @param {{results:Record<string,{result?:string}>,databaseEvidence:Array<{report:Record<string,unknown>,proof:Record<string,unknown>,reportBytes:Buffer}>,candidate:string,base:string,workflow:string,profile:string}} input Inputs retained by the required matrix gate.
- * @returns {{schema:string,A:string,P:string,W:string,logical_owners:Array<Record<string,unknown>>}} Exact 27-row logical proof with native-versus-derived evidence identified.
+ * @param {{results:Record<string,{result?:string}>,databaseEvidence:Array<{report:Record<string,unknown>,proof:Record<string,unknown>,reportBytes:Buffer}>,candidate:string,base:string,workflow:string,profile:string,registry:Record<string,{expected_outcome:string,auth_mode:string,max_peak_memory_bytes:number}>}} input Inputs retained by the required matrix gate and trusted probe definitions.
+ * @returns {{schema:string,A:string,P:string,W:string,logical_owners:Array<Record<string,unknown>>,runtime_route_evidence:Array<ReturnType<typeof verifyRuntimeRouteEvidence>>}} Exact 27-row logical proof and paired route qualification by native DB owner.
  */
 export function createFullOwnerLogicalProof(input) {
-    const {results,databaseEvidence,candidate,base,workflow,profile}=input;
+    const {results,databaseEvidence,candidate,base,workflow,profile,registry}=input;
     const validSha=value=>/^[a-f0-9]{40}$/.test(value ?? '');
     requireEvidence(validSha(candidate) && validSha(base) && validSha(workflow)
         && candidate!==base && ['full','release'].includes(profile),
@@ -252,9 +412,10 @@ export function createFullOwnerLogicalProof(input) {
     const logicalDatabaseOwners=logicalOwners.filter(name=>expectedLogicalDatabaseLabel(name));
     requireEvidence(databaseEvidence.length===physicalDatabaseOwners.length,
         'shared database artifact count differs from the v5 physical owner set.');
-    const databaseRows=databaseEvidence.flatMap(evidence=>verifyDatabaseEvidence(
-        evidence,candidate,base,workflow,physicalDatabaseOwners,logicalDatabaseOwners,
+    const verified=databaseEvidence.map(evidence=>verifyDatabaseEvidence(
+        evidence,candidate,base,workflow,physicalDatabaseOwners,logicalDatabaseOwners,registry,
     ));
+    const databaseRows=verified.flatMap(evidence=>evidence.rows);
     requireStringSet(databaseRows.map(row=>row.owner),logicalDatabaseOwners,
         'logical database owner');
 
@@ -285,7 +446,7 @@ export function createFullOwnerLogicalProof(input) {
         && JSON.stringify(logicalRows.map(row=>row.owner))===JSON.stringify(logicalOwners),
     'logical full owner rows do not match the reviewed contract.');
     return {schema:'full-ci-logical-owner-proof-v1',A:candidate,P:base,W:workflow,
-        logical_owners:logicalRows};
+        logical_owners:logicalRows,runtime_route_evidence:verified.map(evidence=>evidence.routeEvidence)};
 }
 
 /** Recognize a physical shared-database owner label from contract 5.
@@ -326,10 +487,16 @@ function runFullOwnerLogicalProof() {
         return {report:readObject(reportPath),proof:readObject(proofPath),
             reportBytes:readFileSync(reportPath)};
     });
-    const proof=createFullOwnerLogicalProof({results,databaseEvidence,candidate,base,workflow,profile});
+    const registry=trustedRouteRegistry(base);
+    const proof=createFullOwnerLogicalProof({results,databaseEvidence,candidate,base,workflow,profile,registry});
+    const workflowRun=process.env.GITHUB_RUN_ID ?? '';
+    const workflowAttempt=process.env.GITHUB_RUN_ATTEMPT ?? '';
+    requireEvidence(/^[1-9]\d*$/.test(workflowRun) && /^[1-9]\d*$/.test(workflowAttempt),
+        'runtime route proof is missing its provider run and attempt.');
     const outputPath=resolve('cache/test-audit/full-ci-logical-owner-proof.json');
     mkdirSync(dirname(outputPath),{recursive:true});
-    writeFileSync(outputPath,JSON.stringify(proof,null,2)+'\n',{flag:'w'});
+    writeFileSync(outputPath,JSON.stringify({...proof,workflow_run:workflowRun,
+        workflow_attempt:workflowAttempt},null,2)+'\n',{flag:'w'});
     const lines=['Candidate: '+candidate,'Comparison base: '+base,'Workflow: '+workflow,
         '',...proof.logical_owners.map(row=>'- '+row.owner+': '+row.result
             +(row.database?` (${row.selected_tests} tests, ${row.database}, derived)`:'')),''];

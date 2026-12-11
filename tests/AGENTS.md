@@ -52,6 +52,19 @@ and a relevant capacity run that is skipped, fails or has stale evidence.
 Changing only a test's label or making its profile optional must not satisfy
 the contract.
 
+Test capacity applicability and input equivalence as separate decisions.
+Fixtures cover owner-specific effective input fingerprints, dynamic or
+unresolved dependency edges, automatic discovery/join within artifact
+retention, and explicit manual dispatch. Verify every original successful
+run's required owners, database lanes, attempt identity, provider artifacts and
+attestations before issuing a target receipt. Exercise not-applicable,
+applicable/reused, applicable/fresh, unresolved/blocked and failed states.
+Cover FULL failure before dispatch and after dispatch: only queued automatic
+work exclusively owned by that attempt may be cancelled. Started, manual and
+shared work continues, and completed successful evidence remains reusable.
+Exact markers are lookup hints, never equivalence proof. Branch policy,
+declaration and ABI checks remain independent mandatory coverage.
+
 For other PHP, Node, Chromium, WinApp, build/install and benchmark owners,
 classify from actual workload and assertions. Preserve bounded functional,
 security and compatibility tests even when they take time. Move or re-profile

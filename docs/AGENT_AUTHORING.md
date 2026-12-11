@@ -156,16 +156,16 @@ an unreviewed variable-call dependency. An isolated render fixture must
 explicitly require that view module before calling it. Remove the retired
 dynamic-call review entry when replacing its callback.
 
-For runtime-plan ownership, inspect the full historical closure before adding a
-shared dependency edge. Reuse an existing logical owner only when all of its
-files already belong to that consumer's closure. Generate from the authored
-roots/dependencies, inspect plan-wide duplicate entries and each affected
-route's
-transitive modules/file counts, and retain the established baselines and limits.
-Count the dependency's transitive owners against the consumer's remaining module
-allowance as well as checking its file closure: sharing existing PHP files can
-still introduce extra logical modules. Choose a complete existing consumer that
-fits both constraints.
+For runtime-plan ownership, inspect the complete trusted-base closure before
+adding a shared dependency edge. Reuse an existing logical owner only when all
+of its files belong to that consumer's closure. Generate from authored
+roots/dependencies and compare the exact candidate with the immutable trusted
+base. Keep references, acyclic dependencies, route ownership, deterministic
+generation and duplicate-loading invariants hard. Report module, file and route
+closure changes for explicit review; historical count allowances are not
+current hard limits. Sharing files can change several routes, so describe the
+causal dependency diff and relevant resource measurements. Do not silently
+approve a candidate's own structural baseline.
 
 For retained measurements, present the newest retry/error evidence alongside the
 last successful result. A completed older observation can remain useful while a
@@ -380,7 +380,7 @@ delegated edits, against its affected owners and consumers:
 | HTTP mutation | Auth/CSRF, status/envelope, persisted state, errors and public completion. |
 | Browser fixture | Visible/mock URL, method/envelope, owner generation, terminal phases and per-operation layout. |
 | Persistence/import | Schema readiness, old precedence, atomic updates and reconciliation. |
-| Runtime dependency | Contained closure, current counts/limits and expected deltas, including consumed allowance. |
+| Runtime dependency | Exact trusted-base/candidate graph diff, route ownership, resource evidence, and structural changes requiring review. |
 | Catalog/policy | All four JSON key/placeholder sets and comments attached to owning policy sites. |
 
 Record reviewed contracts and unresolved points in the working summary; label

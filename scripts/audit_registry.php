@@ -67,9 +67,10 @@ $registry = [
             'mvc-boundaries',
             'mutation-contracts',
         ],
-        // Generated-artifact and workflow-integrity gate before any browser, database, or OS matrix.
+        // Exact changed-source headers plus artifact/workflow gate before expensive hosted owners.
         // Whole-tree source contracts have one shared owner in source-contracts.
         'candidate-preflight' => [
+            'source-headers-changed',
             'ci-workflow-contract',
             'manifest',
         ],
@@ -466,6 +467,7 @@ $registry = [
         'gallery_consistency_browser_test.mjs' => [],
         'develop_integration_test.mjs' => [],
         'feature_qualification_test.mjs' => [],
+        'runtime_plan_admission_test.mjs' => [],
         'integration_status_test.mjs' => [],
         'release_linear_sync_test.mjs' => [],
         'release_delta_test.mjs' => [],
