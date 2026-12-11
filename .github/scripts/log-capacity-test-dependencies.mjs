@@ -6,8 +6,9 @@
  * Purpose: Resolve test-owned capacity obligations from the central audit registry.
  * Responsibilities:
  *   - Read capacity test owners from immutable central registry blobs
- *   - Follow static PHP include dependencies for capacity test fixtures
- *   - Keep ordinary discovered PHP regressions outside capacity ownership
+ *   - Build immutable owner-specific graphs for centrally registered test roots
+ *   - Follow PHP, Node, browser, HTML and declared child-process dependencies
+ *   - Keep unresolved test edges explicit for conservative capacity decisions
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
@@ -42,6 +43,12 @@ const TEST_NAME=/^[a-z0-9_]+_test\.php$/;
  * Rationale: support common repository-root expressions with bounded path resolution.
  */
 const MAX_INCLUDE_PARENT_DEPTH=4;
+/** Extensions for tracked binary resources that are graph leaves.
+ * Type: string array. Units: filename extensions. Scope: test-owned resource closure.
+ * Consumers: analyzeRegisteredTestGraph.
+ * Rationale: binary assets contribute immutable paths to the fingerprint but do not contain source edges to parse.
+ */
+const BINARY_TEST_ASSET_EXTENSIONS=Object.freeze(['.avif','.gif','.ico','.jpeg','.jpg','.mp3','.mp4','.otf','.pdf','.png','.ttf','.wav','.webm','.webp','.woff','.woff2','.zip']);
 
 /** Validate a canonical repository relative path.
  * @param {string} path Candidate repository path.
@@ -162,12 +169,19 @@ function registryOwners(source) {
 /** Decode literal include operands from PHP source.
  * @param {string} source PHP source bytes decoded as UTF-8.
  * @param {string} from Repository path containing the include.
- * @returns {{paths:string[],dynamic:boolean}} Canonical local include targets and dynamic flag.
+ * @returns {{paths:string[],dynamic:boolean,unresolved:Array<{expression:string,target:string,count:number}>}} Canonical include targets and exact unresolved operands.
  */
 function staticIncludes(source,from) {
     const paths=[];
     let dynamic=false;
     const expressions=[];
+    const unresolvedCounts=new Map();
+    const recordUnresolved=operand=>{
+        const expression=String(operand).replace(/\s+/g,' ').trim()||'<empty include operand>';
+        const existing=unresolvedCounts.get(expression);
+        if (existing) existing.count++;
+        else unresolvedCounts.set(expression,{expression,target:expression,count:1});
+    };
     for (let index=0;index<source.length;) {
         const char=source[index];
         if (source.startsWith('//',index) || (char==='#' && source[index+1]!=='[')) {
@@ -175,7 +189,7 @@ function staticIncludes(source,from) {
         }
         if (source.startsWith('/*',index)) {
             const end=source.indexOf('*/',index+2);
-            if (end<0) { dynamic=true;break; }
+            if (end<0) { dynamic=true;recordUnresolved(source.slice(index));break; }
             index=end+2;continue;
         }
         if (char==="'" || char==='"' || char==='`') {
@@ -209,14 +223,14 @@ function staticIncludes(source,from) {
                 }
                 if (source.startsWith('/*',index)) {
                     const end=source.indexOf('*/',index+2);
-                    if (end<0) { dynamic=true;index=source.length;break; }
+                    if (end<0) { dynamic=true;recordUnresolved(source.slice(expressionStart));index=source.length;break; }
                     index=end+1;continue;
                 }
                 if (current==='(') depth++;
                 else if (current===')') depth--;
                 else if (current===';' && depth<=0) break;
             }
-            if (index>=source.length) { dynamic=true;break; }
+            if (index>=source.length) { dynamic=true;recordUnresolved(source.slice(expressionStart));break; }
             expressions.push(source.slice(expressionStart,index).trim());
             continue;
         }
@@ -224,19 +238,23 @@ function staticIncludes(source,from) {
     }
     for (let expression of expressions) {
         while (expression.startsWith('(') && expression.endsWith(')')) expression=expression.slice(1,-1).trim();
+        const normalizedExpression=expression.replace(/\s+/g,' ').trim();
         const fixtureBootstrap=/^\$(?:fixtureRoot|fixtureDirectory)\s*\.\s*(['"])\/app\/bootstrap_full\.php\1$/.test(expression);
         const generatedConfig=from==='tests/support/gallery_workflow_safety.php'
             && /^\$directory\s*\.\s*(['"])\/config\.php\1$/.test(expression);
-        if (fixtureBootstrap || generatedConfig) continue;
+        if (fixtureBootstrap) { paths.push('app/bootstrap_full.php');continue; }
+        if (generatedConfig) continue;
         const staticPath=/^(?:(__DIR__)|dirname\s*\(\s*__DIR__\s*(?:,\s*(\d+)\s*)?\s*\))\s*\.\s*(['"])([\w./-]+)\3$/.exec(expression);
         const rootLiteral=/^(['"])(tests\/[\w./-]+)\1$/.exec(expression);
-        if (!staticPath && !rootLiteral) { dynamic=true;continue; }
+        if (!staticPath && !rootLiteral) { dynamic=true;recordUnresolved(normalizedExpression);continue; }
         let target;
         if (rootLiteral) target=rootLiteral[2];
         else {
             const base=from.split('/').slice(0,-1);
             const count=staticPath[1] ? 0 : Number(staticPath[2]??1);
-            if (!Number.isSafeInteger(count) || count>MAX_INCLUDE_PARENT_DEPTH || count>base.length) { dynamic=true;continue; }
+            if (!Number.isSafeInteger(count) || count>MAX_INCLUDE_PARENT_DEPTH || count>base.length) {
+                dynamic=true;recordUnresolved(normalizedExpression);continue;
+            }
             base.splice(base.length-count,count);
             const relative=staticPath[4];
             target=[...base,...relative.split('/')].join('/');
@@ -248,10 +266,24 @@ function staticIncludes(source,from) {
             else stack.push(part);
         }
         const normalized=stack.join('/');
-        if (bad || !canonical(normalized)) { dynamic=true;continue; }
-        if (normalized.startsWith('tests/')) paths.push(normalized);
+        if (bad || !canonical(normalized)) { dynamic=true;recordUnresolved(normalizedExpression);continue; }
+        paths.push(normalized);
     }
-    return {paths:[...new Set(paths)],dynamic};
+    return {paths:[...new Set(paths)],dynamic,unresolved:[...unresolvedCounts.values()]};
+}
+
+/** Resolve literal PHP include edges for a repository source file.
+ * @param {string} source Complete PHP source bytes.
+ * @param {string} from Canonical repository path containing the PHP source.
+ * @returns {{targets:readonly string[],unresolved:readonly {expression:string,target:string,count:number}[]}} Frozen local include edges and exact normalized unresolved operands with occurrence counts.
+ */
+export function phpStaticEdges(source,from) {
+    if (typeof source!=='string' || !canonical(from) || !from.endsWith('.php')) {
+        throw new Error('BLOCKED PHP static edge inputs are invalid.');
+    }
+    const parsed=staticIncludes(source,from);
+    return Object.freeze({targets:Object.freeze([...parsed.paths].sort()),
+        unresolved:Object.freeze(parsed.unresolved.map(edge=>Object.freeze({...edge})))});
 }
 
 /** Follow static test fixture includes for one immutable tree side.
@@ -295,6 +327,222 @@ function testClosure(side,entry,readBlob,changedPaths) {
     return {files,dynamic};
 }
 
+/** Normalize a source-relative or repository-root path without allowing escape.
+ * @param {string} from Repository path containing the edge.
+ * @param {string} target Literal local dependency target.
+ * @returns {?string} Canonical repository path, or null for nonlocal targets.
+ */
+function localTarget(from,target) {
+    if (typeof target!=='string' || target==='' || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) return null;
+    const clean=target.split(/[?#]/,1)[0];
+    if (!clean) return null;
+    const stack=clean.startsWith('/')?[]:from.split('/').slice(0,-1);
+    for (const part of clean.replace(/^\//,'').replaceAll('\\','/').split('/')) {
+        if (!part || part==='.') continue;
+        if (part==='..') { if (stack.length===0) return null;stack.pop(); }
+        else stack.push(part);
+    }
+    const result=stack.join('/');
+    return canonical(result)?result:null;
+}
+
+/** Find literal local dependencies and report source expressions we cannot resolve.
+ * The scanner intentionally recognizes only stable literal forms. Unsupported
+ * computed local paths stay visible as unresolved edges instead of disappearing.
+ * @param {string} source Complete source bytes.
+ * @param {string} from Repository path containing the source.
+ * @returns {{targets:string[],prefixes:string[],unresolved:Array<{target:string,reason:string}>}} Literal repository dependencies, tracked-directory prefixes, and unresolved expressions.
+ */
+function sourceEdges(source,from) {
+    const targets=new Set(),prefixes=new Set(),unresolved=[],declaredPaths=new Map();
+    const pathFromJoin=(expression)=>{
+        const args=expression.split(',').map(part=>part.trim());
+        let pieces=[],started=false,dynamic=false;
+        for (const arg of args) {
+            const literal= /^(?:['"])([^'"\n]+)(?:['"])$/.exec(arg);
+            if (!started) {
+                if (!literal) continue;
+                const normalized=literal[1].replace(/^\.\//,'').replace(/^\//,'');
+                if (!/^(?:tests|app|public|scripts|\.github|website|winapp|docs)(?:\/|$)/.test(normalized)) continue;
+                started=true;pieces.push(normalized);continue;
+            }
+            if (!literal) { dynamic=true;break; }
+            const normalized=literal[1].replace(/^\.\//,'').replace(/^\//,'');
+            if (normalized==='.' || normalized==='') continue;
+            pieces.push(normalized);
+        }
+        if (!started) return null;
+        const joined=pieces.join('/').replace(/\/{2,}/g,'/');
+        const resolved=localTarget('root',joined);
+        if (!resolved) return null;
+        return {path:resolved,directory:dynamic};
+    };
+    const add=(target,kind)=>{
+        if (kind==='module import' && !/^(?:\.\.?\/|\/|tests\/|app\/|public\/|scripts\/|\.github\/|website\/|winapp\/|docs\/)/.test(target)) return;
+        const path=localTarget(from,target);
+        if (path) targets.add(path);
+        else if (typeof target==='string' && target && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target)) {
+            unresolved.push({target,reason:`${kind} path is not a canonical local repository path`});
+        }
+    };
+    if (/\.(?:m?js|cjs|ts)$/.test(from)) {
+        for (const match of source.matchAll(/(?:^|[^A-Za-z0-9_.-])((?:tests|app|public|scripts|\.github|website|winapp|docs)\/[A-Za-z0-9_./-]+)/g)) {
+            const raw=match[1],target=localTarget('root',raw);
+            if (target && raw.endsWith('/')) prefixes.add(target.replace(/\/?$/,'/'));
+            else if (target) targets.add(target);
+        }
+        for (const match of source.matchAll(/\b(?:import\s+(?:[^'";]*?\s+from\s+)?|from\s*|import\s*\(|require\s*\()\s*(['"])([^'"\n]+)\1/g)) add(match[2],'module import');
+        for (const match of source.matchAll(/\bimport\s*\(\s*([^'"`][^)]{0,180})\)/g)) {
+            unresolved.push({target:match[1].trim(),reason:'dynamic JavaScript module specifier'});
+        }
+        for (const match of source.matchAll(/\brequire\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/g)) {
+            unresolved.push({target:match[1],reason:'dynamic JavaScript module specifier'});
+        }
+        for (const match of source.matchAll(/\bnew\s+URL\s*\(\s*(['"])([^'"\n]+)\1\s*,\s*import\.meta\.url/g)) add(match[2],'URL resource');
+        for (const match of source.matchAll(/\b(?:readFileSync|readFile|accessSync|statSync|existsSync)\s*\(\s*(['"])([^'"\n]+)\1/g)) add(match[2],'file read');
+        for (const match of source.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*path\.(?:join|resolve)\s*\(([^;\n]+?)\)/g)) {
+            const resolved=pathFromJoin(match[2]);
+            if (resolved) {
+                declaredPaths.set(match[1],resolved);
+                if (resolved.directory) prefixes.add(resolved.path.replace(/\/?$/,'/'));
+                else targets.add(resolved.path);
+            }
+        }
+        for (const match of source.matchAll(/\bpath\.(?:join|resolve)\s*\(([^;\n]+?)\)/g)) {
+            const resolved=pathFromJoin(match[1]);
+            if (resolved) {
+                if (resolved.directory) prefixes.add(resolved.path.replace(/\/?$/,'/'));
+                else targets.add(resolved.path);
+            }
+        }
+        for (const match of source.matchAll(/\b(?:readFileSync|readFile|accessSync|statSync|existsSync|execFileSync|execFile|spawn|spawnSync|fork)\s*\(([^;\n]{1,240})/g)) {
+            for (const [name,resolved] of declaredPaths) {
+                if (!new RegExp(`\\b${name.replace(/[$]/g,'\\$')}\\b`).test(match[1])) continue;
+                if (resolved.directory) prefixes.add(resolved.path.replace(/\/?$/,'/'));
+                else targets.add(resolved.path);
+            }
+        }
+        for (const match of source.matchAll(/\b(?:spawn|spawnSync|execFile|execFileSync|fork)\s*\([^,]+,\s*\[\s*(['"])([^'"\n]+)\1/g)) {
+            if (/^(?:\.\.?\/|tests\/|scripts\/|\.github\/)/.test(match[2])) add(match[2],'subprocess');
+        }
+        if (/\b(?:readFileSync|readFile|execFileSync|spawnSync|fork)\s*\(/.test(source)
+            && /(?:import\.meta\.url|__dirname|path\.join|fileURLToPath)/.test(source)) {
+            for (const match of source.matchAll(/\b(?:readFileSync|readFile|execFileSync|spawnSync|fork)\s*\(([^;\n]{1,240})/g)) {
+                if (!/(['"])(?:\.\.?\/|tests\/|scripts\/|\.github\/)[^'"\n]+\1/.test(match[1])
+                    && ![...declaredPaths.keys()].some(name=>new RegExp(`\\b${name.replace(/[$]/g,'\\$')}\\b`).test(match[1]))
+                    && !pathFromJoin(match[1])
+                    && /(?:import\.meta\.url|__dirname|path\.join\s*\(\s*(?:root|projectRoot|repoRoot)\b|fileURLToPath)/.test(match[1])) {
+                    unresolved.push({target:match[1].trim(),reason:'computed Node file or subprocess path'});
+                }
+            }
+        }
+    }
+    if (/\.php$/.test(from) && !from.startsWith('app/')) {
+        const includes=staticIncludes(source,from);
+        for (const target of includes.paths) targets.add(target);
+        for (const edge of includes.unresolved) unresolved.push({target:edge.expression,
+            reason:`dynamic or unsupported PHP include (occurrences: ${edge.count})`});
+        const phpPath=/\b(?:file_get_contents|readfile|fopen|is_file|file_exists|require|require_once|include|include_once)\s*\(\s*(?:\(?\s*__DIR__\s*\.\s*)?(['"])([^'"\n]+)\1/g;
+        for (const match of source.matchAll(phpPath)) add(match[2],'PHP file read');
+        for (const match of source.matchAll(/\b(?:file_get_contents|readfile|fopen|require|require_once|include|include_once)\s*\(([^;\n]{1,220})/g)) {
+            if (/(?:__DIR__|dirname\s*\(|\$fixture(?:Root|Directory)|\$directory)/.test(match[1])
+                && !/(['"])[^'"\n]+\1/.test(match[1])) {
+                unresolved.push({target:match[1].trim(),reason:'computed PHP fixture or include path'});
+            }
+        }
+    }
+    if (/\.(?:html?|svg)$/.test(from)) {
+        for (const match of source.matchAll(/\b(?:src|href|poster|data|action)\s*=\s*(['"])([^'"\n]+)\1/gi)) add(match[2],'HTML resource');
+        for (const match of source.matchAll(/url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/gi)) add(match[2],'HTML style resource');
+        if (/\b(?:src|href|poster|data)\s*=\s*\{\{|\b(?:src|href|poster|data)\s*=\s*\$\{/.test(source)) {
+            unresolved.push({target:'computed HTML resource',reason:'dynamic HTML resource URL'});
+        }
+    }
+    if (/\.css$/.test(from)) {
+        for (const match of source.matchAll(/@import\s+(?:url\()?\s*(['"])([^'"\n]+)\1\s*\)?/gi)) add(match[2],'CSS import');
+        for (const match of source.matchAll(/url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/gi)) add(match[2],'CSS resource');
+    }
+    return {targets:[...targets].sort(),prefixes:[...prefixes].sort(),unresolved};
+}
+
+/** Read the literal roots in a central registry section without evaluating PHP.
+ * @param {string} source Complete PHP registry source.
+ * @param {string} key Exact registry array key.
+ * @returns {string[]} Centrally registered test basenames.
+ */
+function registeredBasenames(source,key) {
+    const body=registryBody(source,key),names=[];
+    const expression=/['"]([A-Za-z0-9_.-]+_test\.(?:php|mjs|js))['"]\s*=>/g;
+    for (const match of body.matchAll(expression)) names.push(match[1]);
+    return [...new Set(names)].sort();
+}
+
+/** Analyze the trusted test graph for one immutable Git tree.
+ *
+ * `pathsByOwner` is a frozen plain object whose values are sorted frozen path
+ * arrays. `unresolvedEdges` preserves owner and source identity for every edge
+ * that could not be statically resolved. The caller supplies `listPaths` when
+ * it has a complete immutable tree listing; without it, central Node roots and
+ * changed roots can still be analyzed by callers that provide them in `roots`.
+ *
+ * @param {{side:'before'|'after',readBlob:function('before'|'after',string):(?string),listPaths?:(function('before'|'after'):string[]),registrySource?:string,roots?:Array<{owner:string,path:string}>}} options Immutable tree reader and optional complete path listing.
+ * @returns {{side:'before'|'after',pathsByOwner:Readonly<Record<string,readonly string[]>>,unresolvedEdges:readonly {owner:string,from:string,target:string,reason:string}[]}} Frozen owner-specific closure evidence.
+ */
+export function analyzeRegisteredTestGraph(options) {
+    const {side,readBlob}=options??{};
+    if (!['before','after'].includes(side) || typeof readBlob!=='function') {
+        throw new Error('BLOCKED immutable test graph inputs are invalid.');
+    }
+    const paths=typeof options.listPaths==='function'?options.listPaths(side):[];
+    if (!Array.isArray(paths) || !paths.every(canonical)) throw new Error('BLOCKED immutable test graph path listing is invalid.');
+    const roots=[...(options.roots??[])];
+    const registry=options.registrySource ?? readSource(readBlob,side,REGISTRY_PATH) ?? '';
+    for (const name of registeredBasenames(registry,'node_tests')) roots.push({owner:`test:node:${name}`,path:`tests/${name}`});
+    for (const name of registeredBasenames(registry,'website_tests')) roots.push({owner:`test:website:${name}`,path:`tests/${name}`});
+    for (const [name,owner] of registryOwners(registry)) {
+        roots.push({owner:`capacity:${owner}`,path:`tests/${name}`});
+    }
+    for (const path of paths.filter(item=>/^tests\/[^/]+_test\.php$/.test(item))) roots.push({owner:`test:php:${path}`,path});
+    const uniqueRoots=new Map();
+    for (const root of roots) {
+        if (!root || typeof root.owner!=='string' || !root.owner || !canonical(root.path)) throw new Error('BLOCKED immutable test graph root is invalid.');
+        const key=`${root.owner}\0${root.path}`;uniqueRoots.set(key,root);
+    }
+    const ownerPaths=new Map(),unresolvedEdges=[],edgeCache=new Map();
+    const listedPaths=new Set(paths);
+    const enqueue=(owner,from,target,reason)=>unresolvedEdges.push(Object.freeze({owner,from,target,reason}));
+    for (const {owner,path} of uniqueRoots.values()) {
+        const owned=ownerPaths.get(owner)??new Set(),seen=new Set(),queue=[path];
+        while (queue.length) {
+            const current=queue.shift();if (seen.has(current)) continue;seen.add(current);
+            if (BINARY_TEST_ASSET_EXTENSIONS.some(extension=>current.toLowerCase().endsWith(extension))) {
+                if (typeof options.listPaths==='function' && !listedPaths.has(current)) {
+                    enqueue(owner,path,current,'registered binary resource is absent from immutable tree');
+                } else owned.add(current);
+                continue;
+            }
+            const source=readSource(readBlob,side,current);
+            if (source===null) { enqueue(owner,path,current,'registered test root or dependency is absent from immutable tree');continue; }
+            owned.add(current);
+            let edges=edgeCache.get(current);
+            if (!edges) { edges=sourceEdges(source,current);edgeCache.set(current,edges); }
+            for (const edge of edges.unresolved) enqueue(owner,current,edge.target,edge.reason);
+            for (const prefix of edges.prefixes) {
+                const matches=paths.filter(candidate=>candidate.startsWith(prefix));
+                if (matches.length===0) enqueue(owner,current,prefix,'declared resource directory has no tracked immutable files');
+                for (const target of matches) queue.push(target);
+            }
+            for (const target of edges.targets) queue.push(target);
+        }
+        ownerPaths.set(owner,owned);
+    }
+    const frozenPaths={};
+    for (const [owner,owned] of [...ownerPaths].sort(([a],[b])=>a.localeCompare(b))) {
+        frozenPaths[owner]=Object.freeze([...owned].sort());
+    }
+    return Object.freeze({side,pathsByOwner:Object.freeze(frozenPaths),unresolvedEdges:Object.freeze(unresolvedEdges)});
+}
+
 /** Determine each changed test path's real registered capacity owner.
  * A routine top-level `tests/*_test.php` entry is known to run in ordinary FULL,
  * while capacity profiles each select only their registered entrypoint. Such an
@@ -305,9 +553,10 @@ function testClosure(side,entry,readBlob,changedPaths) {
  * @param {Array<{status:string,path?:string,oldPath?:string,newPath?:string}>} changes Trusted parsed Git name-status records.
  * @param {function('before'|'after',string):(?string)} readBlob Immutable complete blob reader.
  * @param {Map<string,{reason:string,evidence:string[]}>} evidence Output explanation map.
+ * @param {{beforeGraph:ReturnType<typeof analyzeRegisteredTestGraph>,afterGraph:ReturnType<typeof analyzeRegisteredTestGraph>}|null} [graphs=null] Optional cached immutable before/after test graphs.
  * @returns {Map<string,string[]>} Per-path owners; unresolved paths are omitted.
  */
-export function deriveTestCapacityImpact(paths,changes,readBlob,evidence) {
+export function deriveTestCapacityImpact(paths,changes,readBlob,evidence,graphs=null) {
     const impact=new Map();
     if (!Array.isArray(paths) || !Array.isArray(changes) || typeof readBlob!=='function'
         || !(evidence instanceof Map) || !paths.every(canonical)) {
@@ -316,6 +565,48 @@ export function deriveTestCapacityImpact(paths,changes,readBlob,evidence) {
     evidence.clear();
     const unresolved=(path,reason,proof=[])=>evidence.set(path,{reason,evidence:proof});
     try {
+        if (graphs && graphs.beforeGraph && graphs.afterGraph) {
+            const before=graphs.beforeGraph,after=graphs.afterGraph;
+            if (before.side!=='before' || after.side!=='after'
+                || !before.pathsByOwner || !after.pathsByOwner
+                || !Array.isArray(before.unresolvedEdges) || !Array.isArray(after.unresolvedEdges)) {
+                throw new Error('BLOCKED immutable before/after test graph evidence is malformed.');
+            }
+            const registryBefore=readSource(readBlob,'before',REGISTRY_PATH)??'';
+            const registryAfter=readSource(readBlob,'after',REGISTRY_PATH)??'';
+            const oldOwners=registryOwners(registryBefore),newOwners=registryOwners(registryAfter);
+            if (JSON.stringify([...oldOwners])!==JSON.stringify([...newOwners])) {
+                for (const path of paths) unresolved(path,'Central capacity ownership changed; candidate registry cannot self-authorize test classification.',[REGISTRY_PATH]);
+                return impact;
+            }
+            const capacityOwnerKeys={archive:'capacity:archive',export:'capacity:export'};
+            const closures=[before.pathsByOwner,after.pathsByOwner];
+            const unknownOwners=new Set([...before.unresolvedEdges,...after.unresolvedEdges]
+                .map(edge=>/^capacity:(archive|export)$/.exec(edge.owner)?.[1]).filter(Boolean));
+            for (const path of paths) {
+                const owners=Object.entries(capacityOwnerKeys).filter(([,key])=>closures.some(closure=>closure[key]?.includes(path))).map(([owner])=>owner);
+                const uncertain=[...unknownOwners].filter(owner=>!owners.includes(owner));
+                if (uncertain.length) {
+                    impact.set(path,uncertain.sort());
+                    unresolved(path,'A capacity owner has an unresolved test dependency edge; qualification is conservatively required.',uncertain.sort());
+                    continue;
+                }
+                if (owners.length) {
+                    impact.set(path,owners.sort());
+                    evidence.set(path,{reason:'Path is in the immutable before/after closure of centrally registered capacity test owner(s).',evidence:owners.sort().map(owner=>capacityOwnerKeys[owner])});
+                    continue;
+                }
+                const ordinaryOwners=Object.entries(before.pathsByOwner).concat(Object.entries(after.pathsByOwner))
+                    .filter(([owner,owned])=>!owner.startsWith('capacity:') && owned.includes(path)).map(([owner])=>owner);
+                if (ordinaryOwners.length) {
+                    impact.set(path,[]);
+                    evidence.set(path,{reason:'Path belongs to a centrally registered ordinary test closure and no capacity owner closure.',evidence:[...new Set(ordinaryOwners)].sort()});
+                    continue;
+                }
+                unresolved(path,'Test path is absent from every complete centrally registered test closure.',[]);
+            }
+            return impact;
+        }
         const oldSource=readSource(readBlob,'before',REGISTRY_PATH) ?? '';
         const newSource=readSource(readBlob,'after',REGISTRY_PATH) ?? '';
         const oldRegistry=registryOwners(oldSource);
@@ -352,13 +643,12 @@ export function deriveTestCapacityImpact(paths,changes,readBlob,evidence) {
                 evidence.set(path,{reason:'Path is an effective dependency of centrally registered capacity test owner(s).',evidence:[...owners].sort().map(owner=>[...oldRegistry].find(([,value])=>value===owner)?.[0]).filter(Boolean)});
                 continue;
             }
-            if (/^tests\/[A-Za-z0-9_-]+_test\.mjs$/.test(path)
-                && !/^tests\/(?:develop_log_capacity|log_capacity_policy)_test\.mjs$/.test(path)) {
-                const marker=`'${path.slice('tests/'.length)}' => [`;
-                const before=registryBody(oldSource,'node_tests');
-                const after=registryBody(newSource,'node_tests');
+            if (/^tests\/[A-Za-z0-9_-]+_test\.(?:mjs|js)$/.test(path)) {
+                const name=path.slice('tests/'.length);
+                const before=registeredBasenames(oldSource,'node_tests');
+                const after=registeredBasenames(newSource,'node_tests');
                 const change=changes.find(item=>item.path===path);
-                if (change?.status==='M' && before===after && before.split(marker).length===2
+                if (change?.status==='M' && before.includes(name) && after.includes(name)
                     && readSource(readBlob,'before',path)!==null && readSource(readBlob,'after',path)!==null) {
                     impact.set(path,[]);
                     evidence.set(path,{reason:'registered-ordinary-node-regression',

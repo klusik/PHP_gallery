@@ -517,11 +517,11 @@ jobs:
       contents: read
       actions: write
     outputs:
-      report: ${{ steps.qualify.outputs.report }}
+      report: ${{ steps.qualify.outputs.report || steps.plan.outputs.report }}
       impact_artifact_id: ${{ steps.upload-impact.outputs.artifact-id }}
       impact_artifact_digest: sha256:${{ steps.upload-impact.outputs.artifact-digest }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -530,8 +530,11 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - id: qualify
-        name: Select and authenticate exact capacity evidence
+
+      # Use only the protected P policy. Older P snapshots lack the input graph
+      # owner and continue through the legacy qualification path unchanged.
+      - id: plan
+        name: Plan capacity impact under frozen develop policy
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
@@ -543,6 +546,65 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          authority="${RUNNER_TEMP}/log-capacity-authority"
+          mkdir -p "${authority}"
+          git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
+          if git cat-file -e "${DEVELOP_SHA}:.github/scripts/log-capacity-inputs.mjs" 2>/dev/null; then
+            node "${authority}/.github/scripts/develop-log-capacity.mjs" plan
+          else
+            echo 'Frozen develop policy predates the capacity input graph; using legacy qualification.'
+          fi
+
+      - id: runtime-probe
+        name: Observe capacity PHP runtime when owners apply
+        if: ${{ steps.plan.outputs.applicable == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v php8.5 >/dev/null 2>&1; then
+            runtime_php="$(php8.5 -r 'echo PHP_VERSION;')"
+            [[ "${runtime_php}" =~ ^8\.5\.[0-9]+$ ]]
+            printf 'version=%s\n' "${runtime_php}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Set up capacity PHP runtime when needed
+        if: ${{ steps.plan.outputs.applicable == 'true' && steps.runtime-probe.outputs.version == '' }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring
+          ini-values: error_reporting=E_ALL, display_errors=On
+          coverage: none
+
+      - name: Export exact capacity PHP runtime patch
+        if: ${{ steps.plan.outputs.applicable == 'true' }}
+        env:
+          OBSERVED_CAPACITY_RUNTIME_PHP: ${{ steps.runtime-probe.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_php="${OBSERVED_CAPACITY_RUNTIME_PHP}"
+          if [[ -z "${runtime_php}" ]]; then
+            runtime_php="$(php8.5 -r 'echo PHP_VERSION;')"
+          fi
+          [[ "${runtime_php}" =~ ^8\.5\.[0-9]+$ ]]
+          printf 'CAPACITY_RUNTIME_PHP=%s\n' "${runtime_php}" >> "${GITHUB_ENV}"
+
+      - id: qualify
+        name: Select and authenticate exact capacity evidence
+        if: ${{ steps.plan.outputs.applicable != 'false' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
+          CAPACITY_IMPACT_REPORT: ${{ runner.temp }}/log-capacity-impact.json
+          CAPACITY_PLAN_ANALYSIS_MS: ${{ steps.plan.outputs.plan_analysis_ms }}
+        shell: bash
+        run: |
+          set -euo pipefail
           # Compare P and A with the capacity evaluator already on protected P.
           # The feature cannot supply a new rule to exempt its own changes.
           authority="${RUNNER_TEMP}/log-capacity-authority"
@@ -550,8 +612,8 @@ jobs:
           git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
           node "${authority}/.github/scripts/develop-log-capacity.mjs" qualify
       - id: upload-impact
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.1
+        if: ${{ !cancelled() && (steps.qualify.outcome == 'success' || steps.plan.outcome == 'success') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: log-capacity-impact
           path: ${{ runner.temp }}/log-capacity-impact.json

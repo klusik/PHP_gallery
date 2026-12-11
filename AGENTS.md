@@ -55,6 +55,13 @@ Complete the [authoring impact review](docs/AGENT_AUTHORING.md) before FULL.
 Scoped rules preserve authorization, CI and security.
 [CI history](docs/AGENT_CI_HISTORY.md) grants no permission or install proof.
 
+For Admin log archive/export capacity qualification, apply the distinct
+not-applicable, fresh and reused evidence states in the CI contract. Reuse must
+prove equivalent per-owner workload inputs from immutable trees and authenticate
+the complete original provider run and artifacts; unresolved inputs remain
+conservative. Do not equate reuse with a new run or let it replace exact-candidate
+BASIC/FULL, branch policy, declaration documentation or ABI/runtime checks.
+
 ## Branch authorization and repository safety
 
 Run all Git commands outside the sandbox.

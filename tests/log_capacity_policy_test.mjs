@@ -162,6 +162,13 @@ const graphOwners=(paths,modified=paths,prior=beforePlan,candidatePlan=afterPlan
 assert.deepEqual(graphOwners([
     'app/services/archive_capacity_policy.php',
 ]),['archive'],'Old archive closure keeps the reviewed isolated owner scope.');
+const archiveAddedInput='app/services/new_archive_capacity_input.php';
+const archiveReachablePlan=planSource({...synthetic,modules:{...synthetic.modules,
+    'archive-request-trigger':{...synthetic.modules['archive-request-trigger'],
+        files:[...synthetic.modules['archive-request-trigger'].files,archiveAddedInput]},
+}});
+assert.deepEqual(graphOwners([archiveAddedInput],[archiveAddedInput],beforePlan,archiveReachablePlan),
+    ['archive'],'A newly reachable archive runtime input adds only the archive obligation.');
 assert.deepEqual(graphOwners(['app/services/archive_admission.php']),['archive']);
 assert.deepEqual(graphOwners([
     'app/services/admin_log_export_jobs.php',
@@ -174,7 +181,19 @@ assert.deepEqual(graphOwners([
 ]),['archive','export']);
 assert.deepEqual(graphOwners([
     'docs/plan.md','public/assets/site.css','app/lang/cs.json',
-]),[],'Static and documentary paths stay unrelated even if listed in a fixture closure.');
+]),['archive','export'],
+    'A trusted workload dependency overrides inert extensions and requires each owner that reaches it.');
+assert.deepEqual(deriveRequiredCapacityOwners([
+    'docs/plan.md','public/assets/site.css','app/lang/cs.json',
+]).owners,[],'Unreachable documentary and static paths retain the unrelated fallback.');
+const archiveDocumentPlan=planSource({...synthetic,modules:{...synthetic.modules,
+    'archive-only':{...synthetic.modules['archive-only'],files:[
+        ...synthetic.modules['archive-only'].files,'docs/archive-capacity-fixture.md',
+    ]},
+}});
+assert.deepEqual(graphOwners(['docs/archive-capacity-fixture.md'],
+    ['docs/archive-capacity-fixture.md'],beforePlan,archiveDocumentPlan),['archive'],
+    'A trusted archive fixture document is a workload input despite its inert extension.');
 assert.deepEqual(graphOwners([
     'app/services/archive_capacity_policy.php','app/services/admin_log_export_jobs.php',
 ]),['archive','export'],'Rename callers provide both immutable old and new names.');
@@ -254,15 +273,19 @@ const impactRoot=mkdtempSync(join(tmpdir(),'gallery-capacity-impact-'));
 try {
     fixtureGit(impactRoot,'git',['init','-q']);
     const fixturePaths=[
-        'app/runtime/modules.php','app/bootstrap.php','app/controllers/admin_cron.php',
-        'app/services/admin_log_archive_retention.php','app/models/admin_log_export_jobs.php',
-        'app/core-manifest.json','tests/request_scheduler_test.php',
-        'tests/gallery_publication_local_time_test.mjs',
+        'app/runtime/modules.php','app/bootstrap.php','app/bootstrap_full.php',
+        'app/early_runtime.php','app/bootstrap/configuration.php','app/bootstrap/dispatch.php',
+        'app/bootstrap/maintenance.php','app/bootstrap/request.php','app/bootstrap/routing.php',
+        'app/bootstrap/session.php','app/bootstrap/viewer_identity_context.php','app/helpers_request.php',
+        'app/release_file_policy.php','app/services/updates_path_safety.php',
+        'app/services/updates_request.php','app/services/request_scheduler.php',
+        'app/controllers/admin_cron.php','app/services/admin_log_archive_retention.php',
+        'app/models/admin_log_export_jobs.php','app/services/admin_log_export_jobs.php','app/core-manifest.json',
+        'tests/request_scheduler_test.php','tests/gallery_publication_local_time_test.mjs',
         'tests/admin_log_archive_scheduler_database_test.php','tests/admin_log_export_job_load_test.php',
         'tests/support/gallery_workflow_safety.php','tests/support/gallery_workflow_fixture.php',
-        'scripts/audit_registry.php',
-        'app/views/picture_game.php','app/lang/en.php','app/lang/en.json','public/assets/styles.css',
-        'docs/PRODUCTION_RELIABILITY.md',
+        'scripts/audit_registry.php','app/views/picture_game.php','app/lang/en.php','app/lang/en.json',
+        'public/assets/styles.css','docs/PRODUCTION_RELIABILITY.md',
     ];
     for (const path of fixturePaths) {
         let bytes=fixtureHeadBlob(path);
@@ -282,7 +305,7 @@ try {
         const result=readCapacityImpact(fixtureBase,candidate,fixtureExecute);
         assert.equal(result.impact.base_sha,fixtureBase,label+' reports its immutable base');
         assert.equal(result.impact.candidate_sha,candidate,label+' reports its immutable candidate');
-        assert.equal(result.impact.schema_version,1,label+' reports the impact schema version');
+        assert.equal(result.impact.schema_version,2,label+' reports the impact schema version');
         assert.deepEqual(result.impact.required_owners,result.owners,label+' owner summary matches decision report');
         assert.deepEqual(result.impact.decisions,{
             archive:result.owners.includes('archive')?'required':'not_applicable',
@@ -412,7 +435,10 @@ try {
             if (path.includes('/actions/workflows/gallery-workflows.yml/runs?')) {
                 return {total_count:0,workflow_runs:[]};
             }
-            if (path.includes('/git/ref/heads/')) {
+            if (path.endsWith('/git/ref/heads/develop')) {
+                return {object:{sha:fixtureBase}};
+            }
+            if (path.includes('/git/ref/heads/feature/')) {
                 return {object:{sha:archiveTestImpact.impact.candidate_sha}};
             }
             throw new Error('Unexpected API read before fixture dispatch.');
@@ -423,7 +449,7 @@ try {
             throw new Error('Fixture stopped at dispatch boundary.');
         },
     }),/Fixture stopped at dispatch boundary/);
-    assert.equal(relevantApiCalls,2);
+    assert.equal(relevantApiCalls,3);
     assert.equal(relevantDispatchCalls,1);
     assert.equal(relevantDispatchPayload.inputs.log_capacity,'archive');
     assert.deepEqual(scenario('export test owner',{
@@ -442,9 +468,13 @@ try {
             ? bytes+'\nforged dependency evidence\n' : bytes;
     }),/capacity dependency blob hash differs/,
     'Forged dependency blob bytes cannot override the immutable tree object identity.');
-    assert.deepEqual(scenario('export worker',{
+    assert.deepEqual(scenario('export test owner',{
+        'tests/admin_log_export_job_load_test.php':prior=>prior+'\n// export workload assertion\n',
+    }).owners,['export'],'An export-only capacity assertion keeps archive evidence independent.');
+    assert.deepEqual(scenario('shared export worker exercised by archive scheduler',{
         'app/models/admin_log_export_jobs.php':prior=>prior+'\n// export behavior\n',
-    }).owners,['export']);
+    }).owners,['archive','export'],
+    'The archive scheduler fixture invokes this production export worker for concurrency coverage.');
     assert.deepEqual(scenario('both workload owners',{
         'tests/admin_log_archive_scheduler_database_test.php':prior=>prior+'\n// archive workload\n',
         'tests/admin_log_export_job_load_test.php':prior=>prior+'\n// export workload\n',
@@ -459,15 +489,16 @@ try {
     'A second semantic bootstrap edit invalidates the version-only proof.');
     assert.deepEqual(scenario('deleted export workload dependency',{},[
         'app/models/admin_log_export_jobs.php',
-    ]).owners,['export'],'Deletion of an export-owned production dependency keeps its owner obligation.');
+    ]).owners,['archive','export'],
+    'Deleting a production export worker reached by the archive scheduler keeps both obligations.');
     assert.deepEqual(scenario('deleted export test entrypoint',{},[
         'tests/admin_log_export_job_load_test.php',
     ]).owners,['export'],'Deletion of the centrally registered export qualification entrypoint stays owner-specific.');
     assert.deepEqual(scenario('renamed export workload dependency',{
         'app/models/admin_log_export_jobs_renamed.php':fixtureHeadBlob(
             'app/models/admin_log_export_jobs.php'),
-    },['app/models/admin_log_export_jobs.php']).owners,['export'],
-    'Rename evidence retains the export owner from both immutable production paths.');
+    },['app/models/admin_log_export_jobs.php']).owners,['archive','export'],
+    'Rename evidence retains the export worker shared by the archive scheduler.');
     assert.deepEqual(scenario('relevant schema',{
         'database/migrations/202612090001_policy_change.php':'<?php return ["capacity" => true];\n',
     }).owners,['archive','export'],'Relevant schema additions remain fail closed.');

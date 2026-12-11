@@ -59,9 +59,32 @@ impact; do not introduce catch-all rules for tests, controllers, PHP files or
 version bumps. Reports must explain each owner's decision, changed inputs,
 evidence and unresolved dependencies. Qualify changes to the decision policy
 once under the currently trusted policy; later disjoint changes use that now
-trusted policy's ordinary decision. Retain the current strict reuse limit: no
-reuse across different frozen develop parents and no new cross-base reuse
-unless explicitly authorized.
+trusted policy's ordinary decision.
+
+For each applicable capacity owner, build a trusted effective-input fingerprint
+from both immutable trees. It includes the resolved workload, runtime and test
+dependency graphs, generated plan, registry and policy inputs, and required
+engine matrix. Unresolved edges prevent equivalence. Archive and export
+fingerprints and decisions stay independent. The gate can discover and join
+equivalent provider runs automatically, or accept an explicit run selection,
+subject to the 14-day artifact retention window. Manual dispatch remains
+supported. Revalidate the complete original successful invocation and all
+required lanes, artifacts and attestations. The owner receipt binds original
+and target SHAs, run/attempt, fingerprints and equivalence reason without
+representing reused work as newly executed. Keep named states for
+not-applicable, applicable/reused, applicable/fresh, unresolved/blocked and
+failed. Exact automatic request markers and Git identity checks aid discovery
+but do not prove equivalence by themselves.
+
+The shared develop-integration concurrency group serializes admission for the
+single protected target. If mandatory FULL irreversibly fails before a new
+automatic capacity dispatch, stop before dispatch. If failure occurs after
+dispatch, only cancel queued capacity work exclusively owned by that automatic
+attempt; started work and manual, shared or reusable work continue. Preserve
+successful evidence for a later candidate. Do not relax exact branch policy,
+declaration documentation, or ABI/runtime compatibility to simplify input
+equivalence; these remain independent qualification contracts and fingerprint
+inputs where applicable.
 
 Required evidence is immutable and binds the base SHA, candidate SHA, workflow
 revision, central classification/admission policy, owner-selected dispatch,

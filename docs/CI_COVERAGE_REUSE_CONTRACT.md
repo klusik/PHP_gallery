@@ -61,9 +61,34 @@ per-owner classification and reason, dependency evidence, unresolved inputs,
 dispatch/reuse rationale and final decision for archive and export. A qualified
 change to this decision policy must be qualified once under the currently
 trusted policy; later disjoint changes use the now-trusted policy's ordinary
-impact decision. Retain the strict existing reuse limit: qualification reuse
-does not cross frozen develop parents, and no new cross-base reuse is allowed
-without explicit owner authorization.
+impact decision. Applicability and equivalence are separate per-owner decisions.
+The trusted evaluator fingerprints the effective workload from immutable trees,
+including resolved runtime and test dependency closures, generated plans,
+workload parameters, registry/policy inputs and required engine matrix. It
+compares original and target fingerprints under the same frozen develop parent;
+unresolved inputs block equivalence. Archive and export may therefore reuse
+independently when one owner's inputs remain identical. This is owner-level
+qualification evidence reuse, not reuse of ordinary FULL or a relaxation of
+the candidate/base requirements for protected publication.
+
+Input equivalence also includes the execution environment. Capacity jobs use
+the pinned checkout, PHP setup and artifact-upload action revisions, plus
+digest-pinned database images. The trusted evaluator observes the target PHP
+patch, hosted runner OS/image version and architecture. Version-2 capacity
+attestations bind each lane's observed PHP patch, runner identity and database
+image digest alongside the authenticated central audit report. Reuse requires
+every original lane for that owner to match the trusted target observation and
+the declared engine matrix. If the target probe is unavailable, or any lane's
+PHP patch, runner image/architecture or database digest differs, the old result
+is not equivalent; qualify that owner afresh. Do not infer the target runtime
+from an old artifact or from mutable action/image tags.
+
+Schema-1 attestations remain readable for the transition in which the trusted
+develop parent still dispatches the prior capacity workflow. Such evidence can
+support a fresh exact-candidate result under that transition workflow; it does
+not establish cross-SHA environment equivalence because it has no authenticated
+runner/database identity. Once the version-2 producer is trusted, only its
+complete environment-bound attestations can be reused across sibling SHAs.
 
 Selection and publication run the capacity evaluator from the immutable
 protected develop parent. Integrate changes to that evaluator through the
@@ -86,12 +111,15 @@ fresh qualification when reuse cannot be proved. A capacity cost exception
 requires named owner review, measurements and documented rationale, and does
 not waive correctness, security or lifecycle coverage.
 
-An owner may supply the original capacity workflow run for an integration
-control repair. Both candidates must be single commits on the same frozen
-develop parent. The gate permits only reviewed integration-control diffs,
-derives the required owners for both candidates, and reauthenticates every
-original capacity artifact. The receipt retains both candidate SHAs and the
-change list. The prepared candidate still needs its own BASIC and FULL.
+The gate discovers eligible provider runs automatically, can join compatible
+in-flight work, and also supports an explicitly supplied evidence run. Discovery
+is bounded to the 14-day evidence window. A marker is only a lookup
+aid: Git identities and the full successful original run/attempt, workflow,
+owner/engine jobs, reports, attestations and provider artifacts are
+independently authenticated. The receipt identifies original and target SHAs,
+the owner fingerprint comparison and the evidence provenance. Reused work is
+never represented as having executed against the target SHA. The prepared
+candidate still needs its own BASIC and FULL.
 
 Apply the same classification to PHP, Node, Chromium, WinApp, build/install
 and benchmark owners. A longer runtime alone does not make a functional,
@@ -259,6 +287,26 @@ immutable
 status ID, successful state and workflow URL, retaining `matrix_status_id`.
 Combined Status omits creator; its unchanged ID binds the authenticated author.
 Both representations use the same real FULL.
+
+## Capacity admission and FULL failure lifecycle
+
+All develop integrations share one `develop-integration` concurrency group with
+`cancel-in-progress: false`; admission and protected publication are serialized
+for the single develop target. The capacity gate checks mandatory FULL while it
+waits and does not start a new automatic owner dispatch after FULL has
+irreversibly failed. If FULL fails after an automatic dispatch, only queued
+capacity work carrying the exact exclusive integration/attempt ownership marker
+may be cancelled. Started jobs continue. Manual dispatches and runs shared with
+another request are never cancelled by that failure path. Completed successful
+capacity evidence remains independently reusable even when its parent FULL or
+integration failed. Cancellation is not PASS and does not remove a required
+owner; the later candidate still needs its own successful BASIC and FULL.
+
+The capacity receipt reports one state per owner: `not_applicable`,
+`applicable_reused`, `applicable_fresh`, or a concrete unresolved/blocked or
+failed outcome. The integration record also retains exact dispatch counts and
+the original evidence identities. Do not claim hosted success or measured time
+savings from local fixtures or policy tests.
 
 ## CI-only installation on main
 

@@ -17,7 +17,7 @@
 # A separate advisory_macos dispatch runs only macOS packaging and cannot
 # publish the required aggregate or block the caller's integration.
 name: Isolated gallery workflows
-run-name: ${{ inputs.log_capacity != '' && format('Log capacity {0} {1}', inputs.log_capacity, inputs.checkout_ref) || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
+run-name: ${{ inputs.log_capacity != '' && format('Log capacity {0} {1}{2}', inputs.log_capacity, inputs.checkout_ref, inputs.capacity_request != '' && format(' | automatic {0}', inputs.capacity_request) || '') || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
 
 # Entry points and typed inputs: these select when this workflow can run.
 on:
@@ -49,6 +49,14 @@ on:
       # Separate manual workflow path for archive/export capacity qualification.
       log_capacity:
         description: Optional isolated archive/export capacity suite; leave empty for normal workflow.
+        required: false
+        type: string
+        default: ''
+
+      # Only the protected integration's github-actions[bot] dispatch is automatic.
+      # A manually supplied marker retains its own invocation concurrency group.
+      capacity_request:
+        description: Protected automatic request marker; leave empty for a manual capacity run.
         required: false
         type: string
         default: ''
@@ -84,6 +92,13 @@ on:
         type: string
         default: ''
 
+      # Keep the protected automatic identity available to reusable callers.
+      capacity_request:
+        description: Protected automatic request marker; empty for ordinary full/release qualification.
+        required: false
+        type: string
+        default: ''
+
 # Default GITHUB_TOKEN scope. A job-level permissions block replaces this
 # default; permissions omitted from that block receive no access.
 permissions:
@@ -95,8 +110,10 @@ permissions:
 # Separate required qualification from advisory macOS concurrency so
 # an advisory dispatch cannot cancel the caller's required matrix.
 concurrency:
-  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ inputs.log_capacity != '' && format('log-capacity-{0}', inputs.log_capacity) || inputs.advisory_macos && 'macos-advisory' || 'required' }}
-  cancel-in-progress: true
+  # GitHub exposes the token actor to workflow expressions. Manual dispatches
+  # use a unique group even if someone copies a valid-looking request marker.
+  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ github.actor == 'github-actions[bot]' && inputs.capacity_request != '' && format('automatic-{0}', inputs.capacity_request) || inputs.log_capacity != '' && format('manual-{0}', github.run_id) || inputs.advisory_macos && 'macos-advisory' || 'required' }}
+  cancel-in-progress: ${{ inputs.log_capacity == '' }}
 
 # The helper actions use Node 24; node-version below selects the separate test runtime.
 
@@ -440,7 +457,7 @@ jobs:
   # Independent dispatch path for explicitly selected archive/export capacity.
   # It shares neither the normal audit matrix nor the optional macOS job.
   capacity-input-check:
-    if: ${{ inputs.log_capacity != '' }}
+    if: ${{ inputs.log_capacity != '' || inputs.capacity_request != '' }}
     name: Validate isolated capacity dispatch
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -451,6 +468,7 @@ jobs:
           ADVISORY_MACOS: ${{ inputs.advisory_macos && '1' || '0' }}
           CANDIDATE_SHA: ${{ inputs.checkout_ref }}
           SOURCE_BASE: ${{ inputs.source_base }}
+          CAPACITY_REQUEST: ${{ inputs.capacity_request }}
         shell: bash
         run: |
           set -euo pipefail
@@ -470,6 +488,10 @@ jobs:
             echo '::error::Capacity dispatch requires the exact 40-character source_base SHA.' >&2
             exit 1
           fi
+          if [[ -n "${CAPACITY_REQUEST}" && ! "${CAPACITY_REQUEST}" =~ ^(0|[1-9][0-9]*)\.[1-9][0-9]*\.[a-f0-9]{64}$ ]]; then
+            echo '::error::capacity_request must be RUN_ID.ATTEMPT.FINGERPRINT with a lowercase 64-character fingerprint.' >&2
+            exit 1
+          fi
 
   # Each owner/engine pair has its own disposable database and immutable proof.
   log-capacity:
@@ -485,13 +507,16 @@ jobs:
         engine:
           - slug: mariadb-10-11
             image: mariadb:10.11
+            digest: sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
           - slug: mariadb-11-4
             image: mariadb:11.4
+            digest: sha256:221c31c85c2243416cd7067326bc803694243bcf1d1edd3e655bee3e3124a476
           - slug: mysql-8-4
             image: mysql:8.4
+            digest: sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
     services:
       database:
-        image: ${{ matrix.engine.image }}
+        image: ${{ matrix.engine.image }}@${{ matrix.engine.digest }}
         env:
           MYSQL_ROOT_PASSWORD: gallery-workflow-disposable-ci-only
           MYSQL_ROOT_HOST: '%'
@@ -504,6 +529,7 @@ jobs:
       GALLERY_WORKFLOW_DB_PORT: '13316'
       GALLERY_WORKFLOW_DB_USER: gallery_workflow_runner
       GALLERY_WORKFLOW_CI_DATABASE: ${{ matrix.engine.image }}
+      ENGINE_DIGEST: ${{ matrix.engine.digest }}
       GALLERY_WORKFLOW_REQUIRED: '1'
       GALLERY_WORKFLOW_CI_ROOT_PASSWORD: gallery-workflow-disposable-ci-only
       GALLERY_SESSION_REQUIRED: '1'
@@ -513,7 +539,7 @@ jobs:
       PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.checkout_ref }}
       PHP_GALLERY_SOURCE_BASE: ${{ inputs.source_base }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.checkout_ref }}
           fetch-depth: 0
@@ -531,12 +557,20 @@ jobs:
           git cat-file -e "${EXPECTED_BASE}^{commit}"
           git merge-base --is-ancestor "${EXPECTED_BASE}" "${actual}"
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: '8.5'
           extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring
           ini-values: error_reporting=E_ALL, display_errors=On
           coverage: none
+
+      - name: Record exact capacity PHP runtime patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_php="$(php8.5 -r 'echo PHP_VERSION;')"
+          [[ "${runtime_php}" =~ ^8\.5\.[0-9]+$ ]]
+          printf 'CAPACITY_RUNTIME_PHP=%s\n' "${runtime_php}" >> "${GITHUB_ENV}"
 
       - name: Run one registered log capacity owner
         env:
@@ -563,6 +597,7 @@ jobs:
         env:
           CAPACITY_OWNER: ${{ matrix.owner }}
           ENGINE: ${{ matrix.engine.image }}
+          ENGINE_DIGEST: ${{ matrix.engine.digest }}
           EXPECTED_SHA: ${{ inputs.checkout_ref }}
           EXPECTED_BASE: ${{ inputs.source_base }}
           SERVER_RUN: ${{ github.run_id }}
@@ -571,6 +606,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if git cat-file -e "${EXPECTED_BASE}:.github/scripts/log-capacity-inputs.mjs" 2>/dev/null; then
+            export CAPACITY_ATTESTATION_SCHEMA=2
+          else
+            export CAPACITY_ATTESTATION_SCHEMA=1
+          fi
           python3 - <<'PY'
           import hashlib
           import json
@@ -612,6 +652,8 @@ jobs:
           workflow_sha = os.environ['SERVER_WORKFLOW_SHA']
           if any(len(value) != 40 for value in (expected_sha, source_base, workflow_sha)):
               raise SystemExit('Capacity attestation identity is not a full SHA.')
+          if not os.environ.get('CAPACITY_RUNTIME_PHP', '').startswith('8.5.'):
+              raise SystemExit('Capacity runtime PHP patch identity is missing or outside PHP 8.5.')
           attestation = {
               'schema_version': 1,
               'owner': owner,
@@ -625,6 +667,19 @@ jobs:
               'status': 'PASS',
               'report_sha256': hashlib.sha256(raw).hexdigest(),
           }
+          if os.environ.get('CAPACITY_ATTESTATION_SCHEMA') == '2':
+              environment = {
+                  'image_os': os.environ['ImageOS'],
+                  'image_version': os.environ['ImageVersion'],
+                  'arch': os.environ['RUNNER_ARCH'],
+                  'engine_digest': os.environ['ENGINE_DIGEST'],
+              }
+              if (not environment['image_os'] or not environment['image_version']
+                      or not environment['arch']
+                      or not environment['engine_digest'].startswith('sha256:')):
+                  raise SystemExit('Capacity runtime environment identity is incomplete.')
+              attestation['schema_version'] = 2
+              attestation['environment'] = environment
           Path('cache/test-audit/log-capacity-attestation.json').write_text(
               json.dumps(attestation, sort_keys=True, indent=2) + '\n',
               encoding='utf-8',
@@ -633,7 +688,7 @@ jobs:
 
       - name: Upload PASS-only capacity report and attestation
         if: success()
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: log-capacity-${{ matrix.owner }}-${{ matrix.engine.slug }}
           path: |

@@ -5227,10 +5227,34 @@ must remain in FULL without dispatching archive or export. Reports explain the
 change and reason for each owner's decision, including unresolved dependencies
 and any evidence reuse. Policy changes receive one qualification under the
 currently trusted classifier; subsequent disjoint candidates use the trusted
-classifier. Preserve the current same-frozen-parent reuse boundary; do not
-introduce cross-base reuse without explicit owner authorization. The archive
-manifest stores `CMS_VERSION` as producer metadata. Capacity fixtures assert
-measured rows and verified output independently of that version label.
+classifier. Applicability and equivalence are independent, per-owner decisions.
+The trusted evaluator fingerprints each archive/export workload from immutable
+trees, including its resolved runtime/test closure and qualification policy;
+unresolved inputs remain conservative. It may discover or join a successful
+equivalent run automatically, or accept an explicit evidence run, only while
+the original evidence is within the 14-day discovery window. Manual capacity
+dispatch remains available. Reuse reauthenticates the original successful
+provider run/attempt, complete owner and engine lanes, and artifact bytes, then
+records the original and target SHAs and the equivalence proof. It is not a new
+test execution or a FULL PASS. Ordinary FULL still must pass for publication.
+
+Capacity equivalence also binds the observed environment. Capacity jobs pin
+their checkout, PHP setup and artifact-upload action revisions and use pinned
+database image digests. Version-2 attestations include the authenticated audit
+PHP patch, hosted runner OS/image version and architecture, and database image
+digest. The trusted evaluator probes the target PHP patch and initial runner
+identity. Every reused original owner lane must match that observation and the
+required engine identity. A missing target probe or any environment drift
+prevents reuse and requires a fresh owner qualification; an old artifact cannot
+stand in for a current environment observation.
+
+Version-1 attestations remain readable during the first transition from the
+trusted parent’s prior capacity workflow. They may prove a fresh result for
+their exact candidate in that transition, but lack the environment identity
+needed for cross-SHA reuse. Cross-SHA reuse requires complete version-2 lane
+attestations. The archive manifest stores `CMS_VERSION` as producer metadata.
+Capacity fixtures assert measured rows and verified output independently of
+that version label.
 
 The database maintenance schema-repair test uses a mutable PDO fixture to verify
 audit-table creation, absent thumbnail tables, partially compacted schemas,

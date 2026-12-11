@@ -2928,6 +2928,7 @@
         "tests/lightbox_zoom_translation_test.php",
         "tests/linear_release_graph_test.mjs",
         "tests/link_favicon_model_test.php",
+        "tests/log_capacity_incident_replay.mjs",
         "tests/log_capacity_policy_test.mjs",
         "tests/login_return_target_security_test.php",
         "tests/maintenance_center_controls_test.mjs",
