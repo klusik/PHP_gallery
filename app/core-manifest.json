@@ -1,11 +1,11 @@
 {
     "version": "1.12.3",
-    "generated_at": "2026-12-12T17:37:29+00:00",
+    "generated_at": "2026-12-12T17:50:48+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
         ".htaccess": "sha256:fc45f05fd94eada6e672e55e009d9620faed35c2943cce896f91e6277f9cd990",
-        "ARCHITECTURE.md": "sha256:2518cf3b5712f1d34f2ca737b8aa142d9983873fa75a3e8f020f1c16fd00b5ff",
+        "ARCHITECTURE.md": "sha256:01cf3ea4f5657a8472c248d5982660e846113cd05ab42ba4c671f6d4a2bbf261",
         "PATCH_NOTES.md": "sha256:5d39ce0cbc1c7bbf5b5cd36c7eb56f5fbc1c502719534ac84267c61391ad11fc",
         "README.md": "sha256:d0f841f2cdb686cf646de482b038c77a48e1608218eeb16118df20267dbfa3ae",
         "app/.htaccess": "sha256:cce70f33421dfe50446174ff091977c2a967772eaa3a030b46a06d19c4ce7485",
