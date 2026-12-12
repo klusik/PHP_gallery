@@ -30,7 +30,7 @@
  *   2026-09-05
  */
 
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261212-description-edit-v1';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261212-description-edit-v2';
 
 const optionalPublicModules = {
     quickPhotoTags: './gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6-20261203-r1',

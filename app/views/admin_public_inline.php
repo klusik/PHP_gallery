@@ -245,6 +245,15 @@ function view_render_admin_edit_image(array $viewModel): void
         . e((string) ($viewModel['description_revision'] ?? '')) . '">';
     echo '<input type="hidden" name="source_smart_gallery_id" value="'
         . max(0, (int) ($viewModel['source_smart_gallery_id'] ?? 0)) . '">';
+    $descriptionId = 'admin-image-description-'
+        . max(0, (int) ($image['id'] ?? 0));
+    $saveImageLabel = t('admin.gallery_editor.save_image', 'Save image');
+    $saveButtonPrefix = '<button type="submit" class="ui-button"';
+    $saveButtonSuffix = ' title="' . e($saveImageLabel)
+        . '" aria-label="' . e($saveImageLabel) . '">'
+        . view_admin_menu_icon('save') . '<span>'
+        . e(t('admin.common.save', 'Save'))
+        . '</span></button>';
     echo '<div class="admin-image-editor-primary-row"><img'
         . ' class="admin-image-editor-preview" decoding="async" loading="lazy" src="'
         . e((string) ($viewModel['thumbnail_url'] ?? ''))
@@ -252,17 +261,21 @@ function view_render_admin_edit_image(array $viewModel): void
         . e(t('admin.gallery_editor.title', 'Title'))
         . '<input name="title" value="'
         . e((string) ($image['title'] ?? ''))
-        . '"></label><div class="admin-image-description-save-row"><label>'
+        . '"></label><div class="admin-image-description-field"><div'
+        . ' class="admin-image-description-heading"><label'
+        . ' class="admin-image-description-label" for="'
+        . e($descriptionId) . '">'
         . e(t('admin.gallery_editor.description', 'Description'))
-        . '<textarea name="description" data-openai-description-textarea>'
+        . '</label>' . $saveButtonPrefix
+        . ' data-admin-image-editor-save-near-description'
+        . $saveButtonSuffix
+        . '</div><textarea id="'
+        . e($descriptionId)
+        . '" name="description" data-openai-description-textarea>'
         . e((string) ($image['description'] ?? ''))
-        . '</textarea></label><div class="admin-image-description-save-action">'
-        . '<button type="submit" class="ui-button"'
-        . ' data-admin-image-editor-save-near-description>'
-        . e(t('admin.gallery_editor.save_image', 'Save image'))
-        . '</button><span class="admin-image-editor-save-status"'
+        . '</textarea><span class="admin-image-editor-save-status"'
         . ' data-admin-image-editor-save-status role="status"'
-        . ' aria-live="polite" aria-atomic="true"></span></div></div></div></div>';
+        . ' aria-live="polite" aria-atomic="true"></span></div></div></div>';
     if (!empty($viewModel['description_overlay']['ready'])) {
         view_render_admin_description_overlay_editor($viewModel, 'photo');
     }
@@ -459,9 +472,7 @@ function view_render_admin_edit_image(array $viewModel): void
             ? $viewModel['ai_metadata']
             : null,
     );
-    echo
-        '<button type="submit">'
-            . e(t('admin.gallery_editor.save_image', 'Save image'))
-            . '</button></form></section>';
+    echo $saveButtonPrefix . ' data-admin-image-editor-save-at-end'
+        . $saveButtonSuffix . '</form></section>';
     render_footer();
 }

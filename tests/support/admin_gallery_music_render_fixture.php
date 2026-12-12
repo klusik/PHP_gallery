@@ -141,6 +141,7 @@ namespace Gallery\Services {
 }
 
 namespace {
+    require_once dirname(__DIR__, 2) . '/app/views/admin_ui.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_chrome.php';
     require_once dirname(__DIR__, 2) . '/app/views/public_gallery_lightbox.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_gallery_edit_components.php';

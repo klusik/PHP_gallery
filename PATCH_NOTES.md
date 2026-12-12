@@ -10,10 +10,12 @@ viewer context in place while the saved description and its overlay update.
 
 #### Photo description editing
 
-- Added a Save action beside the description in the photo settings editor. It
-  submits the complete form, including other changed settings.
-- Added a compact description editor to the normal lightbox and manual
-  fullscreen viewer for authorized administrators.
+- Preserved both photo editor Save locations: beside the description and at
+  the end of the form. Both use the shared diskette icon and submit the full
+  form, including other changed settings.
+- Added a compact description editor in a translucent panel anchored beside
+  the viewer's edit control, with shared icon actions in normal lightbox and
+  manual fullscreen for authorized administrators.
   [#508](https://github.com/klusik/PHP_gallery/issues/508).
 - Kept the viewer open during description saves and preserved gallery position
   and selection after confirmed edits.
@@ -37,9 +39,11 @@ viewer context in place while the saved description and its overlay update.
 
 #### Tests
 
-- Added browser and server regression coverage for both save controls,
+- Added browser and server regression coverage for the editor save controls,
   authorization, validation, empty and escaped text, retry, preserved viewer
-  state, rapid navigation, and Smart Gallery identity.
+  state, rapid navigation, and Smart Gallery identity. Browser coverage also
+  compares the viewer editor actions' computed styles with the existing
+  toolbar controls.
 
 ### User Impact
 

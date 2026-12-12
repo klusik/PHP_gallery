@@ -41,12 +41,14 @@ namespace Gallery\Core {
         echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<title>Photo description editing</title>';
-        foreach ([
-            'base.css', 'utilities.css', 'ui-button.css', 'admin.css',
-            'admin-layout.css', 'lightbox.css', 'public.css',
-            'mobile-gallery.css', 'public-shared.css', 'side-panel.css', 'admin-gallery-display.css',
-        ] as $stylesheet) {
-            echo '<link rel="stylesheet" href="/public/assets/styles/'
+        $stylesheets = \Gallery\Controllers\shared_layout_stylesheet_files_for_context(
+            'admin-page',
+            ['id' => 1],
+            false,
+        );
+        $stylesheets[] = 'assets/styles/mobile-gallery.css';
+        foreach ($stylesheets as $stylesheet) {
+            echo '<link rel="stylesheet" href="/public/'
                 . e($stylesheet) . '">';
         }
         echo '</head><body class="admin-page">'
@@ -58,6 +60,11 @@ namespace Gallery\Core {
      */
     function render_footer(): void
     {
+        ob_start();
+        \Gallery\Views\view_render_admin_gallery_editor_tabs([], '', 77);
+        $gallerySaveReference = (string) ob_get_clean();
+        echo '<div hidden data-shared-gallery-save-reference>'
+            . $gallerySaveReference . '</div>';
         \Gallery\Views\photo_description_editing_render_cards();
         \Gallery\Views\view_render_lightbox([
             'description_edit_enabled' => true,
@@ -66,8 +73,8 @@ namespace Gallery\Core {
             'presentation' => ['autoplay' => false, 'music' => false],
         ]);
         echo '</main><script type="module">
-            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261212-description-edit-v1";
-            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261212-photo-editor-save-v2";
+            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261212-description-edit-v2";
+            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261212-photo-editor-save-v3";
             window.adminI18n = {};
             window.__photoDescriptionErrors = [];
             window.addEventListener("error", event => window.__photoDescriptionErrors.push(String(event.message || "unknown").slice(0, 180)));
@@ -193,7 +200,10 @@ namespace Gallery\Views {
 }
 
 namespace {
+    require_once dirname(__DIR__, 2) . '/app/controllers/shared_layout.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_ui.php';
+    require_once dirname(__DIR__, 2) . '/app/views/admin_chrome.php';
+    require_once dirname(__DIR__, 2) . '/app/views/admin_gallery_edit_tabs.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_public_inline.php';
     require_once dirname(__DIR__, 2) . '/app/views/public_gallery_lightbox.php';
 

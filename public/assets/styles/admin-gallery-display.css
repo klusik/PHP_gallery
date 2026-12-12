@@ -495,21 +495,22 @@
     background: color-mix(in srgb, var(--panel) 42%, transparent);
 }
 .admin-image-editor-primary-fields { display: grid; gap: .65rem; min-width: 0; }
-.admin-image-description-save-row {
+.admin-image-description-field { display: grid; gap: .3rem; min-width: 0; }
+.admin-image-description-heading {
     display: flex;
-    align-items: flex-end;
-    gap: .55rem;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .35rem .5rem;
     min-width: 0;
 }
-.admin-image-description-save-row > label { flex: 1 1 auto; min-width: 0; }
-.admin-image-description-save-action {
-    display: grid;
-    flex: 0 0 auto;
-    justify-items: start;
-    gap: .2rem;
-    padding-bottom: 1px;
+.admin-image-description-label { margin: 0; }
+.admin-image-description-field > textarea {
+    min-width: 0;
+    min-height: 4.5rem;
+    resize: vertical;
 }
-.admin-image-description-save-action > .ui-button { white-space: nowrap; }
+.admin-image-editor [data-admin-image-editor-save-at-end] { justify-self: start; }
 .admin-image-editor-save-status { min-height: 1em; color: var(--muted); font-size: .72rem; }
 .admin-image-editor-save-status:empty { display: none; }
 .admin-image-editor-save-status[data-state="error"] { color: var(--admin-danger, #b42318); }
@@ -525,9 +526,6 @@
     .admin-image-editor-primary-row { grid-template-columns: 56px minmax(0, 1fr); gap: .45rem; }
     .admin-image-editor-preview { height: 64px; }
     .admin-image-editor-primary-fields { gap: .45rem; }
-    .admin-image-description-save-row { align-items: flex-start; flex-wrap: nowrap; gap: .35rem; }
-    .admin-image-description-save-row > label { flex: 1 1 0; }
-    .admin-image-description-save-action { grid-template-columns: auto; }
 }
 @media (forced-colors: active) {
     #admin-edit-display .admin-display-ratio-options input { position: static; width: auto; height: auto; opacity: 1; }
