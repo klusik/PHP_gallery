@@ -33,7 +33,7 @@
 export { setupAdminTabs } from './admin-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
 export { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
 export { setupGalleryRefreshProgress } from './admin-refresh-progress.js?v=20260611-admin-discovery-actions-v1-20261203-r1';
-export { setupGalleryUploadProgress, setupAdminGallerySidePanel, completeCoreGalleryMutationInCurrentView } from './admin-side-panel.js?v=20261212-photo-editor-save-v2';
+export { setupGalleryUploadProgress, setupAdminGallerySidePanel, completeCoreGalleryMutationInCurrentView } from './admin-side-panel.js?v=20261212-photo-editor-save-v3';
 export { setupThumbnailProgress } from './admin-thumbnail-progress.js?v=20261105-discovery-refusal-v1-20261203-r1';
 export { setupAdminNavdataUpdateFeedback } from './admin-navdata-update.js?v=20261021-smart-photo-tags-v2-20261203-r1';
 export { setupPictureGame } from './admin-picture-game.js?v=20260512-modular-admin-v1-20261203-r1';

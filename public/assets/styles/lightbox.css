@@ -159,22 +159,6 @@
     cursor: pointer;
 }
 
-.lightbox-description-edit-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
-    width: 28px;
-    padding: 0.2rem;
-    border: 1px solid rgba(255, 253, 248, 0.62);
-    border-radius: var(--radius, 16px);
-    background: rgba(255, 253, 248, 0.1);
-    color: #fffdf8;
-    cursor: pointer;
-}
-.lightbox-description-edit-button .admin-menu-icon { width: 16px; height: 16px; }
-
 .lightbox-quick-photo-tag-button[hidden] {
     display: none !important;
 }
@@ -235,7 +219,6 @@
 }
 
 .lightbox-help-panel {
-    display: grid;
     gap: 0.15rem;
     max-width: min(32rem, calc(100vw - 2rem));
     max-height: min(42vh, 18rem);
@@ -249,6 +232,11 @@
     line-height: 1.35;
     text-align: center;
     backdrop-filter: blur(8px);
+}
+.lightbox-help-panel::backdrop { background: transparent; }
+.lightbox-help-panel:not(dialog),
+dialog.lightbox-help-panel[open] {
+    display: grid;
 }
 
 .lightbox-help-panel[hidden] {
@@ -316,46 +304,34 @@
     position: absolute;
     top: 1rem;
     left: 12.75rem;
-    min-width: 28px;
-    min-height: 28px;
 }
 
-.lightbox-description-dialog {
+.lightbox-description-dialog[open] {
     position: fixed;
-    inset: 50% auto auto 50%;
-    transform: translate(-50%, -50%);
-    width: min(28rem, calc(100vw - 2rem));
-    max-height: min(80vh, 36rem);
-    max-height: min(80dvh, 36rem);
+    inset: auto;
+    box-sizing: border-box;
+    width: min(24rem, calc(100vw - 1.5rem));
+    max-height: calc(100vh - 1rem);
+    max-height: calc(100dvh - 1rem);
     margin: 0;
-    padding: 1rem;
-    overflow: auto;
-    border: 1px solid var(--admin-border, color-mix(in srgb, var(--ink) 18%, transparent));
-    border-radius: min(var(--ui-button-radius, var(--radius, 8px)), 8px);
-    background: color-mix(in srgb, var(--panel, #fff) 88%, transparent);
-    color: var(--ink, #222);
-    box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.3);
-    backdrop-filter: blur(14px);
+    overflow-y: auto;
 }
-.lightbox-description-dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
-.lightbox-description-dialog form { display: grid; gap: 0.65rem; }
-.lightbox-description-dialog label { font-weight: 700; }
+.lightbox-description-dialog form { display: grid; gap: 0.45rem; text-align: left; }
 .lightbox-description-dialog textarea {
     box-sizing: border-box;
     width: 100%;
-    min-height: 8rem;
+    min-height: 6rem;
     resize: vertical;
-    color: var(--ink, #222);
-    background: var(--panel, #fff);
-    border: 1px solid var(--admin-border, color-mix(in srgb, var(--ink) 22%, transparent));
-    border-radius: min(var(--ui-button-radius, var(--radius, 8px)), 8px);
-    padding: 0.6rem;
-    font: inherit;
 }
-.lightbox-description-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
-.lightbox-description-status { margin: 0; color: var(--ink, #222); }
+.lightbox-description-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.35rem;
+}
+.lightbox-description-actions > .lightbox-help-button { gap: 0.35rem; }
+.lightbox-description-status { margin: 0; }
+
 @media (max-width: 640px), (pointer: coarse) {
-    .lightbox-description-edit-button { min-width: 44px; min-height: 44px; width: 44px; }
     .lightbox-description-edit-button.lightbox-hud { top: 0.75rem; left: 12.75rem; }
 }
 .lightbox-slideshow-button {
@@ -3365,14 +3341,17 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-slideshow-link,
     .lightbox-map-button,
     .lightbox-help-button,
-    .lightbox-quick-photo-tag-button
+    .lightbox-quick-photo-tag-button,
+    .lightbox-description-edit-button
 ),
 .lightbox :is(
     .lightbox-close,
     .lightbox-fullscreen-button,
     .lightbox-slideshow-button,
     .lightbox-map-hud-button,
-    .lightbox-quick-photo-tag-button.lightbox-hud
+    .lightbox-quick-photo-tag-button.lightbox-hud,
+    .lightbox-description-edit-button.lightbox-hud,
+    .lightbox-description-actions > .lightbox-help-button
 ) {
     box-sizing: border-box;
     display: inline-flex;
@@ -3398,9 +3377,11 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 
 .lightbox .lightbox-toolbar > :is(
     .lightbox-quick-photo-tag-button,
-    .lightbox-help-button
+    .lightbox-help-button,
+    .lightbox-description-edit-button
 ),
-.lightbox :is(.lightbox-fullscreen-button, .lightbox-slideshow-button, .lightbox-map-hud-button) {
+.lightbox :is(.lightbox-fullscreen-button, .lightbox-slideshow-button,
+    .lightbox-map-hud-button, .lightbox-description-edit-button.lightbox-hud) {
     flex: 0 0 var(--lightbox-action-size);
     width: var(--lightbox-action-size);
     min-width: var(--lightbox-action-size);
@@ -3419,7 +3400,9 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 }
 
 .lightbox .lightbox-toolbar > .lightbox-quick-photo-tag-button .admin-menu-icon,
-.lightbox .lightbox-quick-photo-tag-button.lightbox-hud .admin-menu-icon {
+.lightbox .lightbox-quick-photo-tag-button.lightbox-hud .admin-menu-icon,
+.lightbox .lightbox-toolbar > .lightbox-description-edit-button .admin-menu-icon,
+.lightbox .lightbox-description-edit-button.lightbox-hud .admin-menu-icon {
     display: block;
     flex: 0 0 1.125rem;
     width: 1.125rem;
@@ -3434,11 +3417,14 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-slideshow-button,
     .lightbox-map-hud-button,
     .lightbox-quick-photo-tag-button.lightbox-hud,
+    .lightbox-description-edit-button.lightbox-hud,
     .lightbox-toolbar > .lightbox-fullscreen-link,
     .lightbox-toolbar > .lightbox-slideshow-link,
     .lightbox-toolbar > .lightbox-map-button,
     .lightbox-toolbar > .lightbox-help-button,
-    .lightbox-toolbar > .lightbox-quick-photo-tag-button
+    .lightbox-toolbar > .lightbox-quick-photo-tag-button,
+    .lightbox-toolbar > .lightbox-description-edit-button,
+    .lightbox-description-actions > .lightbox-help-button
 ):hover,
 .lightbox :is(
     .lightbox-close,
@@ -3446,11 +3432,14 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-slideshow-button,
     .lightbox-map-hud-button,
     .lightbox-quick-photo-tag-button.lightbox-hud,
+    .lightbox-description-edit-button.lightbox-hud,
     .lightbox-toolbar > .lightbox-fullscreen-link,
     .lightbox-toolbar > .lightbox-slideshow-link,
     .lightbox-toolbar > .lightbox-map-button,
     .lightbox-toolbar > .lightbox-help-button,
-    .lightbox-toolbar > .lightbox-quick-photo-tag-button
+    .lightbox-toolbar > .lightbox-quick-photo-tag-button,
+    .lightbox-toolbar > .lightbox-description-edit-button,
+    .lightbox-description-actions > .lightbox-help-button
 ):focus-visible {
     border-color: rgba(255, 253, 248, 0.48);
     background: var(--lightbox-action-hover);
@@ -3465,14 +3454,31 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-slideshow-button,
     .lightbox-map-hud-button,
     .lightbox-quick-photo-tag-button.lightbox-hud,
+    .lightbox-description-edit-button.lightbox-hud,
     .lightbox-toolbar > .lightbox-fullscreen-link,
     .lightbox-toolbar > .lightbox-slideshow-link,
     .lightbox-toolbar > .lightbox-map-button,
     .lightbox-toolbar > .lightbox-help-button,
-    .lightbox-toolbar > .lightbox-quick-photo-tag-button
+    .lightbox-toolbar > .lightbox-quick-photo-tag-button,
+    .lightbox-toolbar > .lightbox-description-edit-button,
+    .lightbox-description-actions > .lightbox-help-button
 ):focus-visible {
     outline: 2px solid rgba(255, 253, 248, 0.92);
     outline-offset: 2px;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+    .lightbox .lightbox-toolbar > .lightbox-description-edit-button,
+    .lightbox .lightbox-description-edit-button.lightbox-hud {
+        flex-basis: 44px;
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+        min-height: 44px;
+    }
+    .lightbox .lightbox-description-actions > .lightbox-help-button {
+        min-height: 44px;
+    }
 }
 
 .lightbox :is(
@@ -3496,5 +3502,12 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox.is-fullscreen:not(.is-mobile-fullscreen) .lightbox-zoom-controls-hud {
         top: calc(env(safe-area-inset-top, 0px) + 4rem);
         left: calc(env(safe-area-inset-left, 0px) + 1rem);
+    }
+}
+@media (min-width: 641px) {
+    .lightbox.is-fullscreen:not(.is-mobile-fullscreen)
+        > .lightbox-description-edit-button.lightbox-hud:not([hidden])
+        ~ .lightbox-zoom-controls-hud {
+        left: calc(env(safe-area-inset-left, 0px) + 16rem);
     }
 }

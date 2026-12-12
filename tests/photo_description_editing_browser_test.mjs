@@ -249,7 +249,25 @@ try {
                     if (value) return value;
                     await new Promise(resolve => setTimeout(resolve, pollIntervalMs));
                 }
-                const observed = await evaluate(`JSON.stringify({url:location.href,ready:window.__photoDescriptionReady===true,errors:window.__photoDescriptionErrors||[],result:document.querySelector('#results')?.textContent||'',viewer:document.querySelector('[data-lightbox]')?.dataset.currentImageId,displayed:document.querySelector('[data-lightbox-img]')?.dataset.lightboxImageId,phase:document.querySelector('[data-lightbox]')?.dataset.phase,card:document.querySelector('[data-fixture-photo-id="301"]')?.outerHTML.slice(0,500),editButtons:[...document.querySelectorAll('[data-lightbox-description-edit]')].map(button=>({hidden:button.hidden,disabled:button.disabled,rect:button.getBoundingClientRect().width}))})`);
+                const observed = await evaluate(`(() => {
+                    const viewer=document.querySelector('[data-lightbox]');
+                    const dialog=document.querySelector('[data-lightbox-description-dialog]');
+                    const point=window.__photoDescriptionTouchPoint;
+                    const hit=point ? document.elementFromPoint(point.x,point.y) : null;
+                    return JSON.stringify({url:location.href,ready:window.__photoDescriptionReady===true,
+                        errors:window.__photoDescriptionErrors||[],result:document.querySelector('#results')?.textContent||'',
+                        viewer:viewer?.dataset.currentImageId,displayed:document.querySelector('[data-lightbox-img]')?.dataset.lightboxImageId,
+                        phase:viewer?.dataset.phase,viewerHidden:viewer?.hidden,
+                        card:document.querySelector('[data-fixture-photo-id="301"]')?.outerHTML.slice(0,500),
+                        editButtons:[...document.querySelectorAll('[data-lightbox-description-edit]')].map(button=>({
+                            hidden:button.hidden,disabled:button.disabled,rect:button.getBoundingClientRect().toJSON(),
+                            parent:button.parentElement?.className,dialog:button.closest('dialog')?.className})),
+                        point,hit:hit?.outerHTML.slice(0,240),hitDialog:hit?.closest('dialog')?.className,
+                        dialog:{open:dialog?.open,hidden:dialog?.hidden,className:dialog?.className,
+                            rect:dialog?.getBoundingClientRect().toJSON(),pointerEvents:dialog?getComputedStyle(dialog).pointerEvents:null,
+                            zIndex:dialog?getComputedStyle(dialog).zIndex:null},
+                        helpDialogs:[...document.querySelectorAll('dialog.lightbox-help-panel')].map(item=>({open:item.open,hidden:item.hidden,rect:item.getBoundingClientRect().toJSON()}))});
+                })()`);
                 throw new Error('Photo description browser state expired: ' + label + '; observed=' + String(observed || 'unavailable'));
             };
             const nativeClick = async selector => {
@@ -277,10 +295,60 @@ try {
             await waitFor('window.__photoDescriptionReady === true', 'production modules loaded');
             await waitFor('document.querySelectorAll("[data-lightbox-image]").length === 4', 'production photo cards rendered');
             await waitFor('document.querySelector("[data-admin-image-editor-form]")?.elements.namedItem("id")?.value === "301"', 'production full editor rendered');
-            await capture('standard-editor', false);
+            const fullEditorAction = await evaluate(`(() => {
+                const form = document.querySelector('[data-admin-image-editor-form]');
+                const actions = form.querySelectorAll('button[type="submit"], input[type="submit"]');
+                const nearDescription = form.querySelector('[data-admin-image-editor-save-near-description]');
+                const atEnd = form.querySelector('[data-admin-image-editor-save-at-end]');
+                const gallerySaveReference = document.querySelector(
+                    '[data-shared-gallery-save-reference] .admin-gallery-top-save');
+                const computed = button => {
+                    const style = getComputedStyle(button);
+                    return [style.backgroundColor, style.borderTopColor, style.borderRadius,
+                        style.color, style.fontSize, style.fontWeight, style.padding,
+                        style.minHeight, style.boxShadow];
+                };
+                return {count: actions.length,
+                    nearIsSubmit: actions[0] === nearDescription,
+                    endIsSubmit: actions[1] === atEnd,
+                    icon: nearDescription?.querySelector('svg path')?.getAttribute('d'),
+                    endIcon: atEnd?.querySelector('svg path')?.getAttribute('d'),
+                    referenceIcon: gallerySaveReference?.querySelector('svg path')?.getAttribute('d'),
+                    title: nearDescription?.title, endTitle: atEnd?.title,
+                    labels: [nearDescription, atEnd].map(button =>
+                        button?.querySelector('span')?.textContent.trim()),
+                    ariaLabel: nearDescription?.getAttribute('aria-label'),
+                    endAriaLabel: atEnd?.getAttribute('aria-label'),
+                    sharedButtons: [nearDescription, atEnd].map(button =>
+                        button?.matches('.ui-button')),
+                    styles: [nearDescription, atEnd].map(computed),
+                    referenceStyle: computed(gallerySaveReference)};
+            })()`);
+            assert.equal(fullEditorAction.count, 2, 'The photo editor retains both original Save placements');
+            assert.equal(fullEditorAction.nearIsSubmit, true, 'Save beside Description submits the whole form');
+            assert.equal(fullEditorAction.endIsSubmit, true, 'Save at the form end submits the same whole form');
+            assert.equal(fullEditorAction.title, 'Save image');
+            assert.equal(fullEditorAction.endTitle, fullEditorAction.title);
+            assert.equal(fullEditorAction.endAriaLabel, fullEditorAction.ariaLabel);
+            assert.ok(fullEditorAction.icon, 'The photo editor save action contains an SVG path');
+            assert.equal(fullEditorAction.endIcon, fullEditorAction.icon,
+                'Both Admin Save actions use the same diskette icon');
+            assert.equal(fullEditorAction.referenceIcon, fullEditorAction.icon,
+                'Admin photo Save reuses the established gallery Save icon');
+            assert.deepEqual(fullEditorAction.labels, ['Save', 'Save']);
+            assert.deepEqual(fullEditorAction.sharedButtons, [true, true],
+                'Both Admin Save actions reuse the shared button component');
+            assert.deepEqual(fullEditorAction.styles[1], fullEditorAction.styles[0],
+                'Both Admin Save placements have the same computed component styling');
+            assert.deepEqual(
+                fullEditorAction.styles[0].filter((_, index) => index !== 7),
+                fullEditorAction.referenceStyle.filter((_, index) => index !== 7),
+                'Photo Save visual styling matches the existing gallery Save component');
+            assert.deepEqual(fullEditorAction.styles.map(style => style[7]), ['44px', '44px'],
+                'Both photo Save actions retain the shared touch-target size');
+            await capture('standalone-photo-editor', false);
 
             const currentUrl = await evaluate('location.href');
-            const initialScroll = await evaluate('window.scrollY');
             const formBefore = await evaluate(`(() => {
                 const form = document.querySelector('[data-admin-image-editor-form]');
                 return {title:form.elements.namedItem('title').value,description:form.elements.namedItem('description').value,
@@ -296,8 +364,9 @@ try {
             })()`);
             const pendingControl = await testControl('hold-next');
             assert.equal(pendingControl.ok, true);
-            await nativeClick('[data-admin-image-editor-save-near-description]');
-            await waitFor('document.querySelector("[data-admin-image-editor-save-near-description]")?.disabled === true', 'both full-editor saves enter pending state');
+            await nativeClick('[data-admin-image-editor-save-at-end]');
+            const initialScroll = await evaluate('window.scrollY');
+            await waitFor('document.querySelector("[data-admin-image-editor-save-near-description]")?.disabled === true', 'full-editor save enters pending state');
             const heldState = await waitFor("fetch('/__test/state').then(response => response.json()).then(state => state.pending.length === 1)", 'full-editor request held by local transport');
             assert.equal(heldState, true);
             const fullFormRequest = await readServer();
@@ -329,10 +398,10 @@ try {
                 field.value=${JSON.stringify(secondFullDescription)};
                 field.dispatchEvent(new Event('input',{bubbles:true}));
             })()`);
-            await nativeClick('[data-admin-image-editor-form] button[type="submit"]:last-of-type');
-            await waitFor('document.querySelector("[data-admin-image-editor-save-status]")?.textContent.includes("Photo saved")', 'bottom full-editor Save completed');
+            await nativeClick('[data-admin-image-editor-save-near-description]');
+            await waitFor('document.querySelector("[data-admin-image-editor-save-status]")?.textContent.includes("Photo saved")', 'second full-editor save completed');
             const secondFullState = await readServer();
-            assert.equal(secondFullState.requests.length, 2, 'Bottom Save uses the same full-form request owner');
+            assert.equal(secondFullState.requests.length, 2, 'The same full-form save action handles the next edit');
             assert.equal(secondFullState.requests[1].fields.id, '301');
             assert.equal(secondFullState.requests[1].fields.description, secondFullDescription);
             assert.equal(secondFullState.requests[1].fields.title, formBefore.title);
@@ -354,11 +423,34 @@ try {
             await waitFor('document.querySelector("[data-lightbox-description-field]")?.value === "A frozen lake — edited twice."', 'viewer uses authoritative full-editor value');
             const dialogShape = await evaluate(`(() => {
                 const dialog=document.querySelector('[data-lightbox-description-dialog]');
+                const panelRect=dialog.getBoundingClientRect();
+                const triggerRect=document.querySelector('.lightbox-toolbar [data-lightbox-description-edit]').getBoundingClientRect();
+                const verticalGap=Math.max(panelRect.top-triggerRect.bottom, triggerRect.top-panelRect.bottom);
+                const controlStyle=button => {
+                    const style=getComputedStyle(button);
+                    return [style.backgroundColor, style.borderTopColor, style.borderRadius, style.color, style.fontSize];
+                };
+                const viewControls=Array.from(dialog.querySelectorAll('button'));
                 return {controls:Array.from(dialog.querySelectorAll('input,textarea,select,button'), element => element.getAttribute('data-lightbox-description-save') !== null ? 'save' : element.getAttribute('data-lightbox-description-cancel') !== null ? 'cancel' : element.matches('textarea') ? 'description' : element.tagName.toLowerCase()),
+                    iconActions:viewControls.map(button => ({icon: !!button.querySelector('svg'), title: button.title})),
+                    sharedPanel:dialog.matches('.lightbox-help-panel'),
+                    controlStyles:viewControls.map(controlStyle),
+                    referenceStyle:controlStyle(document.querySelector('.lightbox-toolbar .lightbox-help-button')),
+                    saveIcon:dialog.querySelector('[data-lightbox-description-save] svg path')?.getAttribute('d'),
+                    anchored:panelRect.left < triggerRect.right && panelRect.right > triggerRect.left
+                        && verticalGap >= 0 && verticalGap <= triggerRect.height,
                     insideViewer:document.querySelector('[data-lightbox]').contains(dialog),
                     photo:document.querySelector('[data-lightbox-img]').dataset.lightboxImageId};
             })()`);
             assert.deepEqual(dialogShape.controls.sort(), ['cancel', 'description', 'save']);
+            assert.ok(dialogShape.iconActions.every(({icon, title}) => icon && title),
+                'Both editor actions keep the shared icon treatment and a localized tooltip');
+            assert.equal(dialogShape.sharedPanel, true, 'The editor uses the shared viewer panel');
+            for (const style of dialogShape.controlStyles) {
+                assert.deepEqual(style, dialogShape.referenceStyle, 'Editor actions share the viewer toolbar styling');
+            }
+            assert.equal(dialogShape.saveIcon, fullEditorAction.icon, 'Viewer and Admin use the same Save symbol');
+            assert.equal(dialogShape.anchored, true, 'The editor sits beside its toolbar control');
             assert.equal(dialogShape.insideViewer, true, 'The editor belongs to the viewer DOM');
             assert.equal(dialogShape.photo, '301');
             await capture('lightbox-description-editor', false);
@@ -384,6 +476,8 @@ try {
             await waitFor('document.querySelector("[data-lightbox-description-status]")?.textContent.length > 0', 'failed viewer save reports failure');
             assert.equal(await evaluate('document.querySelector("[data-lightbox-description-dialog]")?.open'), true, 'Failed save preserves the open editor');
             assert.equal(await evaluate('document.querySelector("[data-lightbox-description-field]")?.value'), 'One-line draft from the viewer', 'Failed save preserves the typed description');
+            assert.equal(await evaluate('!!document.querySelector("[data-lightbox-description-save] svg")'), true,
+                'Save retains its icon after an unsuccessful request');
             await nativeClick('[data-lightbox-description-save]');
             await waitFor('document.querySelector("[data-lightbox-description-dialog]")?.open === false', 'viewer save succeeded and closed its editor');
             const quickEditRequests = await readServer();
@@ -495,6 +589,7 @@ try {
             assert.ok(mobile.documentWidth <= mobile.viewport, 'Mobile viewer has no horizontal page overflow');
             assert.ok(mobile.action > 0, 'Description edit control remains visible at mobile width');
             const mobileAction = await evaluate(`(() => { const element=document.querySelector('.lightbox-toolbar [data-lightbox-description-edit]'); const rect=element.getBoundingClientRect(); return {x:rect.left+rect.width/2,y:rect.top+rect.height/2}; })()`);
+            await evaluate(`window.__photoDescriptionTouchPoint=${JSON.stringify(mobileAction)}`);
             await evaluate('window.__nativeTouchObserved=0; document.addEventListener("touchstart", () => window.__nativeTouchObserved++, {once:true, capture:true});');
             await touch('touchStart', mobileAction.x, mobileAction.y);
             await touch('touchEnd', mobileAction.x, mobileAction.y);
@@ -508,7 +603,12 @@ try {
             assert.ok(mobileDialog.width <= mobileDialog.viewport, 'Mobile editor fits the available width');
             assert.ok(mobileDialog.documentWidth <= mobileDialog.viewport, 'Mobile editor does not overflow the page');
             await setViewport({width: 844, height: 390, orientation:{type:'landscapePrimary',angle:90}});
-            assert.ok(await evaluate('document.querySelector("[data-lightbox-description-dialog]")?.open === true'), 'Landscape preserves the active mobile editor');
+            await waitFor(`(() => {
+                const dialog=document.querySelector('[data-lightbox-description-dialog]');
+                const rect=dialog?.getBoundingClientRect();
+                return dialog?.open && rect.top >= 0 && rect.left >= 0
+                    && rect.bottom <= innerHeight && rect.right <= innerWidth;
+            })()`, 'Landscape preserves the active mobile editor and keeps it in the viewport');
             await capture('mobile-description-editor', false);
             await key('keyDown', 'Escape');
             await key('keyUp', 'Escape');
@@ -529,7 +629,57 @@ try {
             assert.equal(fullscreenState.native, true, 'Capture uses native browser fullscreen');
             assert.equal(fullscreenState.inside, true, 'Editor is inside the fullscreen DOM owner');
             assert.ok(fullscreenState.dialogWidth > 0 && fullscreenState.dialogWidth <= fullscreenState.viewport);
+            const fullscreenHudGeometry = await evaluate(`(() => {
+                const pencil=document.querySelector('.lightbox-hud[data-lightbox-description-edit]');
+                const zoom=document.querySelector('.lightbox-zoom-controls-hud');
+                const a=pencil.getBoundingClientRect(), b=zoom.getBoundingClientRect();
+                return {pencil:{left:a.left,right:a.right,top:a.top,bottom:a.bottom},
+                    zoom:{left:b.left,right:b.right,top:b.top,bottom:b.bottom}};
+            })()`);
+            assert.ok(fullscreenHudGeometry.pencil.right <= fullscreenHudGeometry.zoom.left
+                || fullscreenHudGeometry.zoom.right <= fullscreenHudGeometry.pencil.left
+                || fullscreenHudGeometry.pencil.bottom <= fullscreenHudGeometry.zoom.top
+                || fullscreenHudGeometry.zoom.bottom <= fullscreenHudGeometry.pencil.top,
+            'Fullscreen edit pencil and zoom HUD do not overlap');
             await capture('fullscreen-description-editor', false);
+
+            const fullscreenPhotoBeforeDismissal = fullscreenState.photo;
+            await evaluate(`(() => {
+                const field=document.querySelector('[data-lightbox-description-field]');
+                field.value += ' unsaved';
+                field.dispatchEvent(new Event('input',{bubbles:true}));
+            })()`);
+            await key('keyDown', 'Escape');
+            await key('keyUp', 'Escape');
+            await waitFor(`(() => {
+                const dialog=document.querySelector('[data-lightbox-description-dialog]');
+                const status=document.querySelector('[data-lightbox-description-status]');
+                const rect=dialog.getBoundingClientRect();
+                return dialog.open && !status.hidden && rect.left >= 0 && rect.top >= 0
+                    && rect.right <= innerWidth && rect.bottom <= innerHeight;
+            })()`, 'Dirty Escape keeps the fullscreen editor open and in view');
+            await evaluate('document.exitFullscreen()');
+            await waitFor(`(() => {
+                const dialog=document.querySelector('[data-lightbox-description-dialog]');
+                const button=document.querySelector('.lightbox-toolbar [data-lightbox-description-edit]');
+                const image=document.querySelector('[data-lightbox-img]');
+                const d=dialog.getBoundingClientRect(), b=button.getBoundingClientRect();
+                const horizontalOverlap=Math.min(d.right,b.right)-Math.max(d.left,b.left);
+                const verticalGap=d.bottom <= b.top ? b.top-d.bottom
+                    : b.bottom <= d.top ? d.top-b.bottom : 0;
+                return !document.fullscreenElement && dialog.open && button.getClientRects().length > 0
+                    && horizontalOverlap > 0 && verticalGap <= 16
+                    && d.left >= 0 && d.top >= 0 && d.right <= innerWidth && d.bottom <= innerHeight
+                    && image.dataset.lightboxImageId === '${fullscreenPhotoBeforeDismissal}'
+                    && document.activeElement === document.querySelector('[data-lightbox-description-field]');
+            })()`, 'Fullscreen exit retains the same photo and reanchors the focused editor');
+            await capture('windowed-description-editor-after-fullscreen-exit', false);
+            await nativeClick('[data-lightbox-description-cancel]');
+            await waitFor(`(() => {
+                const dialog=document.querySelector('[data-lightbox-description-dialog]');
+                const button=document.querySelector('.lightbox-toolbar [data-lightbox-description-edit]');
+                return !dialog.open && document.activeElement === button;
+            })()`, 'Cancel closes the editor and restores focus to its visible control');
             await writeFile(path.join(evidenceDirectory, 'screenshots.json'), JSON.stringify({
                 candidateSha,
                 captures,

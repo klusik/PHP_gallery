@@ -1127,6 +1127,8 @@ export function setupGalleryLightbox() {
     const descriptionEditField = descriptionEditDialog?.querySelector('[data-lightbox-description-field]');
     const descriptionEditStatus = descriptionEditDialog?.querySelector('[data-lightbox-description-status]');
     const descriptionEditSave = descriptionEditDialog?.querySelector('[data-lightbox-description-save]');
+    const descriptionEditSaveLabel = descriptionEditSave?.querySelector('[data-lightbox-description-save-label]');
+    const descriptionEditCancel = descriptionEditDialog?.querySelector('[data-lightbox-description-cancel]');
     let descriptionEditIdentity = null;
     let descriptionEditGeneration = 0;
     let descriptionEditPending = false;
@@ -1573,6 +1575,7 @@ export function setupGalleryLightbox() {
      */
     function updateMobileLightboxViewport() {
         if (!isMobileTouchDevice) {
+            positionLightboxDescriptionDialog();
             return;
         }
         const viewport = window.visualViewport;
@@ -1582,6 +1585,7 @@ export function setupGalleryLightbox() {
         overlay.style.setProperty('--lightbox-mobile-viewport-top', `${viewportTop}px`);
         overlay.style.setProperty('--lightbox-mobile-viewport-width', `${viewportWidth}px`);
         overlay.style.setProperty('--lightbox-mobile-viewport-height', `${viewportHeight}px`);
+        positionLightboxDescriptionDialog();
     }
 
         /**
@@ -5113,9 +5117,10 @@ export function setupGalleryLightbox() {
     }
 
     /** Open the compact source-description editor for the committed photo.
+     * @param {HTMLElement|null} trigger The clicked pencil control, when available.
      * @returns {void} Opens the native dialog without changing viewer ownership.
      */
-    function openLightboxDescriptionEditor() {
+    function openLightboxDescriptionEditor(trigger = null) {
         const displayedId = String(overlay.dataset.currentImageId || '');
         const card = retainedDescriptionPhoto?.imageId === displayedId
             ? retainedDescriptionPhoto.card : cards[lightboxNavigation.index];
@@ -5130,8 +5135,9 @@ export function setupGalleryLightbox() {
         if (smartQueryRoot instanceof HTMLElement) {
             card.dataset.smartGalleryId = smartQueryRoot.dataset.smartGalleryId || '';
         }
-        const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        trigger?.setAttribute('aria-expanded', 'true');
+        const editorTrigger = trigger instanceof HTMLElement
+            ? trigger : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+        editorTrigger?.setAttribute('aria-expanded', 'true');
         descriptionEditIdentity = {
             imageId: card.dataset.imageId || '',
             sourceGalleryId: card.dataset.sourceGalleryId || card.dataset.galleryId || '',
@@ -5141,7 +5147,7 @@ export function setupGalleryLightbox() {
             smartGalleryId: card.dataset.smartGalleryId || '',
             galleryViewUrl: lightboxReturnUrl,
             csrfToken: descriptionEditDialog.dataset.descriptionEditCsrf || '',
-            trigger,
+            trigger: editorTrigger,
         };
         descriptionEditGeneration += 1;
         descriptionEditField.value = card.dataset.sourceDescription || '';
@@ -5152,10 +5158,73 @@ export function setupGalleryLightbox() {
         }
         if (descriptionEditSave instanceof HTMLButtonElement) {
             descriptionEditSave.disabled = false;
-            descriptionEditSave.textContent = i18n('lightbox.description_save', 'Save');
+            descriptionEditSave.setAttribute('aria-busy', 'false');
+            if (descriptionEditSaveLabel instanceof HTMLElement) {
+                descriptionEditSaveLabel.textContent = i18n('lightbox.description_save', 'Save');
+            }
+        }
+        if (descriptionEditCancel instanceof HTMLButtonElement) {
+            descriptionEditCancel.disabled = false;
         }
         descriptionEditDialog.showModal();
+        positionLightboxDescriptionDialog();
         descriptionEditField.focus({preventScroll: true});
+    }
+
+    /** Keep the compact editor next to its invoking control after viewport changes.
+     * @returns {void} Clamps the open native dialog inside the visible viewport.
+     */
+    function positionLightboxDescriptionDialog() {
+        if (!(descriptionEditDialog instanceof HTMLDialogElement)
+            || !descriptionEditDialog.open) return;
+        const identity = descriptionEditIdentity;
+        const trigger = visibleLightboxDescriptionTrigger(identity?.trigger);
+        if (identity && trigger && identity.trigger !== trigger) {
+            identity.trigger?.setAttribute('aria-expanded', 'false');
+            trigger.setAttribute('aria-expanded', 'true');
+            identity.trigger = trigger;
+        }
+        const triggerBounds = trigger instanceof HTMLElement
+            ? trigger.getBoundingClientRect() : null;
+        const dialogBounds = descriptionEditDialog.getBoundingClientRect();
+        const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+        const margin = Number.parseFloat(
+            window.getComputedStyle(descriptionEditDialog).paddingLeft,
+        ) || 0;
+        let left = triggerBounds
+            ? (triggerBounds.left + triggerBounds.width / 2 > viewportWidth / 2
+                ? triggerBounds.right - dialogBounds.width : triggerBounds.left)
+            : (viewportWidth - dialogBounds.width) / 2;
+        let top = triggerBounds
+            ? triggerBounds.bottom + margin : (viewportHeight - dialogBounds.height) / 2;
+        if (top + dialogBounds.height > viewportHeight - margin && triggerBounds) {
+            top = triggerBounds.top - dialogBounds.height - margin;
+        }
+        left = Math.max(margin, Math.min(left, viewportWidth - dialogBounds.width - margin));
+        top = Math.max(margin, Math.min(top, viewportHeight - dialogBounds.height - margin));
+        descriptionEditDialog.style.left = `${left}px`;
+        descriptionEditDialog.style.top = `${top}px`;
+    }
+
+    /** Resolve the visible editor action while preserving the admitted photo identity.
+     * @param {HTMLElement|null} preferred Previously invoked pencil control.
+     * @returns {HTMLElement|null} A visible enabled pencil, or null when none is available.
+     */
+    function visibleLightboxDescriptionTrigger(preferred = null) {
+        const candidates = [];
+        if (preferred instanceof HTMLElement) candidates.push(preferred);
+        overlay.querySelectorAll('[data-lightbox-description-edit]').forEach((button) => {
+            if (button instanceof HTMLElement && !candidates.includes(button)) {
+                candidates.push(button);
+            }
+        });
+        for (const candidate of candidates) {
+            if (candidate.hidden || candidate.disabled || !candidate.isConnected) continue;
+            const rect = candidate.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) return candidate;
+        }
+        return null;
     }
 
     /** Update all cached metadata for one physical source photo after confirmation.
@@ -5213,6 +5282,7 @@ export function setupGalleryLightbox() {
             if (descriptionEditStatus instanceof HTMLElement) {
                 descriptionEditStatus.textContent = i18n('lightbox.description_save_failed', 'The description could not be saved. Try again.');
                 descriptionEditStatus.hidden = false;
+                positionLightboxDescriptionDialog();
             }
             return;
         }
@@ -5223,11 +5293,18 @@ export function setupGalleryLightbox() {
         descriptionEditPending = true;
         descriptionEditField.readOnly = true;
         descriptionEditSave.disabled = true;
-        descriptionEditSave.textContent = i18n('lightbox.description_saving', 'Saving…');
+        descriptionEditSave.setAttribute('aria-busy', 'true');
+        if (descriptionEditSaveLabel instanceof HTMLElement) {
+            descriptionEditSaveLabel.textContent = i18n('lightbox.description_saving', 'Saving…');
+        }
+        if (descriptionEditCancel instanceof HTMLButtonElement) {
+            descriptionEditCancel.disabled = true;
+        }
         if (descriptionEditStatus instanceof HTMLElement) {
             descriptionEditStatus.textContent = '';
             descriptionEditStatus.hidden = true;
         }
+        positionLightboxDescriptionDialog();
         const body = new FormData();
         body.set('ajax', '1');
         body.set('action', 'description_only');
@@ -5258,6 +5335,7 @@ export function setupGalleryLightbox() {
                 if (descriptionEditStatus instanceof HTMLElement) {
                     descriptionEditStatus.textContent = i18n('lightbox.description_conflict', 'This description changed elsewhere. Your text is preserved. Save again to replace it.');
                     descriptionEditStatus.hidden = false;
+                    positionLightboxDescriptionDialog();
                 }
                 return;
             }
@@ -5284,6 +5362,7 @@ export function setupGalleryLightbox() {
                 && descriptionEditStatus instanceof HTMLElement) {
                 descriptionEditStatus.textContent = i18n('lightbox.description_save_failed', 'The description could not be saved. Try again.');
                 descriptionEditStatus.hidden = false;
+                positionLightboxDescriptionDialog();
             }
         } finally {
             descriptionEditPending = false;
@@ -5292,7 +5371,13 @@ export function setupGalleryLightbox() {
             }
             if (generation === descriptionEditGeneration && descriptionEditSave instanceof HTMLButtonElement) {
                 descriptionEditSave.disabled = false;
-                descriptionEditSave.textContent = i18n('lightbox.description_save', 'Save');
+                descriptionEditSave.setAttribute('aria-busy', 'false');
+                if (descriptionEditSaveLabel instanceof HTMLElement) {
+                    descriptionEditSaveLabel.textContent = i18n('lightbox.description_save', 'Save');
+                }
+            }
+            if (generation === descriptionEditGeneration && descriptionEditCancel instanceof HTMLButtonElement) {
+                descriptionEditCancel.disabled = false;
             }
         }
     }
@@ -5302,8 +5387,9 @@ export function setupGalleryLightbox() {
      * @returns {void} Routes the clicked editor control without affecting image gestures.
      */ (event) => {
         const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest('[data-lightbox-description-edit]')) {
-            openLightboxDescriptionEditor();
+        const editTrigger = target?.closest('[data-lightbox-description-edit]');
+        if (editTrigger instanceof HTMLElement) {
+            openLightboxDescriptionEditor(editTrigger);
             return;
         }
         if (target?.closest('[data-lightbox-description-cancel]')) {
@@ -5329,18 +5415,26 @@ export function setupGalleryLightbox() {
             if (descriptionEditStatus instanceof HTMLElement) {
                 descriptionEditStatus.textContent = i18n('lightbox.description_unsaved', 'Unsaved description. Save or choose Cancel to discard it.');
                 descriptionEditStatus.hidden = false;
+                positionLightboxDescriptionDialog();
             }
         }
     }, {signal: controller.signal});
     descriptionEditDialog?.addEventListener('close', () => {
-        const trigger = descriptionEditIdentity?.trigger;
+        const identity = descriptionEditIdentity;
+        const priorTrigger = identity?.trigger;
+        const trigger = visibleLightboxDescriptionTrigger(priorTrigger);
+        priorTrigger?.setAttribute('aria-expanded', 'false');
         trigger?.setAttribute('aria-expanded', 'false');
         descriptionEditIdentity = null;
         if (descriptionEditStatus instanceof HTMLElement) {
             descriptionEditStatus.textContent = '';
             descriptionEditStatus.hidden = true;
         }
-        if (trigger?.isConnected) trigger.focus({preventScroll: true});
+        if (!overlay.hidden && identity
+            && image?.dataset.lightboxImageId === identity.imageId
+            && trigger?.isConnected) {
+            trigger.focus({preventScroll: true});
+        }
     }, {signal: controller.signal});
     document.addEventListener('php-gallery:image-saved', /** Merge a confirmed canonical photo description.
      * @param {CustomEvent} event Confirmed image save emitted by either editor surface.
@@ -6930,6 +7024,7 @@ export function setupGalleryLightbox() {
      */
     function syncLightboxFullscreenState() {
         if (isMobileTouchDevice) {
+            positionLightboxDescriptionDialog();
             return;
         }
         if (!document.fullscreenElement
@@ -6942,6 +7037,7 @@ export function setupGalleryLightbox() {
             // Escape can be consumed by browser chrome without a page keydown.
             // Use exactly the same cleanup as F and the fullscreen control.
             restoreWindowedLightboxState();
+            positionLightboxDescriptionDialog();
             debugLightbox('sync:browser-exit');
             return;
         }
@@ -6954,6 +7050,7 @@ export function setupGalleryLightbox() {
             document.body.classList.remove('has-mobile-lightbox');
             overlay.classList.remove('is-ui-visible');
             scheduleLightboxZoomReclamp();
+            positionLightboxDescriptionDialog();
             debugLightbox('sync:browser-enter');
         }
     }
