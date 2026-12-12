@@ -23,6 +23,14 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
+    /** Model an anonymous public viewer for the rendering fixture.
+     * @return null This fixture intentionally has no authenticated administrator.
+     */
+    function current_user(): ?array
+    {
+        return null;
+    }
+
     /** Escape the canonical view fixture's scalar output using production semantics.
      * @param ?string $value Value supplied to the HTML view.
      * @return string Escaped string safe for the fixture's HTML assertions.

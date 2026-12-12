@@ -484,6 +484,8 @@
     "admin.operation.operation_outcome_unknown": "The operation may have completed, but its result could not be confirmed. Keep this key and verify the original attempt; do not submit a replacement.",
     "admin.gallery_editor.edit_busy": "Another gallery operation is still running. Your entries have been kept. Retry after it finishes.",
     "admin.gallery_editor.edit_conflict": "This gallery changed after the form was opened. Your entries have been kept. Open the latest version and review your changes before saving.",
+    "admin.gallery_editor.image_description_conflict": "This photo description changed while you were editing. Keep your draft and review the current description before saving again.",
+    "admin.gallery_editor.image_save_invalid": "The photo description could not be saved. Check the text and try again.",
     "admin.gallery_editor.edit_schema_missing": "Gallery editing requires the revision migration. Run database migrations from this Gallery page, then reopen the form.",
     "admin.gallery_editor.edit_schema_unknown": "Gallery edit protection could not be verified. Keep your entries and try again after database diagnostics are resolved.",
     "admin.gallery_editor.edit_connection_lost": "The gallery operation connection was interrupted. Reopen the gallery and verify its state before trying again.",
@@ -1955,6 +1957,7 @@
     "admin.gallery_editor.save_bounds_recursively": "Save these bounds recursively to subgalleries",
     "admin.gallery_editor.save_gallery": "Save gallery",
     "admin.gallery_editor.save_image": "Save image",
+    "admin.gallery_editor.save_unconfirmed": "The server did not confirm whether the photo changes were saved. Keep this editor open and verify the photo before retrying.",
     "admin.gallery_editor.savebar_help": "Saves gallery settings, including presentation defaults.",
     "admin.gallery_editor.scan_import_images": "Scan/import images",
     "admin.gallery_editor.search_destination_gallery": "Search destination gallery",
@@ -8738,5 +8741,12 @@
     "lightbox.photo_description": "Photo description",
     "admin.gallery_editor.description_overlay.sample_caption": "A quiet moment, preserved in light.",
     "admin.gallery_editor.description_overlay.migration": "Photo description overlay settings require the pending database migration.",
-    "admin.gallery_editor.description_overlay.invalid": "One or more photo description overlay settings are invalid."
+    "admin.gallery_editor.description_overlay.invalid": "One or more photo description overlay settings are invalid.",
+  "lightbox.edit_description": "Edit description",
+  "lightbox.description_save": "Save",
+  "lightbox.description_cancel": "Cancel",
+  "lightbox.description_saving": "Saving…",
+  "lightbox.description_conflict": "This description changed elsewhere. Your text is preserved. Save again to replace it.",
+  "lightbox.description_save_failed": "The description could not be saved. Try again.",
+  "lightbox.description_unsaved": "Unsaved description. Save or choose Cancel to discard it."
 }

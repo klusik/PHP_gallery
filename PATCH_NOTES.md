@@ -1,5 +1,59 @@
 # Patch notes
 
+## Version 1.12.3
+
+This patch makes editing photo descriptions faster in the settings editor and
+directly from the lightbox or fullscreen viewer. Saving keeps the gallery and
+viewer context in place while the saved description and its overlay update.
+
+### Highlights
+
+#### Photo description editing
+
+- Added a Save action beside the description in the photo settings editor. It
+  submits the complete form, including other changed settings.
+- Added a compact description editor to the normal lightbox and manual
+  fullscreen viewer for authorized administrators.
+  [#508](https://github.com/klusik/PHP_gallery/issues/508).
+- Kept the viewer open during description saves and preserved gallery position
+  and selection after confirmed edits.
+
+### Technical Details
+
+#### Frontend
+
+- Reconciled the saved description with the affected photo card, open editor,
+  viewer overlay, and cached viewer metadata without a document reload.
+- Kept the active photo identity through viewer navigation; clearing the
+  description removes its overlay, and failed saves retain the draft for retry.
+
+#### Security and persistence
+
+- Reused the existing authorized description mutation, validation, permission,
+  and CSRF checks. Description-only saves leave unrelated photo settings and
+  overlay configuration unchanged.
+- Resolved Smart Gallery edits against the authorized physical photo and its
+  source gallery rather than the result's display position.
+
+#### Tests
+
+- Added browser and server regression coverage for both save controls,
+  authorization, validation, empty and escaped text, retry, preserved viewer
+  state, rapid navigation, and Smart Gallery identity.
+
+### User Impact
+
+#### For visitors
+
+- The public photo description and any enabled overlay use the saved text on
+  the next loaded view.
+
+#### For administrators
+
+- Edit a description beside the field or from the current photo in the viewer.
+  The viewer stays open, and errors leave the draft available for correction
+  and retry.
+
 ## Version 1.12.2
 
 This maintenance patch improves runtime qualification and makes interrupted

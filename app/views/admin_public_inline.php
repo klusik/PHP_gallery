@@ -23,7 +23,7 @@
  *   - No request globals or persistence access belong in this view.
  *
  * Last Updated:
- *   2026-09-13
+ *   2026-12-12
  */
 
 declare(strict_types=1);
@@ -231,30 +231,38 @@ function view_render_admin_edit_image(array $viewModel): void
     $image = (array) ($viewModel['image'] ?? []);
     render_header(t('admin.gallery_editor.edit_image', 'Edit image'));
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel admin-image-editor"><h1 class="admin-image-editor-title">'
             . e(t('admin.gallery_editor.edit_image', 'Edit image'))
-            . '</h1><p><img decoding="async" loading="lazy" src="'
-            . e((string) ($viewModel['thumbnail_url'] ?? ''))
-            . '" alt=""></p>';
+            . '</h1>';
     echo
-        '<form method="post" class="form-grid">'
+        '<form method="post" class="form-grid" data-admin-image-editor-form>'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
         '<input type="hidden" name="id" value="'
             . (int) ($image['id'] ?? 0)
             . '">';
-    echo
-        '<label>'
-            . e(t('admin.gallery_editor.title', 'Title'))
-            . '<input name="title" value="'
-            . e((string) ($image['title'] ?? ''))
-            . '"></label>';
-    echo
-        '<label>'
-            . e(t('admin.gallery_editor.description', 'Description'))
-            . '<textarea name="description" data-openai-description-textarea>'
-            . e((string) ($image['description'] ?? ''))
-            . '</textarea></label>';
+    echo '<input type="hidden" name="description_revision" value="'
+        . e((string) ($viewModel['description_revision'] ?? '')) . '">';
+    echo '<input type="hidden" name="source_smart_gallery_id" value="'
+        . max(0, (int) ($viewModel['source_smart_gallery_id'] ?? 0)) . '">';
+    echo '<div class="admin-image-editor-primary-row"><img'
+        . ' class="admin-image-editor-preview" decoding="async" loading="lazy" src="'
+        . e((string) ($viewModel['thumbnail_url'] ?? ''))
+        . '" alt=""><div class="admin-image-editor-primary-fields"><label>'
+        . e(t('admin.gallery_editor.title', 'Title'))
+        . '<input name="title" value="'
+        . e((string) ($image['title'] ?? ''))
+        . '"></label><div class="admin-image-description-save-row"><label>'
+        . e(t('admin.gallery_editor.description', 'Description'))
+        . '<textarea name="description" data-openai-description-textarea>'
+        . e((string) ($image['description'] ?? ''))
+        . '</textarea></label><div class="admin-image-description-save-action">'
+        . '<button type="submit" class="ui-button"'
+        . ' data-admin-image-editor-save-near-description>'
+        . e(t('admin.gallery_editor.save_image', 'Save image'))
+        . '</button><span class="admin-image-editor-save-status"'
+        . ' data-admin-image-editor-save-status role="status"'
+        . ' aria-live="polite" aria-atomic="true"></span></div></div></div></div>';
     if (!empty($viewModel['description_overlay']['ready'])) {
         view_render_admin_description_overlay_editor($viewModel, 'photo');
     }

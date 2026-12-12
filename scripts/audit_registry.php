@@ -224,6 +224,10 @@ $registry = [
         'description_overlay_contract_test.php' => [
             'reason' => 'Checks bounded overlay normalization, sparse inheritance, explicit false and reset resolution.',
         ],
+        'image_description_mutation_test.php' => [
+            'timeout' => 60,
+            'reason' => 'Verifies description revision/CAS behavior and mutation response contracts on isolated SQLite.',
+        ],
         'admin_log_archive_crash_recovery_test.php' => [
             'extensions' => ['pdo_mysql', 'zip'],
             'missing_status' => 'BLOCKED',
@@ -562,6 +566,15 @@ $registry = [
         // Type: integer. Units: seconds. Scope: one isolated Chromium candidate fixture.
         // Consumers: central browser-map suite and retained browser diagnostics.
         // Rationale: two production-rendered pages, seven deterministic viewport/state captures and cleanup fit within this bound.
+        // Purpose: Exercise production full-photo and viewer description editing with scoped identity and responsive captures.
+        // Type: integer. Units: seconds. Scope: one isolated Chromium candidate fixture.
+        // Consumers: central browser-map runner and retained candidate screenshots.
+        // Rationale: fixture rendering, five viewport/state captures, controlled async mutations and native fullscreen fit within 180 seconds.
+        'photo_description_editing_browser_test.mjs' => [
+            'browser' => true,
+            'php_argument' => true,
+            'timeout' => 180,
+        ],
         'description_overlay_browser_test.mjs' => [
             'browser' => true,
             'php_argument' => true,

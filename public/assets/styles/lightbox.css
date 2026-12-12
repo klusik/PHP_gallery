@@ -144,7 +144,6 @@
     color: #fffdf8;
     cursor: pointer;
 }
-
 .lightbox-quick-photo-tag-button {
     display: inline-flex;
     align-items: center;
@@ -160,17 +159,42 @@
     cursor: pointer;
 }
 
+.lightbox-description-edit-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    width: 28px;
+    padding: 0.2rem;
+    border: 1px solid rgba(255, 253, 248, 0.62);
+    border-radius: var(--radius, 16px);
+    background: rgba(255, 253, 248, 0.1);
+    color: #fffdf8;
+    cursor: pointer;
+}
+.lightbox-description-edit-button .admin-menu-icon { width: 16px; height: 16px; }
+
 .lightbox-quick-photo-tag-button[hidden] {
     display: none !important;
 }
+.lightbox-description-edit-button[hidden] { display: none !important; }
 
 .lightbox:not(.is-fullscreen):not(.is-mobile-fullscreen)
     > .lightbox-quick-photo-tag-button.lightbox-hud {
     display: none !important;
 }
+.lightbox:not(.is-fullscreen):not(.is-mobile-fullscreen)
+    > .lightbox-description-edit-button.lightbox-hud {
+    display: none !important;
+}
 
 .lightbox.is-fullscreen .lightbox-toolbar > .lightbox-quick-photo-tag-button:not(.lightbox-hud),
 .lightbox.is-mobile-fullscreen .lightbox-toolbar > .lightbox-quick-photo-tag-button:not(.lightbox-hud) {
+    display: none !important;
+}
+.lightbox.is-fullscreen .lightbox-toolbar > .lightbox-description-edit-button:not(.lightbox-hud),
+.lightbox.is-mobile-fullscreen .lightbox-toolbar > .lightbox-description-edit-button:not(.lightbox-hud) {
     display: none !important;
 }
 
@@ -287,6 +311,52 @@
     left: 10rem;
     min-width: 2rem;
     min-height: 2rem;
+}
+.lightbox-description-edit-button.lightbox-hud {
+    position: absolute;
+    top: 1rem;
+    left: 12.75rem;
+    min-width: 28px;
+    min-height: 28px;
+}
+
+.lightbox-description-dialog {
+    position: fixed;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: min(28rem, calc(100vw - 2rem));
+    max-height: min(80vh, 36rem);
+    max-height: min(80dvh, 36rem);
+    margin: 0;
+    padding: 1rem;
+    overflow: auto;
+    border: 1px solid var(--admin-border, color-mix(in srgb, var(--ink) 18%, transparent));
+    border-radius: min(var(--ui-button-radius, var(--radius, 8px)), 8px);
+    background: color-mix(in srgb, var(--panel, #fff) 88%, transparent);
+    color: var(--ink, #222);
+    box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.3);
+    backdrop-filter: blur(14px);
+}
+.lightbox-description-dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+.lightbox-description-dialog form { display: grid; gap: 0.65rem; }
+.lightbox-description-dialog label { font-weight: 700; }
+.lightbox-description-dialog textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 8rem;
+    resize: vertical;
+    color: var(--ink, #222);
+    background: var(--panel, #fff);
+    border: 1px solid var(--admin-border, color-mix(in srgb, var(--ink) 22%, transparent));
+    border-radius: min(var(--ui-button-radius, var(--radius, 8px)), 8px);
+    padding: 0.6rem;
+    font: inherit;
+}
+.lightbox-description-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.lightbox-description-status { margin: 0; color: var(--ink, #222); }
+@media (max-width: 640px), (pointer: coarse) {
+    .lightbox-description-edit-button { min-width: 44px; min-height: 44px; width: 44px; }
+    .lightbox-description-edit-button.lightbox-hud { top: 0.75rem; left: 12.75rem; }
 }
 .lightbox-slideshow-button {
     position: absolute;

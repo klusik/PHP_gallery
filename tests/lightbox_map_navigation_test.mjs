@@ -135,11 +135,17 @@ function fixture() {
         lightboxEndpoint: '/index.php?page=gallery_lightbox_data&id=7',
         lightboxTotal: '200',
     });
+    lightboxConfig.closest = () => null;
     const context = vm.createContext({
         AbortController, DOMException, URL, HTMLElement: Element, Element,
         controller: new AbortController(), mapPhotoNavigationController: null,
         lightboxMetadataAbortController: new AbortController(), lightboxMetadataGeneration: 0,
         lightboxPendingWindows: new Map(), lightboxBenchmarkDiagnosticsEnabled: false,
+        lightboxConfig,
+        // Keep the extracted production metadata helpers in the same closure state
+        // as the real viewer when an accepted caption mutation has not occurred.
+        acceptedDescriptions: new Map(), descriptionMutationEpoch: 0,
+        retainedDescriptionPhoto: null,
         cards: Array.from({length: 200}, (_, i) => i === 0 ? visible : null),
         lightboxNavigation: createLightboxNavigationLifecycle(),
         lightboxEndpoint: '/index.php?page=gallery_lightbox_data&id=7', lightboxTotal: 200, lightboxWindowSize: 60,

@@ -27,7 +27,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-05-19
+ *   2026-12-12
  */
 
 import { i18n, setGalleryRowHiddenReason } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
@@ -1572,6 +1572,8 @@ export function setupPublicGalleryPageReordering() {
         let draggedHandle = null;
         // draggedMoveImageIds stores the full selected image set used when the drag is released over a subgallery.
         let draggedMoveImageIds = [];
+        /** Tracks per-card reorder handle listeners across keyed photo roster updates. */
+        const boundReorderHandles = new WeakSet();
         let placeholderItem = null;
         let ghostItem = null;
         let pointerOffsetX = 0;
@@ -2190,26 +2192,41 @@ export function setupPublicGalleryPageReordering() {
             document.addEventListener('keydown', handleKeydown, true);
         }
 
-        list.querySelectorAll('[data-public-reorder-handle]').forEach((handle) => {
-            handle.setAttribute('draggable', 'false');
-            handle.addEventListener('dragstart', (event) => event.preventDefault());
-            handle.addEventListener('click', (event) => {
-                event.preventDefault();
-                event.stopPropagation();
+        /** Bind the current reorder handles once to the existing drag interaction.
+         * @return {void} Attaches reorder listeners to newly rendered handles.
+         */
+        function bindReorderHandles() {
+            list.querySelectorAll('[data-public-reorder-handle]').forEach((handle) => {
+                if (boundReorderHandles.has(handle)) return;
+                boundReorderHandles.add(handle);
+                handle.setAttribute('draggable', 'false');
+                handle.addEventListener('dragstart', (event) => event.preventDefault());
+                handle.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                });
+                handle.addEventListener('pointerdown', (event) => {
+                    if (event.isPrimary === false) {
+                        return;
+                    }
+                    startDrag(event, false);
+                });
+                handle.addEventListener('mousedown', (event) => {
+                    if (window.PointerEvent) {
+                        return;
+                    }
+                    startDrag(event, true);
+                });
             });
-            handle.addEventListener('pointerdown', (event) => {
-                if (event.isPrimary === false) {
-                    return;
-                }
-                startDrag(event, false);
+        }
+        bindReorderHandles();
+        if (kind === 'photo') {
+            document.addEventListener('php-gallery:image-grid-reconciled', /** Bind reorder actions on newly admitted cards in this physical photo list. @param {CustomEvent} event Verified grid identity/order update. @return {void} Attaches the existing handlers once to handles present in the reconciled list. */ (event) => {
+                const context = event.detail?.context || {};
+                if (context.type === 'gallery'
+                    && String(context.gallery_id || '') === String(galleryId)) bindReorderHandles();
             });
-            handle.addEventListener('mousedown', (event) => {
-                if (window.PointerEvent) {
-                    return;
-                }
-                startDrag(event, true);
-            });
-        });
+        }
 
         setStatus(i18n('admin.gallery_list.drag_handles_ready', 'Drag handles ready.'), 'idle');
     });

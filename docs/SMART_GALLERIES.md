@@ -34,6 +34,17 @@ their authorized physical images and take precedence over the active
 presentation setting. Existing visibility and access checks still govern both
 the photo description and its overlay configuration.
 
+Authorized description editing in a Smart Gallery uses the active result's
+physical photo and source-gallery identity, not its virtual result position.
+The server rechecks current access and CSRF authorization. A description-only
+save updates only the existing description; it does not replace unrelated photo
+fields or the overlay configuration. It updates the source description; a
+locale-translated overlay remains unchanged until that translation is edited.
+The open viewer and its cached metadata
+reconcile the saved text for the same photo, including clearing an overlay when
+the description becomes empty. Stale navigation responses cannot apply one
+result's description to another.
+
 ## Cycle safety
 
 Smart Gallery relationships are validated as a mixed directed graph of stable

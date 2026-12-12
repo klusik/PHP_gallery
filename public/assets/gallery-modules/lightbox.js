@@ -29,7 +29,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-10-21
+ *   2026-12-12
  */
 
 /**
@@ -123,6 +123,14 @@ const LIGHTBOX_ZOOM_ANIMATION_DURATION_MILLISECONDS = 140;
  * Rationale: leave controls available briefly after interaction.
  */
 const LIGHTBOX_HUD_AUTO_HIDE_DELAY_MILLISECONDS = 1200;
+
+/**
+ * Retain up to 128 accepted photo descriptions while older lazy responses settle.
+ * Type: integer. Units: photo identities. Scope: one lightbox setup instance.
+ * Consumers: applyConfirmedDescription() bounded revision reconciliation.
+ * Rationale: cover a few adjacent metadata windows without retaining gallery-wide state.
+ */
+const LIGHTBOX_DESCRIPTION_ACCEPTED_CACHE_LIMIT = 128;
 
 /**
  * Finish the mobile swipe settle transition after 190 milliseconds.
@@ -322,6 +330,11 @@ export function setupGalleryLightbox() {
 
     // cards stores the authoritative image order for the viewer.
     let cards = [];
+    // Keep confirmed descriptions authoritative when lazy metadata arrives later.
+    const acceptedDescriptions = new Map();
+    let descriptionMutationEpoch = 0;
+    let pendingDescriptionMembership = null;
+    let retainedDescriptionPhoto = null;
     // Canonical navigation target and generation; view code reads its accessors without mirroring state.
     const lightboxNavigation = createLightboxNavigationLifecycle();
     // Variable `overlay` stores this steps working value.
@@ -488,11 +501,20 @@ export function setupGalleryLightbox() {
             cards = nextRecords;
         }
         if (!(overlay instanceof HTMLElement) || overlay.hidden) return;
+        const activeId = String(overlay.dataset.currentImageId || '');
+        if (cards.length === 0
+            && pendingDescriptionMembership?.imageId === activeId
+            && pendingDescriptionMembership.sourceGalleryId
+                === String(overlay.dataset.currentSourceGalleryId || '')) {
+            retainedDescriptionPhoto = pendingDescriptionMembership;
+            pendingDescriptionMembership = null;
+            updateLightboxDescriptionOverlay();
+            return;
+        }
         if (cards.length === 0) {
             close();
             return;
         }
-        const activeId = String(overlay.dataset.currentImageId || '');
         // Deferred activation exposes the loader before this owner is initialized.
         // Its empty identity is not an active viewer navigation to reconcile.
         if (activeId === '' && overlay.classList.contains('is-initial-loading')) {
@@ -500,12 +522,22 @@ export function setupGalleryLightbox() {
         }
         const activeIndex = cards.findIndex((card) => String(card?.dataset?.imageId || '') === activeId);
         if (activeIndex >= 0) {
+            pendingDescriptionMembership = null;
+            retainedDescriptionPhoto = null;
             updateLightboxCounters(`${activeIndex + 1} / ${cards.length}`);
             if (activeIndex !== lightboxNavigation.index) {
                 openAt(activeIndex, {revealHud: false, forceImmediateSwap: true});
             } else {
                 updateLightboxDescriptionOverlay();
             }
+            return;
+        }
+        if (pendingDescriptionMembership?.imageId === activeId
+            && pendingDescriptionMembership.sourceGalleryId
+                === String(overlay.dataset.currentSourceGalleryId || '')) {
+            retainedDescriptionPhoto = pendingDescriptionMembership;
+            pendingDescriptionMembership = null;
+            updateLightboxDescriptionOverlay();
             return;
         }
         const nearestIndex = Math.max(0, Math.min(lightboxNavigation.index, cards.length - 1));
@@ -558,9 +590,10 @@ export function setupGalleryLightbox() {
      * Build a detached source element from one lazy lightbox JSON item.
      *
      * @param {Record<string,unknown>} item JSON endpoint object; fields are validated before they are copied into source-card data attributes.
+     * @param {number} requestDescriptionEpoch The accepted-save epoch when its metadata request began.
      * @return {HTMLElement|null} Detached source element, or null when the payload is invalid.
      */
-    function createLightboxCardFromItem(item) {
+    function createLightboxCardFromItem(item, requestDescriptionEpoch = descriptionMutationEpoch) {
         if (!item || typeof item !== 'object') {
             return null;
         }
@@ -575,6 +608,10 @@ export function setupGalleryLightbox() {
         card.dataset.imageId = String(imageId);
         card.dataset.galleryId = String(item.gallery_id ?? '');
         card.dataset.sourceGalleryId = String(item.source_gallery_id ?? item.gallery_id ?? '');
+        const smartQueryRoot = lightboxConfig?.closest('[data-smart-gallery-query]');
+        if (smartQueryRoot instanceof HTMLElement) {
+            card.dataset.smartGalleryId = smartQueryRoot.dataset.smartGalleryId || '';
+        }
         card.dataset.quickTagEnabled = item.quick_tag_enabled === true ? '1' : '0';
         card.dataset.quickPhotoTags = JSON.stringify(
             Array.isArray(item.quick_photo_tags) ? item.quick_photo_tags : [],
@@ -593,6 +630,22 @@ export function setupGalleryLightbox() {
         }
         card.dataset.title = String(item.title || '');
         card.dataset.description = String(item.description || '');
+        card.dataset.descriptionEditEnabled = item.description_edit_enabled === true ? '1' : '0';
+        card.dataset.sourceDescription = String(item.source_description ?? item.description ?? '');
+        card.dataset.descriptionRevision = String(item.description_revision || '');
+        card.dataset.descriptionSource = String(item.description_source || 'source');
+        card.dataset.descriptionEditUrl = String(item.description_edit_url || '');
+        const descriptionKey = `${card.dataset.sourceGalleryId}:${card.dataset.imageId}`;
+        const acceptedDescription = acceptedDescriptions.get(descriptionKey);
+        if (acceptedDescription && acceptedDescription.epoch > requestDescriptionEpoch) {
+            card.dataset.sourceDescription = acceptedDescription.description;
+            card.dataset.descriptionRevision = acceptedDescription.revision;
+            if (card.dataset.descriptionSource === 'source') {
+                card.dataset.description = acceptedDescription.description;
+            }
+        } else if (acceptedDescription) {
+            acceptedDescriptions.delete(descriptionKey);
+        }
         card.dataset.descriptionOverlay = item.description_overlay
             && typeof item.description_overlay === 'object'
             && !Array.isArray(item.description_overlay)
@@ -620,15 +673,16 @@ export function setupGalleryLightbox() {
      * Store async lightbox items in the sparse client cache.
      *
      * @param {Array<Object<string, *>>} items JSON items returned by the endpoint.
+     * @param {number} requestDescriptionEpoch The accepted-save epoch when the metadata request began.
          * @returns {void} Adds valid endpoint items to empty positions in the sparse card cache.
      */
-    function mergeLightboxItems(items) {
+    function mergeLightboxItems(items, requestDescriptionEpoch = descriptionMutationEpoch) {
         if (!Array.isArray(items)) {
             return;
         }
         let merged = 0;
         items.forEach((item) => {
-            const card = createLightboxCardFromItem(item);
+            const card = createLightboxCardFromItem(item, requestDescriptionEpoch);
             if (!card) {
                 return;
             }
@@ -744,6 +798,7 @@ export function setupGalleryLightbox() {
             return Promise.resolve(false);
         }
         const requestGeneration = lightboxMetadataGeneration;
+        const requestDescriptionEpoch = descriptionMutationEpoch;
         const url = new URL(lightboxEndpoint, window.location.href);
         url.searchParams.set('offset', String(offset));
         url.searchParams.set('limit', String(limit));
@@ -775,7 +830,7 @@ export function setupGalleryLightbox() {
                 if (metadataSignal.aborted || controller.signal.aborted || requestGeneration !== lightboxMetadataGeneration) {
                     return false;
                 }
-                mergeLightboxItems(payload?.items || []);
+                mergeLightboxItems(payload?.items || [], requestDescriptionEpoch);
                 if (lightboxBenchmarkDiagnosticsEnabled) {
                     lightboxBenchmarkDiagnosticsState.metadataRequestsCompleted += 1;
                     recordLightboxBenchmarkEvent('metadata_complete', {
@@ -1067,6 +1122,14 @@ export function setupGalleryLightbox() {
     const title = overlay.querySelector('[data-lightbox-title]');
     // Variable `description` stores this steps working value.
     const descriptionOverlay = overlay.querySelector('[data-lightbox-description-overlay]');
+    const descriptionEditDialog = overlay.querySelector('[data-lightbox-description-dialog]');
+    const descriptionEditForm = descriptionEditDialog?.querySelector('[data-lightbox-description-form]');
+    const descriptionEditField = descriptionEditDialog?.querySelector('[data-lightbox-description-field]');
+    const descriptionEditStatus = descriptionEditDialog?.querySelector('[data-lightbox-description-status]');
+    const descriptionEditSave = descriptionEditDialog?.querySelector('[data-lightbox-description-save]');
+    let descriptionEditIdentity = null;
+    let descriptionEditGeneration = 0;
+    let descriptionEditPending = false;
     const sourceGallery = overlay.querySelector('[data-lightbox-source-gallery]');
     // lightboxHelpPanel stores the optional keyboard shortcut help panel.
     const lightboxHelpPanel = overlay.querySelector('[data-lightbox-help-panel]');
@@ -5001,12 +5064,24 @@ export function setupGalleryLightbox() {
      * @returns {void} Updates the photo overlay and the full description in viewer Help.
      */
     function updateLightboxDescriptionOverlay() {
-        const card = cards[lightboxNavigation.index];
+        const displayedId = String(image?.dataset.lightboxImageId || '');
+        const retained = retainedDescriptionPhoto
+            && retainedDescriptionPhoto.imageId === displayedId
+            && retainedDescriptionPhoto.sourceGalleryId
+                === String(overlay.dataset.currentSourceGalleryId || '');
+        const card = retained ? retainedDescriptionPhoto.card : cards[lightboxNavigation.index];
         const hasCurrentPhoto = !overlay.hidden
             && lightboxNavigation.phase === 'displayed'
             && card instanceof HTMLElement
-            && image?.dataset.lightboxImageId
-                === String(card.dataset.imageId || lightboxNavigation.index);
+            && displayedId === String(card.dataset.imageId || lightboxNavigation.index);
+        overlay.querySelectorAll('[data-lightbox-description-edit]').forEach((button) => {
+            const editingAllowed = hasCurrentPhoto
+                && card.dataset.descriptionEditEnabled === '1'
+                && !lightboxSlideshowActive
+                && !overlay.classList.contains('is-presentation-exclusive');
+            button.hidden = !editingAllowed;
+            button.disabled = !editingAllowed;
+        });
         const descriptionText = hasCurrentPhoto ? (card.dataset.description || '').trim() : '';
         if (lightboxHelpDescriptionText instanceof HTMLElement
             && lightboxHelpDescriptionText.textContent !== descriptionText) {
@@ -5037,6 +5112,275 @@ export function setupGalleryLightbox() {
         }
     }
 
+    /** Open the compact source-description editor for the committed photo.
+     * @returns {void} Opens the native dialog without changing viewer ownership.
+     */
+    function openLightboxDescriptionEditor() {
+        const displayedId = String(overlay.dataset.currentImageId || '');
+        const card = retainedDescriptionPhoto?.imageId === displayedId
+            ? retainedDescriptionPhoto.card : cards[lightboxNavigation.index];
+        if (!(descriptionEditDialog instanceof HTMLDialogElement)
+            || !(descriptionEditField instanceof HTMLTextAreaElement)
+            || !(card instanceof HTMLElement)
+            || lightboxNavigation.phase !== 'displayed'
+            || image?.dataset.lightboxImageId !== card.dataset.imageId
+            || card.dataset.descriptionEditEnabled !== '1'
+            || lightboxSlideshowActive || descriptionEditDialog.open) return;
+        const smartQueryRoot = card.closest('[data-smart-gallery-query]');
+        if (smartQueryRoot instanceof HTMLElement) {
+            card.dataset.smartGalleryId = smartQueryRoot.dataset.smartGalleryId || '';
+        }
+        const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        trigger?.setAttribute('aria-expanded', 'true');
+        descriptionEditIdentity = {
+            imageId: card.dataset.imageId || '',
+            sourceGalleryId: card.dataset.sourceGalleryId || card.dataset.galleryId || '',
+            revision: card.dataset.descriptionRevision || '',
+            sourceDescription: card.dataset.sourceDescription || '',
+            editUrl: card.dataset.descriptionEditUrl || '',
+            smartGalleryId: card.dataset.smartGalleryId || '',
+            galleryViewUrl: lightboxReturnUrl,
+            csrfToken: descriptionEditDialog.dataset.descriptionEditCsrf || '',
+            trigger,
+        };
+        descriptionEditGeneration += 1;
+        descriptionEditField.value = card.dataset.sourceDescription || '';
+        descriptionEditField.dataset.initialValue = descriptionEditField.value;
+        if (descriptionEditStatus instanceof HTMLElement) {
+            descriptionEditStatus.textContent = '';
+            descriptionEditStatus.hidden = true;
+        }
+        if (descriptionEditSave instanceof HTMLButtonElement) {
+            descriptionEditSave.disabled = false;
+            descriptionEditSave.textContent = i18n('lightbox.description_save', 'Save');
+        }
+        descriptionEditDialog.showModal();
+        descriptionEditField.focus({preventScroll: true});
+    }
+
+    /** Update all cached metadata for one physical source photo after confirmation.
+     * @param {string} sourceGalleryId Physical source gallery identity.
+     * @param {string} imageId Stable physical image identity.
+     * @param {string} description Canonical source description.
+     * @param {string} revision Server-confirmed revision token.
+     * @returns {void} Reconciles only description fields for the exact photo identity.
+     */
+    function applyConfirmedDescription(sourceGalleryId, imageId, description, revision) {
+        const key = `${sourceGalleryId}:${imageId}`;
+        const previous = acceptedDescriptions.get(key);
+        if (previous?.revision !== revision) descriptionMutationEpoch += 1;
+        acceptedDescriptions.delete(key);
+        acceptedDescriptions.set(key, {
+            description, revision, epoch: descriptionMutationEpoch,
+        });
+        while (acceptedDescriptions.size > LIGHTBOX_DESCRIPTION_ACCEPTED_CACHE_LIMIT) {
+            acceptedDescriptions.delete(acceptedDescriptions.keys().next().value);
+        }
+        const update = (card) => {
+            if (!(card instanceof HTMLElement)
+                || card.dataset.imageId !== imageId
+                || (card.dataset.sourceGalleryId || card.dataset.galleryId || '') !== sourceGalleryId) return;
+            card.dataset.sourceDescription = description;
+            card.dataset.descriptionRevision = revision;
+            if ((card.dataset.descriptionSource || 'source') === 'source') {
+                card.dataset.description = description;
+            }
+        };
+        cards.forEach(update);
+        if (retainedDescriptionPhoto?.imageId === imageId
+            && retainedDescriptionPhoto.sourceGalleryId === sourceGalleryId) {
+            update(retainedDescriptionPhoto.card);
+        }
+        document.querySelectorAll('[data-image-id][data-source-description]').forEach(update);
+        if (overlay.dataset.currentImageId === imageId
+            && overlay.dataset.currentSourceGalleryId === sourceGalleryId) {
+            updateLightboxDescriptionOverlay();
+        }
+    }
+
+    /** Save only the active photo's canonical description.
+     * @returns {Promise<void>} Persists the description and applies the acknowledged identity-scoped update.
+     */
+    async function saveLightboxDescription() {
+        if (descriptionEditPending || !(descriptionEditIdentity)
+            || !(descriptionEditField instanceof HTMLTextAreaElement)
+            || !(descriptionEditSave instanceof HTMLButtonElement)) return;
+        const identity = descriptionEditIdentity;
+        const generation = descriptionEditGeneration;
+        const endpoint = identity.editUrl;
+        const sourceDescription = descriptionEditField.value;
+        if (!endpoint || !identity.imageId || !identity.sourceGalleryId) {
+            if (descriptionEditStatus instanceof HTMLElement) {
+                descriptionEditStatus.textContent = i18n('lightbox.description_save_failed', 'The description could not be saved. Try again.');
+                descriptionEditStatus.hidden = false;
+            }
+            return;
+        }
+        if (sourceDescription === identity.sourceDescription) {
+            descriptionEditDialog.close('saved');
+            return;
+        }
+        descriptionEditPending = true;
+        descriptionEditField.readOnly = true;
+        descriptionEditSave.disabled = true;
+        descriptionEditSave.textContent = i18n('lightbox.description_saving', 'Saving…');
+        if (descriptionEditStatus instanceof HTMLElement) {
+            descriptionEditStatus.textContent = '';
+            descriptionEditStatus.hidden = true;
+        }
+        const body = new FormData();
+        body.set('ajax', '1');
+        body.set('action', 'description_only');
+        body.set('image_id', identity.imageId);
+        body.set('source_gallery_id', identity.sourceGalleryId);
+        body.set('csrf_token', identity.csrfToken);
+        body.set('description_revision', identity.revision);
+        body.set('description', sourceDescription);
+        if (identity.smartGalleryId) {
+            body.set('smart_gallery_id', identity.smartGalleryId);
+        }
+        try {
+            const response = await fetch(endpoint, {
+                method: 'POST', credentials: 'same-origin', headers: {Accept: 'application/json'}, body,
+            });
+            let payload = null;
+            try { payload = await response.json(); } catch { payload = null; }
+            const saved = payload?.image && Number(payload.image.id) === Number(identity.imageId)
+                && Number(payload.image.gallery_id) === Number(identity.sourceGalleryId)
+                && typeof payload.image.source_description === 'string'
+                && typeof payload.image.description_revision === 'string';
+            if (response.status === 409 && payload?.error_code === 'description_conflict'
+                && saved) {
+                const current = payload.image;
+                applyConfirmedDescription(identity.sourceGalleryId, identity.imageId,
+                    current.source_description, current.description_revision);
+                identity.revision = current.description_revision;
+                if (descriptionEditStatus instanceof HTMLElement) {
+                    descriptionEditStatus.textContent = i18n('lightbox.description_conflict', 'This description changed elsewhere. Your text is preserved. Save again to replace it.');
+                    descriptionEditStatus.hidden = false;
+                }
+                return;
+            }
+            if (!response.ok || !saved || payload?.ok === false) {
+                throw new Error('description_save_rejected');
+            }
+            const canonical = payload.image;
+            document.dispatchEvent(new CustomEvent('php-gallery:image-saved', {
+                detail: {
+                    image: canonical,
+                    reconcile: payload.reconcile || {description_only: true,
+                        membership_may_change: true, ordering_may_change: false,
+                        card_refresh_required: true},
+                    result: payload,
+                    source: 'viewer-description',
+                    galleryViewUrl: identity.galleryViewUrl,
+                },
+            }));
+            if (generation === descriptionEditGeneration && descriptionEditDialog.open) {
+                descriptionEditDialog.close('saved');
+            }
+        } catch {
+            if (generation === descriptionEditGeneration
+                && descriptionEditStatus instanceof HTMLElement) {
+                descriptionEditStatus.textContent = i18n('lightbox.description_save_failed', 'The description could not be saved. Try again.');
+                descriptionEditStatus.hidden = false;
+            }
+        } finally {
+            descriptionEditPending = false;
+            if (descriptionEditField instanceof HTMLTextAreaElement) {
+                descriptionEditField.readOnly = false;
+            }
+            if (generation === descriptionEditGeneration && descriptionEditSave instanceof HTMLButtonElement) {
+                descriptionEditSave.disabled = false;
+                descriptionEditSave.textContent = i18n('lightbox.description_save', 'Save');
+            }
+        }
+    }
+
+    overlay.addEventListener('click', /** Open or dismiss the compact viewer editor.
+     * @param {MouseEvent} event Delegated lightbox action click.
+     * @returns {void} Routes the clicked editor control without affecting image gestures.
+     */ (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest('[data-lightbox-description-edit]')) {
+            openLightboxDescriptionEditor();
+            return;
+        }
+        if (target?.closest('[data-lightbox-description-cancel]')) {
+            if (descriptionEditPending) return;
+            descriptionEditDialog?.close('cancel');
+        }
+    }, {signal: controller.signal});
+    descriptionEditForm?.addEventListener('submit', /** Persist the textarea value only.
+     * @param {SubmitEvent} event Native description form submission.
+     * @returns {void} Prevents navigation and starts the narrow mutation.
+     */ (event) => {
+        event.preventDefault();
+        void saveLightboxDescription();
+    }, {signal: controller.signal});
+    descriptionEditDialog?.addEventListener('cancel', /** Keep a dirty editor open on accidental Escape.
+     * @param {Event} event Native dialog cancel request, including Escape.
+     * @returns {void} Allows clean dismissal and prevents dirty dismissal.
+     */ (event) => {
+        const dirty = descriptionEditField instanceof HTMLTextAreaElement
+            && descriptionEditField.value !== descriptionEditField.dataset.initialValue;
+        if (dirty || descriptionEditPending) {
+            event.preventDefault();
+            if (descriptionEditStatus instanceof HTMLElement) {
+                descriptionEditStatus.textContent = i18n('lightbox.description_unsaved', 'Unsaved description. Save or choose Cancel to discard it.');
+                descriptionEditStatus.hidden = false;
+            }
+        }
+    }, {signal: controller.signal});
+    descriptionEditDialog?.addEventListener('close', () => {
+        const trigger = descriptionEditIdentity?.trigger;
+        trigger?.setAttribute('aria-expanded', 'false');
+        descriptionEditIdentity = null;
+        if (descriptionEditStatus instanceof HTMLElement) {
+            descriptionEditStatus.textContent = '';
+            descriptionEditStatus.hidden = true;
+        }
+        if (trigger?.isConnected) trigger.focus({preventScroll: true});
+    }, {signal: controller.signal});
+    document.addEventListener('php-gallery:image-saved', /** Merge a confirmed canonical photo description.
+     * @param {CustomEvent} event Confirmed image save emitted by either editor surface.
+     * @returns {void} Updates only the exact physical image/source gallery cache identity.
+     */ (event) => {
+        const detail = event.detail || {};
+        const savedImage = detail.image || {};
+        const imageId = String(savedImage.id || '');
+        const sourceGalleryId = String(savedImage.gallery_id || '');
+        const description = typeof savedImage.source_description === 'string'
+            ? savedImage.source_description : null;
+        const revision = String(savedImage.description_revision || '');
+        if (!imageId || !sourceGalleryId || description === null || !revision) return;
+        const reconcile = detail.reconcile || detail.result?.reconcile || {};
+        const savedSmartContext = (Array.isArray(detail.result?.contexts)
+            ? detail.result.contexts : []).find((context) => context?.type === 'smart_gallery');
+        const activeCard = cards[lightboxNavigation.index];
+        const activeSmartId = activeCard?.dataset?.smartGalleryId
+            || activeCard?.closest?.('[data-smart-gallery-query]')?.dataset.smartGalleryId
+            || '';
+        if (reconcile.membership_may_change === true
+            && savedSmartContext
+            && String(savedSmartContext.smart_gallery_id || '') === String(activeSmartId)
+            && overlay.dataset.currentImageId === imageId
+            && overlay.dataset.currentSourceGalleryId === sourceGalleryId
+            && !lightboxSlideshowActive
+            && lightboxNavigation.phase === 'displayed'
+            && image?.dataset.lightboxImageId === imageId
+            && activeCard instanceof HTMLElement
+            && activeCard.dataset.imageId === imageId) {
+            pendingDescriptionMembership = {
+                imageId,
+                sourceGalleryId,
+                card: activeCard,
+                originalIndex: lightboxNavigation.index,
+            };
+        }
+        applyConfirmedDescription(sourceGalleryId, imageId, description, revision);
+    }, {signal: controller.signal});
+
     /**
      * Open the lightbox at a specific index.
      *
@@ -5045,6 +5389,8 @@ export function setupGalleryLightbox() {
      * @return {void} Opens the selected card or resumes its sparse-metadata transaction.
      */
     function openAt(index, options = {}) {
+        retainedDescriptionPhoto = null;
+        pendingDescriptionMembership = null;
         if (lightboxPresentationIntro && index !== 0) {
             cancelLightboxPresentationIntro();
         }
@@ -5156,6 +5502,16 @@ export function setupGalleryLightbox() {
         overlay.dataset.currentImageId = card.dataset.imageId || '';
         overlay.dataset.currentSourceGalleryId = card.dataset.sourceGalleryId
             || card.dataset.galleryId || '';
+        overlay.querySelectorAll('[data-lightbox-description-edit]').forEach((button) => {
+            const editingAllowed = lightboxNavigation.phase === 'displayed'
+                && String(image?.dataset.lightboxImageId || '')
+                    === String(card.dataset.imageId || normalizedIndex)
+                && card.dataset.descriptionEditEnabled === '1'
+                && !lightboxSlideshowActive
+                && !overlay.classList.contains('is-presentation-exclusive');
+            button.hidden = !editingAllowed;
+            button.disabled = !editingAllowed;
+        });
         overlay.dataset.currentTitle = card.dataset.title || '';
         overlay.dataset.currentQuickTagEnabled = card.dataset.quickTagEnabled || '0';
         overlay.dataset.currentQuickPhotoTags = card.dataset.quickPhotoTags || '[]';
@@ -5303,7 +5659,12 @@ export function setupGalleryLightbox() {
             return;
         }
         // nextIndex stores state or configuration for the gallery front-end flow.
-        const nextIndex = ((lightboxNavigation.index + offset) % cards.length + cards.length) % cards.length;
+        const retainedIndex = retainedDescriptionPhoto?.originalIndex;
+        const rawIndex = Number.isInteger(retainedIndex)
+            ? retainedIndex + (offset > 0 ? offset - 1 : offset)
+            : lightboxNavigation.index + offset;
+        const nextIndex = ((rawIndex % cards.length) + cards.length) % cards.length;
+        retainedDescriptionPhoto = null;
         openAt(nextIndex, options);
     }
 
@@ -5487,7 +5848,10 @@ export function setupGalleryLightbox() {
             return;
         }
         const scheduledFromIndex = lightboxNavigation.index;
-        const nextIndex = (scheduledFromIndex + 1) % cards.length;
+        const retainedIndex = retainedDescriptionPhoto?.originalIndex;
+        const rawNextIndex = Number.isInteger(retainedIndex)
+            ? retainedIndex % cards.length : scheduledFromIndex + 1;
+        const nextIndex = ((rawNextIndex % cards.length) + cards.length) % cards.length;
         const scheduleToken = lightboxSlideshowScheduleToken;
         const preloadController = new AbortController();
         lightboxSlideshowPreloadController = preloadController;
@@ -5735,6 +6099,9 @@ export function setupGalleryLightbox() {
      * @return {void} Clears active presentation and reusable resources while retaining the selected index.
      */
     function close() {
+        if (descriptionEditDialog?.open) return;
+        pendingDescriptionMembership = null;
+        retainedDescriptionPhoto = null;
         window.dispatchEvent(new Event('quickPhotoTagViewerClosed'));
         overlay.classList.remove('is-presentation-exclusive');
         if (lightboxBenchmarkDiagnosticsEnabled) {
@@ -6273,6 +6640,7 @@ export function setupGalleryLightbox() {
         if (overlay.hidden || document.body.classList.contains('has-map-overlay')) {
             return;
         }
+        if (descriptionEditDialog?.open) return;
         if (lightboxPresentationIntro) {
             if (event.key === 'Escape') {
                 event.preventDefault();
@@ -6609,6 +6977,7 @@ export function setupGalleryLightbox() {
         const quickTagPopoverOpen = overlay.querySelector(
             '[data-quick-photo-tag-popover]:not([hidden])',
         ) !== null;
+        const descriptionEditorOpen = descriptionEditDialog?.open === true;
         const splitMapNavigation = !lightboxSlideshowActive
             && !overlay.classList.contains('is-mobile-fullscreen')
             && overlay.classList.contains('is-map-split');
@@ -6616,7 +6985,8 @@ export function setupGalleryLightbox() {
             && lightboxSlideshowSpeedPointerActive;
         return isLightboxFullscreen() && (
             lightboxHelpPanel?.hidden === false
-            || quickTagPopoverOpen || splitMapNavigation || slideshowSpeedDragging
+            || quickTagPopoverOpen || descriptionEditorOpen
+            || splitMapNavigation || slideshowSpeedDragging
         );
     }
 

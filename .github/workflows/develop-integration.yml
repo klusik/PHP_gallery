@@ -379,17 +379,30 @@ jobs:
             review_path="${RUNNER_TEMP}/runtime-plan-review.json"
             printf '%s' "${RUNTIME_PLAN_REVIEW}" > "${review_path}"
           fi
-          review_arg=()
-          if [[ -n "${review_path}" ]]; then review_arg+=("--owner-review=${review_path}"); fi
           git archive "${DEVELOP_SHA}" | tar -x -C "${authority}"
           if [[ -f "${authority}/.github/scripts/runtime-plan-admission.mjs" ]]; then
-            node "${authority}/.github/scripts/runtime-plan-admission.mjs" \
-              --base-plan="${authority}/app/runtime/modules.php" \
-              --candidate-plan="${GITHUB_WORKSPACE}/app/runtime/modules.php" \
-              --baseline="${authority}/scripts/runtime_plan_baseline.json" \
-              --comparator="${authority}/scripts/runtime_plan_metrics.php" \
-              --output="${RUNNER_TEMP}/runtime-plan-admission.json" \
-              --base-sha="${DEVELOP_SHA}" --candidate-sha="${CANDIDATE_SHA}" "${review_arg[@]}"
+            TRUSTED_ROOT="${authority}" \
+            CANDIDATE_ROOT="${GITHUB_WORKSPACE}" \
+            ADMISSION_OUTPUT="${RUNNER_TEMP}/runtime-plan-admission.json" \
+            OWNER_REVIEW_PATH="${review_path}" \
+            node --input-type=module <<'NODE'
+          import {join} from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          const trustedRoot=process.env.TRUSTED_ROOT;
+          const {runRuntimePlanAdmission}=await import(pathToFileURL(
+            join(trustedRoot,'.github/scripts/runtime-plan-admission.mjs')).href);
+          const options={
+            base_plan:join(trustedRoot,'app/runtime/modules.php'),
+            candidate_plan:join(process.env.CANDIDATE_ROOT,'app/runtime/modules.php'),
+            baseline:join(trustedRoot,'scripts/runtime_plan_baseline.json'),
+            comparator:join(trustedRoot,'scripts/runtime_plan_metrics.php'),
+            output:process.env.ADMISSION_OUTPUT,
+            base_sha:process.env.DEVELOP_SHA,
+            candidate_sha:process.env.CANDIDATE_SHA,
+          };
+          if (process.env.OWNER_REVIEW_PATH) options.owner_review=process.env.OWNER_REVIEW_PATH;
+          runRuntimePlanAdmission(options);
+          NODE
           else
             # One-time transition: retain the legacy protected P test and only
             # admit the candidate when its generated plan and old baseline are

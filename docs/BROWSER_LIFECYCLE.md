@@ -28,6 +28,32 @@ identity/generation and existing transition lifecycle, so stale descriptions do
 not appear during navigation, quality promotion, close/reopen, or asynchronous
 metadata updates. It adds no image request or slideshow timer.
 
+Authorized administrators can edit the current photo description from the
+viewer without leaving normal lightbox or manual fullscreen. The compact pencil
+editor is opened from the toolbar/HUD and contains only the description, Save,
+and Cancel. It is unavailable during slideshow. The native dialog is a
+descendant of [data-lightbox] and uses the existing modal and native Escape
+owners, so manual fullscreen remains active. While it is open, viewer shortcuts,
+arrows, and close are inert; Escape leaves a dirty edit open and announces its
+status, while explicit Cancel discards the draft. Opening the editor preserves
+the current photo, zoom, and pan. It uses the active photo's physical source
+identity, including in Smart Galleries. Saving updates the existing source
+description through the authorized mutation path and reconciles the affected
+card, editor, overlay, and cached viewer metadata in the current administrator
+view without a document reload or media request. An empty source description
+removes an enabled overlay; existing visibility and style inheritance remain
+unchanged. A locale-translated overlay remains unchanged until its translation
+is edited. The edit follows the current photo identity and generation so
+navigation or a late response cannot display a different photo's description.
+Errors retain the draft for a safe retry.
+
+The photo settings editor also exposes Save beside the description. This action
+uses the same full-form submit owner as the original bottom Save control, so validation
+and other dirty settings are committed together. In gallery context, confirmed
+edits reconcile the affected card and metadata without resetting scroll,
+selection, filter, sort, page, or unrelated viewer state. The ordinary form
+submission remains available when JavaScript is unavailable.
+
 ## Lightbox navigation transaction
 
 Active-image content detection is synchronous and bounded inside the guarded

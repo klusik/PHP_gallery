@@ -27,20 +27,20 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-10-03
+ *   2026-12-12
  */
 
 import { setupImageBulkMoveFields, confirmImageBulkSubmission } from './admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
 import { setupGallerySearchPickers } from './searchable-gallery-picker.js?v=20260519-gallery-picker-v1-20261203-r1';
 import { setupBackToTopButton, teardownBackToTopButton } from './back-to-top.js?v=20261023-compact-scroll-v2-20261203-r1';
-import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261102-repeat-modes-v3-20261203-r1';
-import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261127-gallery-move-v3-20261203-r1';
+import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261212-description-edit-v1';
+import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261212-photo-editor-save-v1';
 import { refreshPublicWidgetFloatingGeometry } from './public-content-widgets.js?v=20261023-discovery-clearance-v1';
 import { activateAdminTabInRoot, activeAdminTabId, setupAdminTabsInRoot } from './admin-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
 import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
 import { setupAdminImageReordering } from './admin-image-reordering.js?v=20261102-newest-order-v1-20261203-r1';
 import { setupAdminGalleryImages, coverStarActionForState, applyCoverSelectionPresentation } from './admin-gallery-images.js?v=20261020-shift-range-v1';
-import { setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=20261102-gallery-motion-v2-20261203-r1';
+import { setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=20261212-photo-editor-save-v1';
 import { appendUploadProgressLog, escapeHtmlAttribute, escapeHtmlText, i18n, i18nForElement, loadAdminI18nScope, isThumbnailSubmission, thumbnailEndpoint, updateBasicProgress, updateThumbnailProgress, ensureThumbnailProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 import { browserUploadRequested, browserUploadZipSelected, runBrowserGalleryUpload } from './admin-browser-upload.js?v=20261115-pdf-title-v2-20261203-r1';
 import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20261115-pdf-title-v2-20261203-r1';
@@ -53,6 +53,9 @@ import {beginAdminOperation, adminOperationBody, finishAdminOperation, adminOper
 import {setupAdminGalleryGridControls} from './admin-gallery-grid-controls.js?v=20261003-grid-default-v1';
 import {setupGalleryUploadClipboard} from './admin-upload-selection.js?v=20261021-upload-media-v1';
 import {setupGalleryUploadPreviews, clearGalleryUploadQueue, allowGalleryUploadQueueTransition, hasPendingGalleryUploadQueue} from './admin-upload-preview.js?v=20261029-manual-zip-v1-20261203-r1';
+
+/** Prevents duplicate full photo-editor POSTs while one canonical save is unresolved. */
+const pendingAdminImageEditorForms = new WeakSet();
 
 /**
  * Duration of the public card visibility success pulse after canonical verification.
@@ -132,6 +135,8 @@ const ADMIN_GALLERY_DEEP_LINK_ID_MAX = 9223372036854775807n;
  * @property {string} [gallery_visibility_hint] Public card marker help text.
  * @property {number|string} [image_id] Saved image row identifier.
  * @property {number[]} [image_ids] Persisted images returned by upload.
+ * @property {{id:number|string,gallery_id?:number|string,title?:string,source_description?:string,display_title?:string,display_description?:string,description?:string,visibility?:string,sort_order?:number|string,updated_at?:string,description_revision?:string}} [image] Canonical image fields confirmed by the image editor response.
+ * @property {{description_only?:boolean,membership_may_change?:boolean,ordering_may_change?:boolean,card_refresh_required?:boolean,changed_fields?:string[]}} [reconcile] Server-selected changed fields and public membership/order reconciliation requirements.
  * @property {string} [image_url] Saved image's public URL.
  * @property {string} [image_title] Persisted image title for bounded card updates.
  * @property {string} [image_description] Persisted image description for bounded card updates.
@@ -426,6 +431,37 @@ export function setupAdminGallerySidePanel() {
         setupAdminImageReordering();
     });
 
+    document.addEventListener('php-gallery:image-saved', /** Reconcile an image mutation reported by another Admin surface using the same stable identity and gallery contexts. @param {CustomEvent} event Confirmed photo save from the compact viewer editor. @return {Promise<void>} Patches the matching card and reconciles only server-identified affected contexts. */ async (event) => {
+        const detail = event.detail || {};
+        if (!detail.result || detail.source === 'full-editor') return;
+        const result = detail.result;
+        const imageId = String(detail.image?.id || result.image_id || '');
+        if (imageId) {
+            updateAdminImageRowsFromResult(imageId, result);
+            updatePublicImageCardsFromResult(imageId, result);
+        }
+        const reconcile = detail.reconcile || result.reconcile || {};
+        if (reconcile.card_refresh_required === true
+            || reconcile.membership_may_change === true
+            || reconcile.ordering_may_change === true) {
+            const overrides = {};
+            // The lightbox owns browser history while open. Use its captured
+            // listing URL only for a confirmed compact-viewer edit so Smart
+            // membership checks and filter/page state target the visible grid.
+            if (detail.source === 'viewer-description') {
+                try {
+                    const galleryViewUrl = new URL(String(detail.galleryViewUrl || ''), window.location.href);
+                    if (galleryViewUrl.origin === window.location.origin) {
+                        overrides.currentUrl = galleryViewUrl.toString();
+                    }
+                } catch (error) {
+                    // Fall back to the current document URL for malformed or missing snapshots.
+                }
+            }
+            await completeCoreGalleryMutationInCurrentView(result, overrides);
+        }
+    });
+
     document.addEventListener('php-gallery:admin-image-order-saved', /** Forward image-order completion with its captured drawer owner. @param {CustomEvent} event Canonical result and originating panelOwner from the reorder module. @return {Promise<void>} Delegates public/panel synchronization to the canonical coordinator. */ async (event) => {
         const panel = document.querySelector('[data-admin-side-panel]:not([hidden])');
         if (!(panel instanceof HTMLElement)) {
@@ -675,6 +711,18 @@ export function setupAdminGallerySidePanel() {
         await submitAdminPanelEditForm(form, event.submitter instanceof HTMLElement ? event.submitter : null);
     });
 
+    document.addEventListener('submit', /** Save the standalone full photo editor in place while leaving its native form contract available without JavaScript. @param {SubmitEvent} event Delegated submission narrowed to the standalone photo editor. @return {Promise<void>} Awaits its canonical JSON save and scoped gallery reconciliation. */ async (event) => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement)
+            || !form.matches('[data-admin-image-editor-form]')
+            || form.closest('[data-admin-side-panel]')
+            || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+        await submitAdminPanelEditForm(form, event.submitter instanceof HTMLElement ? event.submitter : null);
+    }, true);
+
     document.addEventListener('submit', /** Claim drawer scan-images submissions before generic handlers can navigate. @param {SubmitEvent} event Delegated submission narrowed to the owned form. @return {Promise<void>} Awaits the selected workflow after cancelling native submission; unrelated or already-handled forms are left to their owner. */ async (event) => {
         const form = event.target;
         if (!(form instanceof HTMLFormElement) || !form.matches('[data-admin-panel-scan-images-form]') || !form.closest('[data-admin-side-panel]')) {
@@ -803,7 +851,8 @@ export function setupAdminGallerySidePanel() {
             return;
         }
         if (source === 'image-edit') {
-            runAdminSidePanelSuccessTask(panel, /** Reflect this acknowledged image save result through its existing synchronization path. @return {Promise<void>} The enclosing success task handles reflection rejection after persistence. */ () => reflectSavedImageInCurrentView(result));
+            const form = event.target instanceof HTMLFormElement ? event.target : null;
+            runAdminSidePanelSuccessTask(panel, /** Reflect this acknowledged image save result through its existing synchronization path. @return {Promise<void>} The enclosing success task handles reflection rejection after persistence. */ () => reflectSavedImageInCurrentView(result, form));
             return;
         }
         if (source === 'tag-edit') {
@@ -1857,7 +1906,7 @@ async function submitAdminSmartGalleryPanelForm(form, submitter) {
 }
 
 /**
- * Submit an existing admin edit form through the side-panel JSON path.
+ * Submit a full Admin edit form through the canonical JSON path.
  *
  * The side panel stays open while the existing admin save route returns JSON.
  * The same form/submission generation acknowledges its just-saved revision before
@@ -1865,32 +1914,39 @@ async function submitAdminSmartGalleryPanelForm(form, submitter) {
  * server response merges privacy fields or overwrites text typed during the POST;
  * another writer's stale revision remains a server-side conflict.
  *
- * @param {HTMLFormElement} form Side-panel edit form.
+ * @param {HTMLFormElement} form Mounted or standalone Admin edit form.
  * @param {HTMLElement|null} submitter Submit button that selected a named action.
  * @return {Promise<void>} Resolves after success handling or error reporting.
  */
 async function submitAdminPanelEditForm(form, submitter = null) {
     const panel = form.closest('[data-admin-side-panel]');
-    if (!(panel instanceof HTMLElement)) {
-        HTMLFormElement.prototype.submit.call(form);
-        return;
-    }
-    const workflowName = String(form.dataset.adminPanelWorkflow || 'edit');
-    const owner = captureAdminPanelOwner(panel);
-    const submission = beginAdminPanelSave(form, owner);
+    const isFullImageEditor = form.matches('[data-admin-image-editor-form]');
+    if (isFullImageEditor && pendingAdminImageEditorForms.has(form)) return;
+    if (isFullImageEditor) pendingAdminImageEditorForms.add(form);
+    const workflowName = form.matches('[data-admin-image-editor-form]')
+        ? 'image-edit' : String(form.dataset.adminPanelWorkflow || 'edit');
+    const owner = panel instanceof HTMLElement ? captureAdminPanelOwner(panel) : null;
+    const submission = owner ? beginAdminPanelSave(form, owner) : null;
     const buttons = Array.from(form.querySelectorAll('button, input[type="submit"]'));
     buttons.forEach(/** Update a control captured from this submitted form, never from a replacement workflow. @param {HTMLButtonElement|HTMLInputElement} button Original form control. @return {void} Sets or restores its pending state and optional progress label. */ (button) => {
         button.disabled = true;
     });
-    writeAdminGallerySidePanelStatus(panel, workflowName === 'image-edit' ? i18n('admin.side_panel.saving_photo', 'Saving photo...') : (workflowName === 'tag-edit' ? i18n('admin.side_panel.saving_tag', 'Saving tag...') : i18n('admin.side_panel.saving_gallery', 'Saving gallery...')), false);
+    if (workflowName === 'image-edit' && form.matches('[data-admin-image-editor-form]')) {
+        setAdminImageEditorSaveStatus(form, i18n('admin.side_panel.saving_photo', 'Saving photo...'), 'pending');
+    }
+    if (panel instanceof HTMLElement) {
+        writeAdminGallerySidePanelStatus(panel, workflowName === 'image-edit' ? i18n('admin.side_panel.saving_photo', 'Saving photo...') : (workflowName === 'tag-edit' ? i18n('admin.side_panel.saving_tag', 'Saving tag...') : i18n('admin.side_panel.saving_gallery', 'Saving gallery...')), false);
+    }
+    let responseWasParsed = false;
     try {
         const body = new FormData(form);
         if ((submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) && submitter.name !== '') {
             body.set(submitter.name, submitter.value);
         }
         body.set('ajax', '1');
-        body.set('panel', '1');
-        const response = await fetch(form.dataset.adminPanelAction || form.action || window.location.href, {
+        if (panel instanceof HTMLElement) body.set('panel', '1');
+        const requestUrl = form.dataset.adminPanelAction || renderedFormActionRequestUrl(form);
+        const response = await fetch(requestUrl, {
             method: 'POST',
             body,
             credentials: 'same-origin',
@@ -1900,30 +1956,49 @@ async function submitAdminPanelEditForm(form, submitter = null) {
             },
         });
         const result = await readJsonResponseSafely(response, workflowName === 'image-edit' ? i18n('admin.side_panel.photo_save_failed', 'Photo save failed.') : (workflowName === 'tag-edit' ? i18n('admin.side_panel.tag_save_failed', 'Tag save failed.') : i18n('admin.side_panel.gallery_save_failed', 'Gallery save failed.')));
+        responseWasParsed = true;
         if (!response.ok || !result.ok) {
-            throw new Error(result.error || result.message || i18n('admin.side_panel.save_failed', 'Save failed.'));
+            const error = new Error(result.error || result.message || i18n('admin.side_panel.save_failed', 'Save failed.'));
+            error.serverRejected = response.status < 500
+                && (result.ok === false || (response.status >= 400 && response.status < 500));
+            error.status = response.status;
+            throw error;
         }
-        rememberAdminPanelMutation(result, owner);
+        if (owner) rememberAdminPanelMutation(result, owner);
         // Accept only this form's just-saved revision before dispatch starts the
         // independent refresh; later server writers must still reject stale edits.
-        acknowledgeAdminPanelSave(submission, result);
+        if (submission) acknowledgeAdminPanelSave(submission, result);
         if (!form.isConnected) {
-            await completeCoreGalleryMutationInCurrentView(result);
+            if (workflowName === 'image-edit') await reflectSavedImageInCurrentView(result, form);
+            else await completeCoreGalleryMutationInCurrentView(result);
             return;
         }
-        form.dispatchEvent(new CustomEvent('php-gallery:side-panel-success', {
-            bubbles: true,
-            detail: {
-                source: workflowName,
-                result,
-            },
-        }));
+        if (panel instanceof HTMLElement) {
+            form.dispatchEvent(new CustomEvent('php-gallery:side-panel-success', {
+                bubbles: true,
+                detail: {source: workflowName, result},
+            }));
+        } else if (workflowName === 'image-edit') {
+            await reflectSavedImageInCurrentView(result, form);
+        } else {
+            await completeCoreGalleryMutationInCurrentView(result);
+        }
     } catch (error) {
-        if (owner.isCurrent()) writeAdminGallerySidePanelStatus(panel, error.message || i18n('admin.side_panel.save_failed', 'Save failed.'), true);
+        const unconfirmed = isFullImageEditor
+            && error.serverRejected !== true
+            && (!responseWasParsed || error.status >= 500 || error.status === 200);
+        const message = unconfirmed
+            ? i18n('admin.gallery_editor.save_unconfirmed', 'The server did not confirm whether the photo changes were saved. Keep this editor open and verify the photo before retrying.')
+            : (error.message || i18n('admin.side_panel.save_failed', 'Save failed.'));
+        if (owner?.isCurrent()) writeAdminGallerySidePanelStatus(panel, message, true);
+        if (form.matches('[data-admin-image-editor-form]') && form.isConnected) {
+            setAdminImageEditorSaveStatus(form, message, 'error');
+        }
     } finally {
         buttons.forEach(/** Update a control captured from this submitted form, never from a replacement workflow. @param {HTMLButtonElement|HTMLInputElement} button Original form control. @return {void} Sets or restores its pending state and optional progress label. */ (button) => {
             button.disabled = false;
         });
+        if (isFullImageEditor) pendingAdminImageEditorForms.delete(form);
     }
 }
 
@@ -2318,19 +2393,245 @@ function updatePublicGalleryCardVisibilityFromResult(result) {
  * Reflect a saved image in the current page without forcing a full navigation.
  *
  * @param {AdminPanelResponse} result Server response for the saved image.
+ * @param {HTMLFormElement|null} sourceForm Full editor form whose revision and status may be updated after this save.
  * @return {Promise<void>} Applies bounded image metadata updates before canonical synchronization and a result notice.
  */
-async function reflectSavedImageInCurrentView(result) {
-    const imageId = String(result.image_id || '');
+async function reflectSavedImageInCurrentView(result, sourceForm = null) {
+    const imageId = String(result.image?.id || result.image_id || '');
+    const savedRevision = String(result.image?.description_revision || '');
+    if (sourceForm instanceof HTMLFormElement && sourceForm.isConnected
+        && String(sourceForm.querySelector('[name="id"]')?.value || '') === imageId
+        && savedRevision !== '') {
+        const revisionField = sourceForm.querySelector('[name="description_revision"]');
+        if (revisionField instanceof HTMLInputElement) revisionField.value = savedRevision;
+    }
     if (imageId) {
         // These bounded micro-updates improve perceived responsiveness only.
         // The canonical server-rendered refresh below remains authoritative.
         updateAdminImageRowsFromResult(imageId, result);
         updatePublicImageCardsFromResult(imageId, result);
     }
+    const image = result.image && typeof result.image === 'object'
+        ? result.image
+        : {
+            id: imageId,
+            gallery_id: result.gallery_id,
+            title: result.image_title,
+            source_description: result.image_description,
+            description: result.image_description,
+            visibility: result.image_visibility,
+            sort_order: result.image_sort_order,
+        };
+    const reconcile = result.reconcile && typeof result.reconcile === 'object'
+        ? result.reconcile : {};
+    document.dispatchEvent(new CustomEvent('php-gallery:image-saved', {
+        detail: {image, reconcile, result, source: 'full-editor'},
+    }));
 
-    await completeCoreGalleryMutationInCurrentView(result);
-    showAdminGallerySidePanelResultNotice(String(result.message || i18n('admin.side_panel.photo_saved', 'Photo saved.')), String(result.image_url || ''));
+    const savedMessage = String(result.message || i18n('admin.side_panel.photo_saved', 'Photo saved.'));
+    if (sourceForm instanceof HTMLFormElement && sourceForm.isConnected
+        && String(sourceForm.querySelector('[name="id"]')?.value || '') === imageId) {
+        setAdminImageEditorSaveStatus(sourceForm, savedMessage, 'success');
+    }
+    let syncResult = {synchronized: true};
+    if (reconcile.card_refresh_required === true
+        || reconcile.membership_may_change === true
+        || reconcile.ordering_may_change === true
+        || (!result.reconcile && (result.contexts || []).length > 0)) {
+        syncResult = await completeCoreGalleryMutationInCurrentView(result);
+    }
+    const message = syncResult.synchronized
+        ? savedMessage
+        : i18n('admin.side_panel.sync_failed_after_success', 'The gallery was saved, but the refreshed public view could not be verified. The server change was kept; continue working or reopen the page later.');
+    if (sourceForm instanceof HTMLFormElement && sourceForm.isConnected
+        && String(sourceForm.querySelector('[name="id"]')?.value || '') === imageId) {
+        setAdminImageEditorSaveStatus(sourceForm, message, syncResult.synchronized ? 'success' : 'error');
+    }
+}
+
+/**
+ * Set the scoped live status for one full photo editor.
+ * @param {HTMLFormElement} form Photo editor owning the status node.
+ * @param {string} message Localized progress or confirmed result.
+ * @param {''|'pending'|'success'|'error'} state Feedback state for styling and assistive technology.
+ * @return {void} Updates only the form's status node.
+ */
+function setAdminImageEditorSaveStatus(form, message, state = '') {
+    const status = form.querySelector('[data-admin-image-editor-save-status]');
+    if (!(status instanceof HTMLElement)) return;
+    status.textContent = message;
+    if (state) status.dataset.state = state;
+    else delete status.dataset.state;
+}
+
+/**
+ * Reconcile one fetched image listing by stable photo identity.
+ * @param {Document} parsed Verified server-rendered context document.
+ * @param {Record<string, unknown>} context Canonical gallery or Smart Gallery context.
+ * @param {AdminPanelResponse} envelope Confirmed mutation response used to identify changed entities and fields.
+ * @return {boolean} True when the matching live grid was reconciled in place.
+ */
+function reconcileImageGridByIdentity(parsed, context, envelope) {
+    const rootSelector = context.type === 'smart_gallery'
+        ? `[data-smart-gallery-results][data-smart-gallery-id="${Number(context.smart_gallery_id)}"]`
+        : `[data-gallery-image-list][data-public-context-gallery-id="${Number(context.gallery_id)}"]`;
+    const currentRoot = document.querySelector(rootSelector);
+    const freshRoot = parsed.querySelector(rootSelector);
+    const currentList = currentRoot?.matches('[data-gallery-image-list]')
+        ? currentRoot : currentRoot?.querySelector('[data-gallery-image-list]');
+    const freshList = freshRoot?.matches('[data-gallery-image-list]')
+        ? freshRoot : freshRoot?.querySelector('[data-gallery-image-list]');
+    if (!(currentRoot instanceof HTMLElement) || !(currentList instanceof HTMLElement)) return false;
+    if (!(freshRoot instanceof HTMLElement)) {
+        const container = context.type === 'smart_gallery' ? currentRoot : currentList.parentElement;
+        currentList.remove();
+        container?.querySelectorAll(':scope > .pagination, :scope > [data-public-reorder-toolbar]')
+            .forEach((control) => control.remove());
+        document.dispatchEvent(new CustomEvent('php-gallery:image-grid-reconciled', {
+            detail: {context, imageIds: []},
+        }));
+        if (context.type === 'gallery') document.dispatchEvent(new Event('publicGalleryPhotoOrderChanged'));
+        return true;
+    }
+    if (!(freshList instanceof HTMLElement)) {
+        const container = context.type === 'smart_gallery' ? currentRoot : currentList.parentElement;
+        currentList.remove();
+        container?.querySelectorAll(':scope > .pagination, :scope > [data-public-reorder-toolbar]')
+            .forEach((control) => control.remove());
+        document.dispatchEvent(new CustomEvent('php-gallery:image-grid-reconciled', {
+            detail: {context, imageIds: []},
+        }));
+        if (context.type === 'gallery') document.dispatchEvent(new Event('publicGalleryPhotoOrderChanged'));
+        return true;
+    }
+
+    const cardIdentity = (card) => String(card.getAttribute('data-image-id') || card.getAttribute('data-public-order-id') || '');
+    const existing = new Map(Array.from(currentList.querySelectorAll(':scope > .image-card'))
+        .map((card) => [cardIdentity(card), card]).filter(([id]) => id !== ''));
+    const ordered = Array.from(freshList.querySelectorAll(':scope > .image-card'))
+        .map((freshCard) => {
+            const id = cardIdentity(freshCard);
+            if (id === '') return freshCard.cloneNode(true);
+            const retained = existing.get(id);
+            if (!(retained instanceof HTMLElement)) return freshCard.cloneNode(true);
+            existing.delete(id);
+            const changedImage = (envelope.mutation?.entity_ids || []).map(String).includes(id);
+            const syncAttribute = (name) => name.startsWith('data-')
+                && (changedImage || /order|position|index|visibility|nsfw|updated/i.test(name));
+            Array.from(retained.attributes).filter((attribute) => attribute.name.startsWith('data-')
+                && attribute.name !== 'data-picture-manager-selected'
+                && syncAttribute(attribute.name)
+                && !freshCard.hasAttribute(attribute.name)).forEach((attribute) => retained.removeAttribute(attribute.name));
+            Array.from(freshCard.attributes).filter((attribute) => syncAttribute(attribute.name))
+                .forEach((attribute) => {
+                    if (retained.getAttribute(attribute.name) !== attribute.value) {
+                        retained.setAttribute(attribute.name, attribute.value);
+                    }
+                });
+            const freshStateClasses = new Set(Array.from(freshCard.classList)
+                .filter((name) => /nsfw|visibility|draft|private|hidden/i.test(name)));
+            Array.from(retained.classList).filter((name) => /nsfw|visibility|draft|private|hidden/i.test(name)
+                && !freshStateClasses.has(name)).forEach((name) => retained.classList.remove(name));
+            freshStateClasses.forEach((name) => retained.classList.add(name));
+            const changedFields = envelope.reconcile?.changed_fields || [];
+            if (changedImage && changedFields.some((field) => ['tags', 'image_tags'].includes(String(field)))) {
+                const freshTags = freshCard.querySelector(':scope > .image-stage .public-photo-tag-footer');
+                const currentMeta = retained.querySelector(':scope > .image-stage .image-meta');
+                const currentTags = currentMeta?.querySelector(':scope > .public-photo-tag-footer');
+                if (freshTags && currentTags && currentTags.outerHTML !== freshTags.outerHTML) currentTags.replaceWith(freshTags.cloneNode(true));
+                else if (freshTags && !currentTags) {
+                    let meta = currentMeta;
+                    if (!(meta instanceof HTMLElement)) {
+                        meta = document.createElement('div');
+                        meta.className = 'image-meta image-meta-overlay';
+                        retained.querySelector('.image-stage')?.append(meta);
+                    }
+                    meta.append(freshTags.cloneNode(true));
+                } else if (!freshTags) currentTags?.remove();
+            }
+            return retained;
+        });
+    const focused = document.activeElement instanceof HTMLElement
+        && currentRoot.contains(document.activeElement) ? document.activeElement : null;
+    const focusedPageUrl = focused?.closest('.pagination-link[href]')?.getAttribute('href') || '';
+    Array.from(currentList.attributes).filter((attribute) => attribute.name.startsWith('data-')
+        && !freshList.hasAttribute(attribute.name)
+        && /order|position|index|revision|total|page/i.test(attribute.name))
+        .forEach((attribute) => currentList.removeAttribute(attribute.name));
+    Array.from(freshList.attributes).filter((attribute) => attribute.name.startsWith('data-'))
+        .filter((attribute) => /order|position|index|revision|total|page/i.test(attribute.name))
+        .forEach((attribute) => {
+            if (currentList.getAttribute(attribute.name) !== attribute.value) {
+                currentList.setAttribute(attribute.name, attribute.value);
+            }
+        });
+    const orderedNodes = ordered.filter((card) => card instanceof HTMLElement);
+    for (let index = 0; index < orderedNodes.length; index += 1) {
+        const desired = orderedNodes[index];
+        const current = currentList.children[index] || null;
+        if (current !== desired) currentList.insertBefore(desired, current);
+    }
+    for (const card of Array.from(currentList.children).slice(orderedNodes.length)) card.remove();
+
+    const currentContainer = context.type === 'smart_gallery' ? currentRoot : currentList.parentElement;
+    const freshContainer = context.type === 'smart_gallery' ? freshRoot : freshList.parentElement;
+    const currentPagers = Array.from(currentContainer?.querySelectorAll(':scope > .pagination') || []);
+    const freshPagers = Array.from(freshContainer?.querySelectorAll(':scope > .pagination') || []);
+    currentPagers.forEach((pager, index) => {
+        const freshPager = freshPagers[index];
+        if (!freshPager) pager.remove();
+        else if (pager.innerHTML !== freshPager.innerHTML) {
+            pager.replaceChildren(...Array.from(freshPager.childNodes).map((node) => node.cloneNode(true)));
+        }
+    });
+    const listAnchor = context.type === 'smart_gallery'
+        ? currentRoot.querySelector('[data-lightbox-config]') || currentList
+        : currentList;
+    freshPagers.slice(currentPagers.length).forEach((freshPager, offset) => {
+        const index = currentPagers.length + offset;
+        const clone = freshPager.cloneNode(true);
+        if (index === 0) listAnchor.before(clone);
+        else listAnchor.after(clone);
+    });
+    const configSelector = '[data-lightbox-config]';
+    const currentConfig = currentRoot.querySelector(configSelector);
+    const freshConfig = freshRoot.querySelector(configSelector);
+    if (currentConfig && freshConfig) {
+        Array.from(currentConfig.attributes).filter((attribute) => attribute.name.startsWith('data-lightbox-')
+            && !freshConfig.hasAttribute(attribute.name)).forEach((attribute) => currentConfig.removeAttribute(attribute.name));
+        Array.from(freshConfig.attributes).filter((attribute) => attribute.name.startsWith('data-lightbox-'))
+            .forEach((attribute) => {
+                if (currentConfig.getAttribute(attribute.name) !== attribute.value) {
+                    currentConfig.setAttribute(attribute.name, attribute.value);
+                }
+            });
+    }
+    const currentSummary = currentRoot.querySelector('.smart-gallery-source-summary');
+    const freshSummary = freshRoot.querySelector('.smart-gallery-source-summary');
+    if (currentSummary instanceof HTMLDetailsElement
+        && freshSummary instanceof HTMLDetailsElement
+        && currentSummary.innerHTML !== freshSummary.innerHTML) {
+        const summaryOpen = currentSummary.open;
+        const summaryFocusUrl = currentSummary.contains(document.activeElement)
+            ? document.activeElement?.closest?.('a[href]')?.getAttribute('href') || '' : '';
+        currentSummary.replaceChildren(...Array.from(freshSummary.childNodes).map((node) => node.cloneNode(true)));
+        currentSummary.open = summaryOpen;
+        if (summaryFocusUrl !== '') {
+            Array.from(currentSummary.querySelectorAll('a[href]'))
+                .find((link) => link.getAttribute('href') === summaryFocusUrl)?.focus({preventScroll: true});
+        }
+    }
+    if (focusedPageUrl !== '') {
+        const matchingPage = Array.from(currentRoot.querySelectorAll('.pagination-link[href]'))
+            .find((link) => link.getAttribute('href') === focusedPageUrl);
+        if (matchingPage instanceof HTMLElement) matchingPage.focus({preventScroll: true});
+    }
+    if (focused?.isConnected) focused.focus({preventScroll: true});
+    document.dispatchEvent(new CustomEvent('php-gallery:image-grid-reconciled', {
+        detail: {context, imageIds: orderedNodes.map(cardIdentity)},
+    }));
+    if (context.type === 'gallery') document.dispatchEvent(new Event('publicGalleryPhotoOrderChanged'));
+    return true;
 }
 
 /**
@@ -2383,9 +2684,12 @@ async function reflectUploadedGalleryInCurrentView(result) {
 export async function completeCoreGalleryMutationInCurrentView(result, overrides = {}) {
     const panel = document.querySelector('[data-admin-side-panel]');
     const owner = adminPanelMutationOwner(result, panel);
+    let keyedPhotoContextUpdated = false;
     const syncResult = await completeAdminMutation(result, {
         documentRoot: document,
-        currentUrl: currentVisiblePageRefreshUrl(),
+        currentUrl: typeof overrides.currentUrl === 'string'
+            ? overrides.currentUrl
+            : currentVisiblePageRefreshUrl(),
         /** Compose the open-intent guard with the canonical completion generation before refreshing. @param {{refresh_url?: string}|null} panelMetadata Canonical editor destination. @param {Record<string, unknown>} envelope Unmodified canonical completion response. @param {{isCurrent?: function(): boolean, signal?: AbortSignal}} completionGuard Coordinator-owned refresh scope. @return {Promise<boolean>} Whether the guarded refresh was handled. */
         refreshPanel: async (panelMetadata, envelope, completionGuard) => {
             const guard = combineAdminPanelGuards(owner, completionGuard);
@@ -2395,12 +2699,25 @@ export async function completeCoreGalleryMutationInCurrentView(result, overrides
                 : refreshAdminSidePanelFromServer(String(panelMetadata?.refresh_url || ''), guard);
         },
         /** Install only coordinator-verified public fragments and release old bindings first. @param {Document} parsed Detached server document already checked by the canonical coordinator. @return {boolean} Whether at least one owned public fragment was replaced. */
-        replacePublicContext: (parsed) => replaceOwnedPublicGalleryFragments(parsed, {
-            documentRoot: document,
-            beforeReplace: teardownPublicGalleryLifecycleBeforeRefresh,
-        }),
+        replacePublicContext: (parsed, context, envelope) => {
+            const changedFields = envelope.reconcile?.changed_fields;
+            if (envelope.mutation?.type === 'image.update'
+                && envelope.mutation?.entity === 'image'
+                && Array.isArray(changedFields) && changedFields.length > 0
+                && ['gallery', 'smart_gallery'].includes(context.type)
+                && reconcileImageGridByIdentity(parsed, context, envelope)) {
+                keyedPhotoContextUpdated = true;
+                return true;
+            }
+            return replaceOwnedPublicGalleryFragments(parsed, {
+                documentRoot: document,
+                context,
+                beforeReplace: teardownPublicGalleryLifecycleBeforeRefresh,
+            });
+        },
         /** Notify dependent modules and rebind controls after canonical public replacement. @return {void} Dispatches the public-content lifecycle event and restores public bindings. */
         afterPublicReplace: () => {
+            if (keyedPhotoContextUpdated) return;
             document.dispatchEvent(new CustomEvent('php-gallery:public-content-replaced'));
             rebindPublicGalleryLifecycleAfterRefresh();
         },
@@ -2804,7 +3121,7 @@ function updateAdminImageRowsFromResult(imageId, result) {
             return;
         }
         // Visibility controls are server-rendered by the canonical completion refresh.
-        const sortOrder = Number(result.image_sort_order || 0);
+        const sortOrder = Number(result.image?.sort_order ?? result.image_sort_order ?? 0);
         if (Number.isFinite(sortOrder)) {
             row.dataset.imageSortOrder = String(sortOrder);
         }
@@ -2819,16 +3136,20 @@ function updateAdminImageRowsFromResult(imageId, result) {
  * @return {void} Updates matching cards' text-only title/description overlays and lightbox metadata.
  */
 function updatePublicImageCardsFromResult(imageId, result) {
-    document.querySelectorAll(`[data-lightbox-image][data-image-id="${CSS.escape(imageId)}"]`).forEach(/** Apply acknowledged text metadata to an existing matching public image card. @param {Element} card Existing lightbox-enabled card for the saved image ID. @return {void} Updates dataset values and text-only overlay nodes, leaving canonical rendering to the coordinator. */ (card) => {
+    const image = result.image && typeof result.image === 'object' ? result.image : {};
+    const descriptionOnly = result.reconcile?.description_only === true || result.description_only === true;
+    const displayTitle = String(image.display_title ?? result.display_title ?? result.image_title ?? '');
+    const displayDescription = String(image.display_description ?? result.display_description ?? image.description ?? image.source_description ?? result.image_description ?? '');
+    document.querySelectorAll(`.image-card[data-image-id="${CSS.escape(imageId)}"], [data-lightbox-image][data-image-id="${CSS.escape(imageId)}"], [data-public-photo-order-item][data-public-order-id="${CSS.escape(imageId)}"]`).forEach(/** Apply acknowledged text metadata to an existing matching public image card. @param {Element} card Existing public photo card for the saved image ID. @return {void} Updates only title/description text and datasets, preserving tag, media, selection, and action nodes. */ (card) => {
         if (!(card instanceof HTMLElement)) {
             return;
         }
-        const title = String(result.image_title || '');
-        const description = String(result.image_description || '');
-        card.dataset.title = title;
-        card.dataset.description = description;
+        if (!descriptionOnly && card.dataset.title !== displayTitle) card.dataset.title = displayTitle;
+        if (card.dataset.description !== displayDescription) card.dataset.description = displayDescription;
         let meta = card.querySelector('.image-meta');
-        if ((title !== '' || description !== '') && !(meta instanceof HTMLElement)) {
+        if (!(meta instanceof HTMLElement)
+            && card.closest('[data-smart-gallery-results]')) return;
+        if ((displayTitle !== '' || displayDescription !== '') && !(meta instanceof HTMLElement)) {
             const stage = card.querySelector('.image-stage');
             if (stage instanceof HTMLElement) {
                 meta = document.createElement('div');
@@ -2839,18 +3160,28 @@ function updatePublicImageCardsFromResult(imageId, result) {
         if (!(meta instanceof HTMLElement)) {
             return;
         }
-        meta.innerHTML = '';
-        if (title !== '') {
-            const titleNode = document.createElement('h2');
-            titleNode.textContent = title;
-            meta.append(titleNode);
+        let titleNode = meta.querySelector(':scope > h2');
+        if (!descriptionOnly && displayTitle !== '') {
+            if (!(titleNode instanceof HTMLHeadingElement)) {
+                titleNode = document.createElement('h2');
+                meta.prepend(titleNode);
+            }
+            if (titleNode.textContent !== displayTitle) titleNode.textContent = displayTitle;
+        } else if (!descriptionOnly && titleNode instanceof HTMLElement) {
+            titleNode.remove();
         }
-        if (description !== '') {
-            const descriptionNode = document.createElement('p');
-            descriptionNode.textContent = description;
-            meta.append(descriptionNode);
+        let descriptionNode = meta.querySelector(':scope > p');
+        if (displayDescription !== '') {
+            if (!(descriptionNode instanceof HTMLParagraphElement)) {
+                descriptionNode = document.createElement('p');
+                const tagFooter = meta.querySelector(':scope > .public-photo-tag-footer');
+                meta.insertBefore(descriptionNode, tagFooter || null);
+            }
+            if (descriptionNode.textContent !== displayDescription) descriptionNode.textContent = displayDescription;
+        } else if (descriptionNode instanceof HTMLElement) {
+            descriptionNode.remove();
         }
-        if (title === '' && description === '') {
+        if (!meta.querySelector(':scope > h2, :scope > p, :scope > .public-photo-tag-footer')) {
             meta.remove();
         }
     });

@@ -11,7 +11,7 @@
  * Load read-only Overview totals after paint and gallery previews only when their tab is opened.
  * Existing tab/bulk modules and authenticated domain routes retain their authority.
  */
-import { setupAdminGalleryFilters, setupAdminGalleryTree, setupAdminGalleryReordering } from './admin-gallery-list.js?v=20261102-gallery-motion-v2-20261203-r1';
+import { setupAdminGalleryFilters, setupAdminGalleryTree, setupAdminGalleryReordering } from './admin-gallery-list.js?v=20261212-photo-editor-save-v1';
 import { setupAdminGalleryFeatures } from './admin-gallery-features.js?v=20261102-compact-controls-v3-20261203-r1';
 import { setupAdminGalleryQuickAccess } from './admin-gallery-quick-access.js?v=20261102-compact-controls-v3-20261203-r1';
 import { setupAdminCacheCleanup } from './admin-cache-cleanup.js?v=20261021-smart-photo-tags-v2-20261203-r1';

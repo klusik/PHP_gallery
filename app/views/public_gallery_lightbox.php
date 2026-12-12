@@ -30,7 +30,7 @@
  *   - Translation and escaping are presentation-only helpers used by this view.
  *
  * Last Updated:
- *   2026-10-21
+ *   2026-12-12
  */
 
 declare(strict_types=1);
@@ -117,6 +117,21 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . e($sourceGalleryUrl)
             . '"'
             : '';
+    $descriptionEditAllowed = !empty($viewModel['description_edit_enabled']);
+    $descriptionRevision = trim((string) ($viewModel['description_revision'] ?? ''));
+    $descriptionEditSource = (string) ($viewModel['description_source'] ?? 'source');
+    $descriptionEditAttribute = $descriptionEditAllowed
+        ? ' data-description-edit-enabled="1"'
+            . ' data-source-description="'
+            . e((string) ($viewModel['source_description'] ?? ''))
+            . '" data-description-revision="'
+            . e($descriptionRevision)
+            . '" data-description-source="'
+            . e($descriptionEditSource)
+            . '" data-description-edit-url="'
+            . e((string) ($viewModel['description_edit_url'] ?? ''))
+            . '"'
+        : '';
 
     return (
         (string) ($viewModel['source_attribute'] ?? '')
@@ -162,6 +177,7 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . $votingAttribute
             . $mapPointAttribute
             . $sourceGalleryAttribute
+            . $descriptionEditAttribute
     );
 }
 
@@ -259,6 +275,24 @@ function view_render_lightbox(array $viewModel): void
             'lightbox-quick-photo-tag-button',
             'lightbox-quick-photo-tag-button lightbox-hud',
             $quickTagToolbarHtml,
+        );
+    $descriptionEditToolbarHtml = !empty($viewModel['description_edit_enabled'])
+        ? '<button type="button" class="lightbox-description-edit-button"'
+            . ' data-lightbox-description-edit aria-label="'
+            . e(t('lightbox.edit_description', 'Edit description'))
+            . '" aria-haspopup="dialog" aria-expanded="false" title="'
+            . e(t('lightbox.edit_description', 'Edit description'))
+            . '">' . view_admin_menu_icon('rename')
+            . '<span class="visually-hidden">'
+            . e(t('lightbox.edit_description', 'Edit description'))
+            . '</span></button>'
+        : '';
+    $descriptionEditHudHtml = $descriptionEditToolbarHtml === ''
+        ? ''
+        : str_replace(
+            'lightbox-description-edit-button',
+            'lightbox-description-edit-button lightbox-hud',
+            $descriptionEditToolbarHtml,
         );
 
     $votePanelHtml = $votingAllowed
@@ -457,6 +491,7 @@ function view_render_lightbox(array $viewModel): void
             . '" hidden><div class="lightbox-strip-track" data-lightbox-strip-track></div></div><figcaption class="lightbox-meta"><div class="lightbox-toolbar"><span class="lightbox-counter" data-lightbox-counter></span>'
             . $zoomControlsHtml
             . $quickTagToolbarHtml
+            . $descriptionEditToolbarHtml
             . '<button type="button" class="lightbox-fullscreen-link" data-lightbox-action="fullscreen" aria-label="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
             . '" title="'
@@ -507,7 +542,28 @@ function view_render_lightbox(array $viewModel): void
             . '" title="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
             . '">F</button>';
+    echo $descriptionEditHudHtml;
     echo $slideshowHudHtml;
+    if (!empty($viewModel['description_edit_enabled'])) {
+        echo '<dialog class="lightbox-description-dialog" data-lightbox-description-dialog'
+            . ' data-description-edit-csrf="'
+            . e((string) ($viewModel['description_edit_csrf'] ?? ''))
+            . '" aria-labelledby="lightbox-description-label"><form method="dialog"'
+            . ' data-lightbox-description-form><label id="lightbox-description-label"'
+            . ' for="lightbox-description-field">'
+            . e(t('lightbox.photo_description', 'Photo description'))
+            . '</label><textarea id="lightbox-description-field"'
+            . ' data-lightbox-description-field rows="5"></textarea>'
+            . '<p class="lightbox-description-status" data-lightbox-description-status'
+            . ' role="status" aria-live="polite" hidden></p>'
+            . '<div class="lightbox-description-actions"><button type="button"'
+            . ' class="ui-button ui-button--secondary" data-lightbox-description-cancel>'
+            . e(t('lightbox.description_cancel', 'Cancel'))
+            . '</button><button type="submit" class="ui-button"'
+            . ' data-lightbox-description-save>'
+            . e(t('lightbox.description_save', 'Save'))
+            . '</button></div></form></dialog>';
+    }
     echo $quickTagHudHtml;
     echo $slideshowSpeedHtml;
     echo view_music_player_controls(true);
