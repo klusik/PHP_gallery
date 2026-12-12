@@ -271,32 +271,13 @@ function image_model_count_for_gallery(int $galleryId): int
 }
 
 /**
- * Persist a semantic set of editable image fields for one image row.
+ * Prepare the shared allowlisted SQL assignments for image editor mutations.
  *
- * @param int $imageId Image identifier.
- * @param array{
- *     title?:string|null,
- *     description?:string|null,
- *     description_overlay_json?:string|null,
- *     visibility?:string,
- *     sort_order?:int,
- *     editorial_rating?:int|null,
- *     nsfw_enabled?:int,
- *     thumbnail_min_size?:int|null,
- *     thumbnail_max_size?:int|null
- * } $fields Allowlisted editable fields prepared by service orchestration.
- * @param string $now SQL timestamp written to updated_at.
- * @return void Persists supplied fields and updates the row timestamp; invalid columns raise InvalidArgumentException.
+ * @param array<string,mixed> $fields Semantic editable fields.
+ * @return array{assignments:list<string>,params:list<mixed>} Safe assignments and bound values.
  */
-function image_model_update_fields(
-    int $imageId,
-    array $fields,
-    string $now,
-): void {
-    if ($imageId <= 0 || $fields === []) {
-        return;
-    }
-
+function image_model_update_field_assignments(array $fields): array
+{
     $allowedColumns = [
         'title',
         'description',
@@ -320,6 +301,28 @@ function image_model_update_fields(
         $assignments[] = $column . ' = ?';
         $params[] = $value;
     }
+    return ['assignments' => $assignments, 'params' => $params];
+}
+
+/**
+ * Persist a semantic set of editable image fields for one image row.
+ *
+ * @param int $imageId Image identifier.
+ * @param array<string,mixed> $fields Allowlisted editable fields prepared by service.
+ * @param string $now SQL timestamp written to updated_at.
+ * @return void Persists supplied fields and updates the row timestamp.
+ */
+function image_model_update_fields(
+    int $imageId,
+    array $fields,
+    string $now,
+): void {
+    if ($imageId <= 0 || $fields === []) {
+        return;
+    }
+    $prepared = image_model_update_field_assignments($fields);
+    $assignments = $prepared['assignments'];
+    $params = $prepared['params'];
     $assignments[] = 'updated_at = ?';
     $params[] = $now;
     $params[] = $imageId;
@@ -328,6 +331,80 @@ function image_model_update_fields(
         'UPDATE images SET ' . implode(', ', $assignments) . ' WHERE id = ?',
     );
     $stmt->execute($params);
+}
+
+/**
+/**
+ * Persist editable fields only while the observed source description is current.
+ *
+ * @param int $imageId Stable image identifier.
+ * @param int $galleryId Expected physical source gallery.
+ * @param array<string,mixed> $fields Allowlisted image fields prepared by service.
+ * @param ?string $expectedDescription Exact source value observed by the editor.
+ * @param string $now SQL timestamp written to updated_at.
+ * @return bool Whether a row matched the expected source description.
+ */
+function image_model_update_fields_guarded_by_description(
+    int $imageId,
+    int $galleryId,
+    array $fields,
+    ?string $expectedDescription,
+    string $now,
+): bool {
+    if ($imageId <= 0 || $galleryId <= 0 || $fields === []) {
+        return false;
+    }
+    $prepared = image_model_update_field_assignments($fields);
+    $assignments = $prepared['assignments'];
+    $params = $prepared['params'];
+    $assignments[] = 'updated_at = ?';
+    $params[] = $now;
+    $params[] = $imageId;
+    $params[] = $galleryId;
+    $pdo = db();
+    $sqlite = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'sqlite';
+    if ($expectedDescription === null) {
+        $predicate = 'description IS NULL';
+    } else {
+        $predicate = $sqlite
+            ? 'description = ? COLLATE BINARY'
+            : 'BINARY description = BINARY ?';
+        $params[] = $expectedDescription;
+    }
+    $stmt = $pdo->prepare(
+        'UPDATE images SET ' . implode(', ', $assignments)
+            . ' WHERE id = ? AND gallery_id = ? AND ' . $predicate,
+    );
+    $stmt->execute($params);
+    if ($stmt->rowCount() > 0) {
+        return true;
+    }
+    // MySQL reports changed rows rather than matched rows. Accept an unchanged
+    // same-value write only when every requested field and the guard still match.
+    $current = image_model_find_by_id($imageId);
+    if (
+        !is_array($current)
+        || (int) ($current['gallery_id'] ?? 0) !== $galleryId
+        || (($current['description'] ?? null) !== $expectedDescription)
+    ) {
+        return false;
+    }
+    foreach ($fields as $field => $expectedValue) {
+        $actualValue = $current[$field] ?? null;
+        if ($actualValue === $expectedValue) {
+            continue;
+        }
+        if (
+            $actualValue === null
+            || $expectedValue === null
+            || !is_scalar($actualValue)
+            || !is_scalar($expectedValue)
+            || (string) $actualValue !== (string) $expectedValue
+        ) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
@@ -381,6 +458,24 @@ function image_model_find_by_id(int $imageId): ?array
     $stmt->execute([$imageId]);
     $row = $stmt->fetch();
     return is_array($row) ? $row : null;
+}
+
+/**
+ * Return the shared opaque revision for a photo's canonical description.
+ *
+ * SQL NULL and empty text both represent an empty caption to public renderers.
+ * The conditional persistence writer still compares their stored values exactly.
+ *
+ * @param array{id:int|string,description?:string|null} $image Physical image row.
+ * @return string Stable SHA-256 token scoped to this image identity.
+ */
+function image_model_description_revision(array $image): string
+{
+    return hash(
+        'sha256',
+        "image-description-v1\0" . (string) $image['id'] . "\0S"
+            . (string) ($image['description'] ?? ''),
+    );
 }
 
 /**

@@ -484,6 +484,8 @@
     "admin.operation.operation_outcome_unknown": "Die Operation könnte abgeschlossen sein, ihr Ergebnis konnte jedoch nicht bestätigt werden. Behalten Sie diesen Schlüssel und prüfen Sie den ursprünglichen Versuch; senden Sie keine Ersatzoperation.",
     "admin.gallery_editor.edit_busy": "Eine andere Galerieoperation läuft noch. Ihre Eingaben wurden beibehalten. Versuchen Sie es nach deren Abschluss erneut.",
     "admin.gallery_editor.edit_conflict": "Diese Galerie wurde seit dem Öffnen des Formulars geändert. Ihre Eingaben wurden beibehalten. Öffnen Sie die aktuelle Version und prüfen Sie Ihre Änderungen vor dem Speichern.",
+    "admin.gallery_editor.image_description_conflict": "Diese Fotobeschreibung wurde während der Bearbeitung geändert. Behalten Sie Ihren Entwurf und prüfen Sie die aktuelle Beschreibung vor dem erneuten Speichern.",
+    "admin.gallery_editor.image_save_invalid": "Die Fotobeschreibung konnte nicht gespeichert werden. Prüfen Sie den Text und versuchen Sie es erneut.",
     "admin.gallery_editor.edit_schema_missing": "Das Bearbeiten der Galerie erfordert die Revisionsmigration. Führen Sie die Datenbankmigrationen auf dieser Galerie-Seite aus und öffnen Sie das Formular erneut.",
     "admin.gallery_editor.edit_schema_unknown": "Der Schutz vor gleichzeitigen Galerieänderungen konnte nicht verifiziert werden. Behalten Sie Ihre Eingaben und versuchen Sie es nach Klärung der Datenbankdiagnose erneut.",
     "admin.gallery_editor.edit_connection_lost": "Die Verbindung wurde während der Galerieoperation unterbrochen. Öffnen Sie die Galerie erneut und prüfen Sie ihren Zustand vor einem weiteren Versuch.",
@@ -1955,6 +1957,7 @@
     "admin.gallery_editor.save_bounds_recursively": "Diese Grenzwerte rekursiv für Untergalerien speichern",
     "admin.gallery_editor.save_gallery": "Galerie speichern",
     "admin.gallery_editor.save_image": "Bild speichern",
+    "admin.gallery_editor.save_unconfirmed": "Der Server hat nicht bestätigt, ob die Fotoänderungen gespeichert wurden. Lassen Sie diesen Editor geöffnet und prüfen Sie das Foto, bevor Sie es erneut versuchen.",
     "admin.gallery_editor.savebar_help": "Speichert Galerieeinstellungen einschließlich Präsentationsvorgaben.",
     "admin.gallery_editor.scan_import_images": "Bilder suchen/importieren",
     "admin.gallery_editor.search_destination_gallery": "Zielgalerie suchen",
@@ -8738,5 +8741,12 @@
     "lightbox.photo_description": "Fotobeschreibung",
     "admin.gallery_editor.description_overlay.sample_caption": "Ein stiller Moment, bewahrt im Licht.",
     "admin.gallery_editor.description_overlay.migration": "Einstellungen für Fotobeschreibungsüberlagerungen benötigen die ausstehende Datenbankmigration.",
-    "admin.gallery_editor.description_overlay.invalid": "Eine oder mehrere Einstellungen für die Fotobeschreibungsüberlagerung sind ungültig."
+    "admin.gallery_editor.description_overlay.invalid": "Eine oder mehrere Einstellungen für die Fotobeschreibungsüberlagerung sind ungültig.",
+  "lightbox.edit_description": "Beschreibung bearbeiten",
+  "lightbox.description_save": "Speichern",
+  "lightbox.description_cancel": "Abbrechen",
+  "lightbox.description_saving": "Wird gespeichert…",
+  "lightbox.description_conflict": "Diese Beschreibung wurde inzwischen geändert. Ihr Text bleibt erhalten. Speichern Sie erneut, um sie zu ersetzen.",
+  "lightbox.description_save_failed": "Die Beschreibung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+  "lightbox.description_unsaved": "Nicht gespeicherte Beschreibung. Speichern oder Abbrechen wählen, um sie zu verwerfen."
 }

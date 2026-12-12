@@ -54,6 +54,7 @@ use function Gallery\Models\gallery_model_find_by_id;
 use function Gallery\Models\gallery_model_find_by_slug;
 use function Gallery\Models\image_model_counts_for_galleries;
 use function Gallery\Models\image_model_find_by_id;
+use function Gallery\Models\image_model_description_revision;
 use function Gallery\Models\image_model_find_by_path_hash;
 use function Gallery\Models\image_model_rows_for_gallery;
 
@@ -718,6 +719,20 @@ function find_image(int $id, bool $fresh = false): ?array
     }
 
     return $cache[$id] = image_model_find_by_id($id);
+}
+
+/**
+ * Return the shared opaque revision for a photo's canonical description.
+ *
+ * SQL NULL and empty text both represent an empty caption to public renderers.
+ * Conditional persistence writers still compare their stored values exactly.
+ *
+ * @param array{id:int|string,description?:string|null} $image Physical image row.
+ * @return string Stable SHA-256 token scoped to this image identity.
+ */
+function image_description_revision(array $image): string
+{
+    return image_model_description_revision($image);
 }
 
 /**

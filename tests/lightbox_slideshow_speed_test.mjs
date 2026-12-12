@@ -255,6 +255,8 @@ function fixture() {
         AbortController, HTMLInputElement: Slider, HTMLElement: SpeedPanel,
         timers: new Map(), nextTimer: 0, loads: [], opened: [], hudShown: 0, panel,
         cards: [{}, {}, {}], lightboxNavigation: createLightboxNavigationLifecycle(),
+        // Production slideshow helpers share closure state with caption reconciliation.
+        retainedDescriptionPhoto: null, descriptionEditDialog: null,
         lightboxSlideshowTimer: null, lightboxSlideshowScheduleToken: 0,
         lightboxSlideshowPreloadController: null, lightboxSlideshowActive: true,
         musicPlayer: {stop: () => {}, start: () => Promise.resolve('playing')},

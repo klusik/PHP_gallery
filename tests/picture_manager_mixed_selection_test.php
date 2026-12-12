@@ -303,7 +303,7 @@ picture_manager_mixed_assert(
     'Physical gallery cards must not become native drag sources.',
 );
 
-$cacheRevision = '20261127-gallery-move-v3-20261203-r1';
+$cacheRevision = '20261212-photo-editor-save-v1';
 picture_manager_mixed_assert(
     str_contains(
         $entrypoint,

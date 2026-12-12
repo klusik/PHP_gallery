@@ -484,6 +484,8 @@
     "admin.operation.operation_outcome_unknown": "Operationen kan ha slutförts, men resultatet kunde inte bekräftas. Behåll nyckeln och kontrollera det ursprungliga försöket; skicka inte en ersättningsoperation.",
     "admin.gallery_editor.edit_busy": "En annan galleriåtgärd pågår fortfarande. Dina inmatningar har behållits. Försök igen när den är klar.",
     "admin.gallery_editor.edit_conflict": "Galleriet har ändrats sedan formuläret öppnades. Dina inmatningar har behållits. Öppna den senaste versionen och granska dina ändringar innan du sparar.",
+    "admin.gallery_editor.image_description_conflict": "Fotobeskrivningen ändrades medan du redigerade. Behåll utkastet och granska den aktuella beskrivningen innan du sparar igen.",
+    "admin.gallery_editor.image_save_invalid": "Fotobeskrivningen kunde inte sparas. Kontrollera texten och försök igen.",
     "admin.gallery_editor.edit_schema_missing": "Galleriredigering kräver revisionsmigreringen. Kör databasmigreringarna från den här gallerisidan och öppna sedan formuläret igen.",
     "admin.gallery_editor.edit_schema_unknown": "Skyddet mot samtidiga galleriändringar kunde inte verifieras. Behåll dina inmatningar och försök igen när databasdiagnostiken har åtgärdats.",
     "admin.gallery_editor.edit_connection_lost": "Anslutningen avbröts under galleriåtgärden. Öppna galleriet igen och kontrollera dess tillstånd innan du försöker på nytt.",
@@ -1955,6 +1957,7 @@
     "admin.gallery_editor.save_bounds_recursively": "Spara dessa gränser rekursivt till undergallerier",
     "admin.gallery_editor.save_gallery": "Spara galleri",
     "admin.gallery_editor.save_image": "Spara bild",
+    "admin.gallery_editor.save_unconfirmed": "Servern bekräftade inte om fotoändringarna sparades. Låt redigeraren vara öppen och kontrollera fotot innan du försöker igen.",
     "admin.gallery_editor.savebar_help": "Sparar galleriinställningar inklusive presentationsförval.",
     "admin.gallery_editor.scan_import_images": "Skanna/importera bilder",
     "admin.gallery_editor.search_destination_gallery": "Sök målgalleri",
@@ -8738,5 +8741,12 @@
     "lightbox.photo_description": "Fotobeskrivning",
     "admin.gallery_editor.description_overlay.sample_caption": "Ett stilla ögonblick, bevarat i ljuset.",
     "admin.gallery_editor.description_overlay.migration": "Inställningar för fotobeskrivningsöverlägg kräver den väntande databasmigreringen.",
-    "admin.gallery_editor.description_overlay.invalid": "En eller flera inställningar för fotobeskrivningsöverlägget är ogiltiga."
+    "admin.gallery_editor.description_overlay.invalid": "En eller flera inställningar för fotobeskrivningsöverlägget är ogiltiga.",
+  "lightbox.edit_description": "Redigera beskrivning",
+  "lightbox.description_save": "Spara",
+  "lightbox.description_cancel": "Avbryt",
+  "lightbox.description_saving": "Sparar…",
+  "lightbox.description_conflict": "Beskrivningen har ändrats under tiden. Din text finns kvar. Spara igen för att ersätta den.",
+  "lightbox.description_save_failed": "Det gick inte att spara beskrivningen. Försök igen.",
+  "lightbox.description_unsaved": "Osparad beskrivning. Spara eller välj Avbryt för att kasta den."
 }

@@ -29,7 +29,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-09-05
+ *   2026-12-12
  */
 
 declare(strict_types=1);
@@ -51,6 +51,7 @@ use function Gallery\Services\current_viewer;
 use function Gallery\Services\current_votes_for_images;
 use function Gallery\Services\content_localize_entities;
 use function Gallery\Services\content_localize_entity;
+use function Gallery\Services\image_description_revision;
 use function Gallery\Services\find_gallery;
 use function Gallery\Services\find_image;
 use function Gallery\Services\gallery_allows_gps_maps;
@@ -133,7 +134,7 @@ function cms_release_gallery_lightbox_session_lock(): void
  * @param bool $quickTagEnabled Whether the active administrator may quick-tag this source image.
  * @param list<array{id:int,name:string,slug:string}> $quickPhotoTags Direct image-tag snapshot for this source image.
  * @param ?array<string,mixed> $overlayPresentation Current physical or Smart Gallery overlay presentation context.
- * @return array{id:int,index:int,gallery_id:int,full_src:string,preview_src:string,quality_sources:list<array{src:string,width:int,height:int,kind:string}>,page_url:string,gallery_url:string,title:string,description:string,score:int,user_vote:int,width:int,height:int,map_point:?array{lat:float,lng:float},voting_allowed:bool,vote_form_html:string,source_gallery_id?:int,source_gallery_title?:string,source_gallery_breadcrumb?:string,source_gallery_url?:string,quick_tag_enabled:bool,quick_photo_tags:list<array{id:int,name:string,slug:string}>} JSON-ready item payload.
+ * @return array{id:int,index:int,gallery_id:int,full_src:string,preview_src:string,quality_sources:list<array{src:string,width:int,height:int,kind:string}>,page_url:string,gallery_url:string,title:string,description:string,score:int,user_vote:int,width:int,height:int,map_point:?array{lat:float,lng:float},voting_allowed:bool,vote_form_html:string,source_gallery_id?:int,source_gallery_title?:string,source_gallery_breadcrumb?:string,source_gallery_url?:string,quick_tag_enabled:bool,quick_photo_tags:list<array{id:int,name:string,slug:string}>,description_edit_enabled?:bool,source_description?:string,description_source?:string,description_revision?:string,description_edit_url?:string} JSON-ready item payload.
  */
 function gallery_lightbox_json_item(
     array $image,
@@ -166,6 +167,19 @@ function gallery_lightbox_json_item(
     $imageId = (int) $image['id'];
     $score = (int) ($image['score'] ?? 0);
     $vote = $votesById[$imageId] ?? 0;
+    static $descriptionEditorAllowed = null;
+    if ($descriptionEditorAllowed === null) {
+        $descriptionEditor = current_user();
+        $descriptionEditorAllowed = is_array($descriptionEditor)
+            && ($descriptionEditor['role'] ?? '') === 'admin'
+            && !admin_anonymous_preview_active()
+            && feature_capability_effective_enabled('inline_administration');
+    }
+    $descriptionEditEnabled = $imageId > 0 && $descriptionEditorAllowed;
+    $sourceDescription = (string) ($image['source_description'] ?? $image['description'] ?? '');
+    $revisionImage = $image;
+    $revisionImage['description'] = $image['source_description']
+        ?? $image['description'] ?? null;
 
     $item = [
         'id' => $imageId,
@@ -204,6 +218,18 @@ function gallery_lightbox_json_item(
         'quick_tag_enabled' => $quickTagEnabled,
         'quick_photo_tags' => $quickPhotoTags,
     ];
+    if ($descriptionEditEnabled) {
+        $item['description_edit_enabled'] = true;
+        $item['source_description'] = $sourceDescription;
+        $item['description_source'] = (string) (
+            $image['_content_localization']['description_source'] ?? 'source'
+        );
+        $item['description_revision'] = image_description_revision($revisionImage);
+        $item['description_edit_url'] = url_for(
+            'admin_edit_image',
+            ['id' => $imageId],
+        );
+    }
     if ($includeSourceGalleryContext) {
         $sourceContext = is_array(
             $gallery['_smart_gallery_source_context'] ?? null,

@@ -239,6 +239,9 @@ if (process.argv[1]?.endsWith('/runtime-plan-admission.mjs')) {
         }
         const required=['basePlan','candidatePlan','baseline','comparator','output','baseSha','candidateSha'];
         if (required.some(key=>!options[key])) throw new Error('BLOCKED incomplete runtime-plan admission options.');
-        runRuntimePlanAdmission({...options,base_sha:options.baseSha,candidate_sha:options.candidateSha});
+        runRuntimePlanAdmission({base_plan:options.basePlan,candidate_plan:options.candidatePlan,
+            baseline:options.baseline,comparator:options.comparator,output:options.output,
+            base_sha:options.baseSha,candidate_sha:options.candidateSha,
+            ...(options.ownerReview?{owner_review:options.ownerReview}:{})});
     } catch (error) {process.stderr.write(String(error.message)+'\n');process.exitCode=1;}
 }

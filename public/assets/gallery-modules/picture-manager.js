@@ -32,7 +32,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-09-14
+ *   2026-12-12
  */
 
 import { PUBLIC_PHOTO_MOVE_EVENT, highlightPublicPhotoDropTarget, publicPhotoDropTargetAtPoint, publicPhotoDropTargetGalleryId, publicPhotoDropTargets, publicPhotoImageIdsFromDataTransfer, setPublicPhotoDropTargetsActive, writePublicPhotoImageIdsToDataTransfer } from './public-photo-drop-actions.js?v=20260519-public-photo-drop-v1-20261203-r1';
@@ -80,12 +80,14 @@ export function setupPictureManager(completeGalleryMove) {
     teardownPictureManager();
 
     // cards stores selectable direct photos and physical subgallery cards in document order.
-    const cards = Array.from(document.querySelectorAll('[data-picture-manager-image], [data-picture-manager-gallery]'))
+    let cards = Array.from(document.querySelectorAll('[data-picture-manager-image], [data-picture-manager-gallery]'))
         .filter((card) => card instanceof HTMLElement);
     // imageCards stores the photo subset used by move, copy, share, and desktop drag behavior.
-    const imageCards = cards.filter((card) => card.hasAttribute('data-picture-manager-image'));
+    let imageCards = cards.filter((card) => card.hasAttribute('data-picture-manager-image'));
     // galleryCards stores selected physical direct subgalleries used by delete and create-from-selection.
-    const galleryCards = cards.filter((card) => card.hasAttribute('data-picture-manager-gallery'));
+    let galleryCards = cards.filter((card) => card.hasAttribute('data-picture-manager-gallery'));
+    /** Tracks card event bindings across keyed public-grid reconciliation. */
+    const boundCards = new WeakSet();
     const eventController = new AbortController();
     const signalOptions = {signal: eventController.signal};
 
@@ -1210,17 +1212,24 @@ export function setupPictureManager(completeGalleryMove) {
         selectAllVisible();
     }
 
-    cards.forEach((card) => {
+    /** Bind picture-manager selection and drag events to one rendered card.
+     * @param {HTMLElement} card Photo or subgallery card receiving the handlers.
+     * @return {void} Registers each card-level interaction once.
+     */
+    function bindCardEvents(card) {
+        if (boundCards.has(card)) return;
+        boundCards.add(card);
         const selectButton = card.querySelector('[data-picture-manager-select]');
         if (selectButton instanceof HTMLButtonElement) {
             selectButton.addEventListener('click', handleSelectButtonClick, signalOptions);
         }
         card.addEventListener('click', handleCardClick, signalOptions);
-    });
-    imageCards.forEach((card) => {
-        card.addEventListener('dragstart', handleDragStart, signalOptions);
-        card.addEventListener('dragend', handleDragEnd, signalOptions);
-    });
+        if (card.hasAttribute('data-picture-manager-image')) {
+            card.addEventListener('dragstart', handleDragStart, signalOptions);
+            card.addEventListener('dragend', handleDragEnd, signalOptions);
+        }
+    }
+    cards.forEach(bindCardEvents);
 
     dropTargets().forEach((target) => {
         target.classList.add('picture-manager-drop-target');
@@ -1286,6 +1295,13 @@ export function setupPictureManager(completeGalleryMove) {
     document.addEventListener('dragover', handleDocumentDragOver, {capture: true, signal: eventController.signal});
     document.addEventListener('drop', handleDocumentDrop, {capture: true, signal: eventController.signal});
     document.addEventListener(PUBLIC_PHOTO_MOVE_EVENT, handleExternalDropMove, signalOptions);
+    document.addEventListener('php-gallery:image-grid-reconciled', /** Refresh visible-card bindings and drop only selections no longer represented after a keyed physical-gallery roster update. @param {CustomEvent} event Stable image roster and reconciled context. @return {void} Updates the active manager without replacing its toolbar or unrelated selections. */ (event) => {
+        const context = event.detail?.context || {};
+        if (context.type !== 'gallery'
+            || String(context.gallery_id || '') !== String(sourceGalleryId)
+            || typeof activePictureManager?.refreshCards !== 'function') return;
+        activePictureManager.refreshCards();
+    }, signalOptions);
 
     setPanelExpanded(false);
     setRequestActive(false);
@@ -1293,6 +1309,23 @@ export function setupPictureManager(completeGalleryMove) {
 
     activePictureManager = {
         toolbar,
+        /**
+         * Refresh the current photo roster after a server-verified keyed grid update.
+         * @return {void} Binds newly inserted cards and removes selection only for items no longer visible.
+         */
+        refreshCards() {
+            cards = Array.from(document.querySelectorAll('[data-picture-manager-image], [data-picture-manager-gallery]'))
+                .filter((card) => card instanceof HTMLElement);
+            imageCards = cards.filter((card) => card.hasAttribute('data-picture-manager-image'));
+            galleryCards = cards.filter((card) => card.hasAttribute('data-picture-manager-gallery'));
+            cards.forEach(bindCardEvents);
+            const visibleKeys = new Set(cards.map(cardSelectionKey));
+            selectedKeys.forEach((key) => {
+                if (!visibleKeys.has(key)) selectedKeys.delete(key);
+            });
+            if (anchorCard && !cards.includes(anchorCard)) anchorCard = null;
+            syncSelectionState();
+        },
             /**
              * Release event handlers, drag state, and toolbar state for this manager.
              * @return {void} Aborts owned listeners and clears active drag and drop presentation.

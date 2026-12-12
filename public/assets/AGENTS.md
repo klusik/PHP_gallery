@@ -35,6 +35,33 @@ panel pattern: 42% Theme surface, readable blur, quiet line separators, small
 accent icons, outlined primary action and subordinate secondary actions/note.
 Read `docs/ADMIN_DESIGN.md` for the canonical values and responsive requirements.
 
+## Component reuse first
+
+Before adding a visible action, switch, field, contextual panel, or dialog,
+identify and reuse the canonical component with the same meaning. Check
+`styles/ui-button.css` and its `.ui-button`, `.ui-button--quiet`, and semantic
+variants; `styles/ui-switch.css`; PHP markup and icon helpers in
+`../../app/views/admin_ui.php` (including `view_admin_menu_icon()`); configured
+Theme tokens; the existing `.lightbox-help-panel`; and the public modal
+lifecycle in `gallery-modules/public-modal-lifecycle.js`. Preserve existing labels,
+icons, states, and accessibility behavior when an action moves to a new surface.
+
+Feature CSS may position and size a reused component for its context and wire
+its behavior. Do not copy its colors, surfaces, borders, rounding, typography,
+icon size, interaction states, or panel skin into a feature-only selector. If a
+needed capability is missing, extend the canonical shared owner with a documented
+reusable variant before styling a new consumer; do not make a parallel local
+component. Keep current Theme tokens and light/dark behavior.
+
+The implementer and an independent reviewer must name the reused component
+owners, confirm that no duplicate visual implementation was added, and compare
+the production computed styles and rendered appearance against the existing
+component. A class-name or isolated-fixture check alone is insufficient. Add a
+focused assertion to the existing test owner when a stable computed-style or
+interaction contract can be tested; retain production browser review for the
+resulting cascade and viewport behavior. Apply
+[`docs/ADMIN_DESIGN.md`](../../docs/ADMIN_DESIGN.md) to the final visual review.
+
 ## Imports, request lifecycle and presentation
 
 Always document JavaScript callback parameters with JSDoc callable syntax, for

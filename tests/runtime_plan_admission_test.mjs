@@ -3,12 +3,17 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: tests/runtime_plan_admission_test.mjs
  * Module Type: Regression Test
- * Purpose: Keep trusted runtime-plan admission bound to immutable identities and explicit review evidence.
- * Responsibilities: Reject malformed, stale, failed and mismatched comparator or owner-review evidence.
+ * Purpose: Keep runtime-plan admission bound to immutable identities and preserve its CLI review contract.
+ * Responsibilities: Reject malformed or stale evidence and execute the original flags with optional review input.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname,join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {bindRuntimePlanAdmission,sha256Evidence,verifyRuntimePlanAdmissionRecord} from '../.github/scripts/runtime-plan-admission.mjs';
 
 const base='a'.repeat(40),candidate='b'.repeat(40),baseline='d'.repeat(64);
@@ -42,5 +47,33 @@ assert.equal(bindRuntimePlanAdmission(report,expected,bytes,{
     candidate_sha:candidate,report_sha256:sha256Evidence(bytes),decision:'approve',
     reason:'Reviewed the comparator change and its independent baseline evidence.'},policyChange).status,'REVIEW_REQUIRED');
 assert.equal(bindRuntimePlanAdmission(report,expected,bytes,null,policyChange).review,null);
+
+const repositoryRoot=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const temporaryDirectory=mkdtempSync(join(tmpdir(),'php-gallery-runtime-plan-admission-'));
+try {
+    const output=join(temporaryDirectory,'runtime-plan-admission.json');
+    const reviewPath=join(temporaryDirectory,'owner-review.json');
+    const plan=join(repositoryRoot,'app/runtime/modules.php');
+    const cliScript=join(repositoryRoot,'.github/scripts/runtime-plan-admission.mjs');
+    const cliArguments=[cliScript,
+        '--base-plan='+plan,'--candidate-plan='+plan,
+        '--baseline='+join(repositoryRoot,'scripts/runtime_plan_baseline.json'),
+        '--comparator='+join(repositoryRoot,'scripts/runtime_plan_metrics.php'),
+        '--output='+output,'--base-sha='+base,'--candidate-sha='+candidate];
+    writeFileSync(reviewPath,'{}\n');
+    const rejectedReview=spawnSync(process.execPath,[...cliArguments,'--owner-review='+reviewPath],{encoding:'utf8'});
+    assert.equal(rejectedReview.status,1);
+    assert.match(rejectedReview.stderr,/owner review is supplied when no review is required/);
+    const cli=spawnSync(process.execPath,cliArguments,{encoding:'utf8'});
+    assert.equal(cli.status,0,cli.stderr);
+    const cliRecord=JSON.parse(readFileSync(output,'utf8'));
+    const cliReportBytes=readFileSync(output+'.report.json');
+    assert.equal(cliRecord.comparator.base_sha,base);
+    assert.equal(cliRecord.comparator.candidate_sha,candidate);
+    assert.equal(cliRecord.admission.status,'PASS');
+    assert.equal(cliRecord.admission.report_sha256,sha256Evidence(cliReportBytes));
+} finally {
+    rmSync(temporaryDirectory,{recursive:true,force:true});
+}
 
 process.stdout.write('runtime-plan admission evidence: PASS\n');

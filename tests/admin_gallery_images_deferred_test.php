@@ -151,15 +151,6 @@ namespace Gallery\Services {
 }
 
 namespace Gallery\Views {
-    /** Render a bounded Images intro.
-     * @param array{title?:string,kicker?:string,actions?:list<array<string,mixed>>,actions_html?:string} $model Prepared intro state.
-     * @return void Emit the intro marker.
-     */
-    function view_render_admin_tab_intro(array $model): void
-    {
-        echo '<h2>Images</h2>';
-    }
-
     /** Render a visibility control marker.
      * @param array{image_bulk:bool,entity_id:int,kind:string,name:string,visibility:string} $model Prepared image control.
      * @return void Emit its marker.
@@ -411,6 +402,7 @@ namespace {
     require_once dirname(__DIR__) . '/app/services/gallery_lookup.php';
     require_once
         dirname(__DIR__) . '/app/services/gallery_edit_concurrency.php';
+    require_once dirname(__DIR__) . '/app/views/admin_ui.php';
     require_once dirname(__DIR__) . '/app/views/admin_chrome.php';
     require_once dirname(__DIR__) . '/app/views/admin_gallery_edit_tabs.php';
     require_once dirname(__DIR__) . '/app/views/public_gallery_lightbox.php';

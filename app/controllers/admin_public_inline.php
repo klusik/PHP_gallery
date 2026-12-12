@@ -59,6 +59,7 @@ use function Gallery\Core\require_admin;
 use function Gallery\Core\url_for;
 use function Gallery\Core\verify_csrf;
 use function Gallery\Services\admin_log_event;
+use function Gallery\Services\image_description_revision;
 use function Gallery\Services\admin_log_event_result;
 use function Gallery\Services\ai_image_analysis_latest_metadata_for_image;
 use function Gallery\Services\ai_image_analysis_metadata_pretty_json;
@@ -79,6 +80,9 @@ use function Gallery\Services\gallery_visibility_values;
 use function Gallery\Services\gallery_editor_quick_access_state;
 use function Gallery\Services\image_has_gps;
 use function Gallery\Services\image_editor_update_fields;
+use function Gallery\Services\image_editor_update_description;
+use function Gallery\Services\image_editor_update_fields_guarded;
+use Gallery\Services\ImageEditorDescriptionConflict;
 use function Gallery\Services\mutate_image_tag;
 use function Gallery\Services\nsfw_guard_schema_ready;
 use function Gallery\Services\public_path_schema_ready;
@@ -1072,6 +1076,266 @@ function admin_image_thumbnail_bounds_view_model(
 }
 
 /**
+ * Determine whether a standard editor post changed only the source description.
+ *
+ * @param array<string,mixed> $image Canonical image row rendered by this editor.
+ * @return bool True only when every other submitted editor surface is semantically unchanged.
+ */
+function admin_image_post_is_description_only(array $image): bool
+{
+    $imageId = (int) ($image['id'] ?? 0);
+    if (
+        (string) ($_POST['title'] ?? '') !== (string) ($image['title'] ?? '')
+        || (string) ($_POST['visibility'] ?? '') !== (string) ($image['visibility'] ?? '')
+        || (int) ($_POST['sort_order'] ?? PHP_INT_MIN)
+            !== (int) ($image['sort_order'] ?? 0)
+        || (string) ($_POST['tags'] ?? '') !== tag_names_for_entity('image', $imageId)
+    ) {
+        return false;
+    }
+    if (
+        content_localization_enabled()
+        && (
+            array_key_exists('content_language', $_POST)
+            || array_key_exists('translations', $_POST)
+        )
+    ) {
+        if (
+            \Gallery\Services\content_language_normalize(
+                $_POST['content_language'] ?? null,
+            ) !== \Gallery\Services\content_language_normalize(
+                $image['content_language'] ?? null,
+            )
+        ) {
+            return false;
+        }
+        $existing = [];
+        $translationRows = \Gallery\Services\content_translation_rows(
+            'image',
+            [$imageId],
+        )[$imageId] ?? [];
+        foreach ($translationRows as $language => $row) {
+            $existing[(string) $language] = [
+                'title' => $row['title'] ?? null,
+                'description' => $row['description'] ?? null,
+            ];
+        }
+        $submitted = is_array($_POST['translations'] ?? null)
+            ? $_POST['translations']
+            : [];
+        foreach (\Gallery\Services\content_supported_languages() as $language) {
+            $row = is_array($submitted[$language] ?? null)
+                ? $submitted[$language]
+                : [];
+            $title = trim((string) ($row['title'] ?? ''));
+            $description = (string) ($row['description'] ?? '');
+            $normalized = $title === '' && trim($description) === ''
+                ? null
+                : [
+                    'title' => $title !== '' ? $title : null,
+                    'description' => trim($description) !== ''
+                        ? $description
+                        : null,
+                ];
+            $stored = $existing[$language] ?? null;
+            if ($normalized !== $stored) {
+                return false;
+            }
+        }
+    }
+    if (array_key_exists('description_overlay_overrides', $_POST)) {
+        try {
+            $submittedOverlay = \Gallery\Services\description_overlay_overrides_normalize(
+                $_POST['description_overlay_overrides'],
+                true,
+            );
+            $storedOverlay = \Gallery\Services\description_overlay_overrides_normalize(
+                $image['description_overlay_json'] ?? null,
+            );
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
+        $submittedOverlayFields = array_filter(
+            $submittedOverlay['fields'],
+            static fn(mixed $value): bool => $value !== null,
+        );
+        $storedOverlayFields = array_filter(
+            $storedOverlay['fields'],
+            static fn(mixed $value): bool => $value !== null,
+        );
+        if ($submittedOverlayFields !== $storedOverlayFields) {
+            return false;
+        }
+    } elseif (array_key_exists('description_overlay_json', $_POST)) {
+        return false;
+    }
+    if (
+        !empty($_POST['nsfw_field_present'])
+        && (int) !empty($_POST['nsfw_enabled'])
+            !== (int) ($image['nsfw_enabled'] ?? 0)
+    ) {
+        return false;
+    }
+    if (
+        feature_capability_effective_enabled('smart_galleries')
+        && array_key_exists('editorial_rating', $_POST)
+    ) {
+        $postedRating = max(0, min(5, (int) $_POST['editorial_rating']));
+        $storedRating = (int) ($image['editorial_rating'] ?? 0);
+        if ($postedRating !== $storedRating) {
+            return false;
+        }
+    }
+    if (thumbnail_bounds_schema_ready()) {
+        $submittedBounds = thumbnail_bound_pair_from_post('image_thumbnail', $_POST);
+        $renderedBounds = admin_image_thumbnail_bounds_view_model(
+            isset($image['thumbnail_min_size'])
+                ? (int) $image['thumbnail_min_size']
+                : null,
+            isset($image['thumbnail_max_size'])
+                ? (int) $image['thumbnail_max_size']
+                : null,
+        );
+        $renderedBounds = thumbnail_bound_pair_from_post(
+            'image_thumbnail',
+            [
+                'image_thumbnail_min_size' => $renderedBounds['values'][
+                    $renderedBounds['min_index']
+                ],
+                'image_thumbnail_max_size' => $renderedBounds['values'][
+                    $renderedBounds['max_index']
+                ],
+            ],
+        );
+        $storedBounds = [
+            isset($image['thumbnail_min_size'])
+                ? (int) $image['thumbnail_min_size']
+                : null,
+            isset($image['thumbnail_max_size'])
+                ? (int) $image['thumbnail_max_size']
+                : null,
+        ];
+        if (
+            $submittedBounds !== $storedBounds
+            && $submittedBounds !== $renderedBounds
+        ) {
+            return false;
+        }
+    }
+    return is_string($_POST['description'] ?? null);
+}
+
+/**
+ * Prepare a canonical public Smart Gallery reconciliation context by stable ID.
+ *
+ * @param int $smartGalleryId Candidate active Smart Gallery identifier.
+ * @param list<string> $changedFields Image fields changed by the current save and checked against the Smart Gallery rules.
+ * @return array<string,mixed>|null Canonical public refresh context, or null when unavailable.
+ */
+function admin_image_public_smart_gallery_context(
+    int $smartGalleryId,
+    array $changedFields = ['description'],
+): ?array
+{
+    if ($smartGalleryId < 1) {
+        return null;
+    }
+    $smartGallery = \Gallery\Services\smart_gallery_find_public_by_id(
+        $smartGalleryId,
+    );
+    if (!is_array($smartGallery) || trim((string) ($smartGallery['slug'] ?? '')) === '') {
+        return null;
+    }
+    $rules = [];
+    try {
+        $rules = \Gallery\Services\smart_gallery_rules_from_json(
+            (string) ($smartGallery['rules_json'] ?? ''),
+        );
+    } catch (\InvalidArgumentException) {
+        return null;
+    }
+    $ruleFields = [];
+    foreach ([
+        'description' => 'description',
+        'title' => 'title',
+        'tags' => 'photo_tag',
+        'visibility' => null,
+        'editorial_rating' => 'rating',
+    ] as $changedField => $ruleField) {
+        if (
+            in_array($changedField, $changedFields, true)
+            && ($ruleField === null
+                || \Gallery\Services\smart_gallery_rule_tree_uses_field(
+                    $rules['root'],
+                    $ruleField,
+                ))
+        ) {
+            $ruleFields[] = $changedField;
+        }
+    }
+    if ($ruleFields === []) {
+        return null;
+    }
+    return [
+        'type' => 'smart_gallery',
+        'smart_gallery_id' => $smartGalleryId,
+        'render_url' => url_for('smart_gallery', [
+            'slug' => (string) $smartGallery['slug'],
+        ]),
+        'render_mode' => 'preserve_view',
+        'postcondition' => admin_mutation_postcondition(
+            'smart_gallery_presence',
+            ['smart_gallery_id' => $smartGalleryId, 'present' => true],
+        ),
+    ];
+}
+
+/**
+ * Emit one canonical full-editor conflict response while retaining native behavior.
+ *
+ * @param int $imageId Image identity submitted by the authorized editor.
+ * @param ?array<string,mixed> $current Current row when the photo still exists.
+ * @param bool $wantsJson Whether the request expects mutation JSON.
+ * @return void Returns a JSON conflict or the existing standalone redirect.
+ */
+function admin_image_description_conflict_response(
+    int $imageId,
+    ?array $current,
+    bool $wantsJson,
+): void {
+    $message = t(
+        'admin.gallery_editor.image_description_conflict',
+        'This photo description changed while you were editing. Keep your '
+            . 'draft and review the current description before saving again.',
+    );
+    if ($wantsJson) {
+        $payload = admin_mutation_error_envelope(
+            $message,
+            'description_conflict',
+            admin_mutation_descriptor(
+                'image.update',
+                'image',
+                'update',
+                [$imageId],
+            ),
+        );
+        if (is_array($current)) {
+            $payload['image'] = [
+                'id' => (int) ($current['id'] ?? $imageId),
+                'gallery_id' => (int) ($current['gallery_id'] ?? 0),
+                'source_description' => (string) ($current['description'] ?? ''),
+                'description_revision' => image_description_revision($current),
+                'updated_at' => (string) ($current['updated_at'] ?? ''),
+            ];
+        }
+        admin_public_inline_json_response($payload, 409);
+        return;
+    }
+    flash_message('admin_notice', $message);
+    redirect_to(url_for('admin_edit_image', ['id' => $imageId]));
+}
+
+/**
  * Render or update the authenticated Admin image editor.
  *
  * @return void Render the editor or respond to the submitted update.
@@ -1079,14 +1343,104 @@ function admin_image_thumbnail_bounds_view_model(
 function cms_admin_edit_image(): void
 {
     require_admin();
+    $wantsJson = \Gallery\Core\admin_wants_json()
+        || (string) ($_POST['ajax'] ?? '') === '1';
     // Variable $image stores this steps working value.
-    $image = find_image((int) ($_GET['id'] ?? $_POST['id'] ?? 0));
+    $image = find_image((int) (
+        $_GET['id']
+        ?? $_POST['image_id']
+        ?? $_POST['id']
+        ?? 0
+    ));
     if (!$image) {
         cms_not_found();
         return;
     }
+    $beforeImage = $image;
     if (request_method() === 'POST') {
         verify_csrf();
+        $action = (string) ($_POST['action'] ?? 'save');
+        if ($action === 'description_only') {
+            if (!$wantsJson) {
+                http_response_code(406);
+                return;
+            }
+            $postedGalleryId = (int) ($_POST['source_gallery_id'] ?? 0);
+            $description = $_POST['description'] ?? null;
+            $revision = (string) ($_POST['description_revision'] ?? '');
+            if (
+                $postedGalleryId < 1
+                || !is_string($description)
+                || preg_match('/^[a-f0-9]{64}$/D', $revision) !== 1
+            ) {
+                admin_public_inline_json_response(
+                    admin_mutation_error_envelope(
+                        t(
+                            'admin.gallery_editor.image_save_invalid',
+                            'The photo description could not be saved.',
+                        ),
+                        'image_description_invalid',
+                        admin_mutation_descriptor(
+                            'image.update',
+                            'image',
+                            'update',
+                            [(int) $image['id']],
+                        ),
+                    ),
+                    422,
+                );
+                return;
+            }
+            if ($postedGalleryId !== (int) ($image['gallery_id'] ?? 0)) {
+                cms_not_found();
+                return;
+            }
+            try {
+                $saved = image_editor_update_description(
+                    (int) $image['id'],
+                    $postedGalleryId,
+                    $revision,
+                    $description,
+                );
+                $smartContext = admin_image_public_smart_gallery_context(
+                    (int) ($_POST['smart_gallery_id'] ?? 0),
+                );
+                $response = admin_edit_image_description_success_response(
+                    $saved,
+                    $smartContext !== null,
+                );
+                if ($smartContext !== null) {
+                    $response['contexts'][] = $smartContext;
+                }
+                admin_public_inline_json_response($response);
+            } catch (ImageEditorDescriptionConflict $conflict) {
+                admin_image_description_conflict_response(
+                    (int) $image['id'],
+                    $conflict->image,
+                    true,
+                );
+            } catch (\LengthException | \InvalidArgumentException $exception) {
+                admin_public_inline_json_response(
+                    admin_mutation_error_envelope(
+                        t(
+                            'admin.gallery_editor.image_save_invalid',
+                            'The photo description could not be saved.',
+                        ),
+                        $exception instanceof \LengthException
+                            ? 'image_description_too_long'
+                            : 'image_description_invalid',
+                        admin_mutation_descriptor(
+                            'image.update',
+                            'image',
+                            'update',
+                            [(int) $image['id']],
+                        ),
+                    ),
+                    422,
+                );
+            }
+            return;
+        }
         $shouldUpdateLocalization =
             content_localization_enabled()
             && (
@@ -1202,7 +1556,160 @@ function cms_admin_edit_image(): void
             $fields['thumbnail_min_size'] = $thumbnailBounds[0];
             $fields['thumbnail_max_size'] = $thumbnailBounds[1];
         }
-        image_editor_update_fields((int) $image['id'], $fields);
+        $descriptionRevision = (string) ($_POST['description_revision'] ?? '');
+        $hasDescriptionRevision = array_key_exists('description_revision', $_POST);
+        if (
+            $hasDescriptionRevision
+            && preg_match('/^[a-f0-9]{64}$/D', $descriptionRevision) !== 1
+        ) {
+            if ($wantsJson) {
+                admin_public_inline_json_response(
+                    admin_mutation_error_envelope(
+                        t(
+                            'admin.gallery_editor.image_save_invalid',
+                            'The photo description could not be saved.',
+                        ),
+                        'image_description_revision_invalid',
+                        admin_mutation_descriptor(
+                            'image.update',
+                            'image',
+                            'update',
+                            [(int) $image['id']],
+                        ),
+                    ),
+                    422,
+                );
+                return;
+            }
+            flash_message('admin_notice', t(
+                'admin.gallery_editor.image_description_conflict',
+                'This photo description changed while you were editing. Keep '
+                    . 'your draft and review the current description before '
+                    . 'saving again.',
+            ));
+            redirect_to(url_for('admin_edit_image', ['id' => $image['id']]));
+            return;
+        }
+        if (
+            $hasDescriptionRevision
+            && admin_image_post_is_description_only($image)
+        ) {
+            try {
+                $saved = image_editor_update_description(
+                    (int) $image['id'],
+                    (int) ($image['gallery_id'] ?? 0),
+                    $descriptionRevision,
+                    (string) $fields['description'],
+                );
+                if ($wantsJson) {
+                    $smartContext = admin_image_public_smart_gallery_context(
+                        (int) ($_POST['source_smart_gallery_id'] ?? 0),
+                    );
+                    $response = admin_edit_image_description_success_response(
+                        $saved,
+                        $smartContext !== null,
+                    );
+                    if ($smartContext !== null) {
+                        $response['contexts'][] = $smartContext;
+                    }
+                    admin_public_inline_json_response($response);
+                    return;
+                }
+                redirect_to(url_for('admin_edit_image', [
+                    'id' => $image['id'],
+                    'saved' => 1,
+                ]));
+                return;
+            } catch (ImageEditorDescriptionConflict $conflict) {
+                admin_image_description_conflict_response(
+                    (int) $image['id'],
+                    $conflict->image,
+                    $wantsJson,
+                );
+                return;
+            } catch (\LengthException | \InvalidArgumentException $exception) {
+                if ($wantsJson) {
+                    admin_public_inline_json_response(
+                        admin_mutation_error_envelope(
+                            t(
+                                'admin.gallery_editor.image_save_invalid',
+                                'The photo description could not be saved.',
+                            ),
+                            $exception instanceof \LengthException
+                                ? 'image_description_too_long'
+                                : 'image_description_invalid',
+                            admin_mutation_descriptor(
+                                'image.update',
+                                'image',
+                                'update',
+                                [(int) $image['id']],
+                            ),
+                        ),
+                        422,
+                    );
+                    return;
+                }
+                flash_message('admin_notice', t(
+                    'admin.gallery_editor.image_save_invalid',
+                    'The photo description could not be saved.',
+                ));
+                redirect_to(url_for('admin_edit_image', ['id' => $image['id']]));
+                return;
+            }
+        }
+        $beforeTags = tag_names_for_entity('image', (int) $image['id']);
+        try {
+            if ($hasDescriptionRevision) {
+                image_editor_update_fields_guarded(
+                    (int) $image['id'],
+                    (int) ($image['gallery_id'] ?? 0),
+                    $fields,
+                    $descriptionRevision,
+                );
+            } else {
+                if (array_key_exists('description', $fields)) {
+                    \Gallery\Services\image_editor_validate_description(
+                        (string) $fields['description'],
+                    );
+                }
+                image_editor_update_fields((int) $image['id'], $fields);
+            }
+        } catch (ImageEditorDescriptionConflict $conflict) {
+            admin_image_description_conflict_response(
+                (int) $image['id'],
+                $conflict->image,
+                $wantsJson,
+            );
+            return;
+        } catch (\LengthException | \InvalidArgumentException $exception) {
+            if ($wantsJson) {
+                admin_public_inline_json_response(
+                    admin_mutation_error_envelope(
+                        t(
+                            'admin.gallery_editor.image_save_invalid',
+                            'The photo description could not be saved.',
+                        ),
+                        $exception instanceof \LengthException
+                            ? 'image_description_too_long'
+                            : 'image_description_invalid',
+                        admin_mutation_descriptor(
+                            'image.update',
+                            'image',
+                            'update',
+                            [(int) $image['id']],
+                        ),
+                    ),
+                    422,
+                );
+                return;
+            }
+            flash_message('admin_notice', t(
+                'admin.gallery_editor.image_save_invalid',
+                'The photo description could not be saved.',
+            ));
+            redirect_to(url_for('admin_edit_image', ['id' => $image['id']]));
+            return;
+        }
         if ($shouldUpdateLocalization) {
             content_save_localizations(
                 'image',
@@ -1216,14 +1723,58 @@ function cms_admin_edit_image(): void
             (int) $image['id'],
             (string) ($_POST['tags'] ?? ''),
         );
-        if (public_path_schema_ready()) {
+        if (
+            public_path_schema_ready()
+            && (
+                (string) ($fields['title'] ?? '') !== (string) ($image['title'] ?? '')
+                || (string) ($fields['visibility'] ?? '') !== (string) ($image['visibility'] ?? '')
+            )
+        ) {
             regenerate_public_paths();
         }
         // $image stores the freshly saved image metadata returned to side-panel saves.
-        $image = find_image((int) $image['id']) ?: $image;
-        if (admin_wants_json()) {
-            header('Content-Type: application/json');
-            echo json_encode(admin_edit_image_success_response($image));
+        $image = find_image((int) $image['id'], true) ?: $image;
+        if ($wantsJson) {
+            $changedFields = [];
+            foreach ([
+                'title',
+                'description',
+                'visibility',
+                'sort_order',
+                'description_overlay_json',
+                'nsfw_enabled',
+                'editorial_rating',
+                'thumbnail_min_size',
+                'thumbnail_max_size',
+            ] as $field) {
+                $beforeValue = $beforeImage[$field] ?? null;
+                $afterValue = $fields[$field] ?? $beforeValue;
+                if ((string) ($beforeValue ?? '') !== (string) ($afterValue ?? '')) {
+                    $changedFields[] = $field === 'description_overlay_json'
+                        ? 'description_overlay'
+                        : $field;
+                }
+            }
+            if ($beforeTags !== tag_names_for_entity('image', (int) $image['id'])) {
+                $changedFields[] = 'tags';
+            }
+            if ($shouldUpdateLocalization) {
+                $changedFields[] = 'localizations';
+            }
+            header('Content-Type: application/json; charset=UTF-8');
+            $response = admin_edit_image_success_response(
+                $image,
+                $changedFields,
+                (string) ($_POST['panel'] ?? $_GET['panel'] ?? '') === '1',
+            );
+            $smartContext = admin_image_public_smart_gallery_context(
+                (int) ($_POST['source_smart_gallery_id'] ?? 0),
+                $changedFields,
+            );
+            if ($smartContext !== null) {
+                $response['contexts'][] = $smartContext;
+            }
+            echo json_encode($response);
             return;
         }
         redirect_to(url_for('admin_edit_image', [
@@ -1245,8 +1796,19 @@ function cms_admin_edit_image(): void
             $image['description_overlay_json'] ?? null,
         );
     $thumbnailBoundsReady = thumbnail_bounds_schema_ready();
+    $sourceSmartGalleryId = (int) ($_GET['source_smart_gallery_id'] ?? 0);
+    if (
+        $sourceSmartGalleryId < 1
+        || !is_array(\Gallery\Services\smart_gallery_find_public_by_id(
+            $sourceSmartGalleryId,
+        ))
+    ) {
+        $sourceSmartGalleryId = 0;
+    }
     \Gallery\Views\view_render_admin_edit_image([
         'image' => $image,
+        'description_revision' => image_description_revision($image),
+        'source_smart_gallery_id' => $sourceSmartGalleryId,
         'thumbnail_url' => thumbnail_url($image, 800),
         'csrf_html' => csrf_field(),
         'nsfw_ready' => nsfw_guard_schema_ready(),

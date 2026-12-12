@@ -42,6 +42,7 @@ use Gallery\Services\GalleryEditConflict;
 use Gallery\Services\GalleryEditUnavailable;
 use Gallery\Services\GalleryFolderMoveConflict;
 use function Gallery\Services\gallery_edit_begin;
+use function Gallery\Services\image_description_revision;
 use function Gallery\Services\gallery_edit_end;
 use function Gallery\Services\gallery_edit_review_draft;
 use function Gallery\Services\gallery_edit_revision;
@@ -1028,9 +1029,15 @@ function admin_save_gallery_title_picture(
  * Build the JSON payload consumed after an image is saved in side-panel mode.
  *
  * @param array{id:int|string,gallery_id:int|string,title?:string,description?:string,visibility?:string,sort_order?:int|string,...} $image Persisted image row returned to the editor.
- * @return array{ok:bool,message?:string,mutation?:array<string,mixed>,panel?:array<string,mixed>,contexts?:list<array<string,mixed>>,redirect_url?:string,type:string,image_id:int,gallery_id:int,image_title:string,image_description:string,image_visibility:string,image_sort_order:int,image_url:string,gallery_url:string,edit_url:string} Completion payload with saved image and navigation state.
+ * @param list<string> $changedFields Semantic fields changed by the complete editor.
+ * @param bool $keepPanelOpen Whether the editor is mounted in a persistent gallery panel.
+ * @return array<string,mixed> Canonical mutation envelope, localized and source photo DTO, and affected-context hints.
  */
-function admin_edit_image_success_response(array $image): array
+function admin_edit_image_success_response(
+    array $image,
+    array $changedFields = [],
+    bool $keepPanelOpen = true,
+): array
 {
     // $gallery stores the image gallery used to rebuild public context URLs after saving.
     $gallery = find_gallery((int) ($image['gallery_id'] ?? 0));
@@ -1054,7 +1061,7 @@ function admin_edit_image_success_response(array $image): array
         )
         : '';
     // $contexts tells the shared coordinator which public gallery render may now be stale.
-    $contexts = $gallery
+    $contexts = $gallery && $keepPanelOpen
         ? [
             admin_mutation_public_gallery_context(
                 (int) $gallery['id'],
@@ -1075,13 +1082,16 @@ function admin_edit_image_success_response(array $image): array
             'update',
             [(int) $image['id']],
         ),
-        admin_mutation_panel_metadata('image-edit', $editUrl, true),
+        $keepPanelOpen
+            ? admin_mutation_panel_metadata('image-edit', $editUrl, true)
+            : null,
         $contexts,
         ['redirect_url' => url_for('admin_edit_image', [
             'id' => (int) $image['id'],
             'saved' => 1,
         ])],
     );
+    $localizedImage = \Gallery\Services\content_localize_entity('image', $image);
     return array_merge($payload, [
         'type' => 'image',
         'image_id' => (int) $image['id'],
@@ -1093,6 +1103,84 @@ function admin_edit_image_success_response(array $image): array
         'image_url' => $gallery ? image_public_url($image, $gallery) : '',
         'gallery_url' => $galleryUrl,
         'edit_url' => $editUrl,
+        'image' => [
+            'id' => (int) $image['id'],
+            'gallery_id' => (int) ($image['gallery_id'] ?? 0),
+            'title' => (string) ($image['title'] ?? ''),
+            'source_description' => (string) ($image['description'] ?? ''),
+            'display_title' => (string) ($localizedImage['title'] ?? ''),
+            'display_description' => (string) ($localizedImage['description'] ?? ''),
+            'visibility' => (string) ($image['visibility'] ?? ''),
+            'sort_order' => (int) ($image['sort_order'] ?? 0),
+            'updated_at' => (string) ($image['updated_at'] ?? ''),
+            'description_revision' => image_description_revision($image),
+        ],
+        'changed_fields' => array_values(array_unique($changedFields)),
+        'reconcile' => [
+            'description_only' => false,
+            'changed_fields' => array_values(array_unique($changedFields)),
+            'membership_may_change' => count(array_intersect(
+                $changedFields,
+                ['title', 'description', 'visibility', 'tags', 'editorial_rating', 'localizations'],
+            )) > 0,
+            'ordering_may_change' => count(array_intersect(
+                $changedFields,
+                ['title', 'sort_order', 'updated_at'],
+            )) > 0,
+            'card_refresh_required' => $changedFields !== [],
+        ],
+    ]);
+}
+
+/**
+ * Build the narrow success payload for a canonical description-only save.
+ *
+ * @param array{id:int|string,gallery_id:int|string,description?:string|null,updated_at?:string|null} $image Canonical physical image row.
+ * @param bool $membershipMayChange Whether the active Smart Gallery rules could change membership after this description save.
+ * @return array<string,mixed> Mutation envelope and the exact updated source identity.
+ */
+function admin_edit_image_description_success_response(
+    array $image,
+    bool $membershipMayChange = false,
+): array
+{
+    $localizedImage = \Gallery\Services\content_localize_entity('image', $image);
+    $payload = admin_mutation_success_envelope(
+        t('admin.gallery_editor.image_saved'),
+        admin_mutation_descriptor(
+            'image.update',
+            'image',
+            'update',
+            [(int) $image['id']],
+        ),
+        null,
+        [],
+    );
+    return array_merge($payload, [
+        'type' => 'image',
+        'image_id' => (int) $image['id'],
+        'gallery_id' => (int) $image['gallery_id'],
+        'description_only' => true,
+        'image' => [
+            'id' => (int) $image['id'],
+            'gallery_id' => (int) $image['gallery_id'],
+            'source_description' => (string) ($image['description'] ?? ''),
+            ...(
+                (string) ($localizedImage['description'] ?? '')
+                    !== (string) ($image['description'] ?? '')
+                    ? ['display_description' => (string) $localizedImage['description']]
+                    : []
+            ),
+            'description_revision' => image_description_revision($image),
+            'updated_at' => (string) ($image['updated_at'] ?? ''),
+        ],
+        'reconcile' => [
+            'description_only' => true,
+            'changed_fields' => ['description'],
+            'membership_may_change' => $membershipMayChange,
+            'ordering_may_change' => false,
+            'card_refresh_required' => false,
+        ],
     ]);
 }
 

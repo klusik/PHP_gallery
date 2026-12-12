@@ -144,7 +144,7 @@ function view_admin_trash_icon(): string
 /**
  * Return a decorative outline symbol for Admin navigation and compact controls.
  *
- * @param string $icon Semantic navigation/control symbol, including play, pause, copy and the drag grip.
+ * @param string $icon Semantic navigation/control symbol, including play, pause, save, close, copy and the drag grip.
  * @return string Trusted SVG hidden from assistive technology, or empty for unknown icons.
  */
 function view_admin_menu_icon(string $icon): string
@@ -155,6 +155,8 @@ function view_admin_menu_icon(string $icon): string
     // Keep the same view box, stroke, and text color as the existing Trash symbol.
     $symbols = [
         'play' => '<path d="m8 5 11 7-11 7V5Z"/>',
+        'save' => '<path d="M4 3h14l3 3v15H3V3ZM7 3v6h10V3M7 21v-8h10v8"/>',
+        'close' => '<path d="m6 6 12 12M18 6 6 18"/>',
         'pause' => '<path d="M9 5v14M15 5v14"/>',
         'copy' => '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V3H3v13h5"/>',
         'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',

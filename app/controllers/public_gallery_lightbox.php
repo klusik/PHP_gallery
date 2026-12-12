@@ -29,7 +29,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-09-13
+ *   2026-12-12
  */
 
 declare(strict_types=1);
@@ -66,6 +66,7 @@ use function Gallery\Services\contained_tags_for_gallery;
 use function Gallery\Services\current_user_is_known_under_18;
 use function Gallery\Services\current_votes_for_images;
 use function Gallery\Services\feature_flag_enabled;
+use function Gallery\Services\feature_capability_effective_enabled;
 use function Gallery\Services\find_gallery;
 use function Gallery\Services\find_gallery_by_folder_path;
 use function Gallery\Services\find_gallery_by_slug;
@@ -221,9 +222,25 @@ function lightbox_image_data_attributes(
         $mediaUrl,
         $thumbnailBundle,
     );
+    $imageId = (int) ($image['id'] ?? 0);
+    $rawSourceDescription = array_key_exists('source_description', $image)
+        ? $image['source_description'] : ($image['description'] ?? null);
+    $sourceDescription = (string) ($rawSourceDescription ?? '');
+    $revisionImage = $image;
+    $revisionImage['description'] = $rawSourceDescription;
+    $descriptionRevision = \Gallery\Services\image_description_revision($revisionImage);
+    static $descriptionEditorAllowed = null;
+    if ($descriptionEditorAllowed === null) {
+        $descriptionEditor = current_user();
+        $descriptionEditorAllowed = is_array($descriptionEditor)
+            && ($descriptionEditor['role'] ?? '') === 'admin'
+            && !admin_anonymous_preview_active()
+            && feature_capability_effective_enabled('inline_administration');
+    }
+    $descriptionEditAllowed = $imageId > 0 && $descriptionEditorAllowed;
     return view_lightbox_image_data_attributes([
         'source_attribute' => $sourceAttribute,
-        'image_id' => (int) ($image['id'] ?? 0),
+        'image_id' => $imageId,
         'lightbox_index' => $lightboxIndex,
         'gallery_id' => (int) ($gallery['id'] ?? 0),
         'media_url' => $mediaUrl,
@@ -233,6 +250,14 @@ function lightbox_image_data_attributes(
         'gallery_url' => gallery_public_url($gallery),
         'title' => $displayTitle,
         'description' => (string) ($image['description'] ?? ''),
+        'description_edit_enabled' => $descriptionEditAllowed,
+        'source_description' => $sourceDescription,
+        'description_revision' => $descriptionRevision,
+        'description_source' => (string) (
+            $image['_content_localization']['description_source'] ?? 'source'
+        ),
+        'description_edit_url' => $descriptionEditAllowed
+            ? url_for('admin_edit_image', ['id' => $imageId]) : '',
         'description_overlay' => \Gallery\Services\description_overlay_resolve(
             $overlayPresentation
                 ?? ($gallery['presentation_json'] ?? null),
@@ -411,6 +436,11 @@ function render_lightbox(
     );
     // Viewer favourites are optional personalized controls and never alter gallery authorization.
     $viewerFavouriteHtml = render_viewer_favourite_lightbox_form_html();
+    $descriptionEditor = current_user();
+    $descriptionEditEnabled = is_array($descriptionEditor)
+        && ($descriptionEditor['role'] ?? '') === 'admin'
+        && !admin_anonymous_preview_active()
+        && feature_capability_effective_enabled('inline_administration');
     view_render_lightbox([
         'voting_allowed' => $votingAllowed,
         'maps_allowed' => $mapsAllowed,
@@ -421,6 +451,8 @@ function render_lightbox(
         'presentation' => $presentation,
         'viewer_favourite_html' => $viewerFavouriteHtml,
         'quick_tag_enabled' => $quickTagEnabled,
+        'description_edit_enabled' => $descriptionEditEnabled,
+        'description_edit_csrf' => $descriptionEditEnabled ? csrf_token() : '',
         'quick_tag_url' => $quickTagUrl,
         'quick_tag_csrf' => $quickTagCsrf,
     ]);
