@@ -3,17 +3,18 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: tests/log_capacity_incident_replay.mjs
  * Module Type: Manual Read-only Incident Replay
- * Purpose: Replay the historical description-overlay capacity decisions with the current trusted classifier.
+ * Purpose: Replay historical capacity applicability decisions under immutable authorities.
  * Responsibilities:
- *   - Re-evaluate the exact original and retry source commits without hosted calls
+ *   - Re-evaluate the exact original, retry and registry-only sources without hosted calls
  *   - Prove archive/export input equivalence while retaining per-path evidence
  *   - Optionally verify recorded provider run and artifact metadata from a supplied evidence directory
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
+import {readFileSync,mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -56,12 +57,34 @@ const CAPACITY_MATRIX=Object.freeze([
     'export/mariadb:10.11','export/mariadb:11.4','export/mysql:8.4',
 ]);
 
-/** Parse the single optional historical provider-evidence directory.
+/** Maximum uncompressed original artifact entry captured by this manual replay.
+ * Type: Safe-integer Node.js output-buffer ceiling.
+ * Units: Bytes (8 MiB).
+ * Scope: Original Actions ZIP entries parsed by the read-only incident replay.
+ * Consumers: unzipEntry.
+ * Rationale: The retained impact report exceeds Node's default child-process output buffer.
+ * @type {number}
+ */
+const INCIDENT_ZIP_ENTRY_MAX_BYTES=8*1024*1024;
+
+/** Maximum JSON selection emitted by a classifier subprocess.
+ * Type: Safe-integer Node.js output-buffer ceiling.
+ * Units: Bytes (4 MiB).
+ * Scope: Temporary immutable-base and synthetic-candidate classifier replays.
+ * Consumers: evaluateClassifier.
+ * Rationale: Preserve complete changed-path evidence from the classifier.
+ * @type {number}
+ */
+const INCIDENT_REPLAY_OUTPUT_MAX_BYTES=4*1024*1024;
+
+/** Parse optional historical provider-evidence directories and issue 490 mode.
  * @param {string[]} argv Command-line arguments following the script path.
- * @returns {{evidenceDir:string|null,help:boolean}} Evidence path and help request.
+ * @returns {{evidenceDir:string|null,issue490EvidenceDir:string|null,issue490OriginalOnly:boolean,help:boolean}} Evidence paths, replay mode and help request.
  */
 function parseArguments(argv) {
     let evidenceDir=null;
+    let issue490EvidenceDir=null;
+    let issue490OriginalOnly=false;
     let help=false;
     for (let index=0;index<argv.length;index++) {
         const argument=argv[index];
@@ -75,9 +98,23 @@ function parseArguments(argv) {
             evidenceDir=resolve(argv[++index]);
             continue;
         }
+        if (argument==='--issue-490-evidence-dir' && typeof argv[index+1]==='string'
+            && !argv[index+1].startsWith('-')) {
+            if (issue490EvidenceDir!==null) throw new Error('BLOCKED --issue-490-evidence-dir may be supplied only once.');
+            issue490EvidenceDir=resolve(argv[++index]);
+            continue;
+        }
+        if (argument==='--issue-490-original-only') {
+            if (issue490OriginalOnly) throw new Error('BLOCKED --issue-490-original-only may be supplied only once.');
+            issue490OriginalOnly=true;
+            continue;
+        }
         throw new Error('BLOCKED unsupported incident replay argument: '+argument+'.');
     }
-    return {evidenceDir,help};
+    if (issue490OriginalOnly && issue490EvidenceDir===null) {
+        throw new Error('BLOCKED --issue-490-original-only requires --issue-490-evidence-dir.');
+    }
+    return {evidenceDir,issue490EvidenceDir,issue490OriginalOnly,help};
 }
 
 /** Read one required evidence file as a JSON object.
@@ -98,7 +135,8 @@ function readJson(path) {
  * @returns {string} UTF-8 entry contents.
  */
 function unzipEntry(path,entry) {
-    const result=spawnSync('unzip',['-p',path,entry],{encoding:'utf8'});
+    const result=spawnSync('unzip',['-p',path,entry],{encoding:'utf8',
+        maxBuffer:INCIDENT_ZIP_ENTRY_MAX_BYTES});
     if (result.error || result.status!==0 || typeof result.stdout!=='string') {
         throw new Error('BLOCKED historical provider artifact entry is unavailable: '+entry+'.');
     }
@@ -260,6 +298,389 @@ function verifyHistoricalScenario(metadata,scenario,evidenceDir) {
     };
 }
 
+/** Read the tracked issue 490 audit fixture.
+ * @returns {Record<string,unknown>} Exact historical bases, candidates, provider runs and artifact commitments.
+ */
+function readIssue490Fixture() {
+    const scriptDirectory=fileURLToPath(new URL('.',import.meta.url));
+    const fixture=readJson(resolve(scriptDirectory,'fixtures/log_capacity_490_history.json'));
+    assert.equal(fixture.repository,'klusik/PHP_gallery','issue 490 evidence repository');
+    assert.equal(fixture.schema_version,1,'issue 490 evidence fixture version');
+    return fixture;
+}
+
+/** Keep only capacity-relevant and unresolved changed paths in replay output.
+ * @param {Array<Record<string,unknown>>} changes Full immutable base/candidate change report.
+ * @returns {Array<{path:string,classification:string,reason:string,owners:string[]}>} Relevant path evidence.
+ */
+function relevantImpactPaths(changes) {
+    return changes.filter(change=>change.classification==='classified'
+        || change.classification==='unknown').map(change=>({path:change.path,
+        classification:change.classification,reason:change.reason,owners:change.owners}));
+}
+
+/** Verify one retained issue 490 impact report and its six matrix artifacts.
+ * @param {Record<string,unknown>} scenario Tracked historical run, decision and lane commitments.
+ * @param {string} evidenceDir Directory containing original artifacts/<id>.zip provider bytes.
+ * @returns {Record<string,unknown>} Authenticated decision, dispatch, lane and timing observations.
+ */
+function verifyIssue490Scenario(scenario,evidenceDir) {
+    const integration=scenario.integration;
+    assert.equal(integration.event,'workflow_dispatch',scenario.name+' integration provider event');
+    assert.equal(integration.status,'completed',scenario.name+' integration provider status');
+    assert.equal(integration.conclusion,'success',scenario.name+' integration provider conclusion');
+    assert.equal(integration.attempt,1,scenario.name+' integration provider attempt');
+    const impactArtifact=integration.impact_artifact;
+    const impactZip=verifyArtifactZip(evidenceDir,{id:impactArtifact.id,digest:impactArtifact.provider_digest});
+    assert.equal(impactArtifact.expired,false,scenario.name+' impact artifact retained');
+    assert.equal(impactArtifact.provider_digest,'sha256:'+impactArtifact.verified_sha256,
+        scenario.name+' impact provider digest matches downloaded bytes');
+    assert.equal(readFileSync(impactZip).byteLength,impactArtifact.size_bytes,
+        scenario.name+' impact provider byte size');
+    const impact=JSON.parse(unzipEntry(impactZip,'log-capacity-impact.json'));
+    assert.equal(impact.analysis.base_sha,scenario.base_sha,scenario.name+' historical base');
+    assert.equal(impact.analysis.candidate_sha,scenario.candidate_sha,scenario.name+' historical candidate');
+    assert.deepEqual(impact.analysis.decisions,integration.impact_decisions,
+        scenario.name+' original raw classifier decisions');
+    assert.deepEqual(impact.analysis.unresolved_paths,integration.unresolved_paths,
+        scenario.name+' original unresolved path set');
+    assert.deepEqual(impact.analysis.changes.filter(change=>change.classification==='classified'
+        || change.classification==='unknown').map(change=>({path:change.path,
+        classification:change.classification,reason:change.reason,owners:change.owners})),
+    integration.changed_paths,scenario.name+' original selected and unresolved paths');
+    assert.equal(impact.receipt.decision,'verified',scenario.name+' capacity receipt verified');
+    assert.equal(impact.receipt.impact.capacity_jobs_dispatched,6,
+        scenario.name+' original dispatched capacity jobs');
+    assert.equal(impact.receipt.impact.sha256,integration.receipt.sha256,
+        scenario.name+' original impact receipt digest');
+    assert.deepEqual(impact.receipt.results.map(result=>result.owner),['archive','export'],
+        scenario.name+' original owner results');
+    assert.deepEqual(impact.receipt.results.map(result=>({owner:result.owner,
+        decision:result.decision,method:result.method,input_fingerprint:result.input_fingerprint,
+        workflow_run:String(result.origin.workflow_run),workflow_attempt:Number(result.origin.workflow_attempt),
+        workflow_sha:result.origin.workflow_sha,workflow_path:result.origin.workflow_path,
+        event:result.origin.event,artifact_ids:result.origin.artifacts.map(row=>String(row.artifact_id))})),
+    integration.receipt.results,scenario.name+' provider receipt and original dispatch metadata');
+
+    const dispatchRuns=new Set();
+    const matrixIdentities=new Set();
+    const matrixJobIds=new Set();
+    const jobSeconds=[];
+    const proofs=[];
+    assert.equal(scenario.capacity.length,6,scenario.name+' six retained lane records');
+    for (const lane of scenario.capacity) {
+        const run=lane.workflow_run;
+        const identity=lane.owner+'/'+lane.engine;
+        dispatchRuns.add(run);
+        assert.equal(lane.artifact.expired,false,scenario.name+' lane artifact retained');
+        assert.equal(lane.artifact.provider_digest,'sha256:'+lane.artifact.verified_sha256,
+            scenario.name+' lane provider digest matches downloaded bytes');
+        const zip=verifyArtifactZip(evidenceDir,{id:lane.artifact.id,digest:lane.artifact.provider_digest});
+        assert.equal(readFileSync(zip).byteLength,lane.artifact.size_bytes,
+            identity+' original provider byte size');
+        const attestation=JSON.parse(unzipEntry(zip,'log-capacity-attestation.json'));
+        const latest=JSON.parse(unzipEntry(zip,'latest.json'));
+        const task=latest.tasks?.[0];
+        const test=task?.details?.tests?.[0];
+        matrixIdentities.add(identity);
+        matrixJobIds.add(lane.job.id);
+        assert.equal(lane.job.conclusion,'success',identity+' provider job result');
+        assert.ok(lane.job.name.startsWith('Log capacity '+lane.owner+' /'),
+            identity+' exact owner/engine job name');
+        assert.equal(attestation.owner,lane.owner,identity+' attested owner');
+        assert.equal(attestation.engine,lane.engine,identity+' attested engine');
+        assert.equal(String(attestation.workflow_run),run,identity+' attested run');
+        assert.equal(Number(attestation.workflow_attempt),lane.workflow_attempt,identity+' attested attempt');
+        assert.equal(attestation.source_sha,scenario.candidate_sha,identity+' exact candidate');
+        assert.equal(attestation.base_sha,scenario.base_sha,identity+' exact base');
+        assert.equal(attestation.status,'PASS',identity+' original attestation result');
+        assert.equal(attestation.workload,200000,identity+' original full workload');
+        assert.equal(latest.status,'PASS',identity+' original audit report');
+        assert.equal(task?.status,'PASS',identity+' original test result');
+        assert.equal(test?.metrics?.verified_capacity_rows,200000,identity+' verified row count');
+        assert.deepEqual(task?.details?.execution_inventory?.[0]?.arguments,['--capacity'],
+            identity+' explicit capacity invocation');
+        assert.equal(test?.duration_seconds,lane.report.test_seconds,identity+' measured test seconds');
+        assert.equal(test?.name,lane.report.test_name,identity+' test owner');
+        assert.equal(attestation.report_sha256,lane.report.report_sha256,identity+' report digest');
+        assert.equal(lane.job.id.length>0,true,identity+' provider job identity');
+        jobSeconds.push(lane.job.elapsed_seconds);
+        proofs.push({owner:lane.owner,engine:lane.engine,run_id:run,job_id:lane.job.id,
+            artifact_id:lane.artifact.id,artifact_sha256:lane.artifact.verified_sha256,
+            test_seconds:test.duration_seconds,job_seconds:lane.job.elapsed_seconds,
+            verified_rows:test.metrics.verified_capacity_rows});
+    }
+    assert.equal(matrixIdentities.size,CAPACITY_MATRIX.length,scenario.name+' complete six-lane set');
+    assert.equal(matrixJobIds.size,6,scenario.name+' six distinct matrix jobs');
+    assert.deepEqual([...matrixIdentities].sort(),[...CAPACITY_MATRIX].sort(),
+        scenario.name+' archive/export engine matrix');
+    assert.equal(dispatchRuns.size,integration.distinct_capacity_workflow_dispatches,
+        scenario.name+' distinct dispatched workflow runs');
+    assert.equal(dispatchRuns.size,2,scenario.name+' two owner workflow dispatches');
+    assert.equal(scenario.capacity_runs.length,2,scenario.name+' two capacity workflow run records');
+    for (const run of scenario.capacity_runs) {
+        assert.equal(run.event,'workflow_dispatch',scenario.name+' capacity provider dispatch event');
+        assert.equal(run.status,'completed',scenario.name+' capacity workflow completion');
+        assert.equal(run.conclusion,'success',scenario.name+' capacity workflow conclusion');
+        assert.equal(run.attempt,1,scenario.name+' capacity workflow attempt');
+        assert.equal(run.head_sha,scenario.candidate_sha,scenario.name+' capacity workflow candidate');
+    }
+    assert.equal([...dispatchRuns].sort().join(','),integration.dispatched_capacity_runs.sort().join(','),
+        scenario.name+' gate receipt and provider run IDs agree');
+    assert.deepEqual([...new Set(impact.receipt.results.map(result=>String(result.origin.workflow_run)))].sort(),
+        [...dispatchRuns].sort(),scenario.name+' authenticated receipt runs match provider dispatches');
+    for (const result of impact.receipt.results) {
+        const laneIds=scenario.capacity.filter(lane=>lane.owner===result.owner
+            && lane.workflow_run===String(result.origin.workflow_run))
+            .map(lane=>lane.artifact.id).sort();
+        assert.deepEqual(result.origin.artifacts.map(artifact=>String(artifact.artifact_id)).sort(),laneIds,
+            scenario.name+' '+result.owner+' receipt artifact and owner lane identities');
+    }
+    assert.equal(integration.gate_job.conclusion,'success',scenario.name+' integration capacity gate');
+    assert.equal(integration.required_matrix_job.conclusion,'success',scenario.name+' required FULL matrix');
+    return {scenario:scenario.name,base_sha:scenario.base_sha,candidate_sha:scenario.candidate_sha,
+        impact_zip_sha256:impactArtifact.verified_sha256,decisions:impact.analysis.decisions,
+        unresolved_paths:impact.analysis.unresolved_paths,capacity_jobs_dispatched:6,
+        distinct_capacity_workflow_dispatches:dispatchRuns.size,
+        lane_job_seconds:jobSeconds.reduce((total,seconds)=>total+seconds,0),proofs};
+}
+
+/** Authenticate the retained positive reuse observation without calling it a new PASS.
+ * @param {Record<string,unknown>} fixture Tracked issue 490 evidence fixture.
+ * @param {string} evidenceDir Directory containing immutable issue 510/513 original ZIP bytes.
+ * @returns {Record<string,unknown>} Verified reuse origin, zero-dispatch observation and provenance.
+ */
+function verifyIssue490Reuse(fixture,evidenceDir) {
+    const reuse=fixture.positive_reuse;
+    const artifact=reuse.impact_artifact;
+    assert.equal(reuse.integration.status,'completed','positive reuse integration provider status');
+    assert.equal(reuse.integration.conclusion,'success','positive reuse integration provider conclusion');
+    assert.equal(reuse.integration.attempt,1,'positive reuse integration provider attempt');
+    assert.equal(artifact.expired,false,'positive reuse artifact retained');
+    assert.equal(artifact.provider_digest,'sha256:'+artifact.verified_sha256,
+        'positive reuse provider digest matches downloaded bytes');
+    const zip=verifyArtifactZip(evidenceDir,{id:artifact.id,digest:artifact.provider_digest});
+    const impact=JSON.parse(unzipEntry(zip,'log-capacity-impact.json'));
+    assert.equal(impact.analysis.base_sha,reuse.base_sha,'positive reuse immutable base');
+    assert.equal(impact.analysis.candidate_sha,reuse.candidate_sha,'positive reuse sibling candidate');
+    assert.deepEqual(impact.analysis.decisions,reuse.impact_decisions,'positive reuse raw classifier decisions');
+    assert.equal(readFileSync(zip).byteLength,artifact.size_bytes,'positive reuse artifact byte size');
+    assert.equal(impact.receipt.impact.capacity_jobs_dispatched,0,'positive reuse new dispatch count');
+    assert.equal(impact.receipt.impact.sha256,reuse.receipt.sha256,'positive reuse receipt digest');
+    assert.equal(reuse.capacity_workflow_dispatches,0,'positive reuse provider dispatch count');
+    assert.deepEqual(impact.receipt.results.map(result=>result.decision),
+        ['applicable_reused','applicable_reused'],'positive reuse owner decisions');
+    assert.ok(impact.receipt.results.every(result=>result.method==='retained'),
+        'positive reuse retained-evidence method');
+    assert.deepEqual(impact.receipt.results.map(result=>({owner:result.owner,decision:result.decision,
+        method:result.method,input_fingerprint:result.input_fingerprint,
+        origin_candidate_sha:result.origin.candidate_sha,origin_base_sha:result.origin.base_sha,
+        workflow_run:String(result.origin.workflow_run),workflow_attempt:Number(result.origin.workflow_attempt),
+        artifact_ids:result.origin.artifacts.map(row=>String(row.artifact_id))})),reuse.receipt.results,
+    'positive reuse original provenance and artifact links');
+    assert.ok(reuse.jobs.dispatch_validation.conclusion==='skipped'
+        && reuse.jobs.capacity_matrix_placeholder.conclusion==='skipped',
+    'positive reuse did not create an integration capacity matrix');
+    return {candidate_sha:reuse.candidate_sha,decision:'applicable_reused',new_capacity_workflow_dispatches:0,
+        origin_capacity_runs:[...new Set(impact.receipt.results.map(result=>result.origin.workflow_run))],
+        new_pass:false,impact_zip_sha256:artifact.verified_sha256};
+}
+
+/** Prepare a temporary repository whose checked-out source is one immutable Git archive.
+ * @param {string} repositoryRoot Working repository root supplying its immutable Git object database.
+ * @param {string} baseSha Exact base commit to archive and use as the temporary HEAD.
+ * @returns {{temporaryRoot:string,sourceRoot:string}} Temporary repository and archived source paths.
+ */
+function prepareArchivedBase(repositoryRoot,baseSha) {
+    const temporaryRoot=mkdtempSync(join(tmpdir(),'php-gallery-490-base-'));
+    const archive=join(temporaryRoot,'base.tar');
+    const run=(command,args,options={})=>{
+        const result=spawnSync(command,args,{cwd:temporaryRoot,encoding:'utf8',...options});
+        if (result.error || result.status!==0) {
+            throw new Error('BLOCKED immutable base replay command failed: '+command+' '+args.join(' '));
+        }
+        return result.stdout ?? '';
+    };
+    try {
+        const archived=spawnSync('git',['archive','--format=tar','--output',archive,baseSha],
+            {cwd:repositoryRoot,encoding:'utf8'});
+        if (archived.error || archived.status!==0) throw new Error('BLOCKED immutable base archive failed.');
+        mkdirSync(join(temporaryRoot,'source'));
+        run('tar',['-xf',archive,'-C',join(temporaryRoot,'source')]);
+        const sourceRoot=join(temporaryRoot,'source');
+        run('git',['init','-q'],{cwd:sourceRoot});
+        const objects=resolve(repositoryRoot,run('git',['rev-parse','--git-path','objects'],
+            {cwd:repositoryRoot}).trim());
+        mkdirSync(join(sourceRoot,'.git','objects','info'),{recursive:true});
+        writeFileSync(join(sourceRoot,'.git','objects','info','alternates'),objects+'\n');
+        run('git',['update-ref','refs/heads/immutable-base',baseSha],{cwd:sourceRoot});
+        run('git',['symbolic-ref','HEAD','refs/heads/immutable-base'],{cwd:sourceRoot});
+        return {temporaryRoot,sourceRoot};
+    } catch (error) {
+        rmSync(temporaryRoot,{recursive:true,force:true});
+        throw error;
+    }
+}
+
+/** Run one classifier module in a selected temporary Git repository.
+ * @param {string} modulePath Absolute or cwd-relative ES module path exporting readCapacityImpact.
+ * @param {string} workingDirectory Git repository where base and candidate commits exist.
+ * @param {string} baseSha Exact base commit argument.
+ * @param {string} candidateSha Exact candidate commit argument.
+ * @returns {Record<string,unknown>} Serialized capacity impact selection.
+ */
+function evaluateClassifier(modulePath,workingDirectory,baseSha,candidateSha) {
+    const source=`const {readCapacityImpact}=await import(${JSON.stringify(modulePath)});
+const [base,candidate]=process.argv.slice(1);
+const selection=readCapacityImpact(base,candidate);
+process.stdout.write(JSON.stringify({owners:selection.owners,impact:{base_sha:selection.impact.base_sha,
+candidate_sha:selection.impact.candidate_sha,decisions:selection.impact.decisions,
+unresolved_paths:selection.impact.unresolved_paths,changes:selection.impact.changes}}));`;
+    const result=spawnSync(process.execPath,['--input-type=module','-e',source,baseSha,candidateSha],
+        {cwd:workingDirectory,encoding:'utf8',maxBuffer:INCIDENT_REPLAY_OUTPUT_MAX_BYTES});
+    if (result.error || result.status!==0) {
+        throw new Error('BLOCKED classifier replay failed for '+baseSha+'..'+candidateSha+': '
+            +String(result.stderr || result.error?.message || 'unknown error').trim()
+            +' (status '+String(result.status)+', signal '+String(result.signal)+').');
+    }
+    return JSON.parse(result.stdout);
+}
+
+/** Replay the trusted classifier source from an immutable archived base commit.
+ * @param {string} repositoryRoot Working repository root supplying its immutable Git object database.
+ * @param {string} baseSha Exact commit whose classifier source is evaluated.
+ * @param {string} candidateSha Exact candidate commit analyzed by that source.
+ * @returns {Record<string,unknown>} The archived base classifier's capacity selection.
+ */
+function replayImmutableBase(repositoryRoot,baseSha,candidateSha) {
+    const {temporaryRoot,sourceRoot}=prepareArchivedBase(repositoryRoot,baseSha);
+    try {
+        return evaluateClassifier('./.github/scripts/develop-log-capacity.mjs',sourceRoot,
+            baseSha,candidateSha);
+    } finally {
+        rmSync(temporaryRoot,{recursive:true,force:true});
+    }
+}
+
+/** Build the exact #513 registry-only sibling and replay it under frozen and corrected classifiers.
+ * @param {string} repositoryRoot Working repository root with immutable issue 513 commits.
+ * @param {Record<string,unknown>} record Tracked exact registry path, blob IDs and historical decisions.
+ * @param {boolean} originalOnly Whether to return frozen results without corrected-policy assertions.
+ * @returns {Record<string,unknown>} Synthetic commit identity and both classifier selections.
+ */
+function replayRegistryOnlyDelta(repositoryRoot,record,originalOnly) {
+    const base=record.base_sha,candidate=record.candidate_sha,path=record.source;
+    const before=spawnSync('git',['rev-parse',base+':'+path],{cwd:repositoryRoot,encoding:'utf8'});
+    const after=spawnSync('git',['rev-parse',candidate+':'+path],{cwd:repositoryRoot,encoding:'utf8'});
+    assert.equal(before.stdout.trim(),record.base_blob,'#513 registry base blob identity');
+    assert.equal(after.stdout.trim(),record.candidate_blob,'#513 registry candidate blob identity');
+    const {temporaryRoot,sourceRoot}=prepareArchivedBase(repositoryRoot,base);
+    try {
+        const content=spawnSync('git',['show',candidate+':'+path],{cwd:repositoryRoot,encoding:'utf8'});
+        if (content.error || content.status!==0) throw new Error('BLOCKED immutable candidate registry bytes are unavailable.');
+        const registryPath=resolve(sourceRoot,path);
+        writeFileSync(registryPath,content.stdout);
+        const run=(args,options={})=>{
+            const result=spawnSync('git',args,{cwd:sourceRoot,encoding:'utf8',...options});
+            if (result.error || result.status!==0) {
+                throw new Error('BLOCKED registry-only sibling command failed: git '+args.join(' '));
+            }
+            return result.stdout.trim();
+        };
+        run(['read-tree',base]);
+        run(['add','--',path]);
+        const tree=run(['write-tree']);
+        const fixedTime='2026-12-13T00:00:00Z';
+        const environment={...process.env,GIT_AUTHOR_NAME:'Issue 490 Replay',
+            GIT_AUTHOR_EMAIL:'issue-490-replay@example.invalid',GIT_COMMITTER_NAME:'Issue 490 Replay',
+            GIT_COMMITTER_EMAIL:'issue-490-replay@example.invalid',
+            GIT_AUTHOR_DATE:fixedTime,GIT_COMMITTER_DATE:fixedTime};
+        const synthetic=run(['commit-tree',tree,'-p',base,'-m','Issue 490 registry-only replay fixture'],
+            {env:environment});
+        const changed=run(['diff','--name-only',base,synthetic]);
+        assert.equal(changed,path,'registry-only synthetic candidate path set');
+        const diffStats=run(['diff','--numstat',base,synthetic]);
+        assert.equal(diffStats,record.immutable_diff.added_lines+'\t'
+            +record.immutable_diff.deleted_lines+'\t'+path,'registry-only immutable line delta');
+        const frozen=evaluateClassifier('./.github/scripts/develop-log-capacity.mjs',sourceRoot,base,synthetic);
+        const working=originalOnly ? null : evaluateClassifier(
+            resolve(repositoryRoot,'.github/scripts/develop-log-capacity.mjs'),sourceRoot,base,synthetic);
+        assert.deepEqual(frozen.impact.decisions,record.historical_decisions,
+            'frozen registry-only classifier decisions');
+        assert.deepEqual(frozen.impact.unresolved_paths,[],
+            'registry-only delta has no unresolved path dependencies');
+        if (working) {
+            assert.deepEqual(working.impact.decisions,{archive:'not_applicable',export:'not_applicable'},
+                'corrected registry-only classifier decisions');
+            assert.deepEqual(working.owners,[],'corrected registry-only classifier owners');
+            const change=working.impact.changes.find(row=>row.path===path);
+            assert.equal(change?.reason,'equivalent-owner-input-projection',
+                'The registry remains in the capacity graph and its projected owner inputs match.');
+            for (const owner of ['archive','export']) {
+                const proof=change.owner_evidence[owner];
+                assert.equal(proof.semantic_proof,'projected',owner+' retained registry input proof');
+                assert.match(proof.before,/^sha256:[a-f0-9]{64}$/,owner+' base effective registry identity');
+                assert.equal(proof.before,proof.after,owner+' equal effective registry identities');
+            }
+        }
+        return {path,base_blob:record.base_blob,candidate_blob:record.candidate_blob,
+            synthetic_candidate_sha:synthetic,synthetic_parent_sha:base,changed_paths:[changed],
+            frozen:{decisions:frozen.impact.decisions,owners:frozen.owners,
+                unresolved_paths:frozen.impact.unresolved_paths},
+            working:working ? {decisions:working.impact.decisions,owners:working.owners,
+                unresolved_paths:working.impact.unresolved_paths} : {status:'not_evaluated_original_only'}};
+    } finally {
+        rmSync(temporaryRoot,{recursive:true,force:true});
+    }
+}
+
+/** Run exact-base and current-tree issue 490 replays with no hosted API or dispatch adapters.
+ * @param {string} repositoryRoot Root of the checked-out repository and immutable object database.
+ * @param {string} evidenceDir Directory containing the original Actions ZIPs, or an empty string in replay-only mode.
+ * @param {boolean} originalOnly Whether to omit the expected corrected-policy assertion for a checkpoint run.
+ * @returns {Record<string,unknown>} Historical authentication, frozen selections and current classifier decisions.
+ */
+function replayIssue490(repositoryRoot,evidenceDir,originalOnly) {
+    const started=performance.now();
+    const fixture=readIssue490Fixture();
+    assert.deepEqual(fixture.unavailable_artifacts,[],
+        'all required issue 490 impact and capacity artifacts were obtained');
+    const historical=evidenceDir ? fixture.scenarios.map(scenario=>
+        verifyIssue490Scenario(scenario,evidenceDir)) : [];
+    const reuse=evidenceDir ? verifyIssue490Reuse(fixture,evidenceDir) : null;
+    const scenarios=[];
+    for (const scenario of fixture.scenarios) {
+        const frozenStarted=performance.now();
+        const frozen=replayImmutableBase(repositoryRoot,scenario.base_sha,scenario.candidate_sha);
+        const frozenElapsedMs=Math.round(performance.now()-frozenStarted);
+        assert.deepEqual(frozen.impact.decisions,scenario.integration.impact_decisions,
+            scenario.name+' immutable frozen decisions match provider report');
+        const workingStarted=performance.now();
+        const current=originalOnly ? null : readCapacityImpact(scenario.base_sha,scenario.candidate_sha);
+        const workingElapsedMs=originalOnly ? null : Math.round(performance.now()-workingStarted);
+        if (current) {
+            assert.deepEqual(current.impact.decisions,{archive:'not_applicable',export:'not_applicable'},
+                scenario.name+' corrected working policy decision');
+            assert.deepEqual(current.owners,[],scenario.name+' corrected working policy selected owners');
+            assert.deepEqual(current.impact.unresolved_paths,[],scenario.name+' corrected unresolved path set');
+        }
+        scenarios.push({name:scenario.name,source:{base_sha:scenario.base_sha,candidate_sha:scenario.candidate_sha},
+            timing:{frozen_replay_ms:frozenElapsedMs,working_replay_ms:workingElapsedMs},
+            frozen:{decisions:frozen.impact.decisions,owners:frozen.owners,
+                unresolved_paths:frozen.impact.unresolved_paths,
+                changed_paths:relevantImpactPaths(frozen.impact.changes)},
+            working:current ? {decisions:current.impact.decisions,owners:current.owners,
+                unresolved_paths:current.impact.unresolved_paths,
+                changed_paths:relevantImpactPaths(current.impact.changes)} : {status:'not_evaluated_original_only'}});
+    }
+    const registryOnly=replayRegistryOnlyDelta(repositoryRoot,fixture.registry_only_delta,originalOnly);
+    return {mode:originalOnly?'issue_490_original_only':'issue_490_historical_and_working_policy',
+        elapsed_ms:Math.round(performance.now()-started),evidence:historical,reuse,scenarios,
+        registry_only_delta:registryOnly,unavailable_artifacts:fixture.unavailable_artifacts,
+        not_collected_artifacts:fixture.not_collected_artifacts,hosted_api_calls:0,
+        workflow_dispatch_calls:0,working_repository_git_mutations:0};
+}
+
 /** Re-evaluate one exact candidate with isolated API and dispatch tripwires.
  * @param {{name:string,candidate:string,integrationRun:string,capacityRun:string,impactArtifact:string,integrationConclusion:string}} scenario Exact incident scenario descriptor.
  * @param {string} retainedCandidate Original capacity-qualified sibling candidate.
@@ -318,17 +739,22 @@ async function replayScenario(scenario,retainedCandidate) {
  * @returns {Promise<void>} Writes one JSON evidence report to stdout or exits on a failed assertion.
  */
 async function main() {
-    const {evidenceDir,help}=parseArguments(process.argv.slice(2));
+    const {evidenceDir,issue490EvidenceDir,issue490OriginalOnly,help}=parseArguments(process.argv.slice(2));
     if (help) {
-        process.stdout.write('Usage: node tests/log_capacity_incident_replay.mjs [--evidence-dir DIR]\n');
+        process.stdout.write('Usage: node tests/log_capacity_incident_replay.mjs [--evidence-dir DIR] '
+            +'[--issue-490-evidence-dir DIR [--issue-490-original-only]]\n');
         return;
     }
     const scriptDirectory=fileURLToPath(new URL('.',import.meta.url));
-    process.chdir(resolve(scriptDirectory,'..'));
+    const repositoryRoot=resolve(scriptDirectory,'..');
+    process.chdir(repositoryRoot);
     const startedAt=new Date().toISOString();
     const replayStarted=performance.now();
-    const first=await replayScenario(INCIDENT.scenarios[0],INCIDENT.scenarios[0].candidate);
-    const retry=await replayScenario(INCIDENT.scenarios[1],INCIDENT.scenarios[0].candidate);
+    const legacy=[];
+    if (issue490EvidenceDir===null) {
+        legacy.push(await replayScenario(INCIDENT.scenarios[0],INCIDENT.scenarios[0].candidate));
+        legacy.push(await replayScenario(INCIDENT.scenarios[1],INCIDENT.scenarios[0].candidate));
+    }
     const historical=evidenceDir===null ? {
         provenance:'not_supplied',
         note:'Supply --evidence-dir with the recorded Actions JSON and original artifact ZIPs to verify historical provider timings.',
@@ -340,9 +766,11 @@ async function main() {
             source:'Recorded GitHub Actions REST metadata plus downloaded original artifact ZIPs.',
             scenarios:INCIDENT.scenarios.map(scenario=>verifyHistoricalScenario(metadata,scenario,evidenceDir))};
     })();
+    const issue490=issue490EvidenceDir===null ? null
+        : replayIssue490(repositoryRoot,issue490EvidenceDir,issue490OriginalOnly);
     const report={schema_version:1,mode:'read_only_exact_incident_replay',started_at:startedAt,
-        total_replay_elapsed_ms:Math.round(performance.now()-replayStarted),historical,
-        replay:{measurement:'local_read_only_classifier_execution_ms',scenarios:[first,retry]},
+        total_replay_elapsed_ms:Math.round(performance.now()-replayStarted),historical,issue_490:issue490,
+        replay:{measurement:'local_read_only_classifier_execution_ms',scenarios:legacy},
         result:'PASS'};
     process.stdout.write(JSON.stringify(report,null,2)+'\n');
 }

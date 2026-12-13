@@ -13,7 +13,8 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {readCoverageArtifact,loadIntegrationQualification} from './coverage-artifacts.mjs';
+import {readCoverageArtifact} from './artifact-transport.mjs';
+import {loadIntegrationQualification} from './integration-evidence-reader.mjs';
 import {fullMatrixOwners,requireCurrentWorkflowOwners,advisoryMatrixOwners} from './ci-owner-contract.mjs';
 import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
@@ -241,7 +242,7 @@ function requireFeatureDispatch(context,run,call) {
  * @typedef {{schema_version:1|2,repository:string,source_branch:string,source_sha:string,candidate_sha:string,candidate_tree:string,expected_develop_sha:string,source_base:string,workflow_sha:string,workflow_path:string,run_id:string,run_attempt:string,basic_profile:string[],native_owners:Array<{id:number,name:string,status:string,conclusion:string}>,check_run_id?:number,matrix_check_run_id?:number,matrix_status_id?:number,matrix_status_target_url?:string,winapp_version?:WinappVersionProof,feature_qualification?:import('./feature-qualification.mjs').FeatureQualification,recovery_mode?:'existing-develop',observed_develop_sha?:string,ref_write?:boolean,authority_update?:{anchor:ReturnType<typeof loadIntegrationQualification>,inherited_basic:Record<string,unknown>}}} IntegrationEvidenceRecord
  */
 /** Protected workflow identity taken from the current GitHub Actions environment.
- * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,capacityQualification?:boolean,stage?:'execution'|'publication',qualifiedRun?:string}} WorkflowContext
+ * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,capacityQualification?:boolean,capacityPlanning?:boolean,stage?:'execution'|'publication',qualifiedRun?:string}} WorkflowContext
  */
 
 /** Validate a Git branch name while allowing ordinary punctuation such as comma and hash.
@@ -1023,6 +1024,7 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     }
     const auxiliary=['Select squashed source','Prepare integration artifacts','Publish prepared integration candidate','Inherited BASIC authority'];
     if (context.capacityQualification) auxiliary.push('Verify applicable log capacity');
+    if (context.capacityPlanning && !request.qualifiedRun) auxiliary.push('Plan applicable log capacity');
     if (context.stage!=='execution') auxiliary.push('Retain integration execution');
     for (const name of auxiliary) {
         const matches=jobs.filter(job=>job.name===name);

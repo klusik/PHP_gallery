@@ -192,18 +192,17 @@ profile. For the Admin log jobs that profile is `log-archive-capacity` or
 explicit `--capacity` workload. Do not duplicate test registries in workflow
 YAML or hide expensive setup behind a regression label.
 
-Select capacity qualification from immutable base-to-candidate content, the
-actual workload and its runtime/test dependencies, and the qualification
-contract. Explain the effect of changes within a loaded module. Establish
-disjointness for version-only markers, routine regressions, generated metadata
-and ordinary application changes through their ownership and contents. Keep
-archive and export independent. Qualify each affected or unresolved owner on
-the exact candidate and record authenticated `not_applicable` decisions for
-disjoint owners. Report changed inputs, reasons and unresolved dependencies.
-Qualify policy changes under the trusted develop base before using the new
-classifier. Bind evidence and same-parent reuse to candidate, base, policy,
+Derive per-owner capacity relevance from immutable base/candidate workloads,
+dependencies and qualification inputs. Bind loaded effects and reachable PHP
+declarations. Project shared registries, workflows and catalogs using trusted
+semantics. Document the owners of each new shared qualification root. Prove
+disjoint routine tests, version markers and generated metadata from their
+contents. Record `not_applicable` for disjoint owners and qualify affected or
+unresolved owners. Report changed inputs, reasons and unresolved edges.
+Qualify policy changes under frozen develop. Admit fresh work after ordinary
+FULL succeeds. Bind evidence and same-parent reuse to candidate, base, policy,
 workflow, inventory, platforms and results. Invalid evidence blocks admission.
-Any cost exception requires explicit owner review and workload evidence.
+Require explicit owner review and workload evidence for cost exceptions.
 
 Review PHP, Node, Chromium, WinApp, build/install and benchmark owners under
 the same policy. Preserve required lifecycle, security and compatibility

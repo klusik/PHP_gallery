@@ -61,6 +61,13 @@ evidence and unresolved dependencies. Qualify changes to the decision policy
 once under the currently trusted policy; later disjoint changes use that now
 trusted policy's ordinary decision.
 
+Review every common qualification root with its consumers and transitive load
+effects. Bind selected registration, admission, execution environment and
+proven PHP reachability for each owner. Preserve effective lookup values and
+catalog loader limits. Keep full identities for unresolved semantics and
+record the source location of the fallback. Measure workload, dispatch counts,
+analysis time and runner cost when changing a qualification contract.
+
 For each applicable capacity owner, build a trusted effective-input fingerprint
 from both immutable trees. It includes the resolved workload, runtime and test
 dependency graphs, generated plan, registry and policy inputs, and required
@@ -77,14 +84,13 @@ failed. Exact automatic request markers and Git identity checks aid discovery
 but do not prove equivalence by themselves.
 
 The shared develop-integration concurrency group serializes admission for the
-single protected target. If mandatory FULL irreversibly fails before a new
-automatic capacity dispatch, stop before dispatch. If failure occurs after
-dispatch, only cancel queued capacity work exclusively owned by that automatic
-attempt; started work and manual, shared or reusable work continue. Preserve
-successful evidence for a later candidate. Do not relax exact branch policy,
-declaration documentation, or ABI/runtime compatibility to simplify input
-equivalence; these remain independent qualification contracts and fingerprint
-inputs where applicable.
+single protected target. Run read-only capacity planning alongside FULL. Require
+successful ordinary FULL before admitting fresh automatic capacity work. Preserve
+the exact frozen policy and its evidence. For an older workflow already running
+capacity during FULL, cancel only queued capacity work exclusively owned by that
+automatic attempt. Preserve started, manual, shared and reusable work. Keep exact
+branch policy, declaration documentation and ABI/runtime compatibility as
+independent qualification contracts and fingerprint inputs wherever applicable.
 
 Required evidence is immutable and binds the base SHA, candidate SHA, workflow
 revision, central classification/admission policy, owner-selected dispatch,

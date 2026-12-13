@@ -37,6 +37,12 @@ import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
     const expected=new Set([mandatory.name,capacityGate.name]);
     verifyFeatureJobInventory([mandatory,capacityGate],expected,runId,attempt);
     verifyFeatureJobInventory([mandatory,capacityGate,skipped,...skippedCapacity],expected,runId,attempt);
+    const planning={...mandatory,name:'Plan applicable log capacity'};
+    const selected=new Set([...expected,planning.name]);
+    verifyFeatureJobInventory([mandatory,planning,capacityGate],selected,runId,attempt);
+    verifyFeatureJobInventory([mandatory,{...planning,conclusion:'skipped'},capacityGate],expected,runId,attempt);
+    assert.throws(()=>verifyFeatureJobInventory([mandatory,planning,capacityGate],expected,runId,attempt),
+        /BLOCKED unexpected native feature qualification job/);
     for (const placeholder of skippedCapacity) {
         assert.throws(()=>verifyFeatureJobInventory([mandatory,capacityGate,{...placeholder,conclusion:'success'}],
             expected,runId,attempt),/BLOCKED unexpected native feature qualification job/);

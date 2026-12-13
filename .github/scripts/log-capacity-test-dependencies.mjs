@@ -240,9 +240,12 @@ function staticIncludes(source,from) {
         while (expression.startsWith('(') && expression.endsWith(')')) expression=expression.slice(1,-1).trim();
         const normalizedExpression=expression.replace(/\s+/g,' ').trim();
         const fixtureBootstrap=/^\$(?:fixtureRoot|fixtureDirectory)\s*\.\s*(['"])\/app\/bootstrap_full\.php\1$/.test(expression);
+        const seedBootstrap=from==='tests/support/gallery_workflow_seed.php'
+            && /^\$directory\s*\.\s*(['"])\/app\/bootstrap_full\.php\1$/.test(expression)
+            && /\btry\s*\{\s*\$directory\s*=\s*validateFixture\s*\(\s*\(string\)\s*\(\$argv\[1\]\s*\?\?\s*''\)\s*,\s*\(string\)\s*\(\$argv\[2\]\s*\?\?\s*''\)\s*,\s*\)\s*;\s*require\s+\$directory\s*\.\s*'\/app\/bootstrap_full\.php'\s*;/.test(source);
         const generatedConfig=from==='tests/support/gallery_workflow_safety.php'
             && /^\$directory\s*\.\s*(['"])\/config\.php\1$/.test(expression);
-        if (fixtureBootstrap) { paths.push('app/bootstrap_full.php');continue; }
+        if (fixtureBootstrap || seedBootstrap) { paths.push('app/bootstrap_full.php');continue; }
         if (generatedConfig) continue;
         const staticPath=/^(?:(__DIR__)|dirname\s*\(\s*__DIR__\s*(?:,\s*(\d+)\s*)?\s*\))\s*\.\s*(['"])([\w./-]+)\3$/.exec(expression);
         const rootLiteral=/^(['"])(tests\/[\w./-]+)\1$/.exec(expression);
@@ -479,14 +482,14 @@ function registeredBasenames(source,key) {
 
 /** Analyze the trusted test graph for one immutable Git tree.
  *
- * `pathsByOwner` is a frozen plain object whose values are sorted frozen path
- * arrays. `unresolvedEdges` preserves owner and source identity for every edge
+ * `pathsByOwner` and `rootsByOwner` are frozen plain objects whose values are
+ * sorted frozen path arrays. `unresolvedEdges` preserves owner and source identity for every edge
  * that could not be statically resolved. The caller supplies `listPaths` when
  * it has a complete immutable tree listing; without it, central Node roots and
  * changed roots can still be analyzed by callers that provide them in `roots`.
  *
- * @param {{side:'before'|'after',readBlob:function('before'|'after',string):(?string),listPaths?:(function('before'|'after'):string[]),registrySource?:string,roots?:Array<{owner:string,path:string}>}} options Immutable tree reader and optional complete path listing.
- * @returns {{side:'before'|'after',pathsByOwner:Readonly<Record<string,readonly string[]>>,unresolvedEdges:readonly {owner:string,from:string,target:string,reason:string}[]}} Frozen owner-specific closure evidence.
+ * @param {{side:'before'|'after',readBlob:function('before'|'after',string):(?string),listPaths?:(function('before'|'after'):string[]),registrySource?:string,roots?:Array<{owner:string,path:string}>,includeOrdinary?:boolean}} options Immutable tree reader and optional complete path listing. Build ordinary test ownership when matching a changed test or fixture.
+ * @returns {{side:'before'|'after',pathsByOwner:Readonly<Record<string,readonly string[]>>,rootsByOwner:Readonly<Record<string,readonly string[]>>,unresolvedEdges:readonly {owner:string,from:string,target:string,reason:string}[]}} Frozen owner-specific roots, dependency closures and unresolved edges.
  */
 export function analyzeRegisteredTestGraph(options) {
     const {side,readBlob}=options??{};
@@ -497,21 +500,26 @@ export function analyzeRegisteredTestGraph(options) {
     if (!Array.isArray(paths) || !paths.every(canonical)) throw new Error('BLOCKED immutable test graph path listing is invalid.');
     const roots=[...(options.roots??[])];
     const registry=options.registrySource ?? readSource(readBlob,side,REGISTRY_PATH) ?? '';
-    for (const name of registeredBasenames(registry,'node_tests')) roots.push({owner:`test:node:${name}`,path:`tests/${name}`});
-    for (const name of registeredBasenames(registry,'website_tests')) roots.push({owner:`test:website:${name}`,path:`tests/${name}`});
+    if (options.includeOrdinary!==false) {
+        for (const name of registeredBasenames(registry,'node_tests')) roots.push({owner:`test:node:${name}`,path:`tests/${name}`});
+        for (const name of registeredBasenames(registry,'website_tests')) roots.push({owner:`test:website:${name}`,path:`tests/${name}`});
+    }
     for (const [name,owner] of registryOwners(registry)) {
         roots.push({owner:`capacity:${owner}`,path:`tests/${name}`});
     }
-    for (const path of paths.filter(item=>/^tests\/[^/]+_test\.php$/.test(item))) roots.push({owner:`test:php:${path}`,path});
+    if (options.includeOrdinary!==false) {
+        for (const path of paths.filter(item=>/^tests\/[^/]+_test\.php$/.test(item))) roots.push({owner:`test:php:${path}`,path});
+    }
     const uniqueRoots=new Map();
     for (const root of roots) {
         if (!root || typeof root.owner!=='string' || !root.owner || !canonical(root.path)) throw new Error('BLOCKED immutable test graph root is invalid.');
         const key=`${root.owner}\0${root.path}`;uniqueRoots.set(key,root);
     }
-    const ownerPaths=new Map(),unresolvedEdges=[],edgeCache=new Map();
+    const ownerPaths=new Map(),ownerRoots=new Map(),unresolvedEdges=[],edgeCache=new Map();
     const listedPaths=new Set(paths);
     const enqueue=(owner,from,target,reason)=>unresolvedEdges.push(Object.freeze({owner,from,target,reason}));
     for (const {owner,path} of uniqueRoots.values()) {
+        const selectedRoots=ownerRoots.get(owner)??new Set();selectedRoots.add(path);ownerRoots.set(owner,selectedRoots);
         const owned=ownerPaths.get(owner)??new Set(),seen=new Set(),queue=[path];
         while (queue.length) {
             const current=queue.shift();if (seen.has(current)) continue;seen.add(current);
@@ -540,7 +548,12 @@ export function analyzeRegisteredTestGraph(options) {
     for (const [owner,owned] of [...ownerPaths].sort(([a],[b])=>a.localeCompare(b))) {
         frozenPaths[owner]=Object.freeze([...owned].sort());
     }
-    return Object.freeze({side,pathsByOwner:Object.freeze(frozenPaths),unresolvedEdges:Object.freeze(unresolvedEdges)});
+    const frozenRoots={};
+    for (const [owner,selected] of [...ownerRoots].sort(([a],[b])=>a.localeCompare(b))) {
+        frozenRoots[owner]=Object.freeze([...selected].sort());
+    }
+    return Object.freeze({side,pathsByOwner:Object.freeze(frozenPaths),rootsByOwner:Object.freeze(frozenRoots),
+        unresolvedEdges:Object.freeze(unresolvedEdges)});
 }
 
 /** Determine each changed test path's real registered capacity owner.

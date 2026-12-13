@@ -9,7 +9,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {isDeepStrictEqual} from 'node:util';
-import {readCoverageArtifact} from './coverage-artifacts.mjs';
+import {readCoverageArtifact} from './artifact-transport.mjs';
 import {evidenceMatrixOwners,fullMatrixLogicalOwners} from './ci-owner-contract.mjs';
 import {maintenanceRows} from './maintenance-authority.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
@@ -65,7 +65,7 @@ export function requireMainAuthority(repository,authority,call) {
  * @param {FeatureBasic} basic Retained independent evaluator record and provider identity.
  * @param {{authority:string,source:string,tree:string,base:string,run:string}} identity Frozen authority, candidate, input tree, comparison base and producing run.
  * @param {string} repository Exact owner/repository.
- * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Complete provider and raw-archive readers.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Complete provider and raw-archive readers.
  * @returns {boolean} Whether the exact producing workflow requires runtime-plan admission evidence.
  */
 export function verifyFeatureBasic(basic,identity,repository,adapters) {
@@ -184,7 +184,7 @@ export function verifyFeatureOwners(repository,execution,retained,call) {
  * @param {string} repository Exact owner/repository.
  * @param {FullExecution} execution Original workflow run, attempt and workflow SHA W.
  * @param {{candidate:string,base:string}} expected Exact prepared candidate A and immutable base P.
- * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Authenticated provider and complete artifact readers.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Authenticated provider and complete artifact readers.
  * @returns {{artifact_id:number,artifact_digest:string,run_id:string}} Provider-bound complete three-engine runtime proof identity.
  */
 export function loadFullOwnerRuntimeProof(repository,execution,expected,adapters) {
@@ -227,7 +227,7 @@ export function loadFullOwnerRuntimeProof(repository,execution,expected,adapters
     return {artifact_id:artifact.id,artifact_digest:artifact.digest,run_id:execution.run_id};
 }
 
-/** Native optional integration jobs outside the ordinary publication path.
+/** Native integration jobs permitted to be skipped in an authorized workflow mode.
  * Type: readonly string[]. Units: GitHub job labels. Scope: integration attempts.
  * Consumers: execution, publication and release evidence readers.
  * Rationale: compare the exact skipped names without changing historical owner counts.
@@ -235,6 +235,7 @@ export function loadFullOwnerRuntimeProof(repository,execution,expected,adapters
 export const INTEGRATION_OPTIONAL_JOBS=Object.freeze([
     'Retry integrated source cleanup',
     'Adverse-path integration diagnostics',
+    'Plan applicable log capacity',
 ]);
 
 /** Validate the native job list at the feature execution seal or publisher.
@@ -265,7 +266,7 @@ export function verifyFeatureJobInventory(jobs,expected,runId,attempt) {
  * @param {string} repository Exact owner/repository.
  * @param {string} runId Explicit original qualification run.
  * @param {{candidate:string,tree:string,base:string}} expected Immutable candidate, complete input tree and observed develop base.
- * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Independent provider/archive readers.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Independent provider/archive readers.
  * @returns {{record:Record<string,unknown>,provider:{artifact_id:number,artifact_digest:string,run_id:string}}} Original complete record and provider identity; publication failure alone does not invalidate successful sealed execution.
  */
 export function loadFeatureExecution(repository,runId,expected,adapters) {

@@ -2779,6 +2779,7 @@
         "tests/fixtures/lightbox_hdr_transition.html",
         "tests/fixtures/lightbox_map_navigation.html",
         "tests/fixtures/lightbox_race.html",
+        "tests/fixtures/log_capacity_490_history.json",
         "tests/fixtures/pgu_legacy_wire_contract.json",
         "tests/fixtures/public_content_widget_admin_position.html",
         "tests/fixtures/public_content_widget_admin_preview.html",

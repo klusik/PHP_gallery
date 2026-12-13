@@ -93,6 +93,7 @@ function siblingCommit(root,parent,label,edits) {
         writeFileSync(target,typeof change==='function'?change(prior):change);
     }
     fixtureGit(root,['add','-A']);
+    if (Object.hasOwn(edits,'.gitignore')) fixtureGit(root,['add','-f','--','.gitignore']);
     fixtureGit(root,['-c','user.name=Capacity Fixture','-c','user.email=fixture@example.invalid',
         'commit','-m',label]);
     return fixtureGit(root,['rev-parse','HEAD']).trim();
@@ -118,6 +119,13 @@ function seedSiblingFixture(root) {
     }
     for (const path of ['scripts/gallery_workflow_ci.php','scripts/audit.php',
         'scripts/audit_php_registry.php']) write(path,'<?php\n');
+    for (const path of ['scripts/prepare_candidate.php','scripts/runtime_plan_baseline.json',
+        'scripts/runtime_plan_metrics.php','scripts/audit_route_probe_registry.php',
+        'scripts/cli_guard.php','scripts/generate_runtime_modules.php',
+        'scripts/runtime_dependencies.php','scripts/runtime_dynamic_dependencies.php',
+        'scripts/runtime_module_roots.php']) {
+        write(path,readFileSync(join(repositoryRoot,path),'utf8'));
+    }
     write('scripts/audit_registry.php',`<?php
 return [
     'log_capacity_tests' => [
@@ -165,6 +173,17 @@ return array (
         "<?php\nrequire_once __DIR__ . '/support/archive_capacity_fixture.php';\n");
     write('tests/admin_log_export_job_load_test.php',
         "<?php\nrequire_once __DIR__ . '/support/export_capacity_fixture.php';\n");
+    write('tests/support/gallery_workflow_fixture.php',`<?php
+final class CapacityIgnoreFixture
+{
+    private function copyApplication(): void
+    {
+        foreach (['app', 'public', 'database'] as $subdirectory) {
+            unset($subdirectory);
+        }
+    }
+}
+`);
     write('tests/support/archive_capacity_fixture.php','<?php\n');
     write('tests/support/export_capacity_fixture.php','<?php\n');
     write('tests/gallery_publication_local_time_test.mjs','// Ordinary registered Node test fixture.\n');
@@ -216,6 +235,116 @@ function fixtureZip(entries) {
     return Buffer.concat([...local,directory,end]);
 }
 
+/** Build the complete three-engine artifact lane for one capacity owner.
+ * @param {'archive'|'export'} owner Isolated capacity workload.
+ * @param {string} source Exact workflow candidate SHA.
+ * @param {string} base Frozen develop parent SHA.
+ * @param {number} runId Immutable provider workflow run ID.
+ * @param {string} branch Exact source branch name.
+ * @returns {{run:Record<string,unknown>,jobs:Record<string,unknown>[],artifacts:Record<string,unknown>[],archives:Map<number,{archive:Buffer,metadata:Record<string,unknown>}>}} Provider run, all engine jobs and independently hashed artifact ZIPs.
+ */
+function capacityFixtureEvidence(owner,source,base,runId,branch) {
+    const policy=logCapacityPolicy();
+    const taskId=owner==='archive'?'log-archive-capacity':'log-export-capacity';
+    const test=owner==='archive'
+        ?'admin_log_archive_scheduler_database_test.php':'admin_log_export_job_load_test.php';
+    const run={id:runId,run_attempt:1,path:'.github/workflows/gallery-workflows.yml',
+        event:'workflow_dispatch',repository:{full_name:'owner/gallery'},
+        head_repository:{full_name:'owner/gallery'},actor:{login:'owner'},triggering_actor:{login:'owner'},
+        head_branch:branch,head_sha:source,status:'completed',conclusion:'success',
+        display_title:`Log capacity ${owner} ${source}`,
+        created_at:'2026-12-10T12:00:00Z'};
+    const jobs=policy.engines.map((engine,index)=>({
+        id:runId*10+index,run_id:run.id,run_attempt:run.run_attempt,head_sha:source,
+        name:`Log capacity ${owner} / ${engine.replaceAll(':','-').replaceAll('.','-')}`,
+        workflow_name:run.display_title,status:'completed',conclusion:'success',
+        started_at:'2026-12-10T12:01:00Z',completed_at:'2026-12-10T12:05:00Z',
+    }));
+    const archives=new Map();
+    const artifacts=policy.engines.map((engine,index)=>{
+        const slug=engine.replaceAll(':','-').replaceAll('.','-');
+        const reportObject={status:'PASS',source:{head_sha:source,
+            comparison_base:base,requested_base:base,worktree_dirty:false},
+        environment:[
+            {component:'PHP',status:'PASS',value:'8.5.13 (/usr/bin/php8.5)'},
+            {component:'PHP GD',status:'PASS',value:'loaded'},
+            {component:'pdo_mysql',status:'PASS',value:'loaded'},
+        ],tasks:[{id:taskId,status:'PASS',counts:{
+            passed:1,failed:0,skipped:0,blocked:0,total:1,
+        },details:{tests:[{name:test,status:'PASS',exit_code:0,timed_out:false,
+            metrics:{verified_capacity_rows:200000}}],execution_inventory:[{
+                test,classification:'capacity',arguments:['--capacity'],workload:200000,
+            }]}}]};
+        const report=Buffer.from(JSON.stringify(reportObject));
+        const attested=Buffer.from(JSON.stringify({schema_version:2,owner,engine,
+            source_sha:source,base_sha:base,workflow_run:String(run.id),
+            workflow_attempt:String(run.run_attempt),workflow_sha:source,workload:200000,
+            status:'PASS',environment:{image_os:'ubuntu24',image_version:'20261201.1.1',arch:'X64',
+                engine_digest:'sha256:'+'a'.repeat(64)},
+            report_sha256:createHash('sha256').update(report).digest('hex')}));
+        const archive=fixtureZip(new Map([['latest.json',report],
+            ['log-capacity-attestation.json',attested]]));
+        const id=runId*100+index,digest='sha256:'+createHash('sha256').update(archive).digest('hex');
+        const metadata={id,name:`log-capacity-${owner}-${slug}`,expired:false,digest,
+            size_in_bytes:archive.length,workflow_run:{id:run.id},
+            created_at:'2026-12-10T12:02:00Z'};
+        archives.set(id,{archive,metadata});
+        return metadata;
+    });
+    return {run,jobs,artifacts,archives};
+}
+
+/** Expose a complete retained or newly dispatched provider run through the hosted transport contract.
+ * @param {{run:Record<string,unknown>,jobs:Record<string,unknown>[],artifacts:Record<string,unknown>[],archives:Map<number,{archive:Buffer,metadata:Record<string,unknown>}>}} evidence Complete immutable owner/engine evidence.
+ * @param {string} base Frozen develop SHA exposed through the provider refs.
+ * @param {string} branch Exact source branch leased before dispatch.
+ * @param {boolean} visible Whether the provider lists the run before the POST.
+ * @param {string} sourceRef Current source-branch SHA, which may be newer than retained evidence.
+ * @returns {{api:function(string):unknown,dispatch:function(string,object):void,download:function(string,number):Buffer,wallTime:function():number,requests:object[],refReads:object[],showRun:function():void}} Hosted transport and captured POSTs.
+ */
+function capacityFixtureTransport(evidence,base,branch,visible=false,
+    sourceRef=evidence.run.head_sha) {
+    let runVisible=visible;
+    let syntheticClock=0;
+    const requests=[],refReads=[];
+    const api=path=>{
+        if (path.startsWith('repos/owner/gallery/actions/workflows/gallery-workflows.yml/runs?')) {
+            const rows=runVisible?[evidence.run]:[];
+            return {total_count:rows.length,workflow_runs:rows};
+        }
+        if (path.endsWith('/git/ref/heads/develop')) {
+            refReads.push({path,sha:base});return {object:{sha:base}};
+        }
+        if (path.includes('/git/ref/heads/')) {
+            refReads.push({path,sha:sourceRef});
+            return {object:{sha:sourceRef}};
+        }
+        if (path===`repos/owner/gallery/actions/runs/${evidence.run.id}`
+            || path===`repos/owner/gallery/actions/runs/${evidence.run.id}/attempts/1`) {
+            return evidence.run;
+        }
+        if (path.startsWith(`repos/owner/gallery/actions/runs/${evidence.run.id}/attempts/1/jobs?`)) {
+            return {total_count:evidence.jobs.length,jobs:evidence.jobs};
+        }
+        if (path.startsWith(`repos/owner/gallery/actions/runs/${evidence.run.id}/artifacts?`)) {
+            return {total_count:evidence.artifacts.length,artifacts:evidence.artifacts};
+        }
+        const artifact=path.match(/^repos\/owner\/gallery\/actions\/artifacts\/(\d+)$/);
+        if (artifact) return evidence.archives.get(Number(artifact[1]))?.metadata;
+        throw new Error('Unexpected immutable capacity fixture API read: '+path);
+    };
+    return {api,
+        dispatch:(path,payload)=>{
+            requests.push({path,payload});
+            runVisible=true;
+        },
+        download:(_repository,id)=>evidence.archives.get(id).archive,
+        wallTime:()=>Date.parse('2026-12-11T00:00:00Z'),
+        now:()=>{syntheticClock+=100_000;return syntheticClock;},
+        pause:()=>Promise.resolve(),requests,refReads,
+        showRun:()=>{runVisible=true;},branch};
+}
+
 const repositoryRoot=fileURLToPath(new URL('../',import.meta.url));
 const siblingRoot=mkdtempSync(join(tmpdir(),'gallery-capacity-siblings-'));
 const originalWorkingDirectory=process.cwd();
@@ -223,6 +352,24 @@ try {
     seedSiblingFixture(siblingRoot);
     process.chdir(siblingRoot);
     const siblingBase=fixtureGit(siblingRoot,['rev-parse','HEAD']).trim();
+    const harmlessIgnore=siblingCommit(siblingRoot,siblingBase,'unrelated local ignore anchor',{
+        '.gitignore':'/unrelated-local-output/\n',
+    });
+    const ignoreExecute=(program,args)=>fixtureGit(siblingRoot,args);
+    assert.deepEqual(readCapacityImpact(siblingBase,harmlessIgnore,ignoreExecute).owners,[],
+        'A local ignore anchor outside source, test and policy inventory is unrelated.');
+    const testTreeIgnore=siblingCommit(siblingRoot,siblingBase,'hide capacity test discovery',{
+        '.gitignore':'/tests/new_capacity_test.php\n',
+    });
+    assert.deepEqual(readCapacityImpact(siblingBase,testTreeIgnore,ignoreExecute).owners,
+        ['archive','export'],
+        'A test-tree ignore rule can hide central workload discovery and fails closed.');
+    const wildcardIgnore=siblingCommit(siblingRoot,siblingBase,'ambiguous global ignore rule',{
+        '.gitignore':'*\n',
+    });
+    assert.deepEqual(readCapacityImpact(siblingBase,wildcardIgnore,ignoreExecute).owners,
+        ['archive','export'],
+        'An ambiguous global ignore rule conservatively requires both workload owners.');
     const archiveInput='app/services/admin_log_archive_retention.php';
     const archiveEvidence=prior=>prior+'\n// immutable archive capacity input fixture\n';
     const retainedSource=siblingCommit(siblingRoot,siblingBase,'archive workload candidate',{
@@ -239,68 +386,11 @@ try {
             'Retained evidence source and repaired candidate are direct siblings of the frozen base.');
     }
 
-    const retainedRun={id:490001,run_attempt:1,path:'.github/workflows/gallery-workflows.yml',
-        event:'workflow_dispatch',repository:{full_name:'owner/gallery'},
-        head_repository:{full_name:'owner/gallery'},actor:{login:'owner'},triggering_actor:{login:'owner'},
-        head_branch:'feature/490-capacity-reuse-fixture',head_sha:retainedSource,status:'completed',
-        conclusion:'success',display_title:`Log capacity archive ${retainedSource}`,
-        created_at:'2026-12-10T12:00:00Z'};
-    const retainedJobs=logCapacityPolicy().engines.map((engine,index)=>({
-        id:600+index,run_id:retainedRun.id,run_attempt:retainedRun.run_attempt,
-        head_sha:retainedRun.head_sha,
-        name:`Log capacity archive / ${engine.replaceAll(':','-').replaceAll('.','-')}`,
-        workflow_name:retainedRun.display_title,status:'completed',conclusion:'success',
-        started_at:'2026-12-10T12:01:00Z',completed_at:'2026-12-10T12:05:00Z',
-    }));
-    const retainedArchives=new Map();
-    const retainedArtifacts=logCapacityPolicy().engines.map((engine,index)=>{
-        const slug=engine.replaceAll(':','-').replaceAll('.','-');
-        const reportObject={status:'PASS',source:{head_sha:retainedSource,
-            comparison_base:siblingBase,requested_base:siblingBase,worktree_dirty:false},
-        environment:[
-            {component:'PHP',status:'PASS',value:'8.5.13 (/usr/bin/php8.5)'},
-            {component:'PHP GD',status:'PASS',value:'loaded'},
-            {component:'pdo_mysql',status:'PASS',value:'loaded'},
-        ],tasks:[{id:'log-archive-capacity',status:'PASS',counts:{
-            passed:1,failed:0,skipped:0,blocked:0,total:1,
-        },details:{tests:[{name:'admin_log_archive_scheduler_database_test.php',status:'PASS',
-            exit_code:0,timed_out:false,metrics:{verified_capacity_rows:200000}}],execution_inventory:[{
-                test:'admin_log_archive_scheduler_database_test.php',classification:'capacity',
-                arguments:['--capacity'],workload:200000,
-            }]}}]};
-        const report=Buffer.from(JSON.stringify(reportObject));
-        const attested=Buffer.from(JSON.stringify({schema_version:2,owner:'archive',engine,
-            source_sha:retainedSource,base_sha:siblingBase,workflow_run:String(retainedRun.id),
-            workflow_attempt:String(retainedRun.run_attempt),workflow_sha:retainedSource,workload:200000,
-            status:'PASS',environment:{image_os:'ubuntu24',image_version:'20261201.1.1',arch:'X64',
-                engine_digest:'sha256:'+'a'.repeat(64)},
-            report_sha256:createHash('sha256').update(report).digest('hex')}));
-        const archive=fixtureZip(new Map([['latest.json',report],['log-capacity-attestation.json',attested]]));
-        const id=710+index,digest='sha256:'+createHash('sha256').update(archive).digest('hex');
-        const metadata={id,name:`log-capacity-archive-${slug}`,expired:false,digest,
-            size_in_bytes:archive.length,workflow_run:{id:retainedRun.id},created_at:'2026-12-10T12:02:00Z'};
-        retainedArchives.set(id,{archive,metadata});
-        return metadata;
-    });
-    const retainedApi=path=>{
-        if (path.startsWith('repos/owner/gallery/actions/workflows/gallery-workflows.yml/runs?')) {
-            return {total_count:1,workflow_runs:[retainedRun]};
-        }
-        if (path==='repos/owner/gallery/actions/runs/490001') return retainedRun;
-        if (path==='repos/owner/gallery/actions/runs/490001/attempts/1') return retainedRun;
-        if (path.startsWith('repos/owner/gallery/actions/runs/490001/attempts/1/jobs?')) {
-            return {total_count:retainedJobs.length,jobs:retainedJobs};
-        }
-        if (path.startsWith('repos/owner/gallery/actions/runs/490001/artifacts?')) {
-            return {total_count:retainedArtifacts.length,artifacts:retainedArtifacts};
-        }
-        const artifact=path.match(/^repos\/owner\/gallery\/actions\/artifacts\/(\d+)$/);
-        if (artifact) return retainedArchives.get(Number(artifact[1]))?.metadata;
-        throw new Error('Unexpected immutable capacity fixture API read: '+path);
-    };
-    const retainedTransport={api:retainedApi,
-        download:(_repository,id)=>retainedArchives.get(id).archive,
-        wallTime:()=>Date.parse('2026-12-11T00:00:00Z')};
+    const retainedEvidence=capacityFixtureEvidence('archive',retainedSource,siblingBase,
+        490001,'feature/490-capacity-reuse-fixture');
+    const retainedTransport=capacityFixtureTransport(retainedEvidence,siblingBase,
+        retainedEvidence.run.head_branch,true,repairedSource);
+    const retainedRun=retainedEvidence.run;
     const reusedReceipt=await qualifyLogCapacity({REPOSITORY:'owner/gallery',
         SOURCE_BRANCH:retainedRun.head_branch,CANDIDATE_SHA:repairedSource,DEVELOP_SHA:siblingBase,
         CAPACITY_RUNTIME_PHP:'8.5.13',ImageOS:'ubuntu24',ImageVersion:'20261201.1.1',RUNNER_ARCH:'X64'},
@@ -336,6 +426,46 @@ try {
             +JSON.stringify(archiveInvalidation.archive));
     assert.equal(archiveInvalidation.export.equivalent,true);
     assert.ok(archiveInvalidation.archive.reasons.length>0);
+
+    const freshCandidates={
+        archive:siblingCommit(siblingRoot,siblingBase,'fresh archive owner change',{
+            'tests/admin_log_archive_scheduler_database_test.php':prior=>prior
+                +'\n// immutable archive capacity workload change\n',
+        }),
+        export:siblingCommit(siblingRoot,siblingBase,'fresh export owner change',{
+            'tests/admin_log_export_job_load_test.php':prior=>prior
+                +'\n// immutable export capacity workload change\n',
+        }),
+    };
+    for (const [index,owner] of ['archive','export'].entries()) {
+        const candidate=freshCandidates[owner],branch=`feature/490-${owner}-dispatch-fixture`;
+        const provider=capacityFixtureEvidence(owner,candidate,siblingBase,490010+index,branch);
+        const transport=capacityFixtureTransport(provider,siblingBase,branch);
+        let freshReceipt;
+        try {
+            freshReceipt=await qualifyLogCapacity({REPOSITORY:'owner/gallery',
+                SOURCE_BRANCH:branch,CANDIDATE_SHA:candidate,DEVELOP_SHA:siblingBase,
+                CAPACITY_RUNTIME_PHP:'8.5.13',ImageOS:'ubuntu24',ImageVersion:'20261201.1.1',
+                RUNNER_ARCH:'X64'},transport);
+        } catch (error) {
+            throw new Error(String(error?.message ?? error)+'; refs '+JSON.stringify(transport.refReads));
+        }
+        assert.deepEqual(freshReceipt.owners,[owner],
+            `The immutable ${owner} workload change selects only its owner.`);
+        assert.equal(freshReceipt.results[0].decision,'applicable_fresh');
+        assert.equal(freshReceipt.results[0].method,'dispatched');
+        assert.equal(provider.jobs.length,logCapacityPolicy().engines.length,
+            `The ${owner} workflow authenticates all three engine lanes.`);
+        assert.equal(provider.artifacts.length,logCapacityPolicy().engines.length,
+            `The ${owner} workflow authenticates one PASS artifact per engine.`);
+        assert.equal(transport.requests.length,1,
+            `The ${owner} workload produces exactly one hosted workflow dispatch.`);
+        assert.deepEqual(transport.requests[0],{
+            path:'repos/owner/gallery/actions/workflows/gallery-workflows.yml/dispatches',
+            payload:{ref:branch,inputs:{log_capacity:owner,checkout_ref:candidate,
+                source_base:siblingBase}},
+        },`The ${owner} dispatch body binds its exact owner, candidate and frozen base.`);
+    }
 
     assert.throws(()=>readEquivalentCapacityInputs('d'.repeat(40),retainedSource,repairedSource),/frozen develop/);
 } finally {
@@ -399,6 +529,8 @@ const verifiedUnrelated=await verifyLogCapacity({
     LAST_CAPACITY_REPORT:JSON.stringify(qualified),
 },adapters);
 assert.deepEqual(verifiedUnrelated,qualified);
+await assert.rejects(verifyLogCapacity({...env,CAPACITY_EVIDENCE_RUN:'490001',
+    LAST_CAPACITY_REPORT:JSON.stringify(qualified)},adapters),/BLOCKED capacity evidence was selected for an unrelated candidate/);
 assert.equal(apiCalls,0);
 assert.equal(dispatchCalls,0);
 
