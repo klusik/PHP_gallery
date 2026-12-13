@@ -5364,6 +5364,19 @@ change and reason for each owner's decision, including unresolved dependencies
 and any evidence reuse. Policy changes receive one qualification under the
 currently trusted classifier; subsequent disjoint candidates use the trusted
 classifier. Applicability and equivalence are independent, per-owner decisions.
+Shared test registries contribute each owner's chosen workload, requirements
+and actual execution contract. An ordinary fixture edit remains independent
+when its immutable dependency proof excludes both capacity owners. For a PHP
+module shared with ordinary work, the proof includes loaded effects and the
+reachable declarations. An unsupported lookup or callable edge can still
+require qualification. The impact report records each effective digest and
+the reason for qualifying or retaining full input bytes.
+
+Capacity planning reads the frozen authority alongside required FULL. A newly
+dispatched owner requires successful ordinary FULL and a missing equivalent
+result. The retention checks continue to accept complete original evidence
+from an earlier applicable run under the same trust contract.
+
 The trusted evaluator fingerprints each archive/export workload from immutable
 trees, including its resolved runtime/test closure and qualification policy;
 unresolved inputs remain conservative. It may discover or join a successful
@@ -5391,6 +5404,18 @@ needed for cross-SHA reuse. Cross-SHA reuse requires complete version-2 lane
 attestations. The archive manifest stores `CMS_VERSION` as producer metadata.
 Capacity fixtures assert measured rows and verified output independently of
 that version label.
+
+The manual `tests/log_capacity_incident_replay.mjs` harness checks the frozen
+#510 and #513 authorities and their registry-only counterfactual. Run it with
+`--issue-490-evidence-dir` pointing to an authenticated archive directory.
+`--issue-490-original-only` verifies original receipts, provider digests and
+original applicability without evaluating the working classifier. Omitting
+that flag also checks corrected applicability against the same immutable Git
+inputs. Historical job seconds come from the original provider job timestamps.
+The replay makes no workflow dispatches. Hosted BASIC, FULL and applicable
+capacity remain the protected acceptance evidence.
+
+No TeX manual impact. This policy changes maintainer qualification only.
 
 The database maintenance schema-repair test uses a mutable PDO fixture to verify
 audit-table creation, absent thumbnail tables, partially compacted schemas,

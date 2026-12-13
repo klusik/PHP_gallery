@@ -89,6 +89,22 @@ independently when one owner's inputs remain identical. This is owner-level
 qualification evidence reuse, not reuse of ordinary FULL or a relaxation of
 the candidate/base requirements for protected publication.
 
+Shared source containers contribute their executable inputs per owner. The
+central registry contributes the selected capacity row, test requirements and
+launcher/admission logic. Routine rows can change independently when their
+declarations are inert. Workflow projections retain admission for all jobs and
+complete blocks for jobs that can participate in capacity execution, authority
+or publication. Include transitively loaded helpers that can affect those
+blocks. Evaluate a new shared root by tracing its actual consumers.
+
+For loaded PHP, bind top-level effects and the reachable declarations. Keep
+complete source whenever a callable target or load boundary cannot be proved.
+Catalog input identities include the effective owner lookup values, fallback
+readers and the supported parser and resource shape. Named probes for dynamic
+lookups report their source sites. Compare actual mode and object identity as
+well as the projection. Root-anchored ignore rules can be independent when
+they cannot match any consumed checkout or disposable fixture source path.
+
 Input equivalence also includes the execution environment. Capacity jobs use
 the pinned checkout, PHP setup and artifact-upload action revisions, plus
 digest-pinned database images. The trusted evaluator observes the target PHP
@@ -393,16 +409,22 @@ durations for two representative lanes. [Matched diagnostic](https://github.com/
 ## Capacity admission and FULL failure lifecycle
 
 All develop integrations share one `develop-integration` concurrency group with
-`cancel-in-progress: false`; admission and protected publication are serialized
-for the single develop target. The capacity gate checks mandatory FULL while it
-waits and does not start a new automatic owner dispatch after FULL has
-irreversibly failed. If FULL fails after an automatic dispatch, only queued
-capacity work carrying the exact exclusive integration/attempt ownership marker
-may be cancelled. Started jobs continue. Manual dispatches and runs shared with
-another request are never cancelled by that failure path. Completed successful
-capacity evidence remains independently reusable even when its parent FULL or
-integration failed. Cancellation is not PASS and does not remove a required
-owner; the later candidate still needs its own successful BASIC and FULL.
+`cancel-in-progress: false`. Admission and protected publication are serialized
+for develop. A read-only job derives applicability from the frozen develop
+policy while ordinary FULL runs. The capacity gate accepts that job's sealed
+non-applicability report or checks for authentic evidence after ordinary FULL
+succeeds. It dispatches only an applicable owner still lacking evidence. This
+adds the FULL interval to the critical path of fresh capacity qualifications.
+Failed FULL attempts consume zero new capacity runner time. Compare actual
+provider job times by disposition and record the time spent analyzing inputs
+and authenticating evidence independently.
+
+When a frozen workflow runs capacity alongside FULL, the existing failure
+lifecycle may cancel queued capacity work carrying the exact exclusive
+integration and attempt marker. It preserves started, shared and manual work.
+Completed successful evidence remains reusable after unrelated FULL or
+integration failure. A later candidate still needs its own successful BASIC
+and FULL and a complete result for every applicable capacity owner.
 
 The capacity receipt reports one state per owner: `not_applicable`,
 `applicable_reused`, `applicable_fresh`, or a concrete unresolved/blocked or

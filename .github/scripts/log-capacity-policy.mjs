@@ -41,15 +41,12 @@ const REPORT_KEYS = Object.freeze([
 
 /** Recognize paths whose change cannot alter server-side capacity behavior.
  * @param {string} path Normalized repository-relative Git path.
- * @returns {boolean} True only for deliberately enumerated documentation, translations, or static assets.
+ * @returns {boolean} True only for documentation or static assets outside effective inputs.
  */
 function isExplicitlyUnrelated(path) {
     if (/^(?:docs\/|doc\/).+\.(?:md|pdf|png|svg|tex|txt)$/i.test(path)
         || /^(?:README|ARCHITECTURE|CODEMAP|DATABASE|TESTING|PATCH_NOTES)(?:\.(?:md|txt))?$/i.test(path)
         || /\.(?:md|mdx|tex|rst|adoc)$/i.test(path)) {
-        return true;
-    }
-    if (/^app\/lang\/[A-Za-z0-9_-]+\.json$/i.test(path)) {
         return true;
     }
     return /^public\/assets\/.+\.(?:css|js|mjs|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i.test(path);
@@ -122,10 +119,10 @@ function classifyCapacityPath(path, runtimeImpact, evidence) {
             evidence:proof?.evidence ?? ['runtime module plan']};
     }
     if (isExplicitlyUnrelated(path)) {
-        return {path,classification:'unrelated',reason:'documentation-catalog-or-static-asset',
+        return {path,classification:'unrelated',reason:'documentation-or-static-asset',
             owners:[],evidence:['path is outside the PHP and capacity test inputs']};
     }
-    if (/^(?:database\/|migrations\/|\.github\/|scripts\/)/.test(path)
+    if (/^(?:database\/|migrations\/)/.test(path)
         || /^(?:app\/runtime\/|app\/core-manifest\.json$|app\/(?:bootstrap\/|services\.php$|models\.php$|policy_constants\.php$))/.test(path)
         || /^app\/services\/request_scheduler(?:\.php|_trigger\.php|\/)/.test(path)
         || path==='app/bootstrap.php' && proof?.reason!=='cms-version-only') {
@@ -146,7 +143,9 @@ function classifyCapacityPath(path, runtimeImpact, evidence) {
             owners:[directOwner],evidence:[`dedicated ${directOwner} worker or storage owner`]};
     }
     return {path,classification:'unknown',reason:proof?.reason ?? 'unresolved-capacity-dependency',
-        owners:[...OWNERS],evidence:proof?.evidence ?? []};
+        owners:[...OWNERS],evidence:proof?.evidence ?? [
+            'no complete owned input, isolated execution or semantic equivalence proof for this path',
+        ]};
 }
 
 /** Derive capacity owners from immutable source paths and trusted dependency metadata.

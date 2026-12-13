@@ -1019,6 +1019,34 @@ for (const [label,change] of [
         assert.equal(runInNewContext(executableFullCondition,{cancelled:()=>scenario.cancelled,needs,inputs}),scenario.expected,
             'FULL condition evaluation: '+scenario.name);
     }
+    const planJob=workflow.match(/^  log-capacity-plan:\n([\s\S]*?)(?=^  log-capacity:)/m)?.[1] ?? '';
+    const capacityJob=workflow.match(/^  log-capacity:\n([\s\S]*?)(?=^  full:)/m)?.[1] ?? '';
+    assert.match(planJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m,
+        'applicability planning can finish while the ordinary matrix runs');
+    assert.match(planJob,/^    permissions:\n      contents: read$/m,
+        'the early plan has a read-only token');
+    assert.doesNotMatch(planJob,/develop-log-capacity\.mjs" qualify|actions: write/,
+        'the plan cannot dispatch capacity');
+    assert.match(capacityJob,/^    needs: \[select, publish-candidate, inherited-basic, full, log-capacity-plan\]$/m,
+        'the capacity gate sees the authoritative ordinary matrix outcome');
+    const capacityCondition=capacityJob.match(/^    if: \$\{\{ ([^\n]+) \}\}$/m)?.[1] ?? '';
+    const executableCapacityCondition=capacityCondition.replace(/needs\.([a-z]+(?:-[a-z]+)+)/g,
+        (_match,job)=>'needs["'+job+'"]');
+    for (const [full,plan,qualified,expected] of [
+        ['success','success','',true],
+        ['failure','success','',false],
+        ['cancelled','success','',false],
+        ['skipped','success','',false],
+        ['success','failure','',false],
+        ['skipped','skipped','123',true],
+    ]) {
+        const needs={select:{result:'success'},
+            'publish-candidate':{result:'success',outputs:{candidate_sha:sourceSha,final_source_sha:sourceSha}},
+            'inherited-basic':{result:'success'},full:{result:full},'log-capacity-plan':{result:plan}};
+        const inputs={qualified_run:qualified,recover_existing:false};
+        assert.equal(runInNewContext(executableCapacityCondition,{cancelled:()=>false,needs,inputs}),expected,
+            'capacity gate admission for FULL '+full+', plan '+plan+', retained run '+qualified);
+    }
     const publisher=workflow.match(/^  publish-candidate:\n([\s\S]*?)(?=^  full:)/m)?.[1] ?? '';
     const finalPublisher=workflow.match(/^  publish-develop:\n([\s\S]*)/m)?.[1] ?? '';
     assert.match(publisher,/checks: read/,'fresh BASIC authentication can read native and custom checks');

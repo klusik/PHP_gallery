@@ -45,7 +45,7 @@ export function maintenanceRows(call,path,key) {
 /** Read the first parent of an already protected main merge without replaying its CI or review history.
  * @param {string} repository Exact owner/repository.
  * @param {string} mergeSha Immutable selected main merge.
- * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Read-only provider adapter.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Read-only provider adapter.
  * @returns {string} Actual first parent; malformed Git ancestry throws.
  */
 export function verifyMaintenanceMerge(repository,mergeSha,adapters) {
@@ -61,7 +61,7 @@ export function verifyMaintenanceMerge(repository,mergeSha,adapters) {
  * @param {string} repository Exact owner/repository.
  * @param {string} main Immutable selected main commit.
  * @param {string} stable Independently resolved stable tag commit.
- * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Read-only provider adapter.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Read-only provider adapter.
  * @returns {void} Returns for a complete bounded Git lineage; never reruns historical qualification.
  */
 export function verifyMaintenanceLineage(repository,main,stable,adapters) {

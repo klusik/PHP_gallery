@@ -15,13 +15,15 @@ import {appendFileSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {command,api} from './release-promotion.mjs';
-import {readCoverageArtifact} from './coverage-artifacts.mjs';
+import {command,api} from './github-api-transport.mjs';
+import {readCoverageArtifact} from './artifact-transport.mjs';
 import {deriveRequiredCapacityOwners,verifySelectedCapacityReports,logCapacityPolicy} from './log-capacity-policy.mjs';
-import {deriveRuntimeCapacityImpact,runtimeOwnerInventory} from './log-capacity-dependencies.mjs';
+import {deriveRuntimeCapacityImpact,phpCapacityTokens,runtimeOwnerInventory} from './log-capacity-dependencies.mjs';
 import {analyzeRegisteredTestGraph,deriveTestCapacityImpact} from './log-capacity-test-dependencies.mjs';
-import {capacityDigest,capacityPolicyInputs,independentPortableRoot,ownerCapacityInputs} from './log-capacity-inputs.mjs';
+import {capacityDigest,independentPortableRoot,ownerCapacityInputs} from './log-capacity-inputs.mjs';
 import {createCapacityLifecycle} from './log-capacity-lifecycle.mjs';
+import {independentWorkflowChange} from './log-capacity-workflow-inputs.mjs';
+import {capacityFixtureRouterPrefix,capacityFixtureSupportPaths} from './log-capacity-fixture-inputs.mjs';
 
 /** Injectable hosted/Git transports used only by hermetic fixtures.
  * @typedef {{api?:(path:string,method?:string,payload?:unknown|null)=>unknown,dispatch?:(path:string,payload:unknown)=>unknown,execute?:(executable:string,args:string[])=>string,download?:(repository:string,artifactId:number)=>Buffer,pause?:(milliseconds:number)=>Promise<void>,now?:()=>number,wallTime?:()=>number,checkWaiting?:()=>void,reportImpact?:(report:object)=>void}} CapacityAdapters
@@ -54,10 +56,10 @@ import {createCapacityLifecycle} from './log-capacity-lifecycle.mjs';
  * @typedef {{candidate_sha:string,base_sha:string,decision:'verified'|'not_applicable',owners:string[],results:OwnerCapacityReceipt[],runtime:CapacityRuntime|null,impact:{schema_version:number,sha256:string,decisions:Record<string,string>,capacity_jobs_dispatched:number}}} CapacityReceipt
  */
 /** Bounded report-only observations for one owner's evidence lookup.
- * @typedef {{rejected?:string[],state?:string,run_id?:number,method?:string,error?:string,jobs?:Array<{id:number,name:string,started_at:string,completed_at:string}>,lifecycle?:{action:string,reason:string}}} OwnerCapacityTrace
+ * @typedef {{rejected?:string[],state?:string,applicability?:string,evidence_equivalence?:string,evidence_selection_ms?:number,evidence_authentication_ms?:number,dispatch_reason?:string,dispatch_status?:string,run_id?:number,method?:string,error?:string,jobs?:Array<{id:number,name:string,started_at:string,completed_at:string}>,lifecycle?:{action:string,reason:string}}} OwnerCapacityTrace
  */
 /** Complete impact analysis retained separately from the compact seal.
- * @typedef {{schema_version:number,base_sha:string,candidate_sha:string,changed_paths:string[],changes:Array<{path:string,statuses:string[],classification:string,reason:string,owners:string[],evidence:string[]}>,dependency_objects:Array<{side:string,path:string,oid:string|null,mode:string|null}>,inputs:{before:ReturnType<typeof ownerCapacityInputs>,after:ReturnType<typeof ownerCapacityInputs>},unresolved_paths:string[],required_owners:string[],decisions:Record<string,'required'|'not_applicable'>}} CapacityImpact
+ * @typedef {{schema_version:number,base_sha:string,candidate_sha:string,changed_paths:string[],changes:Array<{path:string,statuses:string[],classification:string,reason:string,owners:string[],evidence:string[],owner_evidence:Record<string,{resolution:string,before:string|null,after:string|null,chain:string[],semantic_proof:string,details:string[]}>}>,dependency_objects:Array<{side:string,path:string,oid:string|null,mode:string|null}>,inputs:{before:ReturnType<typeof ownerCapacityInputs>,after:ReturnType<typeof ownerCapacityInputs>},unresolved_paths:string[],required_owners:string[],decisions:Record<string,'required'|'not_applicable'>}} CapacityImpact
  */
 /** Git object evidence exposed by the classifier's cached immutable input reader.
  * @typedef {{readBlob:(side:string,path:string)=>string|null,listPaths:(side:string)=>string[],object:(side:string,path:string)=>{path:string,oid:string|null,mode:string|null},regularModification:(path:string)=>boolean,objectEvidence:()=>Array<{side:string,path:string,oid:string|null,mode:string|null}>}} CapacityInputReader
@@ -365,7 +367,9 @@ function capacityTreeEntry(sha,path,execute) {
  */
 function prefetchCapacityBlobs(files,blobs) {
     const ids=[...new Set([...files].filter(([path,entry])=>
-        /^(?:app|public|tests|scripts|\.github\/scripts)\/.*\.(?:php|html|[cm]?js|css)$/.test(path)
+        (/^(?:app|public|tests|scripts|\.github\/scripts)\/.*\.(?:php|html|[cm]?js|css)$/.test(path)
+            || /^app\/lang\/[^/]+\.json$/.test(path)
+            || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path))
         && ['100644','100755'].includes(entry.mode) && !blobs.has(entry.sha)).map(([,entry])=>entry.sha))];
     for (let offset=0;offset<ids.length;offset+=CAPACITY_GIT_BATCH_SIZE) {
         const batch=ids.slice(offset,offset+CAPACITY_GIT_BATCH_SIZE);
@@ -461,17 +465,32 @@ function capacityInputs(base,candidate,execute) {
 /** Resolve the immutable graph and qualify the effective input identity for one tree.
  * @param {'before'|'after'} side Selected immutable tree.
  * @param {CapacityInputReader} reader Verified Git content reader.
+ * @param {boolean} includeOrdinary Whether this comparison needs ordinary test ownership evidence.
  * @returns {{plan:string|null,test:ReturnType<typeof analyzeRegisteredTestGraph>,runtime:ReturnType<typeof runtimeOwnerInventory>,inputs:ReturnType<typeof ownerCapacityInputs>,portableRoot:string|null}} Runtime, test and effective capacity input inventories.
  */
-function capacityTreeModel(side,reader) {
+function capacityTreeModel(side,reader,includeOrdinary) {
     const {readBlob,listPaths,object}=reader;
-    const plan=readBlob(side,'app/runtime/modules.php');
+    const read=path=>readBlob(side,path);
+    const plan=read('app/runtime/modules.php');
     const paths=listPaths(side);
-    const test=analyzeRegisteredTestGraph({side,readBlob,listPaths});
-    const runtime=runtimeOwnerInventory(plan,readBlob,side,listPaths,test.pathsByOwner);
-    const policy=capacityPolicyInputs(path=>readBlob(side,path),paths);
-    const inputs=ownerCapacityInputs({runtime,test,policy,object:path=>object(side,path),read:path=>readBlob(side,path)});
-    return {plan,test,runtime,inputs,portableRoot:independentPortableRoot(path=>readBlob(side,path))};
+    const registered=analyzeRegisteredTestGraph({side,readBlob,listPaths,includeOrdinary});
+    const capacityOwners=logCapacityPolicy().owners.map(owner=>'capacity:'+owner);
+    const roots=new Set(capacityOwners.flatMap(owner=>registered.rootsByOwner[owner] ?? []));
+    const testPaths=new Set(capacityOwners.flatMap(owner=>registered.pathsByOwner[owner] ?? []));
+    const router=capacityFixtureRouterPrefix(read,roots,phpCapacityTokens,testPaths);
+    const fixturePaths=router?.children ?? capacityFixtureSupportPaths(read,phpCapacityTokens);
+    const fixtureDependencies=Object.fromEntries(capacityOwners.map(owner=>[owner,
+        [...new Set([...(registered.pathsByOwner[owner] ?? []),...fixturePaths])].sort(),
+    ]));
+    const test={...registered,pathsByOwner:{...registered.pathsByOwner,...fixtureDependencies}};
+    const runtime=runtimeOwnerInventory(plan,readBlob,side,listPaths,test.pathsByOwner,test.rootsByOwner,
+        (tree,path)=>router?.path===path ? router : null);
+    if (fixturePaths.length && !router) for (const owner of logCapacityPolicy().owners) {
+        runtime[owner].unresolvedReasons.push('Disposable fixture routing or startup effects could not be bounded.');
+    }
+    const inputs=ownerCapacityInputs({runtime,test,paths,
+        object:path=>object(side,path),read});
+    return {plan,test,runtime,inputs,portableRoot:independentPortableRoot(read)};
 }
 
 /** Derive capacity impact from complete immutable inputs and reviewed ownership.
@@ -485,7 +504,10 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
     const changes=readChangedPaths(base,candidate,execute,siblings);
     const reader=capacityInputs(base,candidate,execute);
     const {readBlob,listPaths,regularModification,objectEvidence}=reader;
-    const before=capacityTreeModel('before',reader),after=capacityTreeModel('after',reader);
+    const includeOrdinary=changes.some(change=>[change.path,change.oldPath,change.newPath]
+        .some(path=>path?.startsWith('tests/')));
+    const before=capacityTreeModel('before',reader,includeOrdinary);
+    const after=capacityTreeModel('after',reader,includeOrdinary);
     const statuses=new Map();
     for (const change of changes) {
         const paths=change.path===undefined ? [change.oldPath,change.newPath] : [change.path];
@@ -519,19 +541,51 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
     }
     const portableRoot=before.portableRoot===after.portableRoot ? before.portableRoot : null;
     const complete=[before,after].every(tree=>Object.values(tree.inputs).every(owner=>!owner.unresolved.length));
+    const policyComplete=[before,after].every(tree=>Object.values(tree.inputs)
+        .every(owner=>owner.policy_unresolved.length===0));
     for (const path of changedPaths) {
-        const catalogDisjoint=[];
+        const equivalent=[];
         const inventoryOwners=logCapacityPolicy().owners.filter(owner=>{
             const prior=before.inputs[owner].inputs.find(input=>input.path===path);
             const proposed=after.inputs[owner].inputs.find(input=>input.path===path);
             if (prior?.effective_digest && prior.effective_digest===proposed?.effective_digest
-                && prior.mode===proposed.mode) {
-                catalogDisjoint.push(owner);
+                && (prior.mode===proposed.mode || path==='.gitignore')) {
+                equivalent.push({owner,proof:proposed.proof});
                 return false;
             }
             return Boolean(prior || proposed);
         });
         const proof=proofs.get(path);
+        if (!inventoryOwners.length && path.startsWith('.github/workflows/') && regularModification(path)) {
+            try {
+                if (independentWorkflowChange(path,readBlob('before',path),readBlob('after',path))) {
+                    runtimeImpact.set(path,[]);
+                    proofs.set(path,{reason:'independent-workflow-authority',evidence:[
+                        'effective capacity inventories do not invoke this workflow',
+                        'unchanged standalone triggers and job authority with isolated changed work',
+                    ]});
+                    continue;
+                }
+            } catch (error) {
+                proofs.set(path,{reason:'unresolved-workflow-structure',evidence:[String(error.message ?? error)]});
+            }
+        }
+        const independentScript=/^\.github\/scripts\/[A-Za-z0-9_-]+\.mjs$/.test(path)
+            || complete && /^scripts\/[A-Za-z0-9_-]+\.php$/.test(path);
+        if (!inventoryOwners.length && policyComplete && independentScript && regularModification(path)
+            && ['before','after'].every(side=>[
+                '.github/workflows/gallery-workflows.yml','.github/workflows/develop-integration.yml',
+            ].every(workflow=>{
+                const source=readBlob(side,workflow);
+                return source!==null && !source.includes(path);
+            }))) {
+            runtimeImpact.set(path,[]);
+            proofs.set(path,{reason:'outside-capacity-module-graph',evidence:[
+                'literal capacity workflow launchers and their complete module imports do not reach this file',
+                'both versions are regular Git blobs and neither defines a standalone workflow entrypoint',
+            ]});
+            continue;
+        }
         if (complete && portableRoot && path.startsWith(portableRoot+'/') && !inventoryOwners.length) {
             runtimeImpact.set(path,[]);
             proofs.set(path,{reason:'independent-portable-owner',evidence:[
@@ -540,12 +594,15 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
             ]});
             continue;
         }
-        if (catalogDisjoint.length) {
+        if (equivalent.length) {
             const owners=[...new Set([...inventoryOwners,...(runtimeImpact.get(path) ?? [])
-                .filter(owner=>!catalogDisjoint.includes(owner))])];
+                .filter(owner=>!equivalent.some(row=>row.owner===owner))])];
             runtimeImpact.set(path,owners);
-            proofs.set(path,{reason:'capacity-catalog-key-projection',
-                evidence:['effective lookup values match for '+catalogDisjoint.join(', ')]});
+            const evidence=equivalent.flatMap(({owner,proof:inputProof})=>[
+                owner+' effective input digest is equal across both trees',
+                ...(inputProof?.details ?? []),
+            ]);
+            proofs.set(path,{reason:'equivalent-owner-input-projection',evidence:[...new Set(evidence)]});
             continue;
         }
         if (!inventoryOwners.length || ['cms-version-only','read-only-log-navigation'].includes(proof?.reason)) continue;
@@ -574,10 +631,25 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
         : deriveRequiredCapacityOwners(changedPaths,runtimeImpact,proofs);
     const byPath=new Map([...selection.decisions,...generated].map(row=>[row.path,row]));
     const changed_paths=[...statuses.keys()].sort();
+    const changeEvidence=changed_paths.map(path=>{
+        const row=byPath.get(path);
+        const owner_evidence=Object.fromEntries(logCapacityPolicy().owners.map(owner=>{
+            const prior=before.inputs[owner].inputs.find(input=>input.path===path);
+            const proposed=after.inputs[owner].inputs.find(input=>input.path===path);
+            const resolution=row.owners.includes(owner)
+                ? row.classification==='unknown' ? 'unresolved' : 'required' : 'independent';
+            return [owner,{resolution,before:prior?.effective_digest ?? prior?.oid ?? null,
+                after:proposed?.effective_digest ?? proposed?.oid ?? null,
+                chain:proposed?.proof?.chain ?? prior?.proof?.chain ?? [],
+                semantic_proof:proposed?.proof?.state ?? prior?.proof?.state ?? 'path',
+                details:proposed?.proof?.details ?? prior?.proof?.details ?? row.evidence}];
+        }));
+        return {...row,statuses:statuses.get(path),owner_evidence};
+    });
     const unresolved_paths=[...new Set([...selection.unknownPaths,
         ...selection.decisions.filter(row=>row.reason.includes('unresolved')).map(row=>row.path)])].sort();
     const impact={schema_version:CAPACITY_IMPACT_SCHEMA,base_sha:base,candidate_sha:candidate,
-        changed_paths,changes:changed_paths.map(path=>({...byPath.get(path),statuses:statuses.get(path)})),
+        changed_paths,changes:changeEvidence,
         dependency_objects:objectEvidence(),unresolved_paths,required_owners:selection.owners,
         inputs:{before:before.inputs,after:after.inputs},
         decisions:Object.fromEntries(logCapacityPolicy().owners.map(owner=>[
@@ -1218,7 +1290,7 @@ function findCapacityRuns(repository,adapters) {
  * @param {CapacityAdapters} adapters Trusted input transports.
  * @param {Map<string,ReturnType<typeof readEquivalentCapacityInputs>>} cache Already computed sibling comparisons.
  * @param {string[]} rejected Bounded concrete diagnostic reasons for this owner.
- * @returns {Promise<{run:ProviderCapacityRun,origin:ReturnType<typeof originCapacityRequest>,evidence?:CapacityRunEvidence,jobs?:ProviderCapacityJob[]}|null>} Authenticated completed evidence or a matching running qualification.
+ * @returns {Promise<{run:ProviderCapacityRun,origin:ReturnType<typeof originCapacityRequest>,evidence?:CapacityRunEvidence,jobs?:ProviderCapacityJob[],authentication_ms?:number}|null>} Authenticated completed evidence or a matching running qualification.
  */
 async function selectCapacityRun(runs,owner,expected,selection,runtime,adapters,cache,rejected) {
     if (!runtime) {
@@ -1241,10 +1313,12 @@ async function selectCapacityRun(runs,owner,expected,selection,runtime,adapters,
             const origin=originCapacityRequest(run,owner,expected,selection,adapters,cache);
             if (run.status!=='completed') return {run,origin};
             const completed=await waitForSelectedCapacityRun(expected.repository,run,origin,adapters);
+            const authenticationStarted=performance.now();
             const evidence=verifyCapacityRunEvidence(expected.repository,completed.run,[owner],
                 {...origin,jobs:completed.jobs},adapters);
             requireEquivalentRuntime(evidence,owner,runtime);
-            return {run,origin,evidence,jobs:completed.jobs};
+            return {run,origin,evidence,jobs:completed.jobs,
+                authentication_ms:Math.round(performance.now()-authenticationStarted)};
         } catch (error) {
             if (rejected.length<logCapacityPolicy().engines.length) {
                 rejected.push(String(run.id)+' '+String(error?.message ?? error));
@@ -1262,9 +1336,10 @@ async function selectCapacityRun(runs,owner,expected,selection,runtime,adapters,
  * @param {Record<string,string|undefined>} env Workflow run and attempt identity.
  * @param {ProviderCapacityRun[]} beforeRuns Provider inventory seen before dispatch.
  * @param {CapacityAdapters} adapters Trusted API, delay and dispatch transports.
+ * @param {OwnerCapacityTrace} observation Report fields recording dispatch submission and reconciliation.
  * @returns {Promise<{run:ProviderCapacityRun,request:string}>} Newly dispatched provider run and ownership marker.
  */
-async function dispatchCapacityOwner(owner,expected,selection,runtime,env,beforeRuns,adapters) {
+async function dispatchCapacityOwner(owner,expected,selection,runtime,env,beforeRuns,adapters,observation) {
     const {repository,sourceBranch,candidate,base}=expected;
     const call=adapters.api ?? api;
     if (call('repos/'+repository+'/git/ref/heads/'+encodedBranch(sourceBranch))?.object?.sha!==candidate
@@ -1276,6 +1351,7 @@ async function dispatchCapacityOwner(owner,expected,selection,runtime,env,before
         ? env.GITHUB_RUN_ID+'.'+env.GITHUB_RUN_ATTEMPT+'.'+capacityRequestKey(owner,selection,runtime) : '';
     const inputs={log_capacity:owner,checkout_ref:candidate,source_base:base};
     if (request) inputs.capacity_request=request;
+    observation.dispatch_status='awaiting_provider_confirmation';
     try {
         (adapters.dispatch ?? ((path,payload)=>call(path,'POST',payload)))(
             'repos/'+repository+'/actions/workflows/gallery-workflows.yml/dispatches',{ref:sourceBranch,inputs});
@@ -1285,6 +1361,7 @@ async function dispatchCapacityOwner(owner,expected,selection,runtime,env,before
     }
     const run=await discoverDispatchedCapacityRun(repository,sourceBranch,candidate,[owner],
         new Set(beforeRuns.map(row=>row.id)),adapters,request);
+    observation.dispatch_status='confirmed';
     return {run,request};
 }
 
@@ -1340,16 +1417,27 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
     const planMs=Number(env.CAPACITY_PLAN_ANALYSIS_MS ?? 0);
     const analysis_ms=Math.round(performance.now()-started)
         +(Number.isSafeInteger(planMs) && planMs>=0 ? planMs : 0);
-    const trace={analysis_ms,owners:Object.fromEntries(selection.owners.map(owner=>[owner,{
-        state:selection.after.inputs[owner].unresolved.length ? 'unresolved' : 'applicable',rejected:[],
-    }]))};
+    const trace={analysis_ms,owners:Object.fromEntries(logCapacityPolicy().owners.map(owner=>{
+        const applicable=selection.owners.includes(owner);
+        return [owner,{applicability:selection.impact.decisions[owner],
+            state:!applicable ? 'not_applicable'
+                : selection.after.inputs[owner].unresolved.length ? 'unresolved' : 'applicable',
+            evidence_equivalence:applicable ? 'pending' : 'not_requested',
+            dispatch_reason:applicable ? null : 'No applicable workload input changed.',rejected:[]}];
+    }))};
     const report=(receipt,error=null)=>{
         const jobs=new Map(Object.values(trace.owners).flatMap(owner=>owner.jobs ?? []).map(job=>[job.id,job]));
         const job_seconds=[...jobs.values()].reduce((total,job)=>
             total+Math.max(0,Date.parse(job.completed_at)-Date.parse(job.started_at))/1000,0);
+        const fresh=Object.values(trace.owners).filter(owner=>owner.method==='dispatched');
+        const freshJobs=new Map(fresh.flatMap(owner=>owner.jobs ?? []).map(job=>[job.id,job]));
+        const fresh_seconds=[...freshJobs.values()].reduce((total,job)=>
+            total+Math.max(0,Date.parse(job.completed_at)-Date.parse(job.started_at))/1000,0);
         adapters.reportImpact?.({analysis:selection.impact,receipt,observations:{...trace,
             gate_elapsed_ms:Math.round(performance.now()-started),source_capacity_jobs:jobs.size,
-            source_capacity_job_seconds:job_seconds,error}});
+            source_capacity_job_seconds:job_seconds,
+            new_capacity_runs:new Set(fresh.map(owner=>owner.run_id)).size,
+            verified_new_capacity_jobs:freshJobs.size,verified_new_capacity_job_seconds:fresh_seconds,error}});
     };
     report(null);
     const explicit=env.CAPACITY_EVIDENCE_RUN;
@@ -1374,7 +1462,10 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
         const cache=new Map();
         const results=await Promise.allSettled(selection.owners.map(async owner=>{
             const observation=trace.owners[owner];
+            const selectionStarted=performance.now();
             let match=await selectCapacityRun(runs,owner,expected,selection,runtime,adapters,cache,observation.rejected);
+            observation.evidence_selection_ms=Math.round(performance.now()-selectionStarted);
+            if (match?.authentication_ms!==undefined) observation.evidence_authentication_ms=match.authentication_ms;
             let method='retained';
             if (match && !match.evidence) {
                 const waiting={...adapters,checkWaiting:()=>requireLiveFull(lifecycle,match.run,'',observation)};
@@ -1382,8 +1473,10 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
                     observation.run_id=match.run.id;
                     observation.method='joined';
                     const {run,jobs}=await waitForSelectedCapacityRun(repository,match.run,match.origin,waiting);
+                    const authenticationStarted=performance.now();
                     const evidence=verifyCapacityRunEvidence(repository,run,[owner],{...match.origin,jobs},adapters);
                     requireEquivalentRuntime(evidence,owner,runtime);
+                    observation.evidence_authentication_ms=Math.round(performance.now()-authenticationStarted);
                     match={...match,evidence,jobs};
                     method='joined';
                 } catch (error) {
@@ -1393,23 +1486,32 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
                 }
             }
             if (!match) {
+                observation.evidence_equivalence='no_authenticated_equivalent_result';
                 if (explicit) throw new Error('BLOCKED selected run cannot qualify '+owner+'. '+observation.rejected.join(' '));
+                observation.dispatch_reason='Applicable owner has no authenticated equivalent result.';
                 const {run,request}=await dispatchCapacityOwner(owner,expected,selection,runtime,env,runs,{
                     ...adapters,checkWaiting:()=>requireLiveFull(lifecycle,null,'',observation),
-                });
+                },observation);
                 observation.run_id=run.id;
                 observation.method='dispatched';
+                report(null);
                 const origin=originCapacityRequest(run,owner,expected,selection,adapters,cache);
                 const waiting={...adapters,checkWaiting:()=>requireLiveFull(lifecycle,run,request,observation)};
                 const completed=await waitForSelectedCapacityRun(repository,run,origin,waiting);
+                const authenticationStarted=performance.now();
                 const evidence=verifyCapacityRunEvidence(repository,completed.run,[owner],{...origin,jobs:completed.jobs},adapters);
                 requireCurrentEnvironmentEvidence(evidence,selection);
+                observation.evidence_authentication_ms=Math.round(performance.now()-authenticationStarted);
                 match={run,origin,evidence,jobs:completed.jobs};
                 method='dispatched';
             }
             observation.run_id=match.run.id;
             observation.method=method;
             observation.state=method==='dispatched'?'applicable_fresh':'applicable_reused';
+            if (method!=='dispatched') {
+                observation.evidence_equivalence='authenticated_equivalent_result';
+                observation.dispatch_reason='Existing result satisfies the applicable workload.';
+            }
             observation.jobs=match.jobs.filter(job=>job.name.startsWith('Log capacity ')).map(job=>({
                 id:job.id,name:job.name,started_at:job.started_at,completed_at:job.completed_at,
             }));
@@ -1419,7 +1521,7 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
             if (result.status==='rejected') {
                 const state=trace.owners[selection.owners[index]];
                 state.error=String(result.reason?.message ?? result.reason);
-                state.state=state.error.startsWith('BLOCKED')?'blocked':'failed';
+                state.state=state.error.startsWith('FAILED')?'failed':'blocked';
             }
         }
         const failed=results.find(result=>result.status==='rejected');
@@ -1446,6 +1548,9 @@ export async function verifyLogCapacity(env=process.env,adapters={}) {
         throw new Error('BLOCKED prior capacity report differs from the selected exact source/base.');
     }
     const selection=readCapacityImpact(base,candidate,adapters.execute ?? capacityGit);
+    if (!selection.owners.length && env.CAPACITY_EVIDENCE_RUN) {
+        throw new Error('BLOCKED capacity evidence was selected for an unrelated candidate.');
+    }
     const runtime=prior.runtime ?? null;
     if (runtime!==null && (!selection.owners.length || !validCapacityRuntime(runtime))) {
         throw new Error('BLOCKED capacity receipt has an unsupported target environment observation.');
@@ -1515,13 +1620,24 @@ function planLogCapacity(env) {
     const started=performance.now();
     const selection=readCapacityImpact(env.DEVELOP_SHA,env.CANDIDATE_SHA);
     const analysis_ms=Math.round(performance.now()-started);
+    const observations={analysis_ms,gate_elapsed_ms:analysis_ms,
+        owners:Object.fromEntries(logCapacityPolicy().owners.map(owner=>{
+            const applicable=selection.owners.includes(owner);
+            return [owner,{applicability:selection.impact.decisions[owner],
+                state:applicable ? 'awaiting_full' : 'not_applicable',
+                evidence_equivalence:applicable ? 'pending' : 'not_requested',
+                dispatch_reason:applicable ? 'Fresh dispatch requires successful ordinary FULL.' : 'No applicable workload input changed.'}];
+        })),
+        source_capacity_jobs:0,source_capacity_job_seconds:0,
+        new_capacity_runs:0,verified_new_capacity_jobs:0,verified_new_capacity_job_seconds:0};
     if (selection.owners.length) {
-        appendFileSync(env.GITHUB_OUTPUT,`applicable=true\nplan_analysis_ms=${analysis_ms}\n`);
+        writeFileSync(env.CAPACITY_IMPACT_REPORT,JSON.stringify({analysis:selection.impact,
+            receipt:null,observations},null,2)+'\n');
+        appendFileSync(env.GITHUB_OUTPUT,`applicable=true\nplan_analysis_ms=${analysis_ms}\nplan_written=true\n`);
         return {applicable:true,analysis_ms};
     }
     if (env.CAPACITY_EVIDENCE_RUN) throw new Error('BLOCKED capacity evidence was selected for an unrelated candidate.');
     const receipt=capacityReceipt(selection,[],null);
-    const observations={analysis_ms,gate_elapsed_ms:analysis_ms,owners:{},source_capacity_jobs:0,source_capacity_job_seconds:0};
     writeFileSync(env.CAPACITY_IMPACT_REPORT,JSON.stringify({analysis:selection.impact,receipt,observations},null,2)+'\n');
     writeWorkflowOutput(env.GITHUB_OUTPUT,receipt);
     appendFileSync(env.GITHUB_OUTPUT,'applicable=false\n');
@@ -1577,8 +1693,10 @@ export async function main(argv=process.argv.slice(2),env=process.env) {
         appendFileSync(env.GITHUB_STEP_SUMMARY,[
             '### Log capacity qualification','',
             '| Owner | Decision | Original evidence |','| --- | --- | --- |',...rows,'',
-            `${capacity_jobs_dispatched} capacity jobs dispatched · ${observations.analysis_ms} ms dependency analysis · ${Math.round(observations.gate_elapsed_ms/1000)} s gate elapsed`,'',
+            `${observations.new_capacity_runs} new capacity runs · ${capacity_jobs_dispatched} dispatched matrix jobs`,'',
+            `${observations.verified_new_capacity_jobs} authenticated new jobs · ${observations.verified_new_capacity_job_seconds} s new job time`,'',
             `${observations.source_capacity_jobs} authenticated original capacity jobs · ${observations.source_capacity_job_seconds} s original capacity job time`,'',
+            `${observations.analysis_ms} ms dependency analysis · ${Math.round(observations.gate_elapsed_ms/1000)} s gate elapsed`,'',
         ].join('\n'));
     }
     writeWorkflowOutput(env.GITHUB_OUTPUT,report);

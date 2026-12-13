@@ -1,6 +1,6 @@
 {
     "version": "1.12.5",
-    "generated_at": "2026-12-13T03:29:50+00:00",
+    "generated_at": "2026-12-13T08:13:58+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -260,7 +260,7 @@
         "app/models/viewer_tokens.php": "sha256:4ff816c58b35c7c0961b5e6b5a43d7b89bef67f41c25f89a8817260b4369b009",
         "app/models/votes.php": "sha256:bc624baed3d20a6f54ba749f449a7d2e06b660a47e51a675dbb1a2e3a44f1c14",
         "app/policy_constants.php": "sha256:ac71d3ae98234cfb4f7fa0a8f5db73d6aaa6531915db7688c99d1adbf57d4f10",
-        "app/production-files.json": "sha256:74a1b6d771be09bf6991ec64d898dd4abb7ced70c5582931392673d36bf75706",
+        "app/production-files.json": "sha256:a98b5cc1e27d905ebc7b23b2b5719f6f26afac630adf92af2db566a3149ab14e",
         "app/release_file_policy.php": "sha256:2b1172a281482bf9a20b53bd829ecfe2804f1de1cfd2d240cfab0bbc67604eb0",
         "app/request_data.php": "sha256:2adbeafcdca483d5e2aeba4f8b8463a2940ff214e8f04c77ac1ced687f078de7",
         "app/runtime/Kernel.php": "sha256:346e119e66b56095e6a52514387ad1ace5c2b42a04caafd12b70aa1532f8d5ea",

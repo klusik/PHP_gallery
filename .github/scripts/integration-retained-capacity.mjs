@@ -40,7 +40,7 @@ function capacityBinding(record,request) {
  * @param {string} repository Exact owner/repository.
  * @param {string} sealedRun Authorized publish-only recovery input naming the retained execution.
  * @param {{candidate:string,tree:string,base:string,branch:string}} request Exact target and its immutable tree.
- * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Authenticated provider and artifact transports.
+ * @param {import('./artifact-transport.mjs').ArtifactAdapters} adapters Authenticated provider and artifact transports.
  * @param {typeof loadFeatureExecution} [readExecution=loadFeatureExecution] Exact seal reader, injectable for focused fixtures.
  * @returns {RetainedCapacityBinding} Original source for the protected read-only capacity verification.
  */

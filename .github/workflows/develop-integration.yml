@@ -642,12 +642,76 @@ jobs:
           }
           NODE
 
-  # Authenticate a separate capacity run only where immutable source impact
-  # requires it. This job does not run load fixtures in the routine matrix.
+  # Resolve cheap applicability under frozen P while ordinary FULL runs.
+  # This planner is read-only and never dispatches capacity workloads.
+  log-capacity-plan:
+    name: Plan applicable log capacity
+    needs: [select, publish-candidate, inherited-basic]
+    if: ${{ !cancelled() && inputs.qualified_run == '' && !inputs.recover_existing && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && needs.inherited-basic.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha }}
+    runs-on: ubuntu-24.04
+    # Type: integer. Units: minutes. Scope: immutable applicability analysis.
+    # Consumers: the plan-only runner. Rationale: bound Git checkout and graph analysis.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      applicable: ${{ steps.plan.outputs.applicable }}
+      plan_analysis_ms: ${{ steps.plan.outputs.plan_analysis_ms }}
+      report: ${{ steps.plan.outputs.report }}
+      impact_artifact_id: ${{ steps.upload-impact.outputs.artifact-id }}
+      impact_artifact_digest: ${{ steps.upload-impact.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - id: plan
+        name: Plan capacity impact under frozen develop policy
+        env:
+          REPOSITORY: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
+          CAPACITY_IMPACT_REPORT: ${{ runner.temp }}/log-capacity-impact.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          authority="${RUNNER_TEMP}/log-capacity-authority"
+          mkdir -p "${authority}"
+          git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
+          if git cat-file -e "${DEVELOP_SHA}:.github/scripts/log-capacity-inputs.mjs" 2>/dev/null; then
+            node "${authority}/.github/scripts/develop-log-capacity.mjs" plan
+          else
+            echo 'Frozen develop policy predates the capacity input graph; final gate uses legacy qualification.'
+          fi
+      - id: upload-impact
+        if: ${{ steps.plan.outputs.applicable == 'false' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: log-capacity-impact
+          path: ${{ runner.temp }}/log-capacity-impact.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Retain applicability plan while ordinary FULL runs
+        if: ${{ steps.plan.outputs.plan_written == 'true' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: log-capacity-plan
+          path: ${{ runner.temp }}/log-capacity-impact.json
+          if-no-files-found: error
+          retention-days: 90
+
+  # Authenticate a separate capacity run only after ordinary FULL passes.
+  # This job does not run load fixtures in the routine matrix.
   log-capacity:
     name: Verify applicable log capacity
-    needs: [select, publish-candidate, inherited-basic]
-    if: ${{ !cancelled() && !inputs.recover_existing && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && needs.inherited-basic.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha }}
+    needs: [select, publish-candidate, inherited-basic, full, log-capacity-plan]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && ((inputs.qualified_run != '') || (!inputs.recover_existing && needs.inherited-basic.result == 'success' && needs.full.result == 'success' && needs.log-capacity-plan.result == 'success')) }}
     runs-on: ubuntu-24.04
     # Type: int. Units: minutes. Scope: external capacity evidence wait.
     # Consumers: the gate polling the separate per-owner workflow. Rationale:
@@ -657,9 +721,9 @@ jobs:
       contents: read
       actions: write
     outputs:
-      report: ${{ steps.retained.outputs.report || steps.qualify.outputs.report || steps.plan.outputs.report }}
-      impact_artifact_id: ${{ steps.retained.outputs.artifact_id || steps.upload-impact.outputs.artifact-id }}
-      impact_artifact_digest: ${{ steps.retained.outputs.digest || format('sha256:{0}', steps.upload-impact.outputs.artifact-digest) }}
+      report: ${{ steps.retained.outputs.report || (needs.log-capacity-plan.outputs.applicable == 'false' && needs.log-capacity-plan.outputs.report) || steps.qualify.outputs.report }}
+      impact_artifact_id: ${{ steps.retained.outputs.artifact_id || (needs.log-capacity-plan.outputs.applicable == 'false' && needs.log-capacity-plan.outputs.impact_artifact_id) || steps.upload-impact.outputs.artifact-id }}
+      impact_artifact_digest: ${{ steps.retained.outputs.digest || (needs.log-capacity-plan.outputs.applicable == 'false' && format('sha256:{0}', needs.log-capacity-plan.outputs.impact_artifact_digest)) || format('sha256:{0}', steps.upload-impact.outputs.artifact-digest) }}
       impact_run_id: ${{ steps.retained.outputs.run_id || github.run_id }}
       impact_run_attempt: ${{ steps.retained.outputs.run_attempt || github.run_attempt }}
     steps:
@@ -686,7 +750,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync} from 'node:fs';
-          import {api} from './.github/scripts/release-promotion.mjs';
+          import {api} from './.github/scripts/github-api-transport.mjs';
           import {loadRetainedCapacityBinding} from './.github/scripts/integration-retained-capacity.mjs';
           const e=process.env;
           const binding=loadRetainedCapacityBinding(e.GITHUB_REPOSITORY,e.QUALIFIED_RUN,{
@@ -721,34 +785,9 @@ jobs:
           printf 'Reauthenticated sealed capacity from run %s, attempt %s. New dispatches 0.\n' \
             "${CAPACITY_IMPACT_RUN_ID}" "${CAPACITY_IMPACT_RUN_ATTEMPT}" >> "${GITHUB_STEP_SUMMARY}"
 
-      # Use only the protected P policy. Older P snapshots lack the input graph
-      # owner and continue through the legacy qualification path unchanged.
-      - id: plan
-        name: Plan capacity impact under frozen develop policy
-        if: ${{ inputs.qualified_run == '' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPOSITORY: ${{ github.repository }}
-          SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
-          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
-          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
-          CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
-          CAPACITY_IMPACT_REPORT: ${{ runner.temp }}/log-capacity-impact.json
-        shell: bash
-        run: |
-          set -euo pipefail
-          authority="${RUNNER_TEMP}/log-capacity-authority"
-          mkdir -p "${authority}"
-          git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
-          if git cat-file -e "${DEVELOP_SHA}:.github/scripts/log-capacity-inputs.mjs" 2>/dev/null; then
-            node "${authority}/.github/scripts/develop-log-capacity.mjs" plan
-          else
-            echo 'Frozen develop policy predates the capacity input graph; using legacy qualification.'
-          fi
-
       - id: runtime-probe
         name: Observe capacity PHP runtime when owners apply
-        if: ${{ steps.plan.outputs.applicable == 'true' }}
+        if: ${{ inputs.qualified_run == '' && !inputs.recover_existing && needs.log-capacity-plan.outputs.applicable == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -759,7 +798,7 @@ jobs:
           fi
 
       - name: Set up capacity PHP runtime when needed
-        if: ${{ steps.plan.outputs.applicable == 'true' && steps.runtime-probe.outputs.version == '' }}
+        if: ${{ inputs.qualified_run == '' && !inputs.recover_existing && needs.log-capacity-plan.outputs.applicable == 'true' && steps.runtime-probe.outputs.version == '' }}
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: '8.5'
@@ -768,7 +807,7 @@ jobs:
           coverage: none
 
       - name: Export exact capacity PHP runtime patch
-        if: ${{ steps.plan.outputs.applicable == 'true' }}
+        if: ${{ inputs.qualified_run == '' && !inputs.recover_existing && needs.log-capacity-plan.outputs.applicable == 'true' }}
         env:
           OBSERVED_CAPACITY_RUNTIME_PHP: ${{ steps.runtime-probe.outputs.version }}
         shell: bash
@@ -783,7 +822,7 @@ jobs:
 
       - id: qualify
         name: Select and authenticate exact capacity evidence
-        if: ${{ inputs.qualified_run == '' && steps.plan.outputs.applicable != 'false' }}
+        if: ${{ inputs.qualified_run == '' && !inputs.recover_existing && needs.full.result == 'success' && needs.log-capacity-plan.outputs.applicable != 'false' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
@@ -792,7 +831,7 @@ jobs:
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
           CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
           CAPACITY_IMPACT_REPORT: ${{ runner.temp }}/log-capacity-impact.json
-          CAPACITY_PLAN_ANALYSIS_MS: ${{ steps.plan.outputs.plan_analysis_ms }}
+          CAPACITY_PLAN_ANALYSIS_MS: ${{ needs.log-capacity-plan.outputs.plan_analysis_ms }}
         shell: bash
         run: |
           set -euo pipefail
@@ -803,7 +842,7 @@ jobs:
           git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
           node "${authority}/.github/scripts/develop-log-capacity.mjs" qualify
       - id: upload-impact
-        if: ${{ !cancelled() && inputs.qualified_run == '' && (steps.qualify.outcome == 'success' || steps.plan.outcome == 'success') }}
+        if: ${{ !cancelled() && inputs.qualified_run == '' && needs.log-capacity-plan.outputs.applicable != 'false' && (steps.qualify.outcome == 'success' || steps.qualify.outcome == 'failure') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: log-capacity-impact
@@ -899,7 +938,7 @@ jobs:
           const context={repository:e.GITHUB_REPOSITORY,workflowPath:'.github/workflows/develop-integration.yml',
             workflowRef:e.GITHUB_WORKFLOW_REF,eventName:e.GITHUB_EVENT_NAME,ref:e.GITHUB_REF,
             runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,headSha:e.GITHUB_SHA,
-            featureQualification:true,capacityQualification:true,stage:'execution'};
+            featureQualification:true,capacityQualification:true,capacityPlanning:true,stage:'execution'};
           const request={branch:e.SOURCE_BRANCH,sourceSha:e.SOURCE_SHA,candidateSha:e.SOURCE_SHA,
             expectedDevelopSha:e.DEVELOP_SHA,sourceBase:e.DEVELOP_SHA,basicRunId:e.BASIC_RUN_ID,
             basicRunAttempt:e.BASIC_RUN_ATTEMPT,basicArtifactId:Number(e.BASIC_ARTIFACT_ID),
@@ -1029,7 +1068,8 @@ jobs:
             runId:process.env.WORKFLOW_RUN_ID,runAttempt:process.env.WORKFLOW_RUN_ATTEMPT,headSha:process.env.WORKFLOW_SHA,
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
             featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',
-            capacityQualification:process.env.RECOVERY_MODE!=='true',stage:'publication'};
+            capacityQualification:process.env.RECOVERY_MODE!=='true',
+            capacityPlanning:process.env.RECOVERY_MODE!=='true',stage:'publication'};
           const request={branch:process.env.SOURCE_BRANCH,sourceSha:process.env.SOURCE_SHA,
             candidateSha:process.env.CANDIDATE_SHA,expectedDevelopSha:process.env.DEVELOP_SHA,
             sourceBase:process.env.DEVELOP_SHA,basicRunId:process.env.BASIC_RUN_ID,
@@ -1143,8 +1183,8 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync} from 'node:fs';
-          import {api,command} from './.github/scripts/release-promotion.mjs';
-          import {loadIntegrationQualification} from './.github/scripts/coverage-artifacts.mjs';
+          import {api,command} from './.github/scripts/github-api-transport.mjs';
+          import {loadIntegrationQualification} from './.github/scripts/integration-evidence-reader.mjs';
           import {cleanupIntegratedBranch} from './.github/scripts/develop-integration.mjs';
           const e=process.env,repository=e.GITHUB_REPOSITORY;
           if (!/^[1-9]\d*$/.test(e.CLEANUP_RUN ?? '') || e.QUALIFIED_RUN || e.CAPACITY_EVIDENCE_RUN
@@ -1173,13 +1213,14 @@ jobs:
   # healthy, sealed, recovered, or qualify-only path.
   integration-diagnostics:
     name: Adverse-path integration diagnostics
-    needs: [select, prepare, publish-candidate, inherited-basic, log-capacity, full, issue-445-winapp, retain-execution, publish-develop]
+    needs: [select, prepare, publish-candidate, inherited-basic, log-capacity-plan, log-capacity, full, issue-445-winapp, retain-execution, publish-develop]
     if: >-
       always() && inputs.cleanup_run == '' && (
         contains(fromJSON('["failure","cancelled"]'), needs.select.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.prepare.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.publish-candidate.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.inherited-basic.result) ||
+        contains(fromJSON('["failure","cancelled"]'), needs.log-capacity-plan.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.log-capacity.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.full.result) ||
         contains(fromJSON('["failure","cancelled"]'), needs.issue-445-winapp.result) ||
@@ -1190,6 +1231,7 @@ jobs:
         (needs.prepare.result == 'success' && needs.publish-candidate.result == 'skipped') ||
         (needs.publish-candidate.result == 'success' && !inputs.recover_existing && needs.inherited-basic.result == 'skipped') ||
         (needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && !inputs.recover_existing && needs.inherited-basic.result == 'success' && needs.log-capacity.result == 'skipped') ||
+        (needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && inputs.qualified_run == '' && !inputs.recover_existing && needs.log-capacity-plan.result == 'skipped') ||
         (needs.publish-candidate.result == 'success' && needs.publish-candidate.outputs.candidate_sha == needs.publish-candidate.outputs.final_source_sha && inputs.qualified_run == '' && (needs.inherited-basic.result == 'success' || inputs.recover_existing) && needs.full.result == 'skipped') ||
         (needs.full.result == 'success' && needs.log-capacity.result == 'success' && !inputs.recover_existing && needs.retain-execution.result == 'skipped') ||
         (needs.retain-execution.result == 'success' && !inputs.qualify_only && needs.publish-develop.result == 'skipped')

@@ -285,11 +285,14 @@ audit_test_assert(
 audit_test_assert(
     str_contains($developIntegrationSource, 'node "${authority}/.github/scripts/develop-log-capacity.mjs" plan')
         && str_contains($developIntegrationSource, "git cat-file -e \"\${DEVELOP_SHA}:.github/scripts/log-capacity-inputs.mjs\"")
-        && str_contains($developIntegrationSource, "steps.plan.outputs.applicable == 'true'")
+        && str_contains($developIntegrationSource, "\n  log-capacity-plan:\n")
+        && str_contains($developIntegrationSource, 'needs: [select, publish-candidate, inherited-basic, full, log-capacity-plan]')
+        && str_contains($developIntegrationSource, "needs.full.result == 'success' && needs.log-capacity-plan.result == 'success'")
+        && str_contains($developIntegrationSource, "needs.log-capacity-plan.outputs.applicable == 'true'")
         && str_contains($developIntegrationSource, "steps.runtime-probe.outputs.version == ''")
         && str_contains($developIntegrationSource, "php8.5 -r 'echo PHP_VERSION;'")
         && str_contains($developIntegrationSource, 'CAPACITY_PLAN_ANALYSIS_MS'),
-    'Protected capacity impact planning uses P and probes PHP 8.5 only for applicable owners.',
+    'Protected integration plans with frozen P and probes PHP 8.5 only after FULL for applicable owners.',
 );
 
 $actualNodeFiles = glob(__DIR__ . '/*_test.mjs') ?: [];

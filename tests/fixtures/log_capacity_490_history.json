@@ -1,0 +1,993 @@
+{
+  "schema_version": 1,
+  "repository": "klusik/PHP_gallery",
+  "provider": "GitHub Actions REST API",
+  "recorded_at": "2026-12-13",
+  "external_evidence_layout": "<evidence-dir>/artifacts/<artifact-id>.zip (original provider bytes; not committed)",
+  "scenarios": [
+    {
+      "name": "issue-510",
+      "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+      "candidate_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+      "integration": {
+        "id": "49044215108",
+        "name": "Integrate into develop",
+        "event": "workflow_dispatch",
+        "created_at": "2026-12-13T00:10:54Z",
+        "started_at": "2026-12-13T00:10:54Z",
+        "updated_at": "2026-12-13T00:36:20Z",
+        "head_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+        "head_branch": "main",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "gate_job": {
+          "id": "150858575183",
+          "name": "Verify applicable log capacity",
+          "conclusion": "success",
+          "started_at": "2026-12-13T00:14:21Z",
+          "completed_at": "2026-12-13T00:35:47Z",
+          "elapsed_seconds": 1286
+        },
+        "required_matrix_job": {
+          "id": "150860214098",
+          "name": "Develop integration / Complete required CI matrix",
+          "conclusion": "success",
+          "started_at": "2026-12-13T00:19:46Z",
+          "completed_at": "2026-12-13T00:20:15Z",
+          "elapsed_seconds": 29
+        },
+        "impact_artifact": {
+          "id": "16647497360",
+          "name": "log-capacity-impact",
+          "size_bytes": 203827,
+          "created_at": "2026-12-13T00:35:44Z",
+          "expired": false,
+          "provider_digest": "sha256:e4f354e70178382c98b2058fc0df83b0f8f4a9ae90ee839b2cfed4c9982e10ff",
+          "verified_sha256": "e4f354e70178382c98b2058fc0df83b0f8f4a9ae90ee839b2cfed4c9982e10ff"
+        },
+        "impact_decisions": {
+          "archive": "required",
+          "export": "required"
+        },
+        "unresolved_paths": [
+          ".gitignore",
+          "app/views/layout.php"
+        ],
+        "changed_paths": [
+          {
+            "path": ".gitignore",
+            "classification": "unknown",
+            "reason": "unresolved-capacity-dependency",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/cs.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/cs.php",
+            "classification": "classified",
+            "reason": "literal-translation-catalog",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/de.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/de.php",
+            "classification": "classified",
+            "reason": "literal-translation-catalog",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/en.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/en.php",
+            "classification": "classified",
+            "reason": "literal-translation-catalog",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/sv.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/sv.php",
+            "classification": "classified",
+            "reason": "literal-translation-catalog",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/views/layout.php",
+            "classification": "unknown",
+            "reason": "unresolved-capacity-dependency",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          }
+        ],
+        "receipt": {
+          "decision": "verified",
+          "owners": [
+            "archive",
+            "export"
+          ],
+          "capacity_jobs_dispatched": 6,
+          "sha256": "sha256:5beabff8229c61ad1783eacccadac8fd5f5cbb11f003da34da69efee5a1ffcbc",
+          "results": [
+            {
+              "owner": "archive",
+              "decision": "applicable_fresh",
+              "method": "dispatched",
+              "input_fingerprint": "sha256:1c9da7e9a0f96b034736d25dcbe3fafee62307839a5310fa916ddadea086fa60",
+              "workflow_run": "49044609648",
+              "workflow_attempt": 1,
+              "workflow_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+              "workflow_path": ".github/workflows/gallery-workflows.yml",
+              "event": "workflow_dispatch",
+              "artifact_ids": [
+                "16646668185",
+                "16647141185",
+                "16647320864"
+              ]
+            },
+            {
+              "owner": "export",
+              "decision": "applicable_fresh",
+              "method": "dispatched",
+              "input_fingerprint": "sha256:e87e23a3cba3f8c17e6581d4ad3cfd1f172310f1f3ac807528a41154415bd6fb",
+              "workflow_run": "49044615402",
+              "workflow_attempt": 1,
+              "workflow_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+              "workflow_path": ".github/workflows/gallery-workflows.yml",
+              "event": "workflow_dispatch",
+              "artifact_ids": [
+                "16647411443",
+                "16647207556",
+                "16646988475"
+              ]
+            }
+          ]
+        },
+        "distinct_capacity_workflow_dispatches": 2,
+        "dispatched_capacity_runs": [
+          "49044609648",
+          "49044615402"
+        ]
+      },
+      "capacity_runs": [
+        {
+          "id": "49044609648",
+          "name": "Log capacity archive f284710808c6f4c3e355de8744f519ad47d4c53f | automatic 49044215108.1.eaecc6c0d256bda3e8806f39807138147311a44a877010d7f55efb68460ea03f",
+          "event": "workflow_dispatch",
+          "created_at": "2026-12-13T00:15:13Z",
+          "started_at": "2026-12-13T00:15:13Z",
+          "updated_at": "2026-12-13T00:27:45Z",
+          "head_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+          "head_branch": "feature/510-fullscreen-hdr-transitions-qualification",
+          "attempt": 1,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": "49044615402",
+          "name": "Log capacity export f284710808c6f4c3e355de8744f519ad47d4c53f | automatic 49044215108.1.af81339547dadff96479d5f6c7aea1c2163a8e4f13fd9bd4a6d5d22ac678ac9a",
+          "event": "workflow_dispatch",
+          "created_at": "2026-12-13T00:15:16Z",
+          "started_at": "2026-12-13T00:15:16Z",
+          "updated_at": "2026-12-13T00:35:21Z",
+          "head_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+          "head_branch": "feature/510-fullscreen-hdr-transitions-qualification",
+          "attempt": 1,
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "capacity": [
+        {
+          "owner": "archive",
+          "engine": "mysql:8.4",
+          "workflow_run": "49044609648",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150858902164",
+            "name": "Log capacity archive / mysql-8-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T00:15:31Z",
+            "completed_at": "2026-12-13T00:27:45Z",
+            "elapsed_seconds": 734
+          },
+          "artifact": {
+            "id": "16647320864",
+            "name": "log-capacity-archive-mysql-8-4",
+            "size_bytes": 1611,
+            "created_at": "2026-12-13T00:27:43Z",
+            "expired": false,
+            "provider_digest": "sha256:08ea98962ae9fa50dbb619346e29fb49303efb4b8d95a3457b2c467e8f02be1b",
+            "verified_sha256": "08ea98962ae9fa50dbb619346e29fb49303efb4b8d95a3457b2c467e8f02be1b"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+            "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+            "workload": 200000,
+            "report_sha256": "d3ad868720caf54a6faad38b4e7b8dfb62dc0a4dd4d6e243b03ecf249149eca7",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_archive_scheduler_database_test.php",
+            "test_seconds": 695.4659,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "archive",
+          "engine": "mariadb:11.4",
+          "workflow_run": "49044609648",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150858902179",
+            "name": "Log capacity archive / mariadb-11-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T00:15:30Z",
+            "completed_at": "2026-12-13T00:27:04Z",
+            "elapsed_seconds": 694
+          },
+          "artifact": {
+            "id": "16647141185",
+            "name": "log-capacity-archive-mariadb-11-4",
+            "size_bytes": 1612,
+            "created_at": "2026-12-13T00:27:02Z",
+            "expired": false,
+            "provider_digest": "sha256:a0df4c69f888eb823cc370cef75d3ac4b98b9a1f69a9329bf19f69c198377084",
+            "verified_sha256": "a0df4c69f888eb823cc370cef75d3ac4b98b9a1f69a9329bf19f69c198377084"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+            "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+            "workload": 200000,
+            "report_sha256": "958709918d8c7609548866ed7660be2b5e7d96140ce7a5834b30e8e920bb6307",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_archive_scheduler_database_test.php",
+            "test_seconds": 667.9366,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "archive",
+          "engine": "mariadb:10.11",
+          "workflow_run": "49044609648",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150858902167",
+            "name": "Log capacity archive / mariadb-10-11",
+            "conclusion": "success",
+            "started_at": "2026-12-13T00:15:30Z",
+            "completed_at": "2026-12-13T00:24:03Z",
+            "elapsed_seconds": 513
+          },
+          "artifact": {
+            "id": "16646668185",
+            "name": "log-capacity-archive-mariadb-10-11",
+            "size_bytes": 1612,
+            "created_at": "2026-12-13T00:24:00Z",
+            "expired": false,
+            "provider_digest": "sha256:a02c7790af0cf04b6c1f1f9158dbb4ad425419d4a497eeb1846220a34d167b87",
+            "verified_sha256": "a02c7790af0cf04b6c1f1f9158dbb4ad425419d4a497eeb1846220a34d167b87"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+            "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+            "workload": 200000,
+            "report_sha256": "c61e479a7543e75b6f01e5dff8cc0b9f60abbe861f5d9d7958061dca6c7b2125",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_archive_scheduler_database_test.php",
+            "test_seconds": 484.2741,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "export",
+          "engine": "mariadb:10.11",
+          "workflow_run": "49044615402",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150858894578",
+            "name": "Log capacity export / mariadb-10-11",
+            "conclusion": "success",
+            "started_at": "2026-12-13T00:15:24Z",
+            "completed_at": "2026-12-13T00:35:21Z",
+            "elapsed_seconds": 1197
+          },
+          "artifact": {
+            "id": "16647411443",
+            "name": "log-capacity-export-mariadb-10-11",
+            "size_bytes": 1609,
+            "created_at": "2026-12-13T00:35:19Z",
+            "expired": false,
+            "provider_digest": "sha256:75dab01fab528528493484bbdf227ca40cfcf25e6a325b9b91d19959c085648d",
+            "verified_sha256": "75dab01fab528528493484bbdf227ca40cfcf25e6a325b9b91d19959c085648d"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+            "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+            "workload": 200000,
+            "report_sha256": "9a94abdbe07c0f0b02a74e816437094a00f7fc68da51d2c113766c0f2bd59472",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_export_job_load_test.php",
+            "test_seconds": 1166.9492,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "export",
+          "engine": "mariadb:11.4",
+          "workflow_run": "49044615402",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150858894597",
+            "name": "Log capacity export / mariadb-11-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T00:15:29Z",
+            "completed_at": "2026-12-13T00:29:20Z",
+            "elapsed_seconds": 831
+          },
+          "artifact": {
+            "id": "16647207556",
+            "name": "log-capacity-export-mariadb-11-4",
+            "size_bytes": 1605,
+            "created_at": "2026-12-13T00:29:18Z",
+            "expired": false,
+            "provider_digest": "sha256:2a6e250d81a3422fa0a2d3559cc5e16cfce5b6093196147b18b42916d8f3443f",
+            "verified_sha256": "2a6e250d81a3422fa0a2d3559cc5e16cfce5b6093196147b18b42916d8f3443f"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+            "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+            "workload": 200000,
+            "report_sha256": "4dbd2200225348b599ace40a9510b0a5262a008136b98d5353c297d2646f5065",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_export_job_load_test.php",
+            "test_seconds": 803.6106,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "export",
+          "engine": "mysql:8.4",
+          "workflow_run": "49044615402",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150858894581",
+            "name": "Log capacity export / mysql-8-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T00:15:26Z",
+            "completed_at": "2026-12-13T00:30:39Z",
+            "elapsed_seconds": 913
+          },
+          "artifact": {
+            "id": "16646988475",
+            "name": "log-capacity-export-mysql-8-4",
+            "size_bytes": 1608,
+            "created_at": "2026-12-13T00:30:35Z",
+            "expired": false,
+            "provider_digest": "sha256:1d28f4809383d17cd5be3a7214969e0024dd00cbb4fb6f1cf1344e5f19b544d1",
+            "verified_sha256": "1d28f4809383d17cd5be3a7214969e0024dd00cbb4fb6f1cf1344e5f19b544d1"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+            "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+            "workload": 200000,
+            "report_sha256": "32200b2746fe1eb182c702c05cb608143eb6935eaf43edb221a8ff51a95eb25b",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_export_job_load_test.php",
+            "test_seconds": 868.1753,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "issue-513",
+      "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+      "candidate_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+      "integration": {
+        "id": "49059573266",
+        "name": "Integrate into develop",
+        "event": "workflow_dispatch",
+        "created_at": "2026-12-13T03:03:55Z",
+        "started_at": "2026-12-13T03:03:55Z",
+        "updated_at": "2026-12-13T03:22:48Z",
+        "head_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+        "head_branch": "feature/gallery-download-dialog-ux",
+        "attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "gate_job": {
+          "id": "150908195540",
+          "name": "Verify applicable log capacity",
+          "conclusion": "success",
+          "started_at": "2026-12-13T03:05:40Z",
+          "completed_at": "2026-12-13T03:22:18Z",
+          "elapsed_seconds": 998
+        },
+        "required_matrix_job": {
+          "id": "150909448246",
+          "name": "Develop integration / Complete required CI matrix",
+          "conclusion": "success",
+          "started_at": "2026-12-13T03:10:09Z",
+          "completed_at": "2026-12-13T03:10:25Z",
+          "elapsed_seconds": 16
+        },
+        "impact_artifact": {
+          "id": "16653319135",
+          "name": "log-capacity-impact",
+          "size_bytes": 202710,
+          "created_at": "2026-12-13T03:22:16Z",
+          "expired": false,
+          "provider_digest": "sha256:bf69f76ec65a30702bc35cc8fc90206877bd6d3cc5360ff5761d42600c39a455",
+          "verified_sha256": "bf69f76ec65a30702bc35cc8fc90206877bd6d3cc5360ff5761d42600c39a455"
+        },
+        "impact_decisions": {
+          "archive": "required",
+          "export": "required"
+        },
+        "unresolved_paths": [
+          "app/views/layout.php"
+        ],
+        "changed_paths": [
+          {
+            "path": "app/lang/cs.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/de.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/en.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/lang/sv.json",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "app/services/downloads.php",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive"
+            ]
+          },
+          {
+            "path": "app/views/layout.php",
+            "classification": "unknown",
+            "reason": "unresolved-capacity-dependency",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          },
+          {
+            "path": "scripts/audit_registry.php",
+            "classification": "classified",
+            "reason": "effective-capacity-input",
+            "owners": [
+              "archive",
+              "export"
+            ]
+          }
+        ],
+        "receipt": {
+          "decision": "verified",
+          "owners": [
+            "archive",
+            "export"
+          ],
+          "capacity_jobs_dispatched": 6,
+          "sha256": "sha256:7675c234f28d6b06a5c3122af910930f39428481416d55859be75a946795f8a8",
+          "results": [
+            {
+              "owner": "archive",
+              "decision": "applicable_fresh",
+              "method": "dispatched",
+              "input_fingerprint": "sha256:c75a8c7cb9985fa6af336a747ca25b53a9a86a478c95966fdcce02058c7b7b3d",
+              "workflow_run": "49059796987",
+              "workflow_attempt": 1,
+              "workflow_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+              "workflow_path": ".github/workflows/gallery-workflows.yml",
+              "event": "workflow_dispatch",
+              "artifact_ids": [
+                "16653966169",
+                "16653452937",
+                "16653547795"
+              ]
+            },
+            {
+              "owner": "export",
+              "decision": "applicable_fresh",
+              "method": "dispatched",
+              "input_fingerprint": "sha256:10adfe5c34d5e1cafe9129c29c45b6096f2b7516f5ef5c3ddf0e4654bd64237c",
+              "workflow_run": "49059800874",
+              "workflow_attempt": 1,
+              "workflow_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+              "workflow_path": ".github/workflows/gallery-workflows.yml",
+              "event": "workflow_dispatch",
+              "artifact_ids": [
+                "16653778017",
+                "16652968810",
+                "16654120552"
+              ]
+            }
+          ]
+        },
+        "distinct_capacity_workflow_dispatches": 2,
+        "dispatched_capacity_runs": [
+          "49059796987",
+          "49059800874"
+        ]
+      },
+      "capacity_runs": [
+        {
+          "id": "49059796987",
+          "name": "Log capacity archive 31c898f4190f06e9a68433c79fa1d456e2c302f5 | automatic 49059573266.1.e8f4fde39088451a3df24a93641f9ecc23867721812de4b5365912872bdde727",
+          "event": "workflow_dispatch",
+          "created_at": "2026-12-13T03:06:22Z",
+          "started_at": "2026-12-13T03:06:22Z",
+          "updated_at": "2026-12-13T03:17:26Z",
+          "head_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+          "head_branch": "feature/gallery-download-dialog-ux",
+          "attempt": 1,
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": "49059800874",
+          "name": "Log capacity export 31c898f4190f06e9a68433c79fa1d456e2c302f5 | automatic 49059573266.1.18738e29ea32eeb79174e902bd818c0a71afc7343ad0c4d3393c088b726a5a5c",
+          "event": "workflow_dispatch",
+          "created_at": "2026-12-13T03:06:25Z",
+          "started_at": "2026-12-13T03:06:25Z",
+          "updated_at": "2026-12-13T03:22:05Z",
+          "head_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+          "head_branch": "feature/gallery-download-dialog-ux",
+          "attempt": 1,
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "capacity": [
+        {
+          "owner": "archive",
+          "engine": "mariadb:10.11",
+          "workflow_run": "49059796987",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150908454908",
+            "name": "Log capacity archive / mariadb-10-11",
+            "conclusion": "success",
+            "started_at": "2026-12-13T03:06:56Z",
+            "completed_at": "2026-12-13T03:15:36Z",
+            "elapsed_seconds": 520
+          },
+          "artifact": {
+            "id": "16653966169",
+            "name": "log-capacity-archive-mariadb-10-11",
+            "size_bytes": 1612,
+            "created_at": "2026-12-13T03:15:33Z",
+            "expired": false,
+            "provider_digest": "sha256:5470b7a1be8deb1355ac1fdd84e4451565dbfcc78a45c4a4d609a630904ab993",
+            "verified_sha256": "5470b7a1be8deb1355ac1fdd84e4451565dbfcc78a45c4a4d609a630904ab993"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+            "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+            "workload": 200000,
+            "report_sha256": "97fec3cb2cdb27a99e9f675e313d6311e4df57e2f2f43edec29ced2e68fe5e4b",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_archive_scheduler_database_test.php",
+            "test_seconds": 485.7692,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "archive",
+          "engine": "mysql:8.4",
+          "workflow_run": "49059796987",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150908455048",
+            "name": "Log capacity archive / mysql-8-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T03:06:57Z",
+            "completed_at": "2026-12-13T03:17:25Z",
+            "elapsed_seconds": 628
+          },
+          "artifact": {
+            "id": "16653547795",
+            "name": "log-capacity-archive-mysql-8-4",
+            "size_bytes": 1609,
+            "created_at": "2026-12-13T03:17:22Z",
+            "expired": false,
+            "provider_digest": "sha256:154e2e08eeae5ff79e34a8a7f97a0bef761fd93a3c3a8afaccba5fe006d76fe9",
+            "verified_sha256": "154e2e08eeae5ff79e34a8a7f97a0bef761fd93a3c3a8afaccba5fe006d76fe9"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+            "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+            "workload": 200000,
+            "report_sha256": "4874b807ccc80cf34d9df0204d19d7dcc081a85f8ccaeeda96c7abd1a27658f5",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_archive_scheduler_database_test.php",
+            "test_seconds": 572.0792,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "archive",
+          "engine": "mariadb:11.4",
+          "workflow_run": "49059796987",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150908454904",
+            "name": "Log capacity archive / mariadb-11-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T03:06:54Z",
+            "completed_at": "2026-12-13T03:15:41Z",
+            "elapsed_seconds": 527
+          },
+          "artifact": {
+            "id": "16653452937",
+            "name": "log-capacity-archive-mariadb-11-4",
+            "size_bytes": 1610,
+            "created_at": "2026-12-13T03:15:38Z",
+            "expired": false,
+            "provider_digest": "sha256:3f5a0a0541dc99eebd1ed4752255bd1a20f21f39bca611a18b2c66d27f742f4a",
+            "verified_sha256": "3f5a0a0541dc99eebd1ed4752255bd1a20f21f39bca611a18b2c66d27f742f4a"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+            "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+            "workload": 200000,
+            "report_sha256": "a7cf65a61a762c9a82611a31bd81df81d593ae3dadda4fcf12f177aa2b87f395",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_archive_scheduler_database_test.php",
+            "test_seconds": 489.4758,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "export",
+          "engine": "mysql:8.4",
+          "workflow_run": "49059800874",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150908453174",
+            "name": "Log capacity export / mysql-8-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T03:06:33Z",
+            "completed_at": "2026-12-13T03:15:33Z",
+            "elapsed_seconds": 540
+          },
+          "artifact": {
+            "id": "16654120552",
+            "name": "log-capacity-export-mysql-8-4",
+            "size_bytes": 1607,
+            "created_at": "2026-12-13T03:15:31Z",
+            "expired": false,
+            "provider_digest": "sha256:10788bcb3deb0f7862f5f18f08040ea26d3aaee9b19d34f179f8b6214ac9237e",
+            "verified_sha256": "10788bcb3deb0f7862f5f18f08040ea26d3aaee9b19d34f179f8b6214ac9237e"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+            "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+            "workload": 200000,
+            "report_sha256": "97630d9b0ab900575be133f3691bfa852a33a23b892b3fbce2467fcf0c5c1bad",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_export_job_load_test.php",
+            "test_seconds": 504.2065,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "export",
+          "engine": "mariadb:10.11",
+          "workflow_run": "49059800874",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150908453073",
+            "name": "Log capacity export / mariadb-10-11",
+            "conclusion": "success",
+            "started_at": "2026-12-13T03:06:33Z",
+            "completed_at": "2026-12-13T03:22:04Z",
+            "elapsed_seconds": 931
+          },
+          "artifact": {
+            "id": "16653778017",
+            "name": "log-capacity-export-mariadb-10-11",
+            "size_bytes": 1607,
+            "created_at": "2026-12-13T03:22:02Z",
+            "expired": false,
+            "provider_digest": "sha256:b08177671a40c0cb9a79150e264a9a9aec6573c34fdfa664cdcc1151da0be634",
+            "verified_sha256": "b08177671a40c0cb9a79150e264a9a9aec6573c34fdfa664cdcc1151da0be634"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+            "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+            "workload": 200000,
+            "report_sha256": "9cd6e29525f5e6691b00e0af6daba0f4c6ee6ec43297a65c35ccab56a6c63339",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_export_job_load_test.php",
+            "test_seconds": 903.1715,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        },
+        {
+          "owner": "export",
+          "engine": "mariadb:11.4",
+          "workflow_run": "49059800874",
+          "workflow_attempt": 1,
+          "job": {
+            "id": "150908453055",
+            "name": "Log capacity export / mariadb-11-4",
+            "conclusion": "success",
+            "started_at": "2026-12-13T03:06:33Z",
+            "completed_at": "2026-12-13T03:19:09Z",
+            "elapsed_seconds": 756
+          },
+          "artifact": {
+            "id": "16652968810",
+            "name": "log-capacity-export-mariadb-11-4",
+            "size_bytes": 1606,
+            "created_at": "2026-12-13T03:19:06Z",
+            "expired": false,
+            "provider_digest": "sha256:961a074292dce27e2f0edc6b94985e9d097ba8e8a8e3bfb2b81b18d69d3fefb0",
+            "verified_sha256": "961a074292dce27e2f0edc6b94985e9d097ba8e8a8e3bfb2b81b18d69d3fefb0"
+          },
+          "report": {
+            "status": "PASS",
+            "source_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+            "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+            "workload": 200000,
+            "report_sha256": "8251ee8be1dc30666713972beaa4c0621ceb0f9a37243c34199de74b732c1b50",
+            "latest_status": "PASS",
+            "task_status": "PASS",
+            "test_name": "admin_log_export_job_load_test.php",
+            "test_seconds": 728.0581,
+            "verified_rows": 200000,
+            "arguments": [
+              "--capacity"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "positive_reuse": {
+    "name": "same-parent sibling reuse (retained origin evidence; not a new PASS)",
+    "base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+    "candidate_sha": "6d69cca00df5daf452a71e778a4fd1afe1ef9641",
+    "integration": {
+      "id": "49046767488",
+      "name": "Integrate into develop",
+      "event": "workflow_dispatch",
+      "created_at": "2026-12-13T00:38:50Z",
+      "started_at": "2026-12-13T00:38:50Z",
+      "updated_at": "2026-12-13T00:49:01Z",
+      "head_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+      "head_branch": "main",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "impact_artifact": {
+      "id": "16646654491",
+      "name": "log-capacity-impact",
+      "size_bytes": 203727,
+      "created_at": "2026-12-13T00:42:00Z",
+      "expired": false,
+      "provider_digest": "sha256:291523e6e683d8d17366f773333393c05678b4bb979d278556253fea0bd543ee",
+      "verified_sha256": "291523e6e683d8d17366f773333393c05678b4bb979d278556253fea0bd543ee"
+    },
+    "impact_decisions": {
+      "archive": "required",
+      "export": "required"
+    },
+    "receipt": {
+      "decision": "verified",
+      "capacity_jobs_dispatched": 0,
+      "sha256": "sha256:bd5f840a7a22a7c0a8073456f65e7730e063044504145146d154d12a43c8e56f",
+      "results": [
+        {
+          "owner": "archive",
+          "decision": "applicable_reused",
+          "method": "retained",
+          "input_fingerprint": "sha256:1c9da7e9a0f96b034736d25dcbe3fafee62307839a5310fa916ddadea086fa60",
+          "origin_candidate_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+          "origin_base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+          "workflow_run": "49044609648",
+          "workflow_attempt": 1,
+          "artifact_ids": [
+            "16646668185",
+            "16647141185",
+            "16647320864"
+          ]
+        },
+        {
+          "owner": "export",
+          "decision": "applicable_reused",
+          "method": "retained",
+          "input_fingerprint": "sha256:e87e23a3cba3f8c17e6581d4ad3cfd1f172310f1f3ac807528a41154415bd6fb",
+          "origin_candidate_sha": "f284710808c6f4c3e355de8744f519ad47d4c53f",
+          "origin_base_sha": "9eeb6bb2f1eabd2040fe86585c9067d393528f5a",
+          "workflow_run": "49044615402",
+          "workflow_attempt": 1,
+          "artifact_ids": [
+            "16647411443",
+            "16647207556",
+            "16646988475"
+          ]
+        }
+      ]
+    },
+    "jobs": {
+      "gate": {
+        "id": "150866580325",
+        "name": "Verify applicable log capacity",
+        "conclusion": "success",
+        "started_at": "2026-12-13T00:41:06Z",
+        "completed_at": "2026-12-13T00:42:03Z",
+        "elapsed_seconds": 57
+      },
+      "dispatch_validation": {
+        "id": "150866581670",
+        "name": "Develop integration / Validate isolated capacity dispatch",
+        "conclusion": "skipped",
+        "started_at": "2026-12-13T00:40:54Z",
+        "completed_at": "2026-12-13T00:40:54Z",
+        "elapsed_seconds": 0
+      },
+      "capacity_matrix_placeholder": {
+        "id": "150866582168",
+        "name": "Develop integration / Log capacity ${{ matrix.owner }} / ${{ matrix.engine.slug }}",
+        "conclusion": "skipped",
+        "started_at": "2026-12-13T00:40:54Z",
+        "completed_at": "2026-12-13T00:40:54Z",
+        "elapsed_seconds": 0
+      }
+    },
+    "capacity_workflow_dispatches": 0
+  },
+  "registry_only_delta": {
+    "source": "scripts/audit_registry.php",
+    "base_sha": "606b0f42b42f7d41c81ab318b8266fd68204fa21",
+    "candidate_sha": "31c898f4190f06e9a68433c79fa1d456e2c302f5",
+    "base_blob": "c7324175fb2d7eaff398686e74ed6aabfcdd51ae",
+    "candidate_blob": "b8f1e3bc5948055c626603c8b568f6ac2c5046b6",
+    "immutable_diff": {
+      "added_lines": 9,
+      "deleted_lines": 0
+    },
+    "historical_decisions": {
+      "archive": "required",
+      "export": "required"
+    },
+    "purpose": "Prove that the frozen classifier selected both owners for the registry-only delta and that the corrected classifier discharges only this proven registry dependency."
+  },
+  "unavailable_artifacts": [],
+  "not_collected_artifacts": [
+    "Full CI raw logs and non-capacity matrix artifacts were outside this incident replay scope."
+  ]
+}
