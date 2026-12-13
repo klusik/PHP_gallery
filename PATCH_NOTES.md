@@ -1,5 +1,60 @@
 # Patch notes
 
+## Version 1.12.5
+
+Improved the public gallery download workflow with a compact, responsive ZIP
+dialog that explains archive contents and transfer progress.
+
+### Highlights
+
+#### Gallery downloads
+
+- Reworked the physical and Smart Gallery download dialog with Theme-aware
+  controls and clear preparation, transfer, retry, cancellation, and browser
+  handoff states. The scoped dialog change addresses [#297](https://github.com/klusik/PHP_gallery/issues/297)
+  and is delivered in [PR #513](https://github.com/klusik/PHP_gallery/pull/513).
+- Fixed shared button styling so actions marked hidden stay out of layout and
+  keyboard navigation. The dialog's unavailable lifecycle actions now follow
+  their hidden state.
+- Added an expandable, bullet-free file list with file sizes and available
+  stored photo dimensions. The dialog also shows the archive name, file count,
+  ZIP format, and source-data size.
+
+### Technical Details
+
+#### Backend
+
+- Added available stored master-photo dimensions to authorized physical and
+  Smart Gallery download manifest entries. Dimensions come from already loaded
+  authorized source rows in the existing manifest.
+
+#### Frontend
+
+- Added shared dialog markup, localized download-progress strings in English,
+  Czech, German, and Swedish, and compact responsive styling.
+- Added restrained Theme-aware hover and focus feedback to shared quiet buttons
+  used across public and Admin controls.
+- The dialog reports browser handoff and confirms a file save only when the
+  browser provides that confirmation.
+
+#### Tests
+
+- Added a focused browser regression and extended the existing client and
+  manifest suites for dialog behavior and manifest-backed file details.
+- Ran the existing ZIP regression coverage.
+
+### User Impact
+
+#### For visitors
+
+- Visitors can review archive contents and follow download progress and browser
+  handoff from the gallery dialog.
+
+#### For administrators
+
+- Admin controls using shared quiet buttons receive restrained Theme-aware
+  hover and focus feedback.
+
 ## Version 1.12.4
 
 The web lightbox now prepares full-quality photographs before fullscreen and
