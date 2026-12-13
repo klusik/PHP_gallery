@@ -367,11 +367,13 @@ function view_render_public_gallery_hero(array $viewModel): void
                 . e((string) ($viewModel['download_capability'] ?? ''))
                 . '"><button type="submit" class="button hero-icon-button hero-download-button" data-gallery-download data-gallery-download-start-url="'
                 . e((string) ($viewModel['download_start_url'] ?? ''))
+                . '" data-gallery-download-title="'
+                . e((string) ($viewModel['title'] ?? ''))
                 . '" aria-label="'
                 . e($downloadLabel)
                 . '" title="'
                 . e($downloadLabel)
-                . '"><span aria-hidden="true">&#10515;</span><span class="visually-hidden">'
+                . '">' . view_admin_menu_icon('save') . '<span class="visually-hidden">'
                 . e($downloadLabel)
                 . '</span></button></form>';
     }
@@ -888,5 +890,106 @@ function view_render_public_gallery_detail(array $viewModel): void
     view_render_public_widget_region($widgets, 'floating');
     echo (string) ($viewModel['lightbox_html'] ?? '');
     echo (string) ($viewModel['render_profile_html'] ?? '');
+    $hero = (array) ($viewModel['hero'] ?? []);
+    if (!empty($hero['download_enabled'])) {
+        view_render_gallery_download_dialog();
+    }
     render_footer(view_public_widget_region_html($widgets, 'footer'));
+}
+
+/**
+ * Render the single native dialog used by physical and Smart Gallery downloads.
+ * @return void Emits the shared dialog shell and its static localized controls.
+ */
+function view_render_gallery_download_dialog(): void
+{
+    $startLabel = t('download.progress.start', 'Save ZIP and start');
+    $startVisibleLabel = t('download.progress.save_zip', 'Save ZIP');
+    $retryLabel = t('download.progress.retry', 'Retry');
+    $cancelLabel = t('download.progress.cancel', 'Cancel');
+    $closeLabel = t('download.progress.close', 'Close');
+    $filesLabel = t('media_summary.files');
+    $sourceSizeLabel = t('download.progress.source_data', 'Source data');
+    $formatLabel = t('admin.diagnostics.format', 'Format');
+    $contentsLabel = t('download.progress.contents', 'Show files');
+    echo
+        '<dialog class="gallery-download-dialog" data-gallery-download-dialog hidden'
+            . ' aria-labelledby="gallery-download-title"'
+            . ' aria-describedby="gallery-download-status">'
+            . '<section class="gallery-download-panel public-translucent-surface">'
+                . '<header class="gallery-download-header">'
+                    . '<h2 id="gallery-download-title"></h2>'
+                    . '<p class="gallery-presentation-caption"'
+                        . ' data-download-filename-caption hidden>'
+                        . '<strong data-download-filename></strong>'
+                    . '</p>'
+                . '</header>'
+                . '<dl class="gallery-media-summary" data-download-summary'
+                    . ' data-download-facts hidden>'
+                    . '<div><dt>' . e($filesLabel) . '</dt>'
+                        . '<dd data-download-file-count></dd></div>'
+                    . '<div><dt>' . e($sourceSizeLabel) . '</dt>'
+                        . '<dd data-download-source-size></dd></div>'
+                    . '<div><dt>' . e($formatLabel) . '</dt><dd>ZIP</dd></div>'
+                . '</dl>'
+                . '<p class="gallery-download-warning"'
+                    . ' data-download-warning hidden></p>'
+                . '<div class="gallery-download-progress-wrap"'
+                    . ' data-download-progress-wrap hidden>'
+                    . '<progress class="thumbnail-progress-bar"'
+                        . ' data-download-progress max="1" value="0" aria-label="'
+                        . e(t('download.progress.downloading', 'Downloading files'))
+                        . '"></progress>'
+                    . '<p class="gallery-download-progress-text"'
+                        . ' data-download-progress-text></p>'
+                    . '<p class="gallery-download-current"'
+                        . ' data-download-current></p>'
+                . '</div>'
+                . '<p class="gallery-download-status" id="gallery-download-status"'
+                    . ' data-download-status role="status" aria-live="polite"'
+                    . ' aria-atomic="true" tabindex="-1"></p>'
+                . '<footer class="gallery-download-footer">'
+                    . '<details class="gallery-media-widget gallery-download-contents"'
+                        . ' data-download-contents hidden>'
+                        . '<summary aria-controls="gallery-download-files-panel">'
+                            . view_music_control_icon('document')
+                            . '<span>' . e($contentsLabel) . '</span>'
+                        . '</summary>'
+                        . '<div class="gallery-media-body"'
+                            . ' id="gallery-download-files-panel" role="region"'
+                            . ' aria-label="' . e($filesLabel) . '">'
+                            . '<ul class="gallery-download-files" role="list"'
+                                . ' data-download-files></ul>'
+                            . '<p class="gallery-download-files-more"'
+                                . ' data-download-files-more hidden></p>'
+                        . '</div>'
+                    . '</details>'
+                    . '<div class="gallery-download-actions">'
+                    . '<button type="button" class="ui-button gallery-download-action"'
+                        . ' data-download-start hidden aria-label="'
+                        . e($startLabel) . '" title="' . e($startLabel) . '">'
+                        . view_admin_menu_icon('save')
+                        . '<span>' . e($startVisibleLabel) . '</span></button>'
+                    . '<button type="button"'
+                        . ' class="ui-button gallery-download-action"'
+                        . ' data-download-retry hidden aria-label="'
+                        . e($retryLabel) . '" title="' . e($retryLabel) . '">'
+                        . view_admin_menu_icon('update')
+                        . '<span>' . e($retryLabel) . '</span></button>'
+                    . '<button type="button"'
+                        . ' class="ui-button ui-button--quiet gallery-download-action"'
+                        . ' data-download-cancel hidden aria-label="'
+                        . e($cancelLabel) . '" title="' . e($cancelLabel) . '">'
+                        . view_admin_menu_icon('stop')
+                        . '<span>' . e($cancelLabel) . '</span></button>'
+                    . '<button type="button"'
+                        . ' class="ui-button ui-button--quiet gallery-download-action"'
+                        . ' data-download-close hidden aria-label="'
+                        . e($closeLabel) . '" title="' . e($closeLabel) . '">'
+                        . view_admin_menu_icon('close')
+                        . '<span>' . e($closeLabel) . '</span></button>'
+                    . '</div>'
+                . '</footer>'
+            . '</section>'
+        . '</dialog>';
 }

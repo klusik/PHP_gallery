@@ -2602,7 +2602,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
 }
 
 /* Keep useful facts in the hero column while attachment lists stay collapsed. */
-.gallery-media-summary {
+.gallery-media-summary:where(:not([hidden])) {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem 0.75rem;

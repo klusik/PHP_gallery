@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.12.4}
+\newcommand{\version}{1.12.5}
 \newcommand{\manualdate}{13.~Dezember~2026}
 
 \hypersetup{
@@ -8166,6 +8166,30 @@ Medienversion und Pfadbegrenzung; eine Bildkennung allein gewährt niemals
 Zugriff. Grenzen für Dateianzahl, kumulierte Quellbytes, doppelte Namen,
 Speicher und ZIP64 halten den Ablauf begrenzt. Direkte Links und Clients ohne
 JavaScript behalten den bisherigen serverseitigen ZIP-Ersatzweg.
+
+Vor dem Start eines Downloads aus einer öffentlichen Galerie oder Smart Gallery
+zeigt der Dialog den Galerienamen, sofern verfügbar, den Namen der resultierenden
+ZIP-Datei und eine kompakte Zeile mit Dateianzahl, Quelldatenmenge und Format ZIP.
+Die Größe der Quelldaten ist keine genaue Schätzung der komprimierten ZIP-Größe.
+Mit \ui{Dateien anzeigen} öffnen Sie eine begrenzte Liste aus demselben
+validierten Manifest. Jede Zeile zeigt einen sicheren Archiveintrag und seine
+Quellgröße; Fotos zeigen zusätzlich gespeicherte Pixelmaße, sofern verfügbar,
+während PDF- und Musikdateien nur ihre Größe anzeigen. Interne URLs,
+Autorisierungstokens und serverseitige Dateisystempfade werden nicht
+offengelegt. Starten Sie den Download mit der kompakten Aktion
+\ui{ZIP speichern und starten}.
+\ui{Erneut versuchen}, \ui{Abbrechen}
+und \ui{Schließen} erscheinen nur, wenn sie im aktuellen Zustand relevant
+sind.
+
+Während des Vorgangs zeigt der Dialog den Gesamtfortschritt, übertragene und
+gesamte Quelldaten, abgeschlossene Dateien, den aktuellen Dateinamen und die
+aktuelle Phase. Er unterscheidet die Übertragung der Quelldateien, die
+ZIP-Finalisierung und die Übergabe an den Browser. Nach Abschluss nennt er den
+Archivnamen, die Dateianzahl, das übertragene Datenvolumen und den
+Abschlussstatus. Wenn der Browser die Datei übernimmt, kann der Dialog nicht
+bestätigen, dass sie auf dem Datenträger gespeichert wurde; prüfen Sie den
+Downloadstatus im Browser.
 
 Erzeugte Galerie-/Gesamt-/Auswahl-ZIP-Dateien verwenden eine aus relevanten
 Galerie-/Bildmetadaten abgeleitete Inhaltssignatur, sodass ein weiterhin

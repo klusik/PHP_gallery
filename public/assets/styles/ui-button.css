@@ -58,6 +58,21 @@ input[type="button"],
     justify-content: center;
 }
 
+/* Preserve the native hidden state when a shared button has a layout display.
+ * Type: CSS display value. Units: none.
+ * Scope: hidden native action controls and button-like links.
+ * Consumers: shared buttons, including progressive gallery download actions.
+ * Rationale: author display rules otherwise override the browser's hidden
+ * presentation, leaving an action visible and reachable while hidden.
+ */
+button[hidden],
+input[type="submit"][hidden],
+input[type="button"][hidden],
+.button[hidden],
+.ui-button[hidden] {
+    display: none;
+}
+
 button.danger,
 input[type="submit"].danger,
 input[type="button"].danger,
@@ -98,6 +113,25 @@ input[type="button"].danger,
     background: transparent;
     color: inherit;
     box-shadow: none;
+}
+
+/* Quiet actions retain their transparency while showing the shared Theme tint.
+ * Type: CSS color mix. Units: percent alpha.
+ * Scope: enabled quiet buttons on public, Admin and side-panel surfaces.
+ * Consumers: `.ui-button--quiet` actions.
+ * Rationale: an 8% Theme accent keeps row actions quiet and restores hover and
+ * focus feedback after the transparent base reset.
+ */
+.ui-button--quiet:is(:hover, :focus-visible):where(
+    :not(:disabled):not([aria-disabled="true"])
+),
+.admin-page .ui-button--quiet:is(:hover, :focus-visible):where(
+    :not(:disabled):not([aria-disabled="true"])
+),
+.admin-side-panel .ui-button--quiet:is(:hover, :focus-visible):where(
+    :not(:disabled):not([aria-disabled="true"])
+) {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 :where(button, input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):focus-visible {

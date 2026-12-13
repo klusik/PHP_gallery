@@ -188,19 +188,18 @@
     border-radius: 50%;
     background: var(--accent-dark, var(--ink));
 }
-/* The Theme foreground stacking selector has four class terms. This unique
-   owned ID keeps the floating surface fixed above it without global overrides. */
+/* Theme-backed translucent surface shared by compact public panels and modal
+ * content. Keep its treatment with the existing visitor-notification owner.
+ * Type: CSS color, radius, shadow and backdrop-filter values.
+ * Units: percent alpha, rem, px and color-mix.
+ * Scope: public visitor notifications and the gallery download dialog.
+ * Consumers: `.public-translucent-surface` and the existing visit panel.
+ * Rationale: retain the 42% Theme panel, readable 20px blur and quiet Theme
+ * border while giving each panel its own task layout.
+ */
+.public-translucent-surface,
 .public-page > #gallery-visit-panel {
-    position: fixed;
-    display: flex;
-    flex-direction: column;
-    inset: auto;
-    z-index: 160;
     box-sizing: border-box;
-    width: min(24rem, calc(100vw - 1rem));
-    max-height: calc(100dvh - 2rem);
-    margin: 0;
-    padding: .75rem .85rem;
     border: 1px solid var(--line);
     border-radius: var(--public-control-radius);
     background: var(--panel);
@@ -209,6 +208,19 @@
     backdrop-filter: blur(20px);
     color: var(--ink);
     box-shadow: 0 .35rem 1.25rem rgb(0 0 0 / 10%);
+}
+/* The Theme foreground stacking selector has four class terms. This unique
+   owned ID keeps the floating surface fixed above it without global overrides. */
+.public-page > #gallery-visit-panel {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    inset: auto;
+    z-index: 160;
+    width: min(24rem, calc(100vw - 1rem));
+    max-height: calc(100dvh - 2rem);
+    margin: 0;
+    padding: .75rem .85rem;
     overflow: hidden;
     overscroll-behavior: contain;
     font-size: .85rem;
