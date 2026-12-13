@@ -37,9 +37,27 @@ const valid = {
     memory_fallback_max_bytes: 40,
 };
 assert.equal(validGalleryDownloadManifest(valid), true);
+assert.equal(validGalleryDownloadManifest({
+    ...valid,
+    files: [],
+    total_files: 0,
+    total_bytes: 0,
+}), true, 'An empty gallery is a valid manifest for the dialog empty state.');
 assert.equal(validGalleryDownloadManifest({...valid, total_bytes: 11}), false);
 assert.equal(validGalleryDownloadManifest({...valid, files: [{name: '../x', size: 10, url: '/x'}], total_files: 1}), false);
 assert.equal(validGalleryDownloadManifest({...valid, files: [{name: 'x', size: -1, url: '/x'}], total_files: 1, total_bytes: -1}), false);
+assert.equal(validGalleryDownloadManifest({
+    ...valid,
+    files: [
+        {name: 'same.jpg', size: 4, url: '/a'},
+        {name: 'same.jpg', size: 6, url: '/b'},
+    ],
+}), false, 'Duplicate archive paths must not be presented as distinct content.');
+assert.equal(validGalleryDownloadManifest({
+    ...valid,
+    files: [{name: 'folder\\secret.jpg', size: 10, url: '/x'}],
+    total_files: 1,
+}), false, 'Backslash paths must be rejected before UI rendering.');
 
 assert.equal(galleryDownloadMemoryPolicy(valid, true).allowed, true);
 assert.equal(galleryDownloadMemoryPolicy(valid, false).warning, true, 'ZIP overhead should be included in the fallback estimate.');

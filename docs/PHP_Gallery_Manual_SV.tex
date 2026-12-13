@@ -7595,6 +7595,26 @@ för filantal, sammanlagt originalbyteantal, dubbla namn, minne och ZIP64 hålle
 arbetsflödet begränsat. Direktlänkar och klienter utan JavaScript behåller den
 befintliga serverbaserade ZIP-reserven.
 
+Innan en hämtning från ett offentligt eller smart galleri startar visar dialogen
+galleriets namn om det finns, namnet på ZIP-filen och en kompakt rad med filantal,
+sammanlagda källdata och formatet ZIP. Källdatans storlek är inte en exakt
+uppskattning av den komprimerade ZIP-filens storlek. Öppna \ui{Visa filer} för
+att se en begränsad lista från samma validerade manifest. Varje rad visar ett
+säkert arkivnamn och dess källstorlek; foton visar även sparade pixeldimensioner
+när de finns, medan PDF- och musikfiler bara visar storlek. Interna URL:er,
+auktoriseringstoken och sökvägar på serverns filsystem visas inte. Starta
+hämtningen med den kompakta åtgärden \ui{Spara ZIP och starta}.
+\ui{Försök igen}, \ui{Avbryt} och \ui{Stäng} visas bara när de passar det
+aktuella läget.
+
+Under arbetet visar dialogen det totala förloppet, överförda och totala
+källdata, färdiga filer, aktuellt filnamn och aktuell fas. Den skiljer mellan
+överföring av källfiler, färdigställande av ZIP-filen och överlämning till
+webbläsaren. När arbetet är klart visas arkivnamn, filantal, överförd mängd
+data och slutförandestatus. När webbläsaren hanterar filöverlämningen kan
+dialogen inte bekräfta att filen sparades på disken; kontrollera webbläsarens
+egen hämtningsstatus.
+
 Genererade ZIP-filer för gallerier, alla gallerier och urval använder en
 innehållssignatur som härleds från relevant galleri- och bildmetadata, så att
 ett fortfarande aktuellt cachelagrat arkiv kan återanvändas och en ändrad

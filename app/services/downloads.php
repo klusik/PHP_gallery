@@ -45,6 +45,7 @@ use DirectoryIterator;
 use ZipArchive;
 use function Gallery\Core\cms_config;
 use function Gallery\Core\cms_runtime_limit;
+use function Gallery\Core\is_dng_image_path;
 use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\now_sql;
 use function Gallery\Core\path_inside;
@@ -634,7 +635,11 @@ function gallery_download_manifest_build_cached_payload(array $items): array
  * @param int $resourceId Authorized resource identifier.
  * @param string $manifestRevision Content-only revision for stale-source self-healing.
  * @param ?string $sourceCapability Optional query-transport compatibility capability.
- * @return array<int,array{name:string,size:int,url:string}> Browser-safe response files.
+ * @param list<array{image?:array<string,mixed>,media_type?:string,...}> $items
+ *     Current authorized photo or optional-media descriptors supplying fresh
+ *     source dimensions without another query or filesystem read.
+ * @return array<int,array{name:string,size:int,url:string,width?:int,height?:int}>
+ *     Browser-safe response files with dimensions only for known photo sources.
  */
 function gallery_download_manifest_response_files(
     array $payload,
@@ -643,7 +648,47 @@ function gallery_download_manifest_response_files(
     int $resourceId,
     string $manifestRevision,
     ?string $sourceCapability,
+    array $items,
 ): array {
+    $dimensionsByImageId = [];
+    foreach ($items as $item) {
+        if (
+            isset($item['media_type'])
+            || !is_array($item['image'] ?? null)
+        ) {
+            continue;
+        }
+        $image = $item['image'];
+        $imageId = (int) ($image['id'] ?? 0);
+        $displayWidth = (int) ($image['display_width'] ?? 0);
+        $displayHeight = (int) ($image['display_height'] ?? 0);
+        // Prefer stored orientation-aware master dimensions as a complete pair.
+        if ($displayWidth > 0 && $displayHeight > 0) {
+            $width = $displayWidth;
+            $height = $displayHeight;
+        } else {
+            // Legacy rows may lack optional display dimensions but retain source pixels.
+            $width = (int) ($image['width'] ?? 0);
+            $height = (int) ($image['height'] ?? 0);
+        }
+        if (
+            $imageId <= 0
+            || $width <= 0
+            || $height <= 0
+            || (
+                is_dng_image_path((string) ($image['filename'] ?? ''))
+                && $width === 1
+                && $height === 1
+            )
+        ) {
+            continue;
+        }
+        $dimensionsByImageId[$imageId] = [
+            'width' => $width,
+            'height' => $height,
+        ];
+    }
+
     $files = [];
     foreach ($payload['files'] as $file) {
         $sourceParams = [
@@ -663,11 +708,16 @@ function gallery_download_manifest_response_files(
         if ($sourceCapability !== null && $sourceCapability !== '') {
             $sourceParams['capability'] = $sourceCapability;
         }
-        $files[] = [
+        $responseFile = [
             'name' => (string) $file['name'],
             'size' => (int) $file['size'],
             'url' => url_for($sourceRoute, $sourceParams),
         ];
+        $imageId = (int) ($file['image_id'] ?? 0);
+        if (isset($dimensionsByImageId[$imageId])) {
+            $responseFile += $dimensionsByImageId[$imageId];
+        }
+        $files[] = $responseFile;
     }
     return $files;
 }
@@ -736,6 +786,7 @@ function gallery_download_manifest(
             $galleryId,
             $revision,
             $sourceCapability,
+            $items,
         ),
         'total_files' => (int) $payload['total_files'],
         'total_bytes' => (int) $payload['total_bytes'],
@@ -1159,6 +1210,7 @@ function smart_gallery_download_manifest(
             $smartGalleryId,
             $revision,
             $sourceCapability,
+            $items,
         ),
         'total_files' => (int) $payload['total_files'],
         'total_bytes' => (int) $payload['total_bytes'],

@@ -5064,6 +5064,54 @@ bounded cleanup scan 10000 entries. A rollback may delete only the private
 `.download-manifests` subtree; the next authorized request follows the
 cache-miss path and the progressive protocol remains unchanged.
 
+### Gallery download dialog UX regression
+
+The centrally registered `gallery_download_dialog_browser_test.mjs` fixture
+owns the focused rendered-browser regression for the public gallery and Smart
+Gallery download dialog. It must load production markup, styles and browser
+module code and use a small representative manifest. Keep authorization,
+capability, manifest revision, source delivery, size-limit, memory-fallback and
+no-JavaScript server-ZIP assertions in their existing download owners; this
+dialog fixture must not replace or duplicate those contracts.
+
+In Chromium at 100% zoom, cover desktop, ultrawide desktop and narrow/mobile
+viewports in light, dark and user-configured Theme states. Verify the gallery
+name when available, resulting ZIP filename, compact Files/Source data/Format
+row, and that source bytes are not presented as the exact compressed ZIP size.
+The disclosure starts collapsed. Opening it renders only a bounded view of a
+large manifest, not thousands of DOM nodes up front. Each bullet-free row must
+show a safe archive entry name and source size; photos show positive stored
+pixel dimensions when available, while PDF/music entries show size only. Check
+long-name wrapping, no horizontal overflow, text-only rendering and the cap
+notice only when entries are omitted. The preview comes from the same manifest;
+do not add a request solely for these facts. Internal URLs, authorization
+capabilities and server filesystem paths must not appear.
+
+Exercise the action-availability matrix through manifest preparation, ready,
+active transfer, safely interruptible finalization, successful browser handoff,
+recoverable failure, cancellation, empty gallery, unsupported mode and a second
+open after completion. For every state, check computed visibility and
+keyboard reachability of Start/Save, Retry, Cancel and Close, including the
+computed `display` of hidden shared buttons. Check focus return, Escape,
+touch-sized interaction targets and accessible names without relying on hover.
+Progress checks cover total completion, percent, transferred/total source data,
+completed files, current filename and phase; updates must remain presentation-
+rate-limited to a reasonable presentation frequency while chunks arrive.
+Distinguish transfer, ZIP finalization and
+handoff. A browser-mediated handoff must not be reported as proof that the file
+was saved to disk.
+
+The hosted central `browser-tests` job runs
+`php scripts/audit.php --suite=browser-map` in FULL qualification and executes
+this registered Chromium fixture. Feature BASIC checks changed-source syntax
+and named-declaration documentation only; it does not execute browser or other
+functional regressions. Separately review the same viewport and Theme matrix
+in the applicable production WebKit build, and record its exact browser
+version. If testing actual Safari, identify it as Safari; WebKit automation is
+not evidence of testing actual Safari. Preserve the existing no-JavaScript
+bounded server-ZIP fallback and Stage 1 through Stage 7 security and lifecycle
+invariants in their current owners.
+
 ### 2. Script-Level Tests
 
 Historical focused commands below are diagnostic references. Mandatory full

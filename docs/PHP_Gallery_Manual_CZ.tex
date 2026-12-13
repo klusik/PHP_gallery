@@ -7312,6 +7312,26 @@ Limity počtu souborů, souhrnných bajtů zdrojů, duplicitních názvů, pamě
 a~ZIP64 udržují postup omezený. Přímé odkazy a~klienti bez JavaScriptu
 zachovávají stávající náhradní ZIP na serveru.
 
+Před zahájením stahování veřejné či chytré galerie dialog zobrazí název galerie,
+je-li k~dispozici, název výsledného ZIP archivu a~kompaktní řádek s~počtem
+souborů, celkovou velikostí zdrojových dat a~formátem ZIP. Velikost zdrojových
+dat není přesným odhadem velikosti komprimovaného ZIPu. Otevřením
+\ui{Zobrazit soubory} se~zobrazí omezený seznam z~téhož ověřeného manifestu.
+Každý řádek uvádí bezpečný název položky archivu a~její zdrojovou velikost;
+fotografie navíc zobrazují uložené rozměry v~pixelech, jsou-li dostupné,
+zatímco PDF a~hudební soubory uvádějí pouze velikost. Interní adresy URL,
+autorizační tokeny ani serverové cesty k~souborům se~nezpřístupňují.
+Stahování spustíte kompaktním ovládáním \ui{Uložit ZIP a spustit}.
+Akce \ui{Zkusit znovu}, \ui{Zrušit}
+a~\ui{Zavřít} jsou k~dispozici pouze tehdy, když odpovídají aktuálnímu stavu.
+
+Během operace dialog zobrazuje celkový průběh, přenesená a~celková zdrojová
+data, dokončené soubory, aktuální název souboru a~fázi operace. Rozlišuje přenos
+zdrojových souborů, finalizaci ZIPu a~předání prohlížeči. Po dokončení uvede
+název archivu, počet souborů, objem přenesených dat a~stav dokončení. Pokud
+předání souboru zajišťuje prohlížeč, dialog nemůže potvrdit jeho uložení na disk;
+zkontrolujte stav stahování v~prohlížeči.
+
 Generované ZIP galerií, všech galerií a~výběrů používají podpis obsahu odvozený
 z~příslušných metadat galerií a~obrázků, takže stále aktuální archiv
 z~mezipaměti lze použít znovu a~změněná sbírka vytváří novou identitu

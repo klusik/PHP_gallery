@@ -1175,11 +1175,13 @@ function view_render_public_smart_gallery(array $viewModel): void
                 . e((string) ($download['capability'] ?? ''))
                 . '"><button type="submit" class="button hero-icon-button hero-download-button" data-gallery-download data-gallery-download-start-url="'
                 . e((string) ($download['start_url'] ?? ''))
+                . '" data-gallery-download-title="'
+                . e((string) ($viewModel['title'] ?? ''))
                 . '" aria-label="'
                 . e((string) ($download['label'] ?? ''))
                 . '" title="'
                 . e((string) ($download['label'] ?? ''))
-                . '"><span aria-hidden="true">&#10515;</span><span class="visually-hidden">'
+                . '">' . view_admin_menu_icon('save') . '<span class="visually-hidden">'
                 . e((string) ($download['label'] ?? ''))
                 . '</span></button></form>';
     }
@@ -1250,4 +1252,7 @@ function view_render_public_smart_gallery(array $viewModel): void
     echo '</div></div>';
     view_render_quick_photo_tag_popover($viewModel);
     echo (string) ($viewModel['lightbox_html'] ?? '');
+    if (is_array($download)) {
+        view_render_gallery_download_dialog();
+    }
 }

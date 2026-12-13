@@ -113,7 +113,24 @@ const ZIP_ENTRY_NAME_OVERHEAD_MULTIPLIER = 2;
  * Rationale: allow the browser to begin consuming the clicked download URL.
  */
 const BLOB_URL_REVOKE_DELAY_MILLISECONDS = 60000;
-
+/**
+ * Maximum number of archive file rows rendered after disclosure expansion.
+ * @type {number}
+ * Type: number. Units: file rows.
+ * Scope: lazy client rendering of validated manifest file details.
+ * Consumers: GalleryDownloadController.renderFileList().
+ * Rationale: keep large archive summaries bounded while showing a useful sample.
+ */
+const MAX_VISIBLE_ARCHIVE_PATHS = 100;
+/**
+ * Minimum delay between progress DOM updates while source chunks arrive.
+ * @type {number}
+ * Type: number. Units: milliseconds.
+ * Scope: live source transfer progress presentation.
+ * Consumers: GalleryDownloadController.updateTransferProgress().
+ * Rationale: prevent one layout update for each stream chunk.
+ */
+const PROGRESS_RENDER_INTERVAL_MILLISECONDS = 100;
 /** Stable error used when a progressive bearer capability must be renewed. */
 class DownloadCapabilityRejectedError extends Error {
     /**
@@ -142,11 +159,37 @@ function strings() {
  * @returns {string} Translated or fallback text with replacements applied.
  */
 function tr(key, fallback, replacements = {}) {
-    let text = String(strings()[key] ?? fallback);
-    Object.entries(replacements).forEach(([name, value]) => {
-        text = text.replaceAll(`{${name}}`, String(value));
-    });
-    return text;
+    const text = String(strings()[key] ?? fallback);
+    /**
+     * Substitute one original placeholder without rescanning inserted text.
+     * @param {string} marker Literal placeholder text from the source template.
+     * @param {string} name Placeholder key without braces.
+     * @returns {string} Replacement value or original unmatched placeholder.
+     */
+    const replacePlaceholder = (marker, name) => (
+        Object.hasOwn(replacements, name) ? String(replacements[name]) : marker
+    );
+    return text.replace(/\{([^{}]+)\}/gu, replacePlaceholder);
+}
+
+/**
+ * Resolve the currently rendered interface locale for browser number formatting.
+ * @returns {string|undefined} Document language, browser language, or locale default.
+ */
+function browserLocale() {
+    return globalThis.document?.documentElement?.lang
+        || globalThis.navigator?.language
+        || undefined;
+}
+
+/**
+ * Format a nonnegative integer count using the current interface locale.
+ * @param {number} count Nonnegative integer file or type count.
+ * @returns {string} Locale-formatted count without pluralized wording.
+ */
+function formatCount(count) {
+    const value = Math.max(0, Math.trunc(Number(count) || 0));
+    return new Intl.NumberFormat(browserLocale(), {maximumFractionDigits: 0}).format(value);
 }
 
 /**
@@ -156,7 +199,10 @@ function tr(key, fallback, replacements = {}) {
  */
 function formatBytes(bytes) {
     const value = Number(bytes) || 0;
-    if (value < 1024) return `${value} B`;
+    const locale = browserLocale();
+    if (value < 1024) {
+        return `${new Intl.NumberFormat(locale, {maximumFractionDigits: 0}).format(value)} B`;
+    }
     const units = ['KiB', 'MiB', 'GiB', 'TiB'];
     let scaled = value;
     let index = -1;
@@ -164,7 +210,12 @@ function formatBytes(bytes) {
         scaled /= 1024;
         index += 1;
     } while (scaled >= 1024 && index < units.length - 1);
-    return `${scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2)} ${units[index]}`;
+    const digits = scaled >= 10 ? 1 : 2;
+    const formatted = new Intl.NumberFormat(locale, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: digits,
+    }).format(scaled);
+    return `${formatted} ${units[index]}`;
 }
 
 /**
@@ -172,6 +223,8 @@ function formatBytes(bytes) {
  * @param {unknown} payload Candidate JSON response body; a valid object has
  *   `ok:true`, numeric `total_files` and `total_bytes`, and `files` entries
  *   containing string `name`/`url` and nonnegative integer `size` fields.
+ *   Optional `width` and `height` values are displayed only when both are
+ *   positive safe integers.
  * @returns {boolean} True only for a safe, unique-name manifest with consistent totals.
  */
 export function validGalleryDownloadManifest(payload) {
@@ -346,43 +399,6 @@ function supportsDirectFileStreaming() {
     return typeof window.showSaveFilePicker === 'function' && typeof window.WritableStream === 'function';
 }
 
-/**
- * Create and attach the hidden dialog used by the progressive download flow.
- * @returns {HTMLDialogElement} The attached download dialog and its controls.
- */
-function createPanel() {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'gallery-download-dialog';
-    dialog.hidden = true;
-    dialog.setAttribute('aria-labelledby', 'gallery-download-title');
-    dialog.setAttribute('aria-describedby', 'gallery-download-status');
-    dialog.innerHTML = `
-        <section class="gallery-download-panel">
-            <header class="gallery-download-header">
-                <span class="gallery-download-icon" aria-hidden="true">&#8595;</span>
-                <div class="gallery-download-heading-copy">
-                    <h2 id="gallery-download-title"></h2>
-                    <p class="gallery-download-summary" data-download-summary></p>
-                </div>
-            </header>
-            <p class="gallery-download-warning" data-download-warning hidden></p>
-            <div class="gallery-download-progress-wrap" data-download-progress-wrap hidden>
-                <progress data-download-progress max="1" value="0"></progress>
-                <div class="gallery-download-progress-text" data-download-progress-text></div>
-                <div class="gallery-download-current" data-download-current></div>
-            </div>
-            <p class="gallery-download-status" id="gallery-download-status" data-download-status aria-live="polite"></p>
-            <div class="gallery-download-actions">
-                <button type="button" class="button" data-download-start></button>
-                <button type="button" class="button secondary" data-download-retry hidden></button>
-                <button type="button" class="button secondary" data-download-cancel></button>
-                <button type="button" class="button secondary" data-download-close hidden></button>
-            </div>
-        </section>`;
-    document.body.appendChild(dialog);
-    return dialog;
-}
-
 /** Own the download dialog, request lifecycle, progress, and output sinks. */
 class GalleryDownloadController {
     /**
@@ -400,6 +416,13 @@ class GalleryDownloadController {
         this.progressText = panel.querySelector('[data-download-progress-text]');
         this.current = panel.querySelector('[data-download-current]');
         this.status = panel.querySelector('[data-download-status]');
+        this.filenameCaption = panel.querySelector('[data-download-filename-caption]');
+        this.filename = panel.querySelector('[data-download-filename]');
+        this.fileCount = panel.querySelector('[data-download-file-count]');
+        this.sourceSize = panel.querySelector('[data-download-source-size]');
+        this.contents = panel.querySelector('[data-download-contents]');
+        this.fileList = panel.querySelector('[data-download-files]');
+        this.filesMore = panel.querySelector('[data-download-files-more]');
         this.startButton = panel.querySelector('[data-download-start]');
         this.retryButton = panel.querySelector('[data-download-retry]');
         this.cancelButton = panel.querySelector('[data-download-cancel]');
@@ -409,30 +432,40 @@ class GalleryDownloadController {
         this.capability = '';
         this.capabilityExpiresAt = 0;
         this.abortController = null;
-        this.activeSink = null;
-        this.activeWritable = null;
-        this.running = false;
+        this.phase = 'idle';
         this.returnFocus = null;
+        this.operationId = 0;
+        this.lastProgressRenderAt = 0;
+        this.fallbackModalOpen = false;
+        this.fallbackModalToken = 0;
 
-        this.startButton.addEventListener('click', () => this.start().catch((error) => this.fail(error)));
+        this.startButton.addEventListener('click', () => this.start());
         this.retryButton.addEventListener('click', () => {
-            if (this.startUrl === '') return;
-            this.prepare(this.startUrl, false).catch((error) => this.fail(error));
+            if (this.startUrl === '' || !['failed', 'cancelled'].includes(this.phase)) return;
+            this.prepare(this.startUrl, false);
         });
         this.cancelButton.addEventListener('click', () => this.cancel());
         this.closeButton.addEventListener('click', () => this.close());
+        this.contents?.addEventListener('toggle', () => {
+            if (this.contents.open && this.manifest) this.renderFileList();
+        });
+        /** @param {Event} event Native cancel request emitted by the dialog. */
         panel.addEventListener('cancel', (event) => {
             event.preventDefault();
-            if (this.running) this.cancel(); else this.close();
+            if (this.canCancel()) this.cancel();
+            else if (!this.isRunning()) this.close();
         });
+        /** @param {KeyboardEvent} event Key event for the non-native Escape fallback. */
         panel.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && typeof panel.showModal !== 'function') {
                 event.preventDefault();
-                if (this.running) this.cancel(); else this.close();
+                if (this.canCancel()) this.cancel();
+                else if (!this.isRunning()) this.close();
             }
         });
+        /** @param {MouseEvent} event Click used to detect activation outside the panel surface. */
         panel.addEventListener('click', (event) => {
-            if (event.target !== panel || this.running) return;
+            if (event.target !== panel || this.isRunning()) return;
             const bounds = panel.getBoundingClientRect();
             const insidePanel = event.clientX >= bounds.left
                 && event.clientX <= bounds.right
@@ -450,11 +483,19 @@ class GalleryDownloadController {
         this.panel.hidden = false;
         document.body.classList.add('gallery-download-modal-open');
         if (typeof this.panel.showModal === 'function') {
-            if (!this.panel.open) this.panel.showModal();
+            if (!this.panel.hasAttribute('open')) this.panel.showModal();
         } else {
             this.panel.setAttribute('open', '');
+            this.fallbackModalOpen = true;
+            const token = ++this.fallbackModalToken;
+            /** @param {{openPublicModal:function(HTMLElement,HTMLElement|null):void}} lifecycle Reusable public modal lifecycle exports. */
+            import('./public-modal-lifecycle.js?v=20261030-smart-paint-v5').then((lifecycle) => {
+                if (token === this.fallbackModalToken && this.fallbackModalOpen && this.panel.hasAttribute('open')) {
+                    lifecycle.openPublicModal(this.panel, this.opener || null);
+                }
+            }).catch(() => {});
         }
-        this.cancelButton.focus();
+        if (this.phase === 'preparing') this.cancelButton.focus();
     }
 
     /**
@@ -462,35 +503,204 @@ class GalleryDownloadController {
      * @returns {void} Does nothing while a download is running.
      */
     close() {
-        if (this.running) return;
-        if (typeof this.panel.close === 'function' && this.panel.open) {
+        if (this.isRunning()) return;
+        if (typeof this.panel.close === 'function' && this.panel.hasAttribute('open')) {
             this.panel.close();
         } else {
             this.panel.removeAttribute('open');
         }
         this.panel.hidden = true;
+        const restoreAfterFallbackRelease = this.fallbackModalOpen;
+        if (restoreAfterFallbackRelease) {
+            this.fallbackModalOpen = false;
+            const token = ++this.fallbackModalToken;
+            /** @param {{closePublicModal:function(HTMLElement,boolean):void}} lifecycle Reusable public modal lifecycle exports. */
+            import('./public-modal-lifecycle.js?v=20261030-smart-paint-v5').then((lifecycle) => {
+                if (token !== this.fallbackModalToken) return;
+                lifecycle.closePublicModal(this.panel, false);
+                if (returnFocus?.isConnected && typeof returnFocus.focus === 'function') returnFocus.focus();
+            }).catch(() => {
+                if (returnFocus?.isConnected && typeof returnFocus.focus === 'function') returnFocus.focus();
+            });
+        }
         document.body.classList.remove('gallery-download-modal-open');
         this.manifest = null;
         this.startUrl = '';
         this.capability = '';
         this.capabilityExpiresAt = 0;
+        this.operationId += 1;
+        this.clearMetadata();
+        this.setPhase('idle');
         const returnFocus = this.returnFocus;
         this.returnFocus = null;
-        if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') {
+        this.opener = null;
+        this.requestedTitle = '';
+        if (!restoreAfterFallbackRelease && returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') {
             returnFocus.focus();
         }
     }
 
     /**
-     * Restore the initial button visibility and Cancel label.
-     * @returns {void} Updates dialog action controls.
+     * Return whether the current lifecycle phase represents active work.
+     * @returns {boolean} True while preparing, choosing output, transferring, or finalizing.
      */
-    resetButtons() {
-        this.startButton.hidden = true;
-        this.retryButton.hidden = true;
-        this.cancelButton.hidden = false;
-        this.cancelButton.textContent = tr('download.progress.cancel', 'Cancel');
-        this.closeButton.hidden = true;
+    isRunning() {
+        return ['preparing', 'choosing', 'transferring', 'finalizing', 'handing-off'].includes(this.phase);
+    }
+
+    /**
+     * Report whether aborting is safe in the current phase.
+     * @returns {boolean} True for manifest preparation and active source transfer.
+     */
+    canCancel() {
+        return ['preparing', 'transferring'].includes(this.phase);
+    }
+
+    /**
+     * Set the sole lifecycle phase and derive action availability from it.
+     * @param {string} phase Current operation phase from the controller lifecycle.
+     * @returns {void} Updates phase-dependent visibility and cancel safety.
+     */
+    setPhase(phase) {
+        const previousPhase = this.phase;
+        this.phase = phase;
+        const active = this.isRunning();
+        this.cancelButton.hidden = !['preparing', 'ready', 'transferring'].includes(phase);
+        this.cancelButton.disabled = false;
+        this.startButton.hidden = phase !== 'ready';
+        this.retryButton.hidden = !['cancelled', 'failed'].includes(phase) || this.startUrl === '';
+        this.closeButton.hidden = !['empty', 'unsupported', 'complete', 'cancelled', 'failed'].includes(phase);
+        this.startButton.disabled = active;
+        const showManifestSummary = this.manifest !== null
+            && ['ready', 'empty', 'unsupported'].includes(phase);
+        this.summary.hidden = !showManifestSummary;
+        this.contents.hidden = !showManifestSummary || this.manifest.total_files === 0;
+        this.filename.hidden = this.manifest === null || phase === 'complete';
+        this.filenameCaption.hidden = this.manifest === null || phase === 'complete';
+        this.status.classList.toggle('visually-hidden', phase === 'ready');
+        if (phase === 'choosing' || phase === 'finalizing') this.status.focus();
+        if (phase === 'transferring' && ['ready', 'choosing'].includes(previousPhase)) {
+            this.cancelButton.focus();
+        }
+    }
+
+    /**
+     * Clear manifest-derived information and any lazily rendered path rows.
+     * @returns {void} Removes metadata from a previous preparation or attempt.
+     */
+    clearMetadata() {
+        this.summary.hidden = true;
+        this.filename.hidden = true;
+        this.filenameCaption.hidden = true;
+        this.filename.textContent = '';
+        this.fileCount.textContent = '';
+        this.sourceSize.textContent = '';
+        this.fileList.replaceChildren();
+        this.filesMore.hidden = true;
+        this.contents.hidden = true;
+        this.contents.open = false;
+        this.warning.hidden = true;
+        this.progressWrap.hidden = true;
+        this.progress.value = 0;
+        this.progressText.textContent = '';
+        this.current.textContent = '';
+    }
+
+    /**
+     * Show facts derived from a validated manifest.
+     * @param {{filename?:unknown,total_files:number,total_bytes:number,files:Array<{name:string,url:string,size:number,width?:number,height?:number}>}} manifest Validated endpoint metadata and archive entries; dimensions are optional and used only when both values are positive safe integers.
+     * @returns {void} Updates the safe archive name, file count, and source size fields.
+     */
+    renderMetadata(manifest) {
+        const filename = this.safeArchiveFilename(manifest.filename);
+        this.filename.textContent = filename;
+        this.filename.hidden = false;
+        this.filenameCaption.hidden = false;
+        this.fileCount.textContent = formatCount(manifest.total_files);
+        this.sourceSize.textContent = formatBytes(manifest.total_bytes);
+        this.contents.hidden = manifest.files.length === 0;
+        this.fileList.replaceChildren();
+        const remaining = Math.max(0, manifest.files.length - MAX_VISIBLE_ARCHIVE_PATHS);
+        this.filesMore.hidden = remaining === 0;
+        this.filesMore.textContent = tr('download.progress.more_files', '{count} more files', {count: formatCount(remaining)});
+    }
+
+    /**
+     * Render bounded archive file details after disclosure expansion.
+     * @returns {void} Creates at most MAX_VISIBLE_ARCHIVE_PATHS safe name, size, and optional dimension rows.
+     */
+    renderFileList() {
+        this.fileList.replaceChildren();
+        for (const entry of this.manifest.files.slice(0, MAX_VISIBLE_ARCHIVE_PATHS)) {
+            const item = document.createElement('li');
+            const name = document.createElement('span');
+            name.className = 'gallery-download-file-name';
+            name.textContent = entry.name;
+            const meta = document.createElement('span');
+            meta.className = 'gallery-download-file-meta';
+            const dimensions = Number.isSafeInteger(entry.width)
+                && entry.width > 0
+                && Number.isSafeInteger(entry.height)
+                && entry.height > 0
+                ? `${formatCount(entry.width)} × ${formatCount(entry.height)} px`
+                : '';
+            meta.textContent = dimensions === ''
+                ? formatBytes(entry.size)
+                : `${formatBytes(entry.size)} · ${dimensions}`;
+            item.append(name, meta);
+            this.fileList.appendChild(item);
+        }
+    }
+
+    /**
+     * Constrain a manifest archive filename to a safe display/output name.
+     * @param {unknown} name Candidate archive filename from validated metadata.
+     * @returns {string} A basename ending in ZIP, or a generic safe fallback.
+     */
+    safeArchiveFilename(name) {
+        if (typeof name !== 'string' || /[\\/\p{Cc}\p{Cf}]/u.test(name)) return 'gallery.zip';
+        const basename = name.trim();
+        return basename && basename.toLowerCase().endsWith('.zip') ? basename : 'gallery.zip';
+    }
+
+    /**
+     * Keep a user-selected output basename for truthful completion feedback.
+     * @param {unknown} name Browser file handle name selected by the user.
+     * @param {string} fallback Safe suggested archive name from the validated manifest.
+     * @returns {string} Safe chosen basename, preserving the user's extension when valid.
+     */
+    safeChosenFilename(name, fallback) {
+        if (typeof name !== 'string' || /[\\/\p{Cc}\p{Cf}]/u.test(name)) return fallback;
+        const basename = name.trim();
+        return basename || fallback;
+    }
+
+    /**
+     * Update accessible transfer progress at a bounded cadence.
+     * @param {number} downloaded Source bytes received across completed/current files.
+     * @param {number} completedFiles Number of fully processed source entries.
+     * @param {boolean} [force=false] Render immediately at file boundaries.
+     * @returns {void} Updates progress without treating archive finalization as complete.
+     */
+    updateTransferProgress(downloaded, completedFiles, force = false) {
+        const now = performance.now();
+        if (!force && now - this.lastProgressRenderAt < PROGRESS_RENDER_INTERVAL_MILLISECONDS) return;
+        this.lastProgressRenderAt = now;
+        const totalBytes = this.manifest.total_bytes;
+        let fraction = totalBytes > 0
+            ? Math.min(1, downloaded / totalBytes)
+            : (this.manifest.total_files > 0 ? completedFiles / this.manifest.total_files : 1);
+        if (completedFiles < this.manifest.total_files) fraction = Math.min(fraction, 0.99);
+        const percent = Math.floor(fraction * 100);
+        this.progress.max = totalBytes > 0 ? Math.max(1, totalBytes) : Math.max(1, this.manifest.total_files);
+        this.progress.value = (percent / 100) * this.progress.max;
+        this.progressText.textContent = tr('download.progress.transfer', '{percent}% · {done} / {total} files · {bytes} / {size}', {
+            percent,
+            done: formatCount(completedFiles),
+            total: formatCount(this.manifest.total_files),
+            bytes: formatBytes(Math.min(downloaded, totalBytes)),
+            size: formatBytes(totalBytes),
+        });
     }
 
     /**
@@ -498,11 +708,15 @@ class GalleryDownloadController {
      * @param {string} startUrl Same-origin Stage 3 POST endpoint.
      * @param {boolean} [rememberFocus=true] Whether to remember the active element for later dialog close.
      * @returns {Promise<void>} Resolves when the manifest is ready or the UI has handled cancellation/empty/refused output.
-     * @throws {Error} Rejects for invalid URLs, failed requests, rejected capability, or an invalid manifest.
      */
     async prepare(startUrl, rememberFocus = true) {
+        const allowedPhase = rememberFocus
+            ? this.phase === 'idle' && !this.panel.hasAttribute('open')
+            : ['ready', 'failed', 'cancelled'].includes(this.phase);
+        if (!allowedPhase) return;
+        const operationId = ++this.operationId;
         if (rememberFocus) {
-            this.returnFocus = document.activeElement;
+            this.returnFocus = this.opener || document.activeElement;
         }
         this.abortController?.abort();
         const prepareController = new AbortController();
@@ -511,12 +725,9 @@ class GalleryDownloadController {
         this.manifest = null;
         this.capability = '';
         this.capabilityExpiresAt = 0;
-        this.running = true;
-        this.resetButtons();
-        this.title.textContent = tr('gallery.download', 'Download gallery');
-        this.summary.textContent = '';
-        this.warning.hidden = true;
-        this.progressWrap.hidden = true;
+        this.clearMetadata();
+        this.setPhase('preparing');
+        this.title.textContent = this.requestedTitle || tr('gallery.download', 'Download gallery');
         this.status.textContent = tr('download.progress.preparing', 'Preparing download...');
         this.show();
 
@@ -534,14 +745,24 @@ class GalleryDownloadController {
                 referrerPolicy: 'no-referrer',
                 signal: prepareController.signal,
             });
+            if (operationId !== this.operationId) return;
+            if (prepareController.signal.aborted) {
+                this.showCancelled();
+                return;
+            }
             let startPayload = null;
             try {
                 startPayload = await startResponse.json();
             } catch (_) {
                 throw new Error(tr('download.progress.failed', 'Download failed'));
             }
+            if (operationId !== this.operationId) return;
+            if (prepareController.signal.aborted) {
+                this.showCancelled();
+                return;
+            }
             if (!startResponse.ok || startPayload?.ok !== true) {
-                throw new Error(String(startPayload?.error || tr('download.progress.failed', 'Download failed')));
+                throw new Error('Download request failed');
             }
             if (!validGalleryDownloadStart(startPayload)) {
                 throw new Error(tr('download.progress.failed', 'Download failed'));
@@ -558,28 +779,36 @@ class GalleryDownloadController {
                 referrerPolicy: 'no-referrer',
                 signal: prepareController.signal,
             });
+            if (operationId !== this.operationId) return;
+            if (prepareController.signal.aborted) {
+                this.showCancelled();
+                return;
+            }
             let payload = null;
             try {
                 payload = await response.json();
             } catch (_) {
                 throw new Error(tr('download.progress.invalid_manifest', 'The server returned an invalid download manifest.'));
             }
+            if (operationId !== this.operationId) return;
+            if (prepareController.signal.aborted) {
+                this.showCancelled();
+                return;
+            }
             if (response.status === 403) {
                 throw new DownloadCapabilityRejectedError();
             }
             if (!response.ok || payload?.ok !== true) {
-                throw new Error(String(payload?.error || tr('download.progress.failed', 'Download failed')));
+                throw new Error('Manifest request failed');
             }
             if (!validGalleryDownloadManifest(payload)) {
                 throw new Error(tr('download.progress.invalid_manifest', 'The server returned an invalid download manifest.'));
             }
             this.manifest = payload;
-            this.summary.textContent = `${tr('download.progress.files', '{count} files', {count: payload.total_files})} \u00B7 ${formatBytes(payload.total_bytes)}`;
+            this.renderMetadata(payload);
             if (payload.total_files === 0) {
                 this.status.textContent = tr('download.progress.empty', 'This gallery has no downloadable files.');
-                this.cancelButton.hidden = true;
-                this.closeButton.hidden = false;
-                this.closeButton.textContent = tr('download.progress.close', 'Close');
+                this.setPhase('empty');
                 this.closeButton.focus();
                 return;
             }
@@ -588,10 +817,8 @@ class GalleryDownloadController {
             if (!memoryPolicy.allowed) {
                 this.warning.hidden = false;
                 this.warning.textContent = tr('download.progress.memory_too_large', 'Your browser cannot efficiently create an archive this large. Use a Chromium-based browser with direct file saving support.');
-                this.status.textContent = this.warning.textContent;
-                this.cancelButton.hidden = true;
-                this.closeButton.hidden = false;
-                this.closeButton.textContent = tr('download.progress.close', 'Close');
+                this.status.textContent = tr('download.progress.unsupported', 'This browser cannot create this archive.');
+                this.setPhase('unsupported');
                 this.closeButton.focus();
                 return;
             }
@@ -599,40 +826,51 @@ class GalleryDownloadController {
                 this.warning.hidden = false;
                 this.warning.textContent = tr('download.progress.memory_warning', 'This browser cannot stream the ZIP directly to disk, so it must temporarily keep the archive in memory.');
             }
-            this.status.textContent = '';
-            this.startButton.hidden = false;
-            this.startButton.textContent = tr('download.progress.start', 'Save ZIP and start');
+            this.status.textContent = tr('download.progress.ready', 'Ready to create the ZIP archive.');
+            this.setPhase('ready');
             this.startButton.focus();
         } catch (error) {
-            if (error?.name === 'AbortError') {
+            if (operationId !== this.operationId) return;
+            if (error?.name === 'AbortError' || prepareController.signal.aborted) {
                 this.showCancelled();
                 return;
             }
-            throw error;
+            this.fail(error, operationId);
         } finally {
-            if (this.abortController === prepareController) {
+            if (operationId === this.operationId && this.abortController === prepareController) {
                 this.abortController = null;
-                this.running = false;
             }
         }
     }
 
     /**
      * Choose direct file output or the in-memory Blob fallback.
-     * @returns {Promise<{sink:{write:function(Uint8Array):Promise<void>},complete:function():Promise<void>,abort:function():Promise<void>,memory:boolean}>} Sink and lifecycle callbacks for the selected output path.
+     * @param {number} operationId Lifecycle identity that invalidates stale picker results.
+     * @returns {Promise<{sink:{write:function(Uint8Array):Promise<void>},complete:function():Promise<void>,abort:function():Promise<void>,memory:boolean,name:string}>} Sink, completion/cleanup callbacks, output mode, and safe result name.
      * @throws {Error} Rejects if the user agent cannot create the selected output handle or writable stream.
      */
-    async createOutput() {
+    async createOutput(operationId) {
         if (supportsDirectFileStreaming()) {
+            const suggestedName = this.safeArchiveFilename(this.manifest.filename);
+            this.status.textContent = tr('download.progress.choosing', 'Choose where to save the ZIP archive.');
+            this.setPhase('choosing');
             const handle = await window.showSaveFilePicker({
-                suggestedName: this.manifest.filename || 'gallery.zip',
+                suggestedName,
                 types: [{description: 'ZIP archive', accept: {'application/zip': ['.zip']}}],
             });
+            if (operationId !== this.operationId) throw new DOMException('Aborted', 'AbortError');
+            this.status.textContent = tr('download.progress.preparing', 'Preparing download...');
             const writable = await handle.createWritable({keepExistingData: false});
-            this.activeWritable = writable;
+            if (operationId !== this.operationId) {
+                try { await writable.abort(); } catch (_) {}
+                throw new DOMException('Aborted', 'AbortError');
+            }
+            this.status.textContent = tr('download.progress.downloading', 'Downloading files');
+            this.setPhase('transferring');
             return {
                 sink: {write: (bytes) => writable.write(bytes)},
                 complete: () => writable.close(),
+                name: this.safeChosenFilename(handle.name, suggestedName),
                 abort: async () => {
                     if (typeof writable.abort === 'function') await writable.abort();
                 },
@@ -641,7 +879,8 @@ class GalleryDownloadController {
         }
 
         const sink = new MemorySink();
-        this.activeSink = sink;
+        this.status.textContent = tr('download.progress.downloading', 'Downloading files');
+        this.setPhase('transferring');
         return {
             sink,
             complete: async () => {
@@ -650,7 +889,7 @@ class GalleryDownloadController {
                 try {
                     const anchor = document.createElement('a');
                     anchor.href = url;
-                    anchor.download = this.manifest.filename || 'gallery.zip';
+                    anchor.download = this.safeArchiveFilename(this.manifest.filename);
                     anchor.hidden = true;
                     document.body.appendChild(anchor);
                     anchor.click();
@@ -664,6 +903,7 @@ class GalleryDownloadController {
             },
             abort: async () => sink.discard(),
             memory: true,
+            name: this.safeArchiveFilename(this.manifest.filename),
         };
     }
 
@@ -673,67 +913,85 @@ class GalleryDownloadController {
      * @throws {Error} Rejects on fetch, stream, ZIP, or output failure after aborting partial output.
      */
     async start() {
-        if (this.running || !this.manifest) return;
+        if (this.phase !== 'ready' || !this.manifest) return;
         const nowSeconds = Math.floor(Date.now() / 1000);
         if (this.capability === '' || this.capabilityExpiresAt <= nowSeconds + CAPABILITY_RENEWAL_SAFETY_SECONDS) {
             await this.prepare(this.startUrl, false);
             return;
         }
-        this.running = true;
-        this.resetButtons();
-        this.startButton.hidden = true;
-        this.retryButton.hidden = true;
+        const operationId = ++this.operationId;
         this.progressWrap.hidden = false;
         this.progress.max = Math.max(1, this.manifest.total_bytes);
         this.progress.value = 0;
-        this.progressText.textContent = `0 / ${formatBytes(this.manifest.total_bytes)}`;
+        this.lastProgressRenderAt = 0;
+        this.progressText.textContent = tr('download.progress.transfer', '{percent}% · {done} / {total} files · {bytes} / {size}', {
+            percent: 0,
+            done: formatCount(0),
+            total: formatCount(this.manifest.total_files),
+            bytes: formatBytes(0),
+            size: formatBytes(this.manifest.total_bytes),
+        });
         this.current.textContent = '';
-        this.status.textContent = tr('download.progress.downloading', 'Downloading files');
         this.abortController = new AbortController();
 
         let output = null;
         let downloaded = 0;
         let completedFiles = 0;
         try {
-            output = await this.createOutput();
+            output = await this.createOutput(operationId);
+            if (operationId !== this.operationId) throw new DOMException('Aborted', 'AbortError');
+            this.filename.textContent = output.name;
             const writer = new ZipStreamWriter(output.sink);
             for (const entry of this.manifest.files) {
                 if (this.abortController.signal.aborted) throw new DOMException('Aborted', 'AbortError');
                 this.current.textContent = tr('download.progress.current', 'Current: {name}', {name: entry.name});
                 const response = await fetchGalleryDownloadEntry(entry, this.abortController.signal, globalThis.fetch, this.capability);
-                await writer.addReadable(entry.name, entry.size, response.body, (chunkBytes) => {
+                /** @param {number} chunkBytes Source bytes just accepted by the ZIP writer. */
+                const onChunk = (chunkBytes) => {
                     downloaded += chunkBytes;
-                    this.progress.value = Math.min(downloaded, this.manifest.total_bytes);
-                    this.progressText.textContent = `${formatBytes(Math.min(downloaded, this.manifest.total_bytes))} / ${formatBytes(this.manifest.total_bytes)} \u00B7 ${tr('download.progress.file_count', '{done} / {total} files', {done: completedFiles, total: this.manifest.total_files})}`;
-                });
+                    this.updateTransferProgress(downloaded, completedFiles);
+                };
+                await writer.addReadable(entry.name, entry.size, response.body, onChunk);
                 completedFiles += 1;
-                this.progressText.textContent = `${formatBytes(downloaded)} / ${formatBytes(this.manifest.total_bytes)} \u00B7 ${tr('download.progress.file_count', '{done} / {total} files', {done: completedFiles, total: this.manifest.total_files})}`;
+                this.updateTransferProgress(downloaded, completedFiles, completedFiles === this.manifest.total_files);
             }
+            if (this.abortController.signal.aborted) throw new DOMException('Aborted', 'AbortError');
             this.status.textContent = tr('download.progress.finalizing', 'Finalizing archive');
+            this.setPhase('finalizing');
             await writer.finalize();
-            this.status.textContent = tr('download.progress.saving', 'Saving');
+            if (this.abortController.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            this.status.textContent = output.memory
+                ? tr('download.progress.handing_off', 'Handing the ZIP to the browser.')
+                : tr('download.progress.saving', 'Saving');
+            this.setPhase('handing-off');
             await output.complete();
-            this.status.textContent = tr('download.progress.complete', 'Download complete');
+            this.status.textContent = tr(output.memory ? 'download.progress.handed_off' : 'download.progress.committed', output.memory ? '{name} handed to the browser · {count} files · {size} source data' : '{name} saved · {count} files · {size} source data', {
+                name: output.name,
+                count: formatCount(completedFiles),
+                size: formatBytes(downloaded),
+            });
             this.current.textContent = '';
-            this.progress.value = this.manifest.total_bytes;
-            this.cancelButton.hidden = true;
-            this.closeButton.hidden = false;
-            this.closeButton.textContent = tr('download.progress.close', 'Close');
+            this.summary.hidden = true;
+            this.contents.hidden = true;
+            this.warning.hidden = true;
+            this.progressWrap.hidden = true;
+            this.updateTransferProgress(downloaded, completedFiles, true);
+            this.setPhase('complete');
             this.closeButton.focus();
         } catch (error) {
             if (output) {
                 try { await output.abort(); } catch (_) {}
             }
+            if (operationId !== this.operationId) return;
             if (error?.name === 'AbortError') {
                 this.showCancelled();
             } else {
-                throw error;
+                this.fail(error, operationId);
             }
         } finally {
-            this.running = false;
-            this.abortController = null;
-            this.activeSink = null;
-            this.activeWritable = null;
+            if (operationId === this.operationId) {
+                this.abortController = null;
+            }
         }
     }
 
@@ -744,11 +1002,7 @@ class GalleryDownloadController {
     showCancelled() {
         this.status.textContent = tr('download.progress.cancelled', 'Download cancelled.');
         this.current.textContent = '';
-        this.cancelButton.hidden = true;
-        this.retryButton.hidden = false;
-        this.retryButton.textContent = tr('download.progress.retry', 'Retry');
-        this.closeButton.hidden = false;
-        this.closeButton.textContent = tr('download.progress.close', 'Close');
+        this.setPhase('cancelled');
         this.retryButton.focus();
     }
 
@@ -757,34 +1011,33 @@ class GalleryDownloadController {
      * @returns {void} Signals cancellation through the current AbortController.
      */
     cancel() {
-        if (!this.running) {
+        if (!this.isRunning()) {
             this.close();
             return;
         }
-        this.abortController?.abort();
+        if (this.canCancel()) this.abortController?.abort();
     }
 
     /**
      * Present a safe failure message and expose retry/close controls.
      * @param {unknown} error Rejected value from preparation, transfer, ZIP, or output.
+     * @param {number} [operationId=this.operationId] Lifecycle identity that prevents stale failures from repainting a newer dialog.
      * @returns {void} Updates the dialog and clears stale capability after authorization rejection.
      */
-    fail(error) {
-        this.running = false;
+    fail(error, operationId = this.operationId) {
+        if (operationId !== this.operationId) return;
         this.abortController?.abort();
-        this.status.textContent = `${tr('download.progress.failed', 'Download failed')}: ${String(error?.message || error)}`;
+        const message = error?.name === 'DownloadCapabilityRejectedError'
+            ? tr('download.progress.authorization_expired', 'Download authorization expired. Retry to restart the download safely.')
+            : tr('download.progress.failed', 'Download failed');
+        this.status.textContent = message;
         this.current.textContent = '';
-        this.startButton.hidden = true;
-        this.cancelButton.hidden = true;
         if (error?.name === 'DownloadCapabilityRejectedError') {
             this.manifest = null;
             this.capability = '';
             this.capabilityExpiresAt = 0;
         }
-        this.retryButton.hidden = this.startUrl === '';
-        this.retryButton.textContent = tr('download.progress.retry', 'Retry');
-        this.closeButton.hidden = false;
-        this.closeButton.textContent = tr('download.progress.close', 'Close');
+        this.setPhase('failed');
         (this.retryButton.hidden ? this.closeButton : this.retryButton).focus();
     }
 }
@@ -802,19 +1055,28 @@ let controller = null;
 export function setupGalleryDownload() {
     const controls = Array.from(document.querySelectorAll('[data-gallery-download][data-gallery-download-start-url]'));
     if (controls.length === 0) return;
-    if (!controller) controller = new GalleryDownloadController(createPanel());
-    controls.forEach((control) => {
-        if (control.dataset.galleryDownloadReady === '1') return;
+    const panel = document.querySelector('[data-gallery-download-dialog]');
+    if (!panel) return;
+    if (!controller || controller.panel !== panel) controller = new GalleryDownloadController(panel);
+    for (const control of controls) {
+        if (control.dataset.galleryDownloadReady === '1') continue;
         control.dataset.galleryDownloadReady = '1';
-        /** Intercept one progressive download activation and keep legacy POST as the no-JavaScript fallback. */
+        /**
+         * Intercept one progressive activation while retaining the no-JavaScript POST fallback.
+         * @param {SubmitEvent|MouseEvent} event Form submit or direct-control activation.
+         * @returns {void} Opens the shared dialog for an idle controller.
+         */
         const activate = (event) => {
             event.preventDefault();
-            controller.prepare(control.dataset.galleryDownloadStartUrl).catch((error) => controller.fail(error));
+            if (controller.phase !== 'idle' || controller.panel.hasAttribute('open')) return;
+            controller.opener = control;
+            controller.requestedTitle = control.dataset.galleryDownloadTitle || tr('gallery.download', 'Download gallery');
+            controller.prepare(control.dataset.galleryDownloadStartUrl);
         };
         if (control.form) {
             control.form.addEventListener('submit', activate);
         } else {
             control.addEventListener('click', activate);
         }
-    });
+    }
 }

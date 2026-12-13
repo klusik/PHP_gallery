@@ -56,7 +56,7 @@ namespace Gallery\Tests {
         /**
          * Return gallery rows or public image rows for the prepared query.
          *
-         * @return list<array{id:int,folder_path:string,title:string,allowed:bool}|array{id:int,gallery_id:int,visibility:string,sort_order:int,filename:string,relative_path:string,_path:string}> Ordered rows matching the query's gallery or image result shape.
+         * @return list<array{id:int,folder_path:string,title:string,allowed:bool}|array{id:int,gallery_id:int,visibility:string,sort_order:int,filename:string,relative_path:string,_path:string,width?:int,height?:int,display_width?:int,display_height?:int}> Ordered rows matching the query's gallery or image result shape.
          */
         public function fetchAll(): array
         {
@@ -185,49 +185,6 @@ namespace Gallery\Core {
         return '2026-08-31 12:00:00';
     }
 
-    /** Test double for normalize_relative_path().
-     *
-     * @param string $path Relative path to normalize.
-     * @return string Slash-separated relative path, or throw when traversal occurs.
-     */
-    function normalize_relative_path(string $path): string
-    {
-        $segments = [];
-        foreach (explode('/', str_replace('\\', '/', $path)) as $segment) {
-            if ($segment === '' || $segment === '.')
-                continue;
-            if ($segment === '..')
-                throw new \RuntimeException('Invalid relative path.');
-            $segments[] = $segment;
-        }
-        return implode('/', $segments);
-    }
-
-    /**
-     * Check whether a resolved path is the root or one of its descendants.
-     *
-     * @param string $root Candidate filesystem root.
-     * @param string $path Candidate filesystem path.
-     * @return bool True when both paths resolve and the candidate is contained.
-     */
-    function path_inside(string $root, string $path): bool
-    {
-        $rootReal = realpath($root);
-        $pathReal = realpath($path);
-        return (
-            $rootReal !== false
-                && $pathReal !== false
-                && (
-                    $pathReal === $rootReal
-                    || str_starts_with(
-                        $pathReal,
-                        rtrim($rootReal, DIRECTORY_SEPARATOR)
-                            . DIRECTORY_SEPARATOR,
-                    )
-                )
-        );
-    }
-
     /**
      * Convert a title into the fixture's lowercase hyphenated slug.
      *
@@ -298,7 +255,8 @@ namespace Gallery\Services {
      *
      * @param int $id Image identifier.
      * @return array{id:int,gallery_id:int,visibility:string,sort_order:int,
-     *     filename:string,relative_path:string,_path:string}|null Fixture image
+     *     filename:string,relative_path:string,_path:string,width?:int,height?:int,
+     *     display_width?:int,display_height?:int}|null Fixture image
      *     row, or null when absent.
      */
     function find_image(int $id): ?array
@@ -423,6 +381,7 @@ namespace Gallery\Services {
     }
 
     require_once dirname(__DIR__) . '/app/services/download_manifest_cache.php';
+    require_once dirname(__DIR__) . '/app/helpers_files.php';
     require_once dirname(__DIR__) . '/app/models/downloads.php';
     require_once dirname(__DIR__) . '/app/services/downloads.php';
 }
@@ -510,6 +469,10 @@ namespace Gallery\Tests {
             'filename' => 'a.jpg',
             'relative_path' => 'a.jpg',
             '_path' => $base . '/root/a.jpg',
+            'width' => 640,
+            'height' => 480,
+            'display_width' => 480,
+            'display_height' => 640,
         ],
         [
             'id' => 12,
@@ -564,6 +527,11 @@ namespace Gallery\Tests {
         expect(
             $manifest['total_bytes'] === 15,
             'Manifest total bytes should equal current source sizes.',
+        );
+        expect(
+            $manifest['files'][0]['width'] === 480
+                && $manifest['files'][0]['height'] === 640,
+            'Manifest dimensions should use the current orientation-aware display pair.',
         );
         expect(
             array_column($manifest['files'], 'name') === [

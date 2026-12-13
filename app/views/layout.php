@@ -1043,6 +1043,21 @@ function view_cms_browser_i18n_strings(array $strings = []): array
             'download.progress.downloading',
             'Downloading files',
         ),
+        'download.progress.choosing' => view_browser_i18n_string(
+            $strings,
+            'download.progress.choosing',
+            'Choose where to save the ZIP archive.',
+        ),
+        'download.progress.ready' => view_browser_i18n_string(
+            $strings,
+            'download.progress.ready',
+            'Ready to create the ZIP archive.',
+        ),
+        'download.progress.unsupported' => view_browser_i18n_string(
+            $strings,
+            'download.progress.unsupported',
+            'This browser cannot create this archive.',
+        ),
         'download.progress.finalizing' => view_browser_i18n_string(
             $strings,
             'download.progress.finalizing',
@@ -1052,6 +1067,11 @@ function view_cms_browser_i18n_strings(array $strings = []): array
             $strings,
             'download.progress.saving',
             'Saving',
+        ),
+        'download.progress.handing_off' => view_browser_i18n_string(
+            $strings,
+            'download.progress.handing_off',
+            'Handing the ZIP to the browser.',
         ),
         'download.progress.complete' => view_browser_i18n_string(
             $strings,
@@ -1102,6 +1122,26 @@ function view_cms_browser_i18n_strings(array $strings = []): array
             $strings,
             'download.progress.current',
             'Current: {name}',
+        ),
+        'download.progress.transfer' => view_browser_i18n_string(
+            $strings,
+            'download.progress.transfer',
+            '{percent}% · {done} / {total} files · {bytes} / {size}',
+        ),
+        'download.progress.committed' => view_browser_i18n_string(
+            $strings,
+            'download.progress.committed',
+            '{name} saved · {count} files · {size} source data',
+        ),
+        'download.progress.handed_off' => view_browser_i18n_string(
+            $strings,
+            'download.progress.handed_off',
+            '{name} handed to the browser · {count} files · {size} source data',
+        ),
+        'download.progress.more_files' => view_browser_i18n_string(
+            $strings,
+            'download.progress.more_files',
+            '{count} more files',
         ),
         'download.progress.memory_warning' => view_browser_i18n_string(
             $strings,

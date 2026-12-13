@@ -7339,6 +7339,27 @@ source-byte, duplicate-name, memory, and~ZIP64 limits keep the~workflow bounded.
 Direct links and~no-JavaScript clients retain the~existing server-side ZIP
 fallback.
 
+Before a~public gallery or~Smart Gallery download starts, the~dialog shows
+the~gallery name when available, the~resulting ZIP filename, and~a~compact row
+with the~file count, total source data, and~ZIP format. The~source-data size
+is~not~an exact estimate of~the~compressed ZIP size. Open \ui{Show files} to~see
+a~bounded list from the~same validated manifest. Each row shows a~safe archive
+entry name and~its source size; photos also show stored pixel dimensions when
+available, while PDF and~music entries show size only. Internal URLs,
+authorization tokens, and~server filesystem paths are~not exposed. Use the~compact
+\ui{Save ZIP and start} action
+to~start the~download.
+\ui{Retry}, \ui{Cancel}, and~\ui{Close} appear only when they are~relevant
+to~the~current state.
+
+During the~operation, the~dialog reports overall progress, transferred and~total
+source data, completed files, the~current filename, and~the~current phase.
+It~distinguishes source transfer, ZIP finalization, and~handoff to~the~browser.
+At~completion it~shows the~archive name, file count, transferred volume,
+and~completion status. When the~browser handles the~file handoff, the~dialog
+cannot confirm that the~file was saved to~disk; check the~browser's own download
+status.
+
 Generated gallery/all/selection ZIPs use a~content signature derived
 from~the~relevant gallery/image metadata so~a~still-current cached archive
 can~be~reused and~a~changed collection produces a~new cache identity. This

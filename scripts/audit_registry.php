@@ -696,6 +696,15 @@ $registry = [
         'browser_upload_zip_worker_test.mjs' => [],
         'gallery_benchmark_runtime_scope_test.mjs' => [],
         'gallery_download_client_test.mjs' => [],
+        // Purpose: Bound production PHP-rendered dialog scenarios in two Chromium viewports.
+        // Type: integer. Units: seconds. Scope: complete isolated Node child.
+        // Consumers: central Node regression owner. Rationale: 90 seconds cover
+        //   PHP rendering, two browser startups, bounded journeys, and cleanups.
+        'gallery_download_dialog_browser_test.mjs' => [
+            'browser' => true,
+            'php_argument' => true,
+            'timeout' => 90,
+        ],
         'gallery_download_zip_test.mjs' => [
             'temporary_output' => 'gallery-download-test.zip',
         ],
