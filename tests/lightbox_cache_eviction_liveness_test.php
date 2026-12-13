@@ -14,7 +14,7 @@
  *   - Require the existing source-index lookup during decoded-cache eviction
  *   - Keep optional cache telemetry isolated from viewer/cache control flow
  *   - Require balanced preload concurrency when a preload throws synchronously
- *   - Keep current-preview preload failures from abandoning foreground navigation
+ *   - Keep shared full-target preparation failures within foreground navigation ownership
  *   - Require synchronous foreground setup failures to terminate through navigation ownership
  *
  * Author:
@@ -122,7 +122,7 @@ $syncReleasePosition = strpos(
 );
 $settlementPosition = strpos(
     $drainSource,
-    'Promise.resolve(preloadPromise).then(releaseSlot, releaseSlot);',
+    'Promise.resolve(preloadPromise).then(',
 );
 lightbox_cache_eviction_liveness_assert(
     $incrementPosition !== false
@@ -135,7 +135,8 @@ lightbox_cache_eviction_liveness_assert(
         && $preloadPosition < $catchPosition
         && $catchPosition < $syncReleasePosition
         && $settlementPosition !== false
-        && str_contains($drainSource, 'function releaseSlot()'),
+        && str_contains($drainSource, 'releaseSlot(item.src, activeRecord)')
+        && str_contains($drainSource, 'function releaseSlot(src, record)'),
     'Every queued preload slot must be released for both synchronous throws and asynchronous settlement.',
 );
 
@@ -148,63 +149,43 @@ lightbox_cache_eviction_liveness_assert(
     $openSource !== '',
     'openAt() source is missing.',
 );
-$currentPreloadPosition = strpos(
+$preparationPosition = strpos(
     $openSource,
-    "preloadCardLightboxImages(card, false, {reason: 'current-preview'});",
+    'initialMainPromise = prepareLightboxTarget(card, preferFull,',
 );
-$currentPreloadTryPosition = strrpos(
-    substr(
-        $openSource,
-        0,
-        $currentPreloadPosition === false ? 0 : $currentPreloadPosition,
-    ),
+$sourceSetupTryPosition = strrpos(
+    substr($openSource, 0, $preparationPosition === false ? 0 : $preparationPosition),
     'try {',
-);
-$currentPreloadCatchPosition = strpos(
-    $openSource,
-    '} catch (error) {',
-    $currentPreloadPosition === false ? 0 : $currentPreloadPosition,
-);
-$previewHelperPosition = strpos($openSource, 'const showPreviewFirst = () =>');
-lightbox_cache_eviction_liveness_assert(
-    $currentPreloadPosition !== false
-        && $currentPreloadTryPosition !== false
-        && $currentPreloadCatchPosition !== false
-        && $previewHelperPosition !== false
-        && $currentPreloadTryPosition < $currentPreloadPosition
-        && $currentPreloadPosition < $currentPreloadCatchPosition
-        && $currentPreloadCatchPosition < $previewHelperPosition,
-    'Current-preview preload must be an optional guarded optimization and must not prevent foreground source setup.',
-);
-
-$initialPromisePosition = strpos($openSource, 'let initialMainPromise = null;');
-$sourceSetupTryPosition = strpos(
-    $openSource,
-    'try {',
-    $initialPromisePosition === false ? 0 : $initialPromisePosition,
-);
-$showPreviewPosition = strpos(
-    $openSource,
-    '? showPreviewFirst().then(',
-    $sourceSetupTryPosition === false ? 0 : $sourceSetupTryPosition,
 );
 $sourceSetupCatchPosition = strpos(
     $openSource,
     "presentationFailureReason = lightboxNavigationExceptionReason('source-setup', error);",
-    $showPreviewPosition === false ? 0 : $showPreviewPosition,
+    $preparationPosition === false ? 0 : $preparationPosition,
 );
 $finalizePosition = strpos($openSource, 'Promise.resolve(initialMainPromise)');
 lightbox_cache_eviction_liveness_assert(
-    $initialPromisePosition !== false
+    str_contains($openSource, 'options.preparedPhoto')
+        && str_contains($openSource, 'signal: lightboxNavigation.signal')
+        && str_contains($openSource, 'fullSource: prepared.fullSource')
+        && str_contains($openSource, 'presentLightboxPreparedTarget(')
+        && $preparationPosition !== false
         && $sourceSetupTryPosition !== false
-        && $showPreviewPosition !== false
         && $sourceSetupCatchPosition !== false
         && $finalizePosition !== false
-        && $initialPromisePosition < $sourceSetupTryPosition
-        && $sourceSetupTryPosition < $showPreviewPosition
-        && $showPreviewPosition < $sourceSetupCatchPosition
+        && $sourceSetupTryPosition < $preparationPosition
+        && $preparationPosition < $sourceSetupCatchPosition
         && $sourceSetupCatchPosition < $finalizePosition,
-    'Synchronous foreground source setup failures must be converted into the owned navigation finalization path.',
+    'Shared prepared foreground work must preserve the prepared source, use current navigation cancellation, and route setup failures through owned finalization.',
+);
+$preparedPresentation = lightbox_cache_eviction_liveness_function(
+    $source,
+    'presentLightboxPreparedTarget',
+    'updateLightboxResourcePresentation',
+);
+lightbox_cache_eviction_liveness_assert(
+    str_contains($preparedPresentation, 'showLightboxImageSource(index, token, prepared.src')
+        && str_contains($preparedPresentation, 'prepared.release();'),
+    'The exact prepared image must survive through display ownership, then release its admission lease.',
 );
 
 $reasonSource = lightbox_cache_eviction_liveness_function(

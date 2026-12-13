@@ -5,7 +5,7 @@
  * Module Type: Regression Test
  * Purpose: Protect slideshow and preload coordination.
  * Responsibilities:
- *   - Check bounded neighboring preview work across slideshow state changes.
+ *   - Check shared full-image preparation and bounded slideshow navigation gates.
  * Repository: https://github.com/klusik/PHP_gallery
  *
  * File: tests/lightbox_slideshow_preload_test.php
@@ -22,12 +22,12 @@
 declare(strict_types=1);
 
 /**
- * Regression contract for slideshow-only full-image preloading.
+ * Regression contract for the shared full-image preparation lifecycle.
  *
  * The automatic slideshow must begin loading the next protected full source while
  * the current photo is still visible, then advance only after both the display
- * interval and that detached full-size decode have completed. Manual lightbox and
- * fullscreen navigation must continue through the ordinary preview-first path.
+ * interval and the shared decoded full-size preparation have completed. Manual
+ * fullscreen and slideshow steps share resources; ordinary browsing stays preview-first.
  */
 
 $sourcePath = dirname(__DIR__) . '/public/assets/gallery-modules/lightbox.js';
@@ -55,10 +55,32 @@ function slideshow_preload_assert(bool $condition, string $message): void
     exit(1);
 }
 
-$prepareStart = strpos(
+$targetStart = strpos($source, 'function prepareLightboxTarget(');
+$targetEnd = strpos(
     $source,
-    'function prepareLightboxSlideshowImage(index, signal = null)',
+    'function updateLightboxResourcePresentation(',
+    $targetStart === false ? 0 : $targetStart,
 );
+slideshow_preload_assert(
+    $targetStart !== false && $targetEnd !== false,
+    'Shared foreground preparation helper is missing.',
+);
+$targetSource = substr(
+    $source,
+    (int) $targetStart,
+    (int) $targetEnd - (int) $targetStart,
+);
+slideshow_preload_assert(
+    str_contains($targetSource, 'selectLightboxSources(')
+        && str_contains($targetSource, 'preferFull'),
+    'Shared preparation must select the exact source according to the requested quality policy.',
+);
+slideshow_preload_assert(
+    str_contains($targetSource, 'loadDecodedLightboxImage('),
+    'Foreground and slideshow preparation must use reusable decoded-resource ownership.',
+);
+
+$prepareStart = strpos($source, 'function prepareLightboxSlideshowImage(');
 $prepareEnd = strpos(
     $source,
     'function syncLightboxSlideshowControls()',
@@ -66,7 +88,7 @@ $prepareEnd = strpos(
 );
 slideshow_preload_assert(
     $prepareStart !== false && $prepareEnd !== false,
-    'Slideshow full-image preparation helper is missing.',
+    'Slideshow sparse-window preparation wrapper is missing.',
 );
 $prepareSource = substr(
     $source,
@@ -74,28 +96,14 @@ $prepareSource = substr(
     (int) $prepareEnd - (int) $prepareStart,
 );
 slideshow_preload_assert(
-    str_contains(
-        $prepareSource,
-        'card.dataset.fullSrc || card.dataset.previewSrc',
-    ),
-    'Slideshow preparation must prefer the full source.',
-);
-slideshow_preload_assert(
-    str_contains(
-        $prepareSource,
-        "lightboxResources.loadFresh(fullSrc, {priority: 'high', signal})",
-    ),
-    'Slideshow preparation must fully load and decode the next full source without adding it to the reusable decoded cache.',
-);
-slideshow_preload_assert(
-    !str_contains($prepareSource, 'loadDecodedLightboxImage(fullSrc'),
-    'Slideshow full-source preparation must remain transient instead of accumulating originals in the reusable decoded cache.',
-);
-slideshow_preload_assert(
     str_contains($prepareSource, 'fetchLightboxWindowAround(normalizedIndex)'),
     'Slideshow preparation must support sparse paginated gallery metadata.',
 );
-
+slideshow_preload_assert(
+    str_contains($prepareSource, 'prepareLightboxTarget(')
+        && !str_contains($prepareSource, 'loadFresh('),
+    'Slideshow lookahead must delegate to the shared reusable foreground preparation path.',
+);
 $scheduleStart = strpos($source, 'function scheduleLightboxSlideshowNext()');
 $scheduleEnd = strpos(
     $source,
@@ -150,12 +158,8 @@ slideshow_preload_assert(
     'Automatic slideshow navigation must occur only inside the decoded-image readiness gate.',
 );
 slideshow_preload_assert(
-    str_contains($scheduleSource, 'slideshowPreparedImage: prepared.image'),
-    'Automatic slideshow navigation must pass the decoded full image into the display path.',
-);
-slideshow_preload_assert(
-    str_contains($scheduleSource, 'slideshowPreparedSrc: prepared.src'),
-    'Automatic slideshow navigation must bind the prepared image to its full source.',
+    str_contains($scheduleSource, 'preparedPhoto: prepared'),
+    'Automatic slideshow navigation must pass the exact reusable prepared photo into the display path.',
 );
 
 $openStart = strpos($source, 'function openAt(index, options = {})');
@@ -174,19 +178,9 @@ $openSource = substr(
     (int) $openEnd - (int) $openStart,
 );
 slideshow_preload_assert(
-    str_contains(
-        $openSource,
-        'options.slideshowPreparedImage instanceof HTMLImageElement',
-    ),
-    'Prepared full images must be explicitly slideshow-only.',
-);
-slideshow_preload_assert(
-    str_contains($openSource, 'initialMainPromise = slideshowPreparedImage'),
-    'Prepared slideshow images must bypass the preview-first branch.',
-);
-slideshow_preload_assert(
-    str_contains($openSource, '? showMainImage(slideshowPreparedImage)'),
-    'Prepared slideshow images must enter the existing decoded-image transition path directly.',
+    str_contains($openSource, 'prepareLightboxTarget(')
+        && str_contains($openSource, 'preferFull'),
+    'Fullscreen, manual, and slideshow navigation must prepare through the shared source policy.',
 );
 
 $clearStart = strpos($source, 'function clearLightboxSlideshowTimer()');

@@ -12,9 +12,10 @@
  *
  * Responsibilities:
  *   - Keep navigation feedback on the shared progress bar instead of the legacy spinner
- *   - Preserve already-running adjacent preview preloads across ordinary next/previous steps
+ *   - Rebase preview/full preload windows and retain overlapping pending work
  *   - Keep hard cancellation for close, teardown, and hidden-document cleanup
- *   - Debounce automatic full-quality promotion so rapid navigation does not churn downloads
+ *   - Keep ordinary zoom-quality promotion debounced outside full-source modes
+ *   - Keep foreground preparation bound to current navigation ownership
  *   - Require localized navigation-loading copy in every supported public language
  *
  * Author:
@@ -137,7 +138,7 @@ lightbox_navigation_loading_assert(
 
 $transactionStart = strpos(
     $lightboxSource,
-    'function beginLightboxNavigationTransaction(index)',
+    "function beginLightboxNavigationTransaction(index, imageId = String(cards[index]?.dataset.imageId || ''))",
 );
 $transactionEnd = strpos(
     $lightboxSource,
@@ -154,11 +155,33 @@ $transactionSource = substr(
     (int) $transactionEnd - (int) $transactionStart,
 );
 lightbox_navigation_loading_assert(
-    str_contains(
-        $transactionSource,
-        'resetLightboxPreloadQueue({abortActive: false});',
-    ),
-    'Ordinary photo navigation must preserve already-running adjacent preview preloads.',
+    str_contains($transactionSource, 'lightboxNavigation.begin(index,')
+        && str_contains($transactionSource, 'activeLightboxTransitionToken += 1;')
+        && str_contains($transactionSource, 'cancelLightboxModePreparation();'),
+    'A newer photo intent must revoke the earlier transaction and cancel only its mode-preparation consumer.',
+);
+
+$rebaseStart = strpos($lightboxSource, 'function preloadAdjacentImages(index, fetchMissing = true)');
+$rebaseEnd = strpos(
+    $lightboxSource,
+    'function currentLightboxConnection()',
+    $rebaseStart === false ? 0 : $rebaseStart,
+);
+lightbox_navigation_loading_assert(
+    $rebaseStart !== false && $rebaseEnd !== false,
+    'Adaptive neighboring preview/full rebase helper is missing.',
+);
+$rebaseSource = substr(
+    $lightboxSource,
+    (int) $rebaseStart,
+    (int) $rebaseEnd - (int) $rebaseStart,
+);
+lightbox_navigation_loading_assert(
+    str_contains($rebaseSource, "addNeighbors(lightboxActiveFullPreloadRadius(), 'full');")
+        && str_contains($rebaseSource, "addNeighbors(lightboxActivePreviewPreloadRadius(), 'preview');")
+        && str_contains($rebaseSource, 'lightboxPreloads.rebase([...items.values()]);')
+        && str_contains($rebaseSource, 'lightboxResources.setPreloadWindow([...items.keys()]);'),
+    'Navigation must adaptively rebase ordered authorized preview/full neighbors while retaining cache ownership.',
 );
 
 $finalizeStart = strpos(

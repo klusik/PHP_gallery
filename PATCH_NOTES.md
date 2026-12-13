@@ -1,5 +1,73 @@
 # Patch notes
 
+## Version 1.12.4
+
+The web lightbox now prepares full-quality photographs before fullscreen and
+slideshow transitions. Visitors can choose the pace of manual fullscreen
+transitions. Nearby loading and prompt resource cleanup keep repeated browsing
+predictable.
+
+### Highlights
+
+#### Fullscreen and slideshow
+
+- Unified manual fullscreen and slideshow preparation. The viewer keeps the
+  displayed photo visible until the next authorized original is decoded and
+  ready to present. The same preparation also covers the slideshow intro.
+  [#510](https://github.com/klusik/PHP_gallery/issues/510)
+- Added an independent manual fullscreen speed control with Off, 80 ms,
+  500 ms, 1000 ms and 2000 ms settings. It is available in galleries with
+  slideshow disabled and respects reduced-motion preferences.
+- Preloaded the previous and next originals on capable desktop connections.
+  The queue prioritizes the requested photo and the direction of travel.
+
+#### Safari compatibility
+
+- On a MacBook HDR display, the owner observed a brief black interval in
+  manual fullscreen in Safari. During a Safari slideshow, the displayed
+  photograph went black before the next photograph appeared. Chrome worked
+  well in both modes on the same display. The Safari behavior is a known
+  visual limitation. Its cause remains unverified.
+  [HDR testing results](https://github.com/klusik/PHP_gallery/issues/510#issuecomment-7663196009)
+
+### Technical Details
+
+#### Rendering and resource ownership
+
+- Used the decoded incoming original as the live image after each fullscreen
+  fade. The incoming image stays opaque while the outgoing layer fades.
+- Reused exact-source requests and protected prepared images through cache
+  eviction and presentation. Adaptive entry and byte limits reduce speculative
+  work when a required image needs the available budget.
+- Bounded original loading and released obsolete requests, image nodes,
+  listeners, timers and transition surfaces on cancellation and teardown.
+  Fixed a Chromium retention path for canceled preload images.
+- Tied map, zoom, captions, editing, voting and photo-open telemetry to the
+  committed photo record so a pending navigation cannot retarget actions.
+
+#### Tests and maintenance
+
+- Extended browser and lifecycle regressions for shared loads, direction
+  changes, authorized fallback, failures, motion settings and cleanup. A
+  separate 120-cycle run with 4K, ultrawide and gain-map JPEG fixtures reached
+  a stable renderer memory band and found zero retained detached image roots
+  at teardown.
+- Updated `.gitignore` to cover runtime log archives, archival work files and
+  generated benchmark data. Kept the archive directory's access guard tracked.
+
+### User Impact
+
+#### For visitors
+
+- Choose how quickly fullscreen photos change. During a slow load, continue to
+  the next photo or keep viewing the displayed photograph. Ordinary windowed
+  navigation still starts with previews.
+
+#### For administrators
+
+- Keep the unsaved description and editor focus when leaving fullscreen after
+  an edited photograph drops out of a Smart Gallery result.
+
 ## Version 1.12.3
 
 This patch makes editing photo descriptions faster in the settings editor and

@@ -84,13 +84,13 @@ lightbox_navigation_transaction_assert(
     'Navigation transaction begin helper is missing.',
 );
 foreach ([
-    'lightboxNavigation.begin(index, String(cards[index]?.dataset.imageId || \'\'))',
+    'const transaction = lightboxNavigation.begin(index, imageId);',
     'clearLightboxNavigationPending();',
     'clearLightboxNavigationFailure();',
     'clearPendingLightboxQualityUpgrade();',
     'activeLightboxTransitionToken += 1;',
     'removeTransitionImage();',
-    'resetLightboxPreloadQueue({abortActive: false});',
+    'cancelLightboxModePreparation();',
 ] as $required) {
     lightbox_navigation_transaction_assert(
         str_contains($beginSource, $required),
@@ -215,7 +215,7 @@ $currentGuardPosition = strpos(
 );
 $geometryPosition = strpos(
     $showSource,
-    'const targetMetrics = prepareDecodedLightboxGeometry(decodedImage);',
+    'const targetMetrics = prepareDecodedLightboxGeometry(decodedImage, options.card);',
 );
 lightbox_navigation_transaction_assert(
     $currentGuardPosition !== false

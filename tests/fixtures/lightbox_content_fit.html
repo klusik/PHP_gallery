@@ -67,7 +67,7 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
 </div>
 <script type="module">
     import {setupGalleryLightbox, teardownGalleryLightbox}
-        from '../../public/assets/gallery-modules/lightbox.js?v=20261212-description-edit-v2';
+        from '../../public/assets/gallery-modules/lightbox.js?v=20261212-fullscreen-hdr-v3';
 
     // Bound asynchronous fixture checkpoints, independently of slideshow speed.
     // Type: number. Units: milliseconds. Scope: one fixture checkpoint.
@@ -432,20 +432,32 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
         if (!cover || !cover.complete || !cover.naturalWidth) return;
         const rect = cover.getBoundingClientRect();
         const style = getComputedStyle(cover);
+        const figure = viewer.querySelector('[data-lightbox-stage]').closest('figure');
+        const underlay = cover.classList.contains('is-underlay');
         check(Math.abs(rect.width / rect.height
             / (cover.naturalWidth / cover.naturalHeight) - 1) < aspectTolerance,
             'incoming fade must retain full-source proportions before cropping');
-        check(style.mixBlendMode === 'plus-lighter',
-            'complementary fades must add light without a midpoint brightness dip');
-        const figure = viewer.querySelector('[data-lightbox-stage]').closest('figure');
-        check(cover.parentElement === figure
-            && getComputedStyle(figure).isolation === 'isolate'
-            && getComputedStyle(figure).backgroundColor === 'rgba(0, 0, 0, 0)',
-            'photographs must blend against transparency without adding the overlay background');
+        if (underlay) {
+            check(style.mixBlendMode === 'normal' && Number(style.opacity) === 1,
+                'fullscreen incoming image must stay opaque with normal source-over blending');
+            check(cover.parentElement === figure
+                && figure.classList.contains('is-underlay-transition')
+                && viewer.querySelector('.lightbox-stage-link.is-underlay-outgoing'),
+                'fullscreen transition must keep the opaque incoming layer over an outgoing stage group');
+        } else {
+            check(style.mixBlendMode === 'plus-lighter',
+                'windowed complementary fades must add light without a midpoint brightness dip');
+            check(cover.parentElement === figure
+                && getComputedStyle(figure).isolation === 'isolate'
+                && getComputedStyle(figure).backgroundColor === 'rgba(0, 0, 0, 0)',
+                'windowed photographs must blend against transparency without adding the overlay background');
+        }
         check(style.maxWidth === 'none' && style.maxHeight === 'none',
             'fullscreen image maxima must not shrink the incoming crop box');
         if (cover.classList.contains('is-visible')) {
-            const outgoing = viewer.querySelector('[data-lightbox-zoom-surface]');
+            const outgoing = underlay
+                ? viewer.querySelector('.lightbox-stage-link.is-underlay-outgoing')
+                : viewer.querySelector('[data-lightbox-zoom-surface]');
             check(outgoing.style.opacity === '0',
                 'exposed outgoing pixels must fade instead of disappearing at commit');
             const opacity = Number(getComputedStyle(outgoing).opacity);
@@ -502,26 +514,10 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
         // Keep the fixture control clear of both sampled photograph patches.
         advance.style.cssText = 'position:fixed;right:1rem;bottom:1rem;z-index:10';
         viewer.append(advance);
-        const nativeDecode = HTMLImageElement.prototype.decode;
         let targetId = '';
-        let releaseCommit = null;
-        // Stall only the final live-node decode acknowledgement. The real CSS
-        // fade finishes naturally; the incoming cover stays fully opaque while
-        // the driver captures it, without replacing the production transition.
-        HTMLImageElement.prototype.decode = function (...args) {
-            const decoded = nativeDecode.apply(this, args);
-            if (this.hasAttribute('data-lightbox-img')
-                && this.dataset.lightboxImageId === targetId) {
-                return decoded.then(() => new Promise(resolve => {
-                    releaseCommit = resolve;
-                }));
-            }
-            return decoded;
-        };
         try {
             for (const [index, target] of targets.entries()) {
                 targetId = target.dataset.imageId;
-                releaseCommit = null;
                 if (nativeFullscreen && index === 0) {
                     await capturePixelPhase(advance, 'manual-s');
                     await waitFor(() => viewer.matches(':fullscreen'));
@@ -532,13 +528,11 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
                 } else {
                     viewer.querySelector('[data-lightbox-action="slideshow"]').click();
                 }
-                await waitFor(() => {
-                    const incoming = viewer.querySelector('.lightbox-transition-image');
-                    const opacity = incoming ? Number(getComputedStyle(incoming).opacity) : 0;
-                    return incoming?.dataset.lightboxImageId === targetId
-                        && opacity > 0 && opacity < 1;
-                });
-                const cover = viewer.querySelector('.lightbox-transition-image');
+                await waitFor(() => viewer.querySelector('figure.is-underlay-transition')
+                    ?.querySelector('.lightbox-transition-image')?.dataset.lightboxImageId === targetId);
+                const figure = viewer.querySelector('figure.is-underlay-transition');
+                const cover = figure.querySelector('.lightbox-transition-image');
+                const outgoing = figure.querySelector('.lightbox-stage-link.is-underlay-outgoing');
                 const rect = cover.getBoundingClientRect();
                 const outgoingRect = viewer.querySelector(
                     '[data-lightbox-zoom-surface]').getBoundingClientRect();
@@ -577,24 +571,23 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
                     // Both fits leave this inset corner outside photo/HUD/focus chrome.
                     {x: 24, y: 24},
                 ]);
-                const fadingLayers = [cover,
-                    viewer.querySelector('[data-lightbox-zoom-surface]')];
-                check(fadingLayers.every(layer => layer.getAnimations().some(
-                    animation => animation.transitionProperty === 'opacity')),
-                'each photograph layer must have its own real opacity transition');
-                const animations = fadingLayers.flatMap(layer => layer.getAnimations());
+                check(getComputedStyle(cover).opacity === '1'
+                    && getComputedStyle(cover).mixBlendMode === 'normal',
+                'incoming image must remain opaque and use normal source-over blending');
+                const animations = outgoing.getAnimations().filter(
+                    animation => animation.transitionProperty === 'opacity');
+                check(animations.length > 0,
+                    'only the outgoing stage group must own a real opacity transition');
                 animations.forEach(animation => animation.pause());
                 await capturePixelPhase(advance, `fading-${index}`);
                 animations.forEach(animation => animation.play());
-                await waitFor(() => releaseCommit !== null
-                    && getComputedStyle(cover).opacity === '1');
-                check(cover.dataset.lightboxImageId === targetId,
-                    'pixel capture must retain the fully opaque target before handoff');
+                await waitFor(() => Number(getComputedStyle(outgoing).opacity) < 0.02);
+                check(cover.dataset.lightboxImageId === targetId
+                    && getComputedStyle(cover).opacity === '1',
+                'incoming prepared node must stay opaque through the outgoing fade');
                 await capturePixelPhase(advance, `covered-${index}`);
-                releaseCommit();
-                await waitFor(() => viewer.querySelector('[data-lightbox-img]')
-                    ?.dataset.lightboxImageId === targetId
-                    && !viewer.querySelector('.lightbox-transition-image'));
+                await waitFor(() => viewer.querySelector('[data-lightbox-img]') === cover
+                    && !viewer.querySelector('figure.is-underlay-transition'));
                 viewer.querySelector('[data-lightbox-action="slideshow"]').click();
                 if (smart) check(viewer.querySelector(
                     '[data-lightbox-source-gallery] a') === sourceLink,
@@ -611,9 +604,6 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
                 check(sourceMutations === 0,
                     `unchanged Smart source metadata must not mutate: ${sourceMutations}`);
                 sourceObserver.disconnect();
-                // The handoff gate has finished; ordinary metadata navigation
-                // must use native decode rather than waiting for another capture.
-                HTMLImageElement.prototype.decode = nativeDecode;
                 Object.assign(targets[0].dataset, {
                     sourceGalleryTitle: 'Source two',
                     sourceGalleryBreadcrumb: 'Other games › Source two',
@@ -636,7 +626,6 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
             }
         } finally {
             sourceObserver?.disconnect();
-            HTMLImageElement.prototype.decode = nativeDecode;
             advance.remove();
         }
     }

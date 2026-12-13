@@ -73,8 +73,8 @@ namespace Gallery\Core {
             'presentation' => ['autoplay' => false, 'music' => false],
         ]);
         echo '</main><script type="module">
-            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261212-description-edit-v2";
-            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261212-photo-editor-save-v3";
+            import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261212-fullscreen-hdr-v3";
+            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261212-fullscreen-hdr-v3";
             window.adminI18n = {};
             window.__photoDescriptionErrors = [];
             window.addEventListener("error", event => window.__photoDescriptionErrors.push(String(event.message || "unknown").slice(0, 180)));
@@ -147,7 +147,15 @@ namespace Gallery\Views {
         $rows = [
             ['id' => 301, 'title' => 'Frozen lake', 'description' => 'A frozen lake. <b>literal</b>', 'src' => $bright, 'smart' => false],
             ['id' => 302, 'title' => 'Alpine night', 'description' => 'The Alps at night.', 'src' => $dark, 'smart' => false],
-            ['id' => 401, 'title' => 'Smart result', 'description' => 'Smart Gallery source description.', 'src' => $bright, 'smart' => true],
+            [
+                'id' => 401,
+                'title' => 'Smart result',
+                'description' => 'Smart Gallery source description.',
+                'src' => $bright,
+                'media_url' => '/fixtures/description-overlay-photos/nasa-frozen-lake.jpg?photo=401-full',
+                'preview_url' => '/fixtures/description-overlay-photos/nasa-frozen-lake.jpg?photo=401-preview',
+                'smart' => true,
+            ],
             ['id' => 402, 'title' => 'Blank caption', 'description' => '', 'src' => $dark, 'smart' => false],
         ];
         echo '<main data-public-gallery-index data-public-root-smart-gallery-count="1"><div data-smart-gallery-attachment-group="top"><article data-smart-gallery-id="909"></article></div><section aria-label="Fixture gallery" data-fixture-gallery>';
@@ -162,8 +170,8 @@ namespace Gallery\Views {
                 'gallery_id' => 77,
                 'source_attribute' => $row['smart'] ? ' data-smart-image="1"' : '',
                 'lightbox_index' => $index,
-                'media_url' => $row['src'],
-                'preview_url' => $row['src'],
+                'media_url' => $row['media_url'] ?? $row['src'],
+                'preview_url' => $row['preview_url'] ?? $row['src'],
                 'page_url' => '/photo/' . $row['id'],
                 'gallery_url' => '/smart-gallery/result?filter=starred',
                 'title' => $row['title'],

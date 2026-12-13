@@ -38,9 +38,9 @@
  * The lightbox, fullscreen handling, GPS split-map handling, and dev overlay
  * share one coherent viewer presentation. Navigation target/generation ownership
  * belongs to lightbox-navigation-lifecycle.js; decoded-resource cache, detached
- * loads, and idle cleanup belong to lightbox-resource-lifecycle.js. Nearby-preview
- * queue scheduling, concurrency, and cancellation belong to lightbox-preload-lifecycle.js.
- * Media selection, quality requests, and DOM presentation remain here.
+ * loads, and idle cleanup belong to lightbox-resource-lifecycle.js. Nearby
+ * queue work belongs to lightbox-preload-lifecycle.js. The same guarded DOM
+ * presentation handles prepared manual and automatic targets.
  *
  * Example usage from the gallery entrypoint:
  *
@@ -73,9 +73,15 @@ function i18n(key, fallback, parameters = {}) {
 }
 export { setupTagSuggestions } from './tag-suggestions.js?v=20261021-shared-photo-tag-normalization-v1-20261203-r1';
 import { currentLightboxVoteForm, syncLightboxVote, updateLightboxVoteButtons } from './lightbox-votes.js?v=20260512-modular-lightbox-v1-20261203-r1';
-import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20260920-lightbox-preload-lifecycle-v1-20261203-r1';
+import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20261212-fullscreen-hdr-v3';
 import { createLightboxNavigationLifecycle } from './lightbox-navigation-lifecycle.js?v=20261006-lightbox-navigation-v1';
-import { createLightboxResourceLifecycle } from './lightbox-resource-lifecycle.js?v=20261011-resource-decode-v2';
+import {
+    createLightboxResourceLifecycle,
+    LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS,
+    selectLightboxSources,
+} from './lightbox-resource-lifecycle.js?v=20261212-fullscreen-hdr-v3';
+import { createLightboxManualTransitionControl, selectLightboxTransition }
+    from './lightbox-transition-policy.js?v=20261212-fullscreen-hdr-v3';
 import {renderPhotoDescriptionOverlay} from './description-overlay-renderer.js?v=20261210-description-overlay-v1';
 import {openPublicModal, closePublicModal} from './public-modal-lifecycle.js?v=20261030-smart-paint-v5';
 import {
@@ -107,6 +113,22 @@ import {
  * Rationale: sample live viewer state without coupling diagnostics to animation frames.
  */
 const LIGHTBOX_DEV_DIAGNOSTICS_INTERVAL_MILLISECONDS = 350;
+
+/**
+ * Bound a shared metadata range fetch and response parse.
+ * Type: number. Units: milliseconds. Scope: one request for a sparse gallery range.
+ * Consumers: fetchLightboxRange().
+ * Rationale: a stalled metadata endpoint must release target and autoplay waits.
+ */
+const LIGHTBOX_METADATA_DEADLINE_MILLISECONDS = 10000;
+
+/**
+ * Give the CSS fade's end event time to arrive after the requested duration.
+ * Type: number. Units: milliseconds. Scope: one active lightbox transition.
+ * Consumers: waitForLightboxPresentation(). Rationale: wait for the real
+ * final opacity when available and bound engines that omit transitionend.
+ */
+const LIGHTBOX_TRANSITION_END_GRACE_MILLISECONDS = 100;
 
 /**
  * Keep discrete zoom animation styling for 140 milliseconds.
@@ -254,13 +276,14 @@ const galleryLightboxState = {
  */
 
 /**
- * Optional controls for queued lightbox source preloading.
+ * One authorized neighbor preload's metadata and cancellation options.
  * @typedef {Object} LightboxPreloadOptions
- * @property {boolean} [queued] Whether work goes through the bounded preload queue.
- * @property {string} [reason] Diagnostic reason for preview preloading.
- * @property {string} [reasonFull] Diagnostic reason for full-source preloading.
- * @property {number} [generation] Queue generation that owns the preload.
- * @property {boolean} [abortActive] Whether resetting the queue also aborts active work.
+ * @property {string} [reason] Bounded queue reason for diagnostics.
+ * @property {string} [priority] Browser priority hint.
+ * @property {AbortSignal|null} [signal] Cancellation for this queue item.
+ * @property {'full'|'preview'} [kind] Semantic authorized source variant.
+ * @property {number} [width] Expected decoded width in pixels.
+ * @property {number} [height] Expected decoded height in pixels.
  */
 
 /**
@@ -282,9 +305,36 @@ const galleryLightboxState = {
  * @property {boolean} [preserveMapSplit] Retain the fullscreen map pane.
  * @property {AbortController} [mapPhotoNavigation] Owning map selection.
  * @property {number} [navigationIntentToken] Sparse navigation generation.
- * @property {HTMLImageElement} [slideshowPreparedImage] Decoded slideshow image.
- * @property {string} [slideshowPreparedSrc] Exact authorized prepared source.
+ * @property {number} [direction] Explicit next/previous direction including wraparound.
+ * @property {boolean} [automatic] Whether this is a scheduled slideshow advance.
+ * @property {LightboxPreparedPhoto} [preparedPhoto] Decoded candidate from the shared owner.
  * @property {string} [telemetryTrigger] Existing navigation trigger category.
+ */
+
+/**
+ * One decoded image for an exact, card-authorized URL.
+ * @typedef {{image:HTMLImageElement,src:string,fullSource:boolean,release:function():void}} LightboxPreparedPhoto
+ */
+
+/**
+ * Presentation choices captured for one navigation intent.
+ * @typedef {Object} LightboxPresentationOptions
+ * @property {HTMLElement} card Exact photo metadata for the prepared source and geometry.
+ * @property {boolean} immediate Whether to skip animation.
+ * @property {boolean} automatic Whether the slideshow scheduled this step.
+ * @property {boolean} fullSource Whether the prepared URL is the original source.
+ * @property {function():void} [onCommit] Publish new photo metadata after installing its image.
+ */
+
+/**
+ * Resource preparation inputs shared by navigation and slideshow lookahead.
+ * @typedef {{signal:AbortSignal|null,telemetryIndex?:number,telemetryToken?:number,allowReadyPreview?:boolean}} LightboxPreparationOptions
+ */
+
+/**
+ * Identity and metadata belonging to the committed live image. The navigation
+ * owner separately records the most recent requested target and its generation.
+ * @typedef {{index:number,card:HTMLElement,trigger:string,reported:boolean}} LightboxDisplayedPhoto
  */
 
 /**
@@ -330,6 +380,8 @@ export function setupGalleryLightbox() {
 
     // cards stores the authoritative image order for the viewer.
     let cards = [];
+    /** @type {LightboxDisplayedPhoto|null} The photo whose node currently owns the stage. */
+    let displayedLightboxPhoto = null;
     // Keep confirmed descriptions authoritative when lazy metadata arrives later.
     const acceptedDescriptions = new Map();
     let descriptionMutationEpoch = 0;
@@ -348,6 +400,7 @@ export function setupGalleryLightbox() {
     // lightboxTotal stores the visitor-visible number of images in the full lightbox order.
     let lightboxTotal = Math.max(0, Number.parseInt(lightboxConfig?.dataset.lightboxTotal || '0', 10) || 0);
     let lightboxOrderRefreshGeneration = 0;
+    let lightboxCatalogKey = '';
     // lightboxWindowSize stores how many metadata records are fetched per async request.
     const lightboxWindowSize = Math.max(12, Math.min(80, Number.parseInt(lightboxConfig?.dataset.lightboxWindowSize || '60', 10) || 60));
     // lightboxMapsEnabled stores whether this gallery branch may expose EXIF GPS maps.
@@ -441,6 +494,7 @@ export function setupGalleryLightbox() {
         detachedLoadsCompleted: 0,
         detachedLoadsAborted: 0,
         detachedLoadsFailed: 0,
+        detachedLoadsTimedOut: 0,
         decodedCacheInsertions: 0,
         decodedCacheInsertionsAfterClose: 0,
         lastDecodedCacheInsertionReason: '',
@@ -488,8 +542,26 @@ export function setupGalleryLightbox() {
         const nextVisibleCards = Array.from(document.querySelectorAll('[data-lightbox-image]'));
         const nextSourceCards = Array.from(document.querySelectorAll('[data-lightbox-source]'));
         const nextRecords = nextSourceCards.length > 0 ? nextSourceCards : nextVisibleCards;
+        const catalogKey = JSON.stringify([lightboxEndpoint, lightboxTotal, nextRecords.map(({dataset}) => [
+            dataset.imageId, dataset.lightboxIndex, dataset.sourceGalleryId, dataset.fullSrc, dataset.previewSrc,
+        ])]);
+        const sameCatalog = catalogKey === lightboxCatalogKey;
+        const replacedCatalog = !sameCatalog && lightboxCatalogKey !== '';
+        lightboxCatalogKey = catalogKey;
+        if (replacedCatalog && lightboxResources) {
+            cancelLightboxMetadataRequests();
+            clearLightboxSlideshowTimer();
+            lightboxNavigation.invalidate();
+            cancelLightboxModePreparation();
+            clearPendingLightboxQualityUpgrade();
+            removeTransitionImage();
+            resetLightboxPreloadQueue();
+            lightboxResources.clear();
+            updateLightboxResourcePresentation();
+        }
         if (lightboxEndpoint && lightboxTotal > nextRecords.length) {
-            const sparseCards = Array.from({length: lightboxTotal}, () => null);
+            const sparseCards = sameCatalog && cards.length === lightboxTotal
+                ? cards : Array.from({length: lightboxTotal}, () => null);
             nextRecords.forEach((card, fallbackIndex) => {
                 const index = lightboxIndexForCard(card, fallbackIndex);
                 if (index >= 0 && index < sparseCards.length) {
@@ -525,7 +597,8 @@ export function setupGalleryLightbox() {
             pendingDescriptionMembership = null;
             retainedDescriptionPhoto = null;
             updateLightboxCounters(`${activeIndex + 1} / ${cards.length}`);
-            if (activeIndex !== lightboxNavigation.index) {
+            if (replacedCatalog || (activeIndex !== lightboxNavigation.index
+                && lightboxNavigation.phase === 'displayed')) {
                 openAt(activeIndex, {revealHud: false, forceImmediateSwap: true});
             } else {
                 updateLightboxDescriptionOverlay();
@@ -799,6 +872,10 @@ export function setupGalleryLightbox() {
         }
         const requestGeneration = lightboxMetadataGeneration;
         const requestDescriptionEpoch = descriptionMutationEpoch;
+        const requestController = new AbortController();
+        const cancelRequest = () => requestController.abort();
+        metadataSignal.addEventListener('abort', cancelRequest, {once: true});
+        const deadline = window.setTimeout(cancelRequest, LIGHTBOX_METADATA_DEADLINE_MILLISECONDS);
         const url = new URL(lightboxEndpoint, window.location.href);
         url.searchParams.set('offset', String(offset));
         url.searchParams.set('limit', String(limit));
@@ -818,7 +895,7 @@ export function setupGalleryLightbox() {
         promise = fetch(url.toString(), {
             credentials: 'same-origin',
             headers: {'Accept': 'application/json'},
-            signal: metadataSignal,
+            signal: requestController.signal,
         })
             .then((response) => {
                 if (!response.ok) {
@@ -827,7 +904,7 @@ export function setupGalleryLightbox() {
                 return response.json();
             })
             .then((payload) => {
-                if (metadataSignal.aborted || controller.signal.aborted || requestGeneration !== lightboxMetadataGeneration) {
+                if (requestController.signal.aborted || controller.signal.aborted || requestGeneration !== lightboxMetadataGeneration) {
                     return false;
                 }
                 mergeLightboxItems(payload?.items || [], requestDescriptionEpoch);
@@ -873,6 +950,8 @@ export function setupGalleryLightbox() {
                 return false;
             })
             .finally(() => {
+                window.clearTimeout(deadline);
+                metadataSignal.removeEventListener('abort', cancelRequest);
                 if (lightboxPendingWindows.get(key) === promise) {
                     lightboxPendingWindows.delete(key);
                 }
@@ -1042,6 +1121,10 @@ export function setupGalleryLightbox() {
     const lightboxDefaultTransitionDuration = 80;
     // lightboxRapidNavigationThreshold skips blend waits when the visitor outruns decoding.
     const lightboxRapidNavigationThreshold = 220;
+    const manualLightboxTransition = createLightboxManualTransitionControl(overlay, {
+        signal: controller.signal,
+        onInteraction: showLightboxHud,
+    });
     // lightboxSlideshowVisibleDuration stores how long one slideshow image remains stable before the next blend starts.
     /**
      * Initialize the stable photo interval from the existing rendered timing.
@@ -1086,8 +1169,14 @@ export function setupGalleryLightbox() {
     };
     // lightboxPreviewPreloadRadius limits how many nearby preview images are warmed after a photo opens.
     const lightboxPreviewPreloadRadius = 4;
-    // lightboxFullPreloadRadius stays zero so adjacent navigation warms previews without downloading full media early.
-    const lightboxFullPreloadRadius = 0;
+    /**
+     * Warm one neighbor on each side of fullscreen and presentation photos.
+     * Type: number. Units: photos per direction. Scope: normal desktop connections.
+     * Consumers: preloadAdjacentImages().
+     * Rationale: two nearby originals are useful on steps and reversal without
+     * opening a large full-resolution window. The resource owner can narrow it.
+     */
+    const lightboxFullPreloadRadius = 1;
     // lightboxQualityUpgradeDelay coalesces passive viewport/layout quality checks; explicit zoom requests promote immediately.
     const lightboxQualityUpgradeDelay = 140;
     /**
@@ -1114,6 +1203,8 @@ export function setupGalleryLightbox() {
     let activeLightboxQualitySource = '';
     // pendingLightboxQualitySource prevents duplicate decodes while one larger source is already in flight.
     let pendingLightboxQualitySource = '';
+    /** @type {Promise<boolean|void>|null} Same-photo quality work fullscreen can adopt. */
+    let pendingLightboxQualityPresentation = null;
     // failedLightboxQualitySources prevents a broken full source from retrying on every gesture.
     const failedLightboxQualitySources = new Set();
     // pendingLightboxNavigationTimer delays the busy indicator so hot cached images do not flash a spinner.
@@ -1167,6 +1258,7 @@ export function setupGalleryLightbox() {
     const lightboxNeighborBrowserEnabled = pictureStripEnabled || threeDCarouselEnabled;
     // pictureStripAnimationToken prevents late animation cleanup from a previous navigation from touching the current strip state.
     let pictureStripAnimationToken = 0;
+    let pictureStripAnimationTimer = null;
     // pictureStripLastIndex stores the last rendered center index so the animation direction can be inferred.
     let pictureStripLastIndex = -1;
     // lightboxReturnUrl stores state or configuration for the gallery front-end flow.
@@ -1175,17 +1267,14 @@ export function setupGalleryLightbox() {
     let lightboxHistoryActive = false;
     // initialLightboxLoadActive is true only before the first requested photo is displayed.
     let initialLightboxLoadActive = false;
-    // preloadedSources is bounded diagnostic bookkeeping for the current nearby/slideshow preload generation.
+    // preloadedSources is bounded diagnostic bookkeeping for the current nearby window.
     const preloadedSources = new Set();
-    // lightboxResources owns reusable decoded entries and detached image operations.
+    // Rebase keeps the relevant work on a step or direction change.
     const lightboxPreloads = createLightboxPreloadLifecycle({
         signal: controller.signal,
         scheduler: window,
         concurrency: lightboxPreloadConcurrency,
-        preload: (src, options, reason) => {
-            devMarkSource(src, 'preloading', reason);
-            return lightboxResources ? lightboxResources.preload(src, {...options, reason}) : Promise.resolve(null);
-        },
+        preload: (src, options, reason) => preloadDecodedLightboxImage(src, {...options, reason}),
         onError: (error, src) => {
             if (galleryDevModeEnabled) {
                 const errorName = error instanceof Error ? error.name : 'Error';
@@ -1195,10 +1284,20 @@ export function setupGalleryLightbox() {
     });
     // lastLightboxNavigationRequestedAt stores the last manual navigation timestamp.
     let lastLightboxNavigationRequestedAt = 0;
+    let lightboxPreloadDirection = 1;
     // fullscreenHideTimer stores state or configuration for the gallery front-end flow.
     let fullscreenHideTimer = null;
     // lightboxSlideshowTimer stores the automatic advance timer while slideshow mode is active.
     let lightboxSlideshowTimer = null;
+    // Reset after each actual commit or presentation intro reveal, never at request time.
+    let lightboxStableSince = 0;
+    let lightboxAutomaticNavigationToken = null;
+    let lightboxSlideshowPendingGeneration = null;
+    /** @type {LightboxPreparedPhoto|null} Ready lookahead retained until the stable hold ends. */
+    let lightboxSlideshowPreparedPhoto = null;
+    let lightboxNavigationRequiresFull = false;
+    /** @type {{controller:AbortController,promise:Promise<boolean>}|null} Same-photo fullscreen entry work. */
+    let lightboxModePreparation = null;
     /**
      * Hold black for at least one second while the first authorized image loads.
      * Type: number. Units: milliseconds. Scope: each explicit presentation launch.
@@ -1209,11 +1308,11 @@ export function setupGalleryLightbox() {
     /** @type {{readyAt:number,music:boolean,autoplay:boolean,
      *     fullscreen:Promise<boolean>,
      *     phase:'preparing'|'checking'|'consent'|'revealing',
-     *     animation:Animation|null}|null} One cancellable launch, never a slide. */
+     *     animation:Animation|null,cover:HTMLElement|null}|null} One cancellable launch, never a slide. */
     let lightboxPresentationIntro = null;
     // lightboxSlideshowScheduleToken invalidates an automatic cycle when slideshow stops or navigation changes.
     let lightboxSlideshowScheduleToken = 0;
-    // lightboxSlideshowPreloadController owns the single detached full-image request prepared for the next slide.
+    // lightboxSlideshowPreloadController owns one consumer of the shared next-image preparation.
     let lightboxSlideshowPreloadController = null;
     // lightboxSlideshowActive stores whether slideshow mode owns automatic fullscreen advancing.
     let lightboxSlideshowActive = false;
@@ -1287,10 +1386,15 @@ export function setupGalleryLightbox() {
         signal: controller.signal,
         scheduler: window,
         mobile: isMobileTouchDevice,
+        deviceMemory: navigator.deviceMemory,
         createImage: () => new Image(),
-        decodeImage: (loadedImage) => decodeLoadedImage(loadedImage),
         fetchImpl: (...args) => fetch(...args),
         onCacheEvent: (event) => {
+            if (event.name === 'deferred' && lightboxBenchmarkDiagnosticsEnabled) {
+                recordLightboxBenchmarkEvent('preload_deferred', {
+                    source: benchmarkSourceLabel(event.src), reason: event.reason,
+                });
+            }
             if (event.name === 'inserted' && lightboxBenchmarkDiagnosticsEnabled) {
                 lightboxBenchmarkDiagnosticsState.decodedCacheInsertions += 1;
                 lightboxBenchmarkDiagnosticsState.lastDecodedCacheInsertionReason = String(event.reason || 'unknown');
@@ -1364,6 +1468,17 @@ export function setupGalleryLightbox() {
                 }
                 return;
             }
+            if (event.name === 'timed-out') {
+                devMarkSource(event.src, 'error', 'deadline');
+                if (lightboxBenchmarkDiagnosticsEnabled) {
+                    lightboxBenchmarkDiagnosticsState.detachedLoadsTimedOut += 1;
+                    recordLightboxBenchmarkEvent('image_load_timeout', {
+                        source: benchmarkSourceLabel(event.src),
+                        preload_generation: lightboxPreloads.generation,
+                    });
+                }
+                return;
+            }
             if (event.name === 'failed') {
                 galleryDevModeState.decodeErrors += galleryDevModeEnabled ? 1 : 0;
                 devMarkSource(event.src, 'error', 'load');
@@ -1410,6 +1525,8 @@ export function setupGalleryLightbox() {
             overlay_hidden: Boolean(overlay.hidden),
             overlay_classes: Array.from(overlay.classList),
             current_index: lightboxNavigation.index,
+            displayed_index: displayedLightboxPhoto?.index ?? null,
+            displayed_image_id: displayedLightboxPhoto?.card.dataset.imageId || '',
             cards_total: cards.length,
             cards_loaded: cards.reduce((count, card) => count + (card ? 1 : 0), 0),
             pending_metadata_windows: lightboxPendingWindows.size,
@@ -1417,6 +1534,22 @@ export function setupGalleryLightbox() {
             metadata_generation: lightboxMetadataGeneration,
             metadata_abort_controller_active: Boolean(lightboxMetadataAbortController && !lightboxMetadataAbortController.signal.aborted),
             decoded_image_cache_size: resources.entries,
+            estimated_retained_bytes: resources.estimatedBytes,
+            estimated_decoded_bytes: resources.estimatedDecodedBytes,
+            estimated_presentation_bytes: resources.estimatedPresentationBytes,
+            decoded_budget_bytes: resources.budgetBytes,
+            peak_estimated_retained_bytes: resources.peakEstimatedBytes,
+            peak_active_resource_operations: resources.peakActiveOperations,
+            peak_pending_resources: resources.peakPending,
+            presentation_lease_sources: resources.presentationLeaseSources,
+            presentation_surfaces: resources.presentationSurfaces,
+            idle_cleanup_scheduled: resources.idleCleanupScheduled,
+            hidden_cleanup_scheduled: resources.hiddenCleanupScheduled,
+            cache_hits: resources.cacheHits,
+            cache_misses: resources.cacheMisses,
+            shared_pending_flights: resources.sharedFlights,
+            resource_retries: resources.retries,
+            resource_pressure: resources.memoryPressure,
             preloaded_sources_size: preloadedSources.size,
             preload_queue_length: preloads.queued,
             queued_sources_size: preloads.queuedSources,
@@ -1456,6 +1589,7 @@ export function setupGalleryLightbox() {
                 detached_loads_completed: lightboxBenchmarkDiagnosticsState.detachedLoadsCompleted,
                 detached_loads_aborted: lightboxBenchmarkDiagnosticsState.detachedLoadsAborted,
                 detached_loads_failed: lightboxBenchmarkDiagnosticsState.detachedLoadsFailed,
+                detached_loads_timed_out: lightboxBenchmarkDiagnosticsState.detachedLoadsTimedOut,
                 decoded_cache_insertions: lightboxBenchmarkDiagnosticsState.decodedCacheInsertions,
                 decoded_cache_insertions_after_close: lightboxBenchmarkDiagnosticsState.decodedCacheInsertionsAfterClose,
                 last_decoded_cache_insertion_reason: lightboxBenchmarkDiagnosticsState.lastDecodedCacheInsertionReason,
@@ -1481,10 +1615,12 @@ export function setupGalleryLightbox() {
         cancelLightboxMetadataRequests();
         controller.abort();
         lightboxNavigation.dispose();
+        displayedLightboxPhoto = null;
         updateLightboxDescriptionOverlay();
         lightboxResources?.dispose();
         cards = [];
         clearPendingLightboxQualityUpgrade();
+        if (lightboxModePreparation) cancelLightboxModePreparation();
         qualityProgress?.remove();
         clearLightboxNavigationPending();
         clearLightboxHudTimer();
@@ -1540,9 +1676,7 @@ export function setupGalleryLightbox() {
         overlay.classList.remove('is-fullscreen', 'is-mobile-fullscreen', 'is-ui-visible', 'is-map-split', 'is-map-split-disabled', 'is-slideshow', 'is-picture-strip-animating', 'is-3d-carousel-mode');
         overlay.classList.toggle('is-picture-strip-mode', pictureStripEnabled);
         overlay.classList.toggle('is-3d-carousel-mode', threeDCarouselEnabled);
-        if (pictureStripTrack instanceof HTMLElement) {
-            pictureStripTrack.replaceChildren();
-        }
+        replacePictureStripItems();
         if (pictureStrip instanceof HTMLElement) {
             pictureStrip.hidden = !lightboxNeighborBrowserEnabled;
         }
@@ -1613,6 +1747,7 @@ export function setupGalleryLightbox() {
         }
         activeLightboxQualityRequestToken += 1;
         pendingLightboxQualitySource = '';
+        pendingLightboxQualityPresentation = null;
         setLightboxQualityLoading(false);
     }
 
@@ -1652,8 +1787,7 @@ export function setupGalleryLightbox() {
     /**
      * Update byte progress only while the tracked request still owns the active photo quality state.
      *
-     * @param {number} index Active lightbox index.
-     * @param {number} imageToken Navigation generation captured by openAt().
+     * @param {LightboxDisplayedPhoto|null} photo Captured committed identity for this quality request.
      * @param {number} qualityToken Quality generation captured when the request started.
      * @param {AbortController} qualityAbortController Controller created for the request.
      * @param {string} source Expected pending quality source.
@@ -1661,9 +1795,9 @@ export function setupGalleryLightbox() {
      * @param {number} totalBytes Total response size when known.
      * @returns {void} Forwards byte progress only while the matching image and quality requests own state.
      */
-    function setOwnedLightboxQualityProgress(index, imageToken, qualityToken, qualityAbortController, source, loadedBytes, totalBytes) {
+    function setOwnedLightboxQualityProgress(photo, qualityToken, qualityAbortController, source, loadedBytes, totalBytes) {
         if (
-            !isCurrentLightboxImageRequest(index, imageToken)
+            !ownsDisplayedLightboxPhoto(photo)
             || !ownsLightboxQualityRequest(qualityToken, qualityAbortController, source)
         ) {
             return;
@@ -1825,6 +1959,17 @@ export function setupGalleryLightbox() {
         return !controller.signal.aborted && lightboxNavigation.isCurrent(index, token);
     }
 
+    /**
+     * Verify the current display owns an action independently of pending navigation.
+     * @param {LightboxDisplayedPhoto|null} photo Identity captured from the committed stage.
+     * @returns {boolean} True while this photo still owns visible actions.
+     */
+    function ownsDisplayedLightboxPhoto(photo) {
+        return photo !== null && displayedLightboxPhoto === photo && !overlay.hidden
+            && !controller.signal.aborted
+            && image.dataset.lightboxImageId === String(photo.card.dataset.imageId || photo.index);
+    }
+
         /**
      * Clear the delayed busy state used while a fast navigation waits for decoding.
      *
@@ -1960,10 +2105,11 @@ export function setupGalleryLightbox() {
      * Start one navigation transaction before metadata, image, transition, or quality work can become stale.
      *
      * @param {number} index Requested lightbox index.
+     * @param {string} imageId Known card identity, or the ID at the requested index.
      * @return {number} Navigation generation owned by this intent, or -1 after disposal.
      */
-    function beginLightboxNavigationTransaction(index) {
-        const transaction = lightboxNavigation.begin(index, String(cards[index]?.dataset.imageId || ''));
+    function beginLightboxNavigationTransaction(index, imageId = String(cards[index]?.dataset.imageId || '')) {
+        const transaction = lightboxNavigation.begin(index, imageId);
         if (!transaction) {
             return -1;
         }
@@ -1972,10 +2118,8 @@ export function setupGalleryLightbox() {
         clearLightboxNavigationPending();
         clearLightboxNavigationFailure();
         clearPendingLightboxQualityUpgrade();
-        activeLightboxQualitySource = '';
+        cancelLightboxModePreparation();
         removeTransitionImage();
-        // Drop stale queued neighbors, but keep already-running nearby previews alive.
-        resetLightboxPreloadQueue({abortActive: false});
         lightboxResources.sweep();
         markLightboxNavigationDiagnostic(index, transaction.generation, 'intent');
         return transaction.generation;
@@ -1998,6 +2142,7 @@ export function setupGalleryLightbox() {
         clearLightboxNavigationPending(token);
         hideInitialLightboxLoader();
         if (!wasDisplayed) {
+            if (lightboxSlideshowActive) stopLightboxSlideshow();
             cancelLightboxPresentationIntro();
             activeLightboxTransitionToken += 1;
             removeTransitionImage();
@@ -2007,9 +2152,12 @@ export function setupGalleryLightbox() {
         clearLightboxNavigationFailure(token);
         markLightboxNavigationDiagnostic(index, token, 'displayed');
         updateLightboxDescriptionOverlay();
+        if (!lightboxPresentationIntro) reportDisplayedLightboxPhotoOpened();
+        lightboxStableSince = performance.now();
+        preloadAdjacentImages(index);
         // Give rapid manual navigation a short coalescing window before downloading
         // a larger source that would otherwise be aborted by the next arrow/key press.
-        scheduleLightboxQualityUpgrade();
+        if (!lightboxNeedsFullSource()) scheduleLightboxQualityUpgrade();
         scheduleLightboxSlideshowNext();
         return true;
     }
@@ -2035,28 +2183,15 @@ export function setupGalleryLightbox() {
         return Math.max(minimumMs, Math.min(maximumMs, rawValue));
     }
 
-        /**
-     * Return the transition duration for the next image blend.
+    /**
+     * Read the independent transition duration for a captured navigation intent.
      *
-     * Manual navigation keeps the existing snappy transition. Slideshow mode
-     * uses the slower configurable blend requested for automatic playback.
+     * @param {boolean} automatic Whether the slideshow timer triggered this navigation.
      * @return {number} Transition duration in milliseconds.
      */
-    function currentLightboxTransitionDuration() {
-        return lightboxSlideshowActive ? lightboxSlideshowTransitionDuration : lightboxDefaultTransitionDuration;
-    }
-
-        /**
-     * Handles decode loaded image behavior for the gallery UI.
-     *
-     * @param {HTMLImageElement} loadedImage Image whose decode promise should be observed.
-     * @returns {Promise<void>} Resolves after decode, and also resolves when decode is unsupported or rejects.
-     */
-    function decodeLoadedImage(loadedImage) {
-        if (typeof loadedImage.decode !== 'function') {
-            return Promise.resolve();
-        }
-        return loadedImage.decode().catch(() => undefined);
+    function currentLightboxTransitionDuration(automatic = lightboxSlideshowActive) {
+        if (automatic) return lightboxSlideshowTransitionDuration;
+        return isManualLightboxFullscreen() ? manualLightboxTransition.duration : lightboxDefaultTransitionDuration;
     }
 
         /**
@@ -2459,6 +2594,13 @@ export function setupGalleryLightbox() {
      * @return {Promise<HTMLImageElement>} Fully decoded image node.
      */
     function loadTrackedDecodedLightboxImage(src, options = {}) {
+        // A prepared original already has a browser transfer/decode owner. Its
+        // byte count is unavailable here, but the result can serve the zoom input.
+        if (lightboxResources.cacheStatus(src) !== null) {
+            return lightboxResources.loadDecoded(src, {
+                priority: options.priority || 'high', signal: options.signal || null,
+            });
+        }
         return lightboxResources.loadTracked(src, {
             priority: options.priority || 'high',
             signal: options.signal || null,
@@ -2471,7 +2613,7 @@ export function setupGalleryLightbox() {
      * Warm one authorized nearby image through the resource owner's shared cache.
      *
      * @param {string} src Authorized image source URL.
-     * @param {Record<string, unknown>} options Queue-owned cancellation, priority, and diagnostic reason.
+     * @param {LightboxPreloadOptions} options Queue-owned cancellation, priority, and diagnostic reason.
      * @return {Promise<HTMLImageElement|null>} Reusable decoded image or null when preview loading fails.
      */
     function preloadDecodedLightboxImage(src, options = {}) {
@@ -2491,33 +2633,17 @@ export function setupGalleryLightbox() {
             priority: options.priority || 'low',
             signal: options.signal || null,
             reason: options.reason || 'preload',
+            kind: options.kind,
+            width: options.width,
+            height: options.height,
         });
     }
 
     /**
-     * Add one authorized low-priority preview to the independent nearby queue.
-     *
-     * @param {string} src Authorized preview URL to warm.
-     * @param {string} reason Bounded queue diagnostic reason.
-     * @param {number} generation Queue generation that owns this work item.
-     * @return {void} Resolves cache hits directly or enqueues an absent source.
-     */
-    function queueDecodedLightboxPreload(src, reason, generation) {
-        if (!src || controller.signal.aborted) {
-            return;
-        }
-        if (lightboxResources?.hasCached(src)) {
-            preloadDecodedLightboxImage(src, {reason});
-            return;
-        }
-        lightboxPreloads.enqueue(src, reason, generation);
-    }
-
-    /**
-     * Load one authorized source through the shared decoded cache without navigation cancellation.
+     * Load one authorized source through the shared decoded cache.
      *
      * @param {string} src Authorized source URL selected by the active card.
-     * @param {Record<string, unknown>} options Priority and optional active-navigation telemetry identity.
+     * @param {{signal?:AbortSignal|null,priority?:string,kind?:'full'|'preview',width?:number,height?:number,telemetryIndex?:number,telemetryToken?:number}} options Consumer ownership, estimates and optional navigation telemetry.
      * @return {Promise<HTMLImageElement>} Decoded image or a rejected foreground load.
      */
     function loadDecodedLightboxImage(src, options = {}) {
@@ -2531,6 +2657,10 @@ export function setupGalleryLightbox() {
         const startedAt = performance.now();
         return lightboxResources.loadDecoded(src, {
             priority: options.priority || 'high',
+            signal: options.signal || null,
+            kind: options.kind,
+            width: options.width,
+            height: options.height,
             onCacheResult: (result) => {
                 if (result === 'hit') {
                     galleryDevModeState.cacheHits += galleryDevModeEnabled ? 1 : 0;
@@ -2557,6 +2687,101 @@ export function setupGalleryLightbox() {
             return loadedImage;
         });
     }
+
+    /**
+     * Prepare the same exact authorized source for navigation and slideshow lookahead.
+     *
+     * Ordinary browsing can recover from a broken derivative through its authorized
+     * original. Full-quality navigation can also use its separately authorized
+     * ready preview after terminal failure when no previous photo is displayed.
+     * A lease protects a detached result through cache settlement and handoff.
+     *
+     * @param {HTMLElement} card Authorized metadata for the target photo.
+     * @param {boolean} preferFull Whether this presentation requires the full source.
+     * @param {LightboxPreparationOptions} options Cancellation and optional active-navigation telemetry identity.
+     * @param {LightboxPreparedPhoto|null} preparedPhoto Previously prepared candidate from automatic lookahead.
+     * @returns {Promise<LightboxPreparedPhoto|null>} Guardable decoded target or null when no source exists.
+     */
+    function prepareLightboxTarget(card, preferFull, options, preparedPhoto = null) {
+        const {primary, fallback, full} = selectLightboxSources({
+            previewSrc: card.dataset.previewSrc, fullSrc: card.dataset.fullSrc, preferFull,
+        });
+        if (primary && !options.signal?.aborted && preparedPhoto?.src === primary
+            && preparedPhoto.image.getAttribute('src') === primary) {
+            return Promise.resolve(preparedPhoto);
+        }
+        preparedPhoto?.release();
+        if (!primary || options.signal?.aborted) return Promise.resolve(null);
+        const prepare = (src) => {
+            const fullSource = src === full;
+            if (image.complete && image.naturalWidth > 0 && image.getAttribute('src') === src
+                && pendingLightboxQualitySource !== src) {
+                return Promise.resolve({image, src, fullSource, release: () => {}});
+            }
+            const candidate = lightboxQualityCandidatesForCard(card).find((item) => item.src === src);
+            const release = lightboxResources.retainForPresentation(src, options.signal);
+            let loading;
+            try {
+                loading = loadDecodedLightboxImage(src, {
+                    ...options, kind: fullSource ? 'full' : 'preview',
+                    width: candidate?.width, height: candidate?.height,
+                });
+            } catch (error) {
+                release();
+                throw error;
+            }
+            return loading.then((decodedImage) => ({image: decodedImage, src, fullSource, release}), (error) => {
+                release();
+                throw error;
+            });
+        };
+        return prepare(primary).catch((error) => {
+            if (options.signal?.aborted || error?.name === 'AbortError') throw error;
+            if (fallback) return prepare(fallback);
+            const preview = card.dataset.previewSrc || '';
+            if (options.allowReadyPreview && preview && preview !== primary
+                && lightboxResources.cacheStatus(preview) === 'cached') {
+                recordLightboxBenchmarkEvent('presentation_fallback', {reason: 'full-source-unavailable'});
+                return prepare(preview);
+            }
+            throw error;
+        });
+    }
+
+    /**
+     * Present a prepared photo and release the preparation lease after handoff or cancellation.
+     * @param {number} index Zero-based requested card index.
+     * @param {number} token Current navigation generation.
+     * @param {LightboxPreparedPhoto} prepared Target and its detachable cache lease.
+     * @param {string} altText Accessible target text.
+     * @param {LightboxPresentationOptions} options Transition and guarded metadata commit.
+     * @returns {Promise<boolean>} True when the current photo is displayed.
+     */
+    async function presentLightboxPreparedTarget(index, token, prepared, altText, options) {
+        try {
+            return await showLightboxImageSource(index, token, prepared.src, altText, prepared.image, options);
+        } finally {
+            prepared.release();
+        }
+    }
+
+    /**
+     * Publish actual visible and transition surfaces to the resource owner.
+     * @returns {void} Updates the compositor reserve for current DOM layers.
+     */
+    function updateLightboxResourcePresentation() {
+        if (controller.signal.aborted) return;
+        const sources = [{node: image, full: image.dataset.lightboxFullSource === '1'}];
+        if (transitionImage && transitionImage !== image) {
+            sources.push({node: transitionImage, full: transitionImage.dataset.lightboxFullSource === '1'});
+        }
+        lightboxResources.setPresentationSources(sources.flatMap(({node, full}) => {
+            const src = node.getAttribute('src');
+            return src ? [{
+                src, kind: full ? 'full' : 'preview', width: node.naturalWidth, height: node.naturalHeight,
+            }] : [];
+        }));
+    }
     /**
      * Bound nearby-preview concurrency by touch and connection policy.
      * @return {number} One slot for constrained clients, otherwise two slots.
@@ -2574,23 +2799,32 @@ export function setupGalleryLightbox() {
 
         /**
      * Cancel queued nearby-image preload work that has not started yet.
-         * @param {{abortActive?: boolean}} options Queue reset behavior; active requests are not aborted by default.
+         * @param {{abortActive?: boolean}} options Queue reset behavior; active requests are aborted by default.
          * @returns {void} Clears queued preload sources and applies the supplied queue reset policy.
      */
     function resetLightboxPreloadQueue(options = {}) {
         preloadedSources.clear();
         lightboxPreloads.reset(options);
+        lightboxResources?.setPreloadWindow([]);
     }
 
     /**
      * Apply hidden-page retention policy while leaving queue cancellation with its owner.
-     * @return {void} Informs the resource owner and cancels queued nearby previews when hidden.
+     * @return {void} Rebases or releases nearby work and the automatic lookahead for this tab.
      */
     function handleLightboxVisibilityChange() {
         const hidden = document.hidden;
         lightboxResources?.setHidden(hidden, !overlay.hidden);
         if (hidden) {
             resetLightboxPreloadQueue();
+            clearLightboxSlideshowTimer();
+            return;
+        }
+        if (!overlay.hidden && lightboxNavigation.phase === 'displayed') {
+            lightboxStableSince = performance.now();
+            if (!lightboxPresentationIntro) reportDisplayedLightboxPhotoOpened();
+            preloadAdjacentImages(lightboxNavigation.index);
+            scheduleLightboxSlideshowNext();
         }
     }
     /**
@@ -2601,13 +2835,20 @@ export function setupGalleryLightbox() {
     function removeTransitionImage(node = null) {
         // imageToRemove stores state or configuration for the gallery front-end flow.
         const imageToRemove = node || transitionImage;
-        imageToRemove?.remove();
+        if (imageToRemove && imageToRemove !== image) imageToRemove.remove();
         if (!node || transitionImage === node) {
             transitionImage = null;
+            if (stageLink?.classList.contains('is-underlay-outgoing')) {
+                stageLink.closest('figure')?.classList.remove('is-underlay-transition');
+                stageLink.classList.remove('is-underlay-outgoing');
+                stageLink.style.removeProperty('transition');
+                stageLink.style.removeProperty('opacity');
+            }
             if (zoomSurface instanceof HTMLElement) {
                 zoomSurface.style.removeProperty('transition');
                 zoomSurface.style.removeProperty('opacity');
             }
+            if (imageToRemove) updateLightboxResourcePresentation();
         }
     }
 
@@ -2735,19 +2976,20 @@ export function setupGalleryLightbox() {
      * for this cached version; browser capability support has no retirement date.
      *
      * @param {HTMLImageElement} loadedImage Already authorized and decoded target.
+     * @param {HTMLElement|null} card Exact target metadata that owns its crop cache key.
      * @returns {{left:number,top:number,right:number,bottom:number}|null} Cached normalized bounds, or the original-frame fallback; visible state is unchanged.
      */
-    function selectLightboxContentBounds(loadedImage) {
-        const card = cards[lightboxNavigation.index];
+    function selectLightboxContentBounds(loadedImage, card) {
         const key = JSON.stringify([LIGHTBOX_CONTENT_POLICY.version,
             card?.dataset.imageId, card?.dataset.fullSrc,
             card?.dataset.previewSrc, card?.dataset.imageWidth,
             card?.dataset.imageHeight]);
         if (!lightboxContentCache.has(key)) {
             let bounds = null;
+            let canvas = null;
             const started = performance.now();
             try {
-                const canvas = document.createElement('canvas');
+                canvas = document.createElement('canvas');
                 const scale = Math.min(1, LIGHTBOX_CONTENT_POLICY.sampleEdge
                     / Math.max(loadedImage.naturalWidth, loadedImage.naturalHeight));
                 canvas.width = Math.max(1, Math.round(loadedImage.naturalWidth * scale));
@@ -2758,11 +3000,14 @@ export function setupGalleryLightbox() {
                     bounds = detectLightboxContentBounds(context.getImageData(
                         0, 0, canvas.width, canvas.height));
                 }
-                // Drop the backing store immediately; cache rectangles only.
-                canvas.width = 0;
-                canvas.height = 0;
             } catch {
                 // Canvas/CORS/privacy refusal must never change access or block viewing.
+            } finally {
+                // Release sampled pixels even when the browser refuses readback.
+                if (canvas) {
+                    canvas.width = 0;
+                    canvas.height = 0;
+                }
             }
             overlay.dataset.lightboxContentAnalysisMs = String(performance.now() - started);
             lightboxContentCache.set(key, {bounds,
@@ -2787,15 +3032,16 @@ export function setupGalleryLightbox() {
      * Fullscreen/mobile stages retain their viewport-sized geometry.
      *
      * @param {HTMLImageElement} loadedImage Decoded image that is about to be displayed.
+     * @param {HTMLElement|null} card Exact source card for the target crop.
      * @return {LightboxPreparedGeometry|null} Final target geometry, or null for an undecoded source.
      */
-    function prepareDecodedLightboxGeometry(loadedImage) {
+    function prepareDecodedLightboxGeometry(loadedImage, card) {
         if (!(loadedImage instanceof HTMLImageElement)
             || !(stageLink instanceof HTMLElement)
             || !loadedImage.naturalWidth || !loadedImage.naturalHeight) {
             return null;
         }
-        const contentBounds = selectLightboxContentBounds(loadedImage);
+        const contentBounds = selectLightboxContentBounds(loadedImage, card);
         const bounds = lightboxContentEnabled ? contentBounds : null;
         const previousSize = [
             ['--lightbox-stage-width', stageLink.style.getPropertyValue('--lightbox-stage-width')],
@@ -2863,6 +3109,7 @@ export function setupGalleryLightbox() {
             image.alt = altText;
             return;
         }
+        lightboxResources.forget(image.getAttribute('src'), image);
         image.src = src;
         image.alt = altText;
     }
@@ -2884,9 +3131,10 @@ export function setupGalleryLightbox() {
      * @param {string} src Authorized source URL represented by the decoded node.
      * @param {string} altText Accessible image alternative text.
      * @param {string} imageId Stable active-photo identifier.
+     * @param {HTMLElement} card Committed photo metadata for the exact source and crop.
      * @return {Promise<boolean>} True when the decoded child remains installed after the paint boundary.
      */
-    function installDecodedLightboxQualityImage(loadedImage, src, altText, imageId) {
+    function installDecodedLightboxQualityImage(loadedImage, src, altText, imageId, card) {
         if (
             !(loadedImage instanceof HTMLImageElement)
             || !(image instanceof HTMLImageElement)
@@ -2895,7 +3143,7 @@ export function setupGalleryLightbox() {
         ) {
             return Promise.resolve(false);
         }
-        const targetMetrics = prepareDecodedLightboxGeometry(loadedImage);
+        const targetMetrics = prepareDecodedLightboxGeometry(loadedImage, card);
         if (!targetMetrics) {
             return Promise.resolve(false);
         }
@@ -2919,10 +3167,12 @@ export function setupGalleryLightbox() {
         previousImage.replaceWith(loadedImage);
         image = loadedImage;
         activeLightboxQualitySource = src;
+        image.dataset.lightboxFullSource = src === card.dataset.fullSrc ? '1' : '0';
         galleryDevModeState.currentSource = src;
         if (galleryDevModeEnabled) galleryDevModeState.currentSourceKind = devFindSourceKind(src);
         devMarkSource(src, 'ready', 'quality-display');
         applyLightboxZoomState(false, targetMetrics);
+        updateLightboxResourcePresentation();
         loadedImage.getBoundingClientRect();
 
         return new Promise((resolve) => {
@@ -2938,114 +3188,116 @@ export function setupGalleryLightbox() {
     }
 
     /**
-     * Create a live lightbox image node from an already-decoded cached image.
+     * Wait for the staged layer's two paint opportunities or for the fade to end.
      *
-     * The decoded cache keeps its own detached node. Display nodes are cloned from it
-     * so later cache hits cannot move the currently visible image out of the viewer.
-     * Geometry-related inline styles are cleared because the target image receives a
-     * fresh, aspect-ratio-correct 100% frame before it becomes visible.
+     * Hidden documents may suspend animation frames. Release the wait on visibility
+     * change or navigation cancellation so a superseded transition cannot strand work.
      *
-     * @param {HTMLImageElement} loadedImage Decoded cached source.
-     * @param {HTMLImageElement} previousImage Currently live image used for presentation classes.
-     * @param {string} imageId Stable target image identifier.
-     * @param {string} altText Accessible target image alternative text.
-     * @return {HTMLImageElement} Detached target display node.
+     * @param {AbortSignal} signal Current navigation's cancellation signal.
+     * @param {number|null} duration Fade time in milliseconds, or null to wait for frames.
+     * @param {HTMLElement|null} fadingLayer Opacity transition owner, if waiting for a fade.
+     * @returns {Promise<boolean>} True when the current request may continue.
      */
-    function createPreparedLightboxDisplayNode(loadedImage, previousImage, imageId, altText) {
-        const displayNode = loadedImage.cloneNode(false);
-        displayNode.onload = null;
-        displayNode.onerror = null;
-        displayNode.removeAttribute('loading');
-        displayNode.removeAttribute('fetchpriority');
-        displayNode.setAttribute('data-lightbox-img', '');
-        displayNode.dataset.lightboxImageId = imageId;
-        displayNode.alt = altText;
-        displayNode.decoding = 'sync';
-        displayNode.className = previousImage.className;
-        displayNode.style.cssText = previousImage.style.cssText;
-        displayNode.style.removeProperty('width');
-        displayNode.style.removeProperty('height');
-        displayNode.style.removeProperty('max-width');
-        displayNode.style.removeProperty('max-height');
-        displayNode.style.removeProperty('transform');
-        displayNode.style.removeProperty('will-change');
-        displayNode.style.removeProperty('opacity');
-        return displayNode;
+    function waitForLightboxPresentation(signal, duration = null, fadingLayer = null) {
+        return new Promise((resolve) => {
+            let frame = null;
+            let timer = null;
+            const finish = () => {
+                if (frame !== null) window.cancelAnimationFrame(frame);
+                if (timer !== null) window.clearTimeout(timer);
+                signal.removeEventListener('abort', finish);
+                document.removeEventListener('visibilitychange', finishWhenHidden);
+                fadingLayer?.removeEventListener('transitionend', finishWhenFaded);
+                resolve(!signal.aborted);
+            };
+            const finishWhenHidden = () => {
+                if (document.hidden) finish();
+            };
+            const finishWhenFaded = (event) => {
+                if (event.target === fadingLayer && event.propertyName === 'opacity') finish();
+            };
+            if (signal.aborted || document.hidden) {
+                finish();
+                return;
+            }
+            signal.addEventListener('abort', finish, {once: true});
+            document.addEventListener('visibilitychange', finishWhenHidden);
+            if (duration !== null) {
+                fadingLayer?.addEventListener('transitionend', finishWhenFaded);
+                timer = window.setTimeout(finish, duration + LIGHTBOX_TRANSITION_END_GRACE_MILLISECONDS);
+            } else {
+                frame = window.requestAnimationFrame(() => {
+                    frame = window.requestAnimationFrame(finish);
+                });
+            }
+        });
     }
 
     /**
-     * Commit an already-decoded image using geometry calculated from that same image.
+     * Install the prepared target itself into the canonical zoom surface.
      *
-     * The replacement and the 100% fitted zoom-surface dimensions are applied in one
-     * browser task. Two paint boundaries are then allowed before completion is reported,
-     * which prevents a caller from removing a covering transition while the browser is
-     * still laying out the new aspect ratio.
+     * Remove cover styles, apply committed geometry, and restore surface opacity
+     * in the same task. The node and authorized source are stable through the
+     * handoff. A same-photo mode upgrade keeps the zoom state chosen by the visitor.
      *
      * @param {number} index Zero-based image index.
      * @param {number} token Active lightbox navigation token.
-     * @param {HTMLImageElement} loadedImage Decoded cached target image.
+     * @param {HTMLImageElement} loadedImage Exact decoded target node.
      * @param {string} src Authorized target source URL.
      * @param {string} altText Accessible image alternative text.
-     * @param {LightboxPreparedGeometry|null} measuredMetrics Precomputed target geometry, or null to prepare it now.
-     * @return {Promise<boolean>} True after the final geometry survives two paint boundaries.
+     * @param {LightboxPreparedGeometry} targetMetrics Prepared image geometry.
+     * @param {LightboxPresentationOptions} options Presentation and optional metadata commit.
+     * @returns {Promise<boolean>} True after the installed target survives the paint boundary.
      */
-    function commitPreparedLightboxImage(index, token, loadedImage, src, altText, measuredMetrics = null) {
-        if (
-            !(loadedImage instanceof HTMLImageElement)
+    function commitPreparedLightboxImage(index, token, loadedImage, src, altText, targetMetrics, options) {
+        if (!isCurrentLightboxImageRequest(index, token)
             || !(image instanceof HTMLImageElement)
             || !(zoomSurface instanceof HTMLElement)
-            || !src
-            || !isCurrentLightboxImageRequest(index, token)
-        ) {
+            || !loadedImage.complete
+            || loadedImage.getAttribute('src') !== src) {
             return Promise.resolve(false);
         }
-        const targetMetrics = measuredMetrics || prepareDecodedLightboxGeometry(loadedImage);
-        if (!targetMetrics) {
-            return Promise.resolve(false);
-        }
+        const signal = lightboxNavigation.signal;
         const previousImage = image;
-        const imageId = String(cards[index]?.dataset.imageId || index);
-        const displayNode = createPreparedLightboxDisplayNode(loadedImage, previousImage, imageId, altText);
-
-        return decodeLoadedImage(displayNode).then(() => {
-            if (
-                !isCurrentLightboxImageRequest(index, token)
-                || image !== previousImage
-                || !displayNode.complete
-                || displayNode.naturalWidth <= 0
-                || displayNode.naturalHeight <= 0
-            ) {
-                return false;
-            }
-            const finalMetrics = prepareDecodedLightboxGeometry(loadedImage);
-            if (!finalMetrics) return false;
-            if (transitionImage?.dataset.lightboxImageId === imageId) {
-                positionLightboxTransitionImage(transitionImage, finalMetrics);
-            }
-            activateDecodedLightboxGeometry(finalMetrics);
-            previousImage.replaceWith(displayNode);
-            image = displayNode;
-            applyLightboxImageSource(src, altText, imageId);
-            applyLightboxZoomState(false, finalMetrics);
-            zoomSurface.getBoundingClientRect();
-            displayNode.getBoundingClientRect();
-
-            return new Promise((resolve) => {
-                window.requestAnimationFrame(() => {
-                    window.requestAnimationFrame(() => {
-                        const stillCurrent = isCurrentLightboxImageRequest(index, token)
-                            && image === displayNode
-                            && displayNode.isConnected
-                            && displayNode.getAttribute('src') === src
-                            && displayNode.dataset.lightboxImageId === imageId;
-                        if (stillCurrent) {
-                            clearLightboxNavigationPending(token);
-                        }
-                        resolve(stillCurrent);
-                    });
-                });
+        const imageId = String(options.card.dataset.imageId || index);
+        const changesPhoto = previousImage.dataset.lightboxImageId !== imageId;
+        const fromTransition = transitionImage === loadedImage;
+        if (changesPhoto) clearPendingLightboxQualityUpgrade();
+        if (previousImage !== loadedImage) {
+            loadedImage.onload = null;
+            loadedImage.onerror = null;
+            loadedImage.removeAttribute('loading');
+            loadedImage.removeAttribute('fetchpriority');
+            loadedImage.removeAttribute('aria-hidden');
+            loadedImage.style.cssText = '';
+            loadedImage.className = previousImage.className;
+            loadedImage.setAttribute('data-lightbox-img', '');
+            previousImage.replaceWith(loadedImage);
+            image = loadedImage;
+        }
+        image.dataset.lightboxFullSource = options.fullSource ? '1' : '0';
+        if (changesPhoto) resetLightboxZoom(false, true);
+        applyLightboxImageSource(src, altText, imageId);
+        activateDecodedLightboxGeometry(targetMetrics);
+        applyLightboxZoomState(false, targetMetrics);
+        if (fromTransition) removeTransitionImage();
+        updateLightboxResourcePresentation();
+        options.onCommit?.();
+        if (lightboxBenchmarkDiagnosticsEnabled) {
+            recordLightboxBenchmarkEvent('presentation_commit', {
+                index, full_source: options.fullSource, animated: fromTransition,
+                estimated_bytes: lightboxResources.snapshot().estimatedBytes,
             });
-        }).catch(() => false);
+        }
+        image.getBoundingClientRect();
+        return waitForLightboxPresentation(signal).then((painted) => {
+            const stillCurrent = painted && isCurrentLightboxImageRequest(index, token)
+                && image === loadedImage && loadedImage.isConnected
+                && loadedImage.getAttribute('src') === src
+                && loadedImage.dataset.lightboxImageId === imageId;
+            if (stillCurrent) clearLightboxNavigationPending(token);
+            return stillCurrent;
+        });
     }
 
     /**
@@ -3090,243 +3342,140 @@ export function setupGalleryLightbox() {
      * @returns {void} Updates the current target without exposing an uncropped frame.
      */
     function refreshLightboxTransitionGeometry() {
+        const card = cards[lightboxNavigation.index];
         if (!(transitionImage instanceof HTMLImageElement)
             || !transitionImage.complete
             || transitionImage.dataset.lightboxImageId !== String(
-                cards[lightboxNavigation.index]?.dataset.imageId
-                    || lightboxNavigation.index)) return;
-        const metrics = prepareDecodedLightboxGeometry(transitionImage);
+                card?.dataset.imageId || lightboxNavigation.index)) return;
+        const metrics = prepareDecodedLightboxGeometry(transitionImage, card);
         if (metrics) positionLightboxTransitionImage(transitionImage, metrics);
     }
 
     /**
-     * Blend an already-decoded image in at its final centered stage position.
+     * Blend an already-decoded target at its prepared frame using the actual target node.
      *
-     * The visible transition node is independent from the live zoom surface. This is
-     * important when consecutive photographs have different aspect ratios: the old
-     * image keeps its old cropped rectangle while fading out. The new image fades
-     * in through a proportional full-source box clipped to its prepared bounds.
-     * Both images blend inside the transparent, isolated figure. Including the
-     * overlay background in the additive blend would brighten the incoming image
-     * until its cover is removed, causing a second pulse at the live-image handoff.
-     * The decorated manual 3D carousel retains its outer cover: its perspective
-     * changes fixed-position coordinates and its raised stage covers inner layers.
-     * Slideshow disables those decorations and uses the isolated figure normally.
-     * Once the transition is
-     * fully opaque, the real zoom surface is switched underneath it using dimensions
-     * calculated from the same decoded target. The transition is removed only after
-     * that final live layout has survived two animation frames.
+     * The fullscreen photo pane is opaque and covers its complete prepared
+     * geometry. Keep the incoming photo fully opaque beneath that pane and fade
+     * only the outgoing stage. The windowed viewer keeps its additive blend for
+     * different fitted stage sizes over the translucent gallery overlay.
+     * Cancellation clears only this generation's owned layers.
      *
      * @param {number} index Zero-based image index.
      * @param {number} token Active lightbox navigation token.
-     * @param {HTMLImageElement} loadedImage Detached decoded image.
+     * @param {HTMLImageElement} loadedImage Decoded target node.
      * @param {string} src Authorized target source URL.
      * @param {string} altText Accessible image alternative text.
-     * @return {Promise<boolean>} True when the target image is live at final geometry.
+     * @param {LightboxPreparedGeometry} targetMetrics Prepared crop and stage geometry.
+     * @param {number} duration Effective fade duration in milliseconds.
+     * @param {LightboxPresentationOptions} options Presentation and optional metadata commit.
+     * @returns {Promise<boolean>} True when the owned target becomes the live image.
      */
-    function showPreparedLightboxTransitionImage(index, token, loadedImage, src, altText) {
-        if (
-            !(loadedImage instanceof HTMLImageElement)
-            || !(image instanceof HTMLImageElement)
-            || !(stageLink instanceof HTMLElement)
-            || !src
-            || !isCurrentLightboxImageRequest(index, token)
-        ) {
-            return Promise.resolve(false);
+    async function showPreparedLightboxTransitionImage(index, token, loadedImage, src, altText,
+        targetMetrics, duration, options) {
+        const figure = stageLink.closest('figure');
+        const usesUnderlay = isLightboxFullscreen() && stageLink.parentElement === figure;
+        const transitionHost = !usesUnderlay && threeDCarouselEnabled && !lightboxSlideshowActive
+            ? overlay : figure;
+        if (!(transitionHost instanceof HTMLElement)) {
+            return commitPreparedLightboxImage(index, token, loadedImage, src, altText, targetMetrics, options);
         }
-
-        const transitionHost = threeDCarouselEnabled && !lightboxSlideshowActive
-            ? overlay : stageLink.closest('figure');
-        const targetMetrics = prepareDecodedLightboxGeometry(loadedImage);
-        if (!targetMetrics || !(transitionHost instanceof HTMLElement)) {
-            return Promise.resolve(false);
-        }
+        const signal = lightboxNavigation.signal;
         activeLightboxTransitionToken += 1;
         const transitionToken = activeLightboxTransitionToken;
         removeTransitionImage();
-        const imageId = String(cards[index]?.dataset.imageId || index);
-        const transitionNode = loadedImage.cloneNode(false);
-        transitionNode.onload = null;
-        transitionNode.onerror = null;
+        const transitionNode = loadedImage;
         transitionNode.removeAttribute('loading');
         transitionNode.removeAttribute('fetchpriority');
         transitionNode.removeAttribute('data-lightbox-img');
         transitionNode.setAttribute('aria-hidden', 'true');
-        transitionNode.dataset.lightboxImageId = imageId;
+        transitionNode.dataset.lightboxImageId = String(options.card.dataset.imageId || index);
+        transitionNode.dataset.lightboxFullSource = options.fullSource ? '1' : '0';
         transitionNode.alt = '';
-        transitionNode.decoding = 'sync';
         transitionNode.className = 'lightbox-transition-image';
+        transitionNode.style.cssText = '';
         positionLightboxTransitionImage(transitionNode, targetMetrics);
-        const transitionDuration = currentLightboxTransitionDuration();
-        transitionNode.style.setProperty('--lightbox-transition-duration', `${transitionDuration}ms`);
+        transitionNode.style.setProperty('--lightbox-transition-duration', `${duration}ms`);
+        const fadingLayer = usesUnderlay ? stageLink : zoomSurface;
+        if (usesUnderlay) {
+            figure.classList.add('is-underlay-transition');
+            stageLink.classList.add('is-underlay-outgoing');
+            transitionNode.classList.add('is-underlay');
+        }
         transitionImage = transitionNode;
         transitionHost.append(transitionNode);
+        updateLightboxResourcePresentation();
+        const ownsTransition = () => isCurrentLightboxImageRequest(index, token)
+            && activeLightboxTransitionToken === transitionToken
+            && transitionImage === transitionNode && transitionNode.isConnected;
 
-        return decodeLoadedImage(transitionNode).then(() => new Promise((resolve) => {
-            if (
-                !isCurrentLightboxImageRequest(index, token)
-                || activeLightboxTransitionToken !== transitionToken
-                || transitionImage !== transitionNode
-                || !transitionNode.isConnected
-                || !transitionNode.complete
-                || transitionNode.naturalWidth <= 0
-                || transitionNode.naturalHeight <= 0
-            ) {
-                removeTransitionImage(transitionNode);
-                resolve(false);
-                return;
-            }
-
-            // The target stage dimensions and its centered contain geometry are now final.
-            // Give the browser two frames before revealing the transition pixels so cached
-            // and freshly decoded resources follow the same paint sequence.
+        try {
             transitionNode.getBoundingClientRect();
-            window.requestAnimationFrame(() => {
-                window.requestAnimationFrame(() => {
-                    if (
-                        !isCurrentLightboxImageRequest(index, token)
-                        || activeLightboxTransitionToken !== transitionToken
-                        || transitionImage !== transitionNode
-                        || !transitionNode.isConnected
-                    ) {
-                        removeTransitionImage(transitionNode);
-                        resolve(false);
-                        return;
-                    }
-
-                    transitionNode.classList.add('is-visible');
-                    // Fade the outgoing content too: differing crop rectangles
-                    // must not leave exposed old pixels opaque until removal.
-                    zoomSurface.style.transition = `opacity ${transitionDuration}ms ease`;
-                    zoomSurface.style.opacity = '0';
-                    window.setTimeout(() => {
-                        if (
-                            !isCurrentLightboxImageRequest(index, token)
-                            || activeLightboxTransitionToken !== transitionToken
-                            || transitionImage !== transitionNode
-                            || !transitionNode.isConnected
-                        ) {
-                            removeTransitionImage(transitionNode);
-                            resolve(false);
-                            return;
-                        }
-
-                        // The transition is now fully opaque. Rebuild the real zoom surface
-                        // underneath it, then keep the cover in place until the new live node
-                        // has been painted at the exact same final geometry.
-                        commitPreparedLightboxImage(index, token, loadedImage, src, altText, targetMetrics).then((committed) => {
-                            if (
-                                !committed
-                                || !isCurrentLightboxImageRequest(index, token)
-                                || activeLightboxTransitionToken !== transitionToken
-                                || transitionImage !== transitionNode
-                            ) {
-                                removeTransitionImage(transitionNode);
-                                resolve(false);
-                                return;
-                            }
-                            removeTransitionImage(transitionNode);
-                            resolve(true);
-                        });
-                    }, transitionDuration);
+            if (!await waitForLightboxPresentation(signal) || !ownsTransition()) return false;
+            if (!document.hidden) {
+                transitionNode.classList.add('is-visible');
+                fadingLayer.style.transition = `opacity ${duration}ms ease`;
+                fadingLayer.style.opacity = '0';
+                recordLightboxBenchmarkEvent('transition_start', {
+                    index, duration_ms: duration, opaque_incoming: usesUnderlay,
                 });
-            });
-        })).catch(() => {
-            if (transitionImage === transitionNode) {
-                removeTransitionImage(transitionNode);
+                if (!await waitForLightboxPresentation(signal, duration, fadingLayer) || !ownsTransition()) return false;
             }
-            return false;
-        });
+            const finalMetrics = prepareDecodedLightboxGeometry(transitionNode, options.card);
+            return finalMetrics ? await commitPreparedLightboxImage(
+                index, token, transitionNode, src, altText, finalMetrics, options,
+            ) : false;
+        } finally {
+            if (ownsTransition()) removeTransitionImage(transitionNode);
+        }
     }
 
     /**
-     * Present an automatic slideshow image from the exact DOM node that was prepared for display.
-     *
-     * The full source is already decoded before this function is called. The shared prepared
-     * transition path renders it as a stage-centered cover, then rebuilds the real zoom surface
-     * underneath that opaque cover from the same target dimensions. The cover remains until the
-     * live image has survived its final paint boundaries, so a different aspect ratio cannot
-     * expose a second geometry correction after the photograph becomes visible.
-     *
-     * @param {number} index Zero-based image index.
-     * @param {number} token Active lightbox navigation token.
-     * @param {HTMLImageElement} loadedImage Detached decoded full-quality image.
-     * @param {string} src Authorized full-quality source URL.
-     * @param {string} altText Accessible image alternative text.
-     * @return {Promise<boolean>} True when the prepared node became the live image.
-     */
-    function showPreparedLightboxSlideshowImage(index, token, loadedImage, src, altText) {
-        return showPreparedLightboxTransitionImage(index, token, loadedImage, src, altText);
-    }
-
-    /**
-     * Handles show lightbox image source behavior for the gallery UI.
+     * Present one exact prepared source for an active manual or automatic target.
      *
      * @param {number} index Zero-based requested card index.
      * @param {number} token Current navigation generation.
      * @param {string} src Already authorized target source URL.
      * @param {string} altText Accessible target description.
-     * @param {boolean} immediate Whether to replace without a fade.
-     * @param {HTMLImageElement|null} decodedImage Decoded target, or null to load it.
-     * @param {boolean} preparedForSlideshow Whether the decoded image must use the stable automatic-slideshow handoff.
-     * @return {Promise<boolean>} Whether the guarded target was displayed.
+     * @param {HTMLImageElement} decodedImage Decoded target owned by preparation.
+     * @param {LightboxPresentationOptions} options Transition and guarded metadata commit.
+     * @returns {Promise<boolean>} Whether the guarded target was displayed.
      */
-    function showLightboxImageSource(index, token, src, altText, immediate, decodedImage = null, preparedForSlideshow = false) {
-        if (!src) {
-            return Promise.resolve(false);
-        }
-        if (!(decodedImage instanceof HTMLImageElement)) {
-            return loadDecodedLightboxImage(src, {priority: 'high', telemetryIndex: index, telemetryToken: token})
-                .then((loadedImage) => showLightboxImageSource(
-                    index,
-                    token,
-                    src,
-                    altText,
-                    immediate,
-                    loadedImage,
-                    preparedForSlideshow,
-                ))
-                .catch(() => {
-                    const stillCurrent = isCurrentLightboxImageRequest(index, token);
-                    if (stillCurrent) {
-                        clearLightboxNavigationPending(token);
-                    }
-                    return false;
-                });
-        }
+    function showLightboxImageSource(index, token, src, altText, decodedImage, options) {
         if (!isCurrentLightboxImageRequest(index, token)) {
             return Promise.resolve(false);
         }
-        markLightboxNavigationDiagnostic(index, token, 'presenting');
-        const targetMetrics = prepareDecodedLightboxGeometry(decodedImage);
-        if (!targetMetrics) {
+        if (!(decodedImage instanceof HTMLImageElement) || decodedImage.getAttribute('src') !== src) {
             return Promise.resolve(false);
         }
+        markLightboxNavigationDiagnostic(index, token, 'presenting');
+        const targetMetrics = prepareDecodedLightboxGeometry(decodedImage, options.card);
+        if (!targetMetrics || !targetMetrics.imageWidth || !targetMetrics.imageHeight) {
+            return Promise.resolve(false);
+        }
+        clearLightboxNavigationPending(token);
         const displayStartedAt = performance.now();
-        /** Finish one presentation attempt and emit timing only after a successful active display. */
-        const finishDisplay = (displayPromise) => Promise.resolve(displayPromise).then((wasDisplayed) => {
+        const {duration, reason} = selectLightboxTransition({
+            duration: currentLightboxTransitionDuration(options.automatic),
+            immediate: options.immediate || document.hidden || !image.getAttribute('src')
+                || image.getAttribute('src') === src,
+            reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        });
+        recordLightboxBenchmarkEvent('presentation_prepared', {
+            index, full_source: options.fullSource, duration_ms: duration, reason,
+        });
+        const display = duration > 0
+            ? showPreparedLightboxTransitionImage(
+                index, token, decodedImage, src, altText, targetMetrics, duration, options,
+            )
+            : commitPreparedLightboxImage(index, token, decodedImage, src, altText, targetMetrics, options);
+        return display.then((wasDisplayed) => {
             if (wasDisplayed && isCurrentLightboxImageRequest(index, token)) {
-                telemetryVisibleImageDisplayed(index, token, src, decodedImage, performance.now() - displayStartedAt);
+                telemetryVisibleImageDisplayed(
+                    index, token, options.card, src, decodedImage, performance.now() - displayStartedAt,
+                );
             }
             return wasDisplayed;
         });
-        if (preparedForSlideshow && !immediate) {
-            return finishDisplay(showPreparedLightboxSlideshowImage(index, token, decodedImage, src, altText));
-        }
-        if (immediate || !stageLink || !image.getAttribute('src')) {
-            activeLightboxTransitionToken += 1;
-            removeTransitionImage();
-            return finishDisplay(commitPreparedLightboxImage(index, token, decodedImage, src, altText, targetMetrics));
-        }
-        if (image.getAttribute('src') === src) {
-            image.alt = altText;
-            image.dataset.lightboxImageId = String(cards[index]?.dataset.imageId || index);
-            activateDecodedLightboxGeometry(targetMetrics);
-            applyLightboxZoomState(false, targetMetrics);
-            clearLightboxNavigationPending(token);
-            return finishDisplay(Promise.resolve(true));
-        }
-        return finishDisplay(showPreparedLightboxTransitionImage(index, token, decodedImage, src, altText));
     }
 
     /**
@@ -3393,12 +3542,14 @@ export function setupGalleryLightbox() {
      * @return {Promise<boolean>} True only when a larger source became visible.
      */
     function promoteLightboxQualityIfNeeded(index, imageToken) {
-        if (!isCurrentLightboxImageRequest(index, imageToken) || overlay.hidden) {
+        if (!isCurrentLightboxImageRequest(index, imageToken) || overlay.hidden
+            || lightboxNeedsFullSource() || lightboxNavigation.phase !== 'displayed') {
             return Promise.resolve(false);
         }
-        const card = cards[index];
+        const photo = displayedLightboxPhoto;
+        const card = photo?.card;
         const imageId = String(card?.dataset.imageId || index);
-        if (!(card instanceof HTMLElement) || image.dataset.lightboxImageId !== imageId) {
+        if (!ownsDisplayedLightboxPhoto(photo) || photo.index !== index) {
             return Promise.resolve(false);
         }
         const metrics = measureLightboxZoomMetrics();
@@ -3435,12 +3586,11 @@ export function setupGalleryLightbox() {
         pendingLightboxQualitySource = desired.src;
         setLightboxQualityLoading(true);
         setLightboxQualityProgress(0, 0);
-        return loadTrackedDecodedLightboxImage(desired.src, {
+        const presentation = loadTrackedDecodedLightboxImage(desired.src, {
             priority: 'high',
             signal: qualityAbortController.signal,
             onProgress: (loadedBytes, totalBytes) => setOwnedLightboxQualityProgress(
-                index,
-                imageToken,
+                photo,
                 qualityToken,
                 qualityAbortController,
                 desired.src,
@@ -3455,7 +3605,7 @@ export function setupGalleryLightbox() {
                 finalizeLightboxQualityRequest(qualityToken, qualityAbortController, desired.src);
                 return false;
             }
-            return installDecodedLightboxQualityImage(loadedImage, desired.src, card.dataset.title || '', imageId).then((installed) => {
+            return installDecodedLightboxQualityImage(loadedImage, desired.src, card.dataset.title || '', imageId, card).then((installed) => {
                 if (
                     !installed
                     || !isCurrentLightboxImageRequest(index, imageToken)
@@ -3479,6 +3629,21 @@ export function setupGalleryLightbox() {
             }
             return false;
         });
+        return trackLightboxQualityPresentation(presentation);
+    }
+
+    /**
+     * Expose an already-active quality operation to same-photo fullscreen entry.
+     * @param {Promise<boolean|void>} presentation Current guarded quality installation.
+     * @returns {Promise<boolean|void>} The same operation, with identity-checked cleanup.
+     */
+    function trackLightboxQualityPresentation(presentation) {
+        pendingLightboxQualityPresentation = presentation;
+        const release = () => {
+            if (pendingLightboxQualityPresentation === presentation) pendingLightboxQualityPresentation = null;
+        };
+        presentation.then(release, release);
+        return presentation;
     }
 
     /**
@@ -3517,15 +3682,14 @@ export function setupGalleryLightbox() {
      * @return {boolean} True when a current original-quality request was started.
      */
     function requestLightboxQualityUpgradeNow() {
-        if (lightboxZoomState.scale <= LIGHTBOX_ZOOM_MIN_SCALE || overlay.hidden || lightboxNavigation.index < 0) {
+        const photo = displayedLightboxPhoto;
+        if (lightboxZoomState.scale <= LIGHTBOX_ZOOM_MIN_SCALE || !ownsDisplayedLightboxPhoto(photo)) {
             return false;
         }
-        const card = cards[lightboxNavigation.index];
-        const imageId = String(card?.dataset.imageId || lightboxNavigation.index);
+        const card = photo.card;
+        const imageId = String(card.dataset.imageId || photo.index);
         const fullSrc = String(card?.dataset.fullSrc || '').trim();
-        if (!(card instanceof HTMLElement) || !(image instanceof HTMLImageElement) || !fullSrc) {
-            return false;
-        }
+        if (!fullSrc) return false;
 
         const liveSrc = image.getAttribute('src') || '';
         const alreadyShowingDecodedOriginal = activeLightboxQualitySource === fullSrc && liveSrc === fullSrc;
@@ -3534,6 +3698,7 @@ export function setupGalleryLightbox() {
         }
         const protectedPreviewSrc = String(card.dataset.previewSrc || liveSrc).trim();
 
+        if (transitionImage) restoreDisplayedLightboxNavigation();
         activeLightboxTransitionToken += 1;
         removeTransitionImage();
         image.dataset.lightboxImageId = imageId;
@@ -3550,7 +3715,10 @@ export function setupGalleryLightbox() {
             && image.dataset.lightboxExplicitZoomQuality === imageId
         ) {
             if (image.getAttribute('src') !== fullSrc) {
+                lightboxResources.forget(image.getAttribute('src'), image);
                 image.src = fullSrc;
+                image.dataset.lightboxFullSource = '1';
+                updateLightboxResourcePresentation();
             }
             return false;
         }
@@ -3559,8 +3727,6 @@ export function setupGalleryLightbox() {
 
         activeLightboxQualityRequestToken += 1;
         const qualityToken = activeLightboxQualityRequestToken;
-        const index = lightboxNavigation.index;
-        const imageToken = lightboxNavigation.generation;
         const requestImage = image;
         if (activeLightboxQualityAbortController) {
             activeLightboxQualityAbortController.abort();
@@ -3569,7 +3735,7 @@ export function setupGalleryLightbox() {
         activeLightboxQualityAbortController = qualityAbortController;
         const restoreProtectedPreviewIfCurrent = () => {
             if (
-                !isCurrentLightboxImageRequest(index, imageToken)
+                !ownsDisplayedLightboxPhoto(photo)
                 || !ownsLightboxQualityRequest(qualityToken, qualityAbortController, fullSrc)
                 || image !== requestImage
                 || requestImage.dataset.lightboxImageId !== imageId
@@ -3580,7 +3746,10 @@ export function setupGalleryLightbox() {
             ) {
                 return false;
             }
+            lightboxResources.forget(fullSrc, requestImage);
             requestImage.src = protectedPreviewSrc;
+            requestImage.dataset.lightboxFullSource = '0';
+            updateLightboxResourcePresentation();
             activeLightboxQualitySource = '';
             return true;
         };
@@ -3600,17 +3769,19 @@ export function setupGalleryLightbox() {
         // Deliberate zoom must promote the live node in this input task. Fetch/decode
         // below still owns progress and decoded-node installation, but cannot delay
         // the browser's authorized full-source request until that work completes.
+        lightboxResources.forget(liveSrc, requestImage);
         requestImage.src = fullSrc;
+        requestImage.dataset.lightboxFullSource = '1';
+        updateLightboxResourcePresentation();
         setLightboxQualityLoading(true);
         setLightboxQualityProgress(0, 0);
         devMarkSource(fullSrc, 'loading', 'zoom-tracked-original');
 
-        loadTrackedDecodedLightboxImage(fullSrc, {
+        const presentation = loadTrackedDecodedLightboxImage(fullSrc, {
             priority: 'high',
             signal: qualityAbortController.signal,
             onProgress: (loadedBytes, totalBytes) => setOwnedLightboxQualityProgress(
-                index,
-                imageToken,
+                photo,
                 qualityToken,
                 qualityAbortController,
                 fullSrc,
@@ -3619,7 +3790,7 @@ export function setupGalleryLightbox() {
             ),
         }).then((loadedImage) => {
             if (
-                !isCurrentLightboxImageRequest(index, imageToken)
+                !ownsDisplayedLightboxPhoto(photo)
                 || !ownsLightboxQualityRequest(qualityToken, qualityAbortController, fullSrc)
                 || image !== requestImage
                 || requestImage.dataset.lightboxImageId !== imageId
@@ -3628,10 +3799,10 @@ export function setupGalleryLightbox() {
                 finalizeLightboxQualityRequest(qualityToken, qualityAbortController, fullSrc);
                 return false;
             }
-            return installDecodedLightboxQualityImage(loadedImage, fullSrc, card.dataset.title || '', imageId).then((installed) => {
+            return installDecodedLightboxQualityImage(loadedImage, fullSrc, card.dataset.title || '', imageId, card).then((installed) => {
                 if (
                     !installed
-                    || !isCurrentLightboxImageRequest(index, imageToken)
+                    || !ownsDisplayedLightboxPhoto(photo)
                     || !ownsLightboxQualityRequest(qualityToken, qualityAbortController, fullSrc)
                     || requestImage.dataset.lightboxImageId !== imageId
                 ) {
@@ -3659,6 +3830,7 @@ export function setupGalleryLightbox() {
             }
             finalizeLightboxQualityRequest(qualityToken, qualityAbortController, fullSrc);
         });
+        trackLightboxQualityPresentation(presentation);
         return true;
     }
 
@@ -3787,33 +3959,10 @@ export function setupGalleryLightbox() {
             const neighborIndex = normalizeLightboxIndex(centerIndex + offset);
             if (neighborIndex >= 0 && !cards[neighborIndex]) {
                 fetchLightboxWindowAround(neighborIndex).then((loaded) => {
-                    if (loaded && !controller.signal.aborted && lightboxNavigation.index === centerIndex) {
+                    if (loaded && !controller.signal.aborted && displayedLightboxPhoto?.index === centerIndex) {
                         renderPictureStrip(centerIndex, false);
                     }
                 });
-            }
-        }
-    }
-
-        /**
-     * Preload strip thumbnails and close neighbors without promoting every item to full-size preloading.
-     *
-     * @param {number} centerIndex Active lightbox index.
-         * @returns {void} Queues nearby strip previews when connection policy permits.
-     */
-    function preloadPictureStripNeighbors(centerIndex) {
-        if (!lightboxNeighborBrowserEnabled || shouldLimitLightboxPreloading()) {
-            return;
-        }
-        const radius = pictureStripRadius();
-        for (let offset = -radius; offset <= radius; offset += 1) {
-            if (offset === 0) {
-                continue;
-            }
-            const neighborIndex = normalizeLightboxIndex(centerIndex + offset);
-            const neighborCard = neighborIndex >= 0 ? cards[neighborIndex] : null;
-            if (neighborCard) {
-                preloadCardLightboxImages(neighborCard, false, {queued: true, reason: 'strip-preview', generation: lightboxPreloads.generation});
             }
         }
     }
@@ -3860,12 +4009,30 @@ export function setupGalleryLightbox() {
         img.decoding = 'async';
         img.loading = 'eager';
         img.alt = '';
-        img.src = card.dataset.previewSrc || card.dataset.fullSrc || '';
+        const previewSrc = card.dataset.previewSrc;
+        if (previewSrc && previewSrc !== card.dataset.fullSrc) img.src = previewSrc;
         button.append(img);
         return button;
     }
 
-        /**
+    /**
+     * Replace the strip and release browser-owned preview work for departed items.
+     * @param {DocumentFragment|null} items Next rendered strip, or null to empty it.
+     * @returns {void} Clears outgoing image sources and their animation cleanup timer.
+     */
+    function replacePictureStripItems(items = null) {
+        if (!(pictureStripTrack instanceof HTMLElement)) return;
+        if (pictureStripAnimationTimer !== null) {
+            window.clearTimeout(pictureStripAnimationTimer);
+            pictureStripAnimationTimer = null;
+        }
+        overlay.classList.remove('is-picture-strip-animating');
+        pictureStripTrack.querySelectorAll('img[src]').forEach((preview) => preview.removeAttribute('src'));
+        if (items) pictureStripTrack.replaceChildren(items);
+        else pictureStripTrack.replaceChildren();
+    }
+
+    /**
      * Render or rerender the picture strip centered on the active image.
      *
      * The strip intentionally rebuilds a small fixed window rather than moving
@@ -3878,7 +4045,9 @@ export function setupGalleryLightbox() {
          * @returns {void} Rebuilds thumbnail buttons and accessible strip state for the active index.
      */
     function renderPictureStrip(centerIndex, animate = true) {
-        if (!lightboxNeighborBrowserEnabled || cards.length <= 1) {
+        if (!lightboxNeighborBrowserEnabled || cards.length <= 1 || lightboxSlideshowActive
+            || overlay.classList.contains('is-fullscreen') || overlay.classList.contains('is-map-split')) {
+            replacePictureStripItems();
             if (pictureStrip instanceof HTMLElement) {
                 pictureStrip.hidden = true;
             }
@@ -3936,14 +4105,15 @@ export function setupGalleryLightbox() {
         const animationToken = pictureStripAnimationToken;
         pictureStripTrack.style.setProperty('--lightbox-strip-shift', `${direction * -14}px`);
         overlay.style.setProperty('--lightbox-carousel-direction', String(direction));
-        pictureStripTrack.replaceChildren(fragment);
+        replacePictureStripItems(fragment);
         pictureStripTrack.scrollLeft = Math.max(0, Math.round((pictureStripTrack.scrollWidth - pictureStripTrack.clientWidth) / 2));
         if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             return;
         }
         overlay.classList.add('is-picture-strip-animating');
-        window.setTimeout(() => {
+        pictureStripAnimationTimer = window.setTimeout(() => {
             if (animationToken === pictureStripAnimationToken) {
+                pictureStripAnimationTimer = null;
                 overlay.classList.remove('is-picture-strip-animating');
             }
         }, threeDCarouselEnabled ? 640 : 220);
@@ -3960,19 +4130,17 @@ export function setupGalleryLightbox() {
             return;
         }
         renderPictureStrip(centerIndex, true);
-        fetchPictureStripNeighbors(centerIndex);
-        preloadPictureStripNeighbors(centerIndex);
+        if (!pictureStrip.hidden) fetchPictureStripNeighbors(centerIndex);
     }
 
         /**
      * Return the normalized media variant for one authorized lightbox source.
      *
-     * @param {number} index Active lightbox index.
+     * @param {HTMLElement|null} card Photo metadata that owns the authorized source.
      * @param {string} src Authorized image source URL.
      * @return {string} Bounded media variant label.
      */
-    function telemetryLightboxMediaVariant(index, src) {
-        const card = cards[index];
+    function telemetryLightboxMediaVariant(card, src) {
         if (!(card instanceof HTMLElement) || !src) {
             return 'unknown';
         }
@@ -4014,7 +4182,7 @@ export function setupGalleryLightbox() {
                 Number(card.dataset.galleryId || window.PHPGalleryTelemetry?.galleryId || 0),
                 'decoded_lightbox',
                 eventName === 'cache.lightbox.evicted' ? 'eviction'
-                    : (src ? (telemetryLightboxMediaVariant(index, src) === 'original' ? 'current_full' : 'current_preview') : 'unknown')
+                    : (src ? (telemetryLightboxMediaVariant(card, src) === 'original' ? 'current_full' : 'current_preview') : 'unknown')
             );
         } catch (error) {
             if (galleryDevModeEnabled) {
@@ -4044,7 +4212,7 @@ export function setupGalleryLightbox() {
             Number(card?.dataset.imageId || 0),
             Number(card?.dataset.galleryId || window.PHPGalleryTelemetry?.galleryId || 0),
             elapsedMs,
-            telemetryLightboxMediaVariant(index, src),
+            telemetryLightboxMediaVariant(card, src),
             cacheResult,
             Math.max(0, Number(stageLink?.clientWidth || image?.clientWidth || window.innerWidth || 0)),
             Math.max(0, Number(loadedImage?.naturalWidth || 0))
@@ -4056,21 +4224,21 @@ export function setupGalleryLightbox() {
      *
      * @param {number} index Active lightbox index.
      * @param {number} token Active navigation token.
+     * @param {HTMLElement} card Photo installed by the guarded presentation.
      * @param {string} src Authorized image source URL.
      * @param {HTMLImageElement} decodedImage Decoded detached image.
      * @param {number} elapsedMs Presentation duration in milliseconds.
      * @return {void} Emits display telemetry only for the current navigation.
      */
-    function telemetryVisibleImageDisplayed(index, token, src, decodedImage, elapsedMs) {
+    function telemetryVisibleImageDisplayed(index, token, card, src, decodedImage, elapsedMs) {
         if (!isCurrentLightboxImageRequest(index, token) || !window.PHPGalleryTelemetryImageDisplayed) {
             return;
         }
-        const card = cards[index];
         window.PHPGalleryTelemetryImageDisplayed(
             Number(card?.dataset.imageId || 0),
             Number(card?.dataset.galleryId || window.PHPGalleryTelemetry?.galleryId || 0),
             elapsedMs,
-            telemetryLightboxMediaVariant(index, src),
+            telemetryLightboxMediaVariant(card, src),
             lightboxResources.cacheResultFor(decodedImage),
             Math.max(0, Number(image?.clientWidth || stageLink?.clientWidth || window.innerWidth || 0)),
             Math.max(0, Number(decodedImage?.naturalWidth || 0))
@@ -4095,6 +4263,21 @@ export function setupGalleryLightbox() {
             document.fullscreenElement ? 'fullscreen' : 'normal',
             trigger
         );
+    }
+
+    /**
+     * Emit one opening observation for the photo that successfully became visible.
+     * @returns {void} Uses the committed image and trigger once per photo presentation.
+     */
+    function reportDisplayedLightboxPhotoOpened() {
+        const photo = displayedLightboxPhoto;
+        if (document.hidden || !ownsDisplayedLightboxPhoto(photo) || photo.reported) return;
+        photo.reported = true;
+        try {
+            telemetryPhotoOpened(photo.card, photo.trigger);
+        } catch (error) {
+            devLog(`telemetry:photo-open-error:${error?.name || 'Error'}`);
+        }
     }
 
         /**
@@ -4326,7 +4509,7 @@ export function setupGalleryLightbox() {
             if (controller.signal.aborted || overlay.hidden) {
                 return;
             }
-            updateNormalLightboxStageSize(cards[lightboxNavigation.index]);
+            updateNormalLightboxStageSize(displayedLightboxPhoto?.card || null);
             applyLightboxZoomState(false);
             refreshLightboxTransitionGeometry();
             scheduleLightboxQualityUpgrade();
@@ -4378,9 +4561,7 @@ export function setupGalleryLightbox() {
      */
     function applyLightboxZoomState(announce = false, measuredMetrics = null) {
         if (!measuredMetrics && image?.getAttribute('src')
-            && image.dataset.lightboxImageId !== String(
-                cards[lightboxNavigation.index]?.dataset.imageId
-                    || lightboxNavigation.index)) return;
+            && !ownsDisplayedLightboxPhoto(displayedLightboxPhoto)) return;
         const metrics = measuredMetrics || measureLightboxZoomMetrics();
         lightboxZoomState = normalizeLightboxZoomState(lightboxZoomState, metrics);
         const isZoomed = lightboxZoomState.scale > LIGHTBOX_ZOOM_MIN_SCALE;
@@ -5063,21 +5244,13 @@ export function setupGalleryLightbox() {
 
     /**
      * Resolve the live viewer mode and render the committed image's plain-text overlay.
-     * The navigation lifecycle is authoritative for displayed identity; target selection
-     * alone cannot expose a caption while the outgoing image or transition cover remains.
+     * The committed identity owns the caption while a different target is pending.
      * @returns {void} Updates the photo overlay and the full description in viewer Help.
      */
     function updateLightboxDescriptionOverlay() {
-        const displayedId = String(image?.dataset.lightboxImageId || '');
-        const retained = retainedDescriptionPhoto
-            && retainedDescriptionPhoto.imageId === displayedId
-            && retainedDescriptionPhoto.sourceGalleryId
-                === String(overlay.dataset.currentSourceGalleryId || '');
-        const card = retained ? retainedDescriptionPhoto.card : cards[lightboxNavigation.index];
-        const hasCurrentPhoto = !overlay.hidden
-            && lightboxNavigation.phase === 'displayed'
-            && card instanceof HTMLElement
-            && displayedId === String(card.dataset.imageId || lightboxNavigation.index);
+        const photo = displayedLightboxPhoto;
+        const card = photo?.card;
+        const hasCurrentPhoto = ownsDisplayedLightboxPhoto(photo);
         overlay.querySelectorAll('[data-lightbox-description-edit]').forEach((button) => {
             const editingAllowed = hasCurrentPhoto
                 && card.dataset.descriptionEditEnabled === '1'
@@ -5121,16 +5294,16 @@ export function setupGalleryLightbox() {
      * @returns {void} Opens the native dialog without changing viewer ownership.
      */
     function openLightboxDescriptionEditor(trigger = null) {
-        const displayedId = String(overlay.dataset.currentImageId || '');
-        const card = retainedDescriptionPhoto?.imageId === displayedId
-            ? retainedDescriptionPhoto.card : cards[lightboxNavigation.index];
+        const photo = displayedLightboxPhoto;
+        const card = photo?.card;
         if (!(descriptionEditDialog instanceof HTMLDialogElement)
             || !(descriptionEditField instanceof HTMLTextAreaElement)
-            || !(card instanceof HTMLElement)
-            || lightboxNavigation.phase !== 'displayed'
-            || image?.dataset.lightboxImageId !== card.dataset.imageId
+            || !ownsDisplayedLightboxPhoto(photo)
             || card.dataset.descriptionEditEnabled !== '1'
             || lightboxSlideshowActive || descriptionEditDialog.open) return;
+        if (lightboxNavigation.phase !== 'displayed' || lightboxNavigation.index !== photo.index) {
+            restoreDisplayedLightboxNavigation();
+        }
         const smartQueryRoot = card.closest('[data-smart-gallery-query]');
         if (smartQueryRoot instanceof HTMLElement) {
             card.dataset.smartGalleryId = smartQueryRoot.dataset.smartGalleryId || '';
@@ -5256,6 +5429,7 @@ export function setupGalleryLightbox() {
             }
         };
         cards.forEach(update);
+        update(displayedLightboxPhoto?.card);
         if (retainedDescriptionPhoto?.imageId === imageId
             && retainedDescriptionPhoto.sourceGalleryId === sourceGalleryId) {
             update(retainedDescriptionPhoto.card);
@@ -5451,7 +5625,7 @@ export function setupGalleryLightbox() {
         const reconcile = detail.reconcile || detail.result?.reconcile || {};
         const savedSmartContext = (Array.isArray(detail.result?.contexts)
             ? detail.result.contexts : []).find((context) => context?.type === 'smart_gallery');
-        const activeCard = cards[lightboxNavigation.index];
+        const activeCard = displayedLightboxPhoto?.card;
         const activeSmartId = activeCard?.dataset?.smartGalleryId
             || activeCard?.closest?.('[data-smart-gallery-query]')?.dataset.smartGalleryId
             || '';
@@ -5461,7 +5635,6 @@ export function setupGalleryLightbox() {
             && overlay.dataset.currentImageId === imageId
             && overlay.dataset.currentSourceGalleryId === sourceGalleryId
             && !lightboxSlideshowActive
-            && lightboxNavigation.phase === 'displayed'
             && image?.dataset.lightboxImageId === imageId
             && activeCard instanceof HTMLElement
             && activeCard.dataset.imageId === imageId) {
@@ -5469,7 +5642,7 @@ export function setupGalleryLightbox() {
                 imageId,
                 sourceGalleryId,
                 card: activeCard,
-                originalIndex: lightboxNavigation.index,
+                originalIndex: displayedLightboxPhoto.index,
             };
         }
         applyConfirmedDescription(sourceGalleryId, imageId, description, revision);
@@ -5493,6 +5666,7 @@ export function setupGalleryLightbox() {
             cancelMapPhotoNavigation();
         }
         if (cards.length === 0) {
+            options.preparedPhoto?.release();
             return;
         }
         if (lightboxBenchmarkDiagnosticsEnabled) {
@@ -5509,24 +5683,37 @@ export function setupGalleryLightbox() {
         const revealHud = options.revealHud !== false;
         const forceImmediateSwap = options.forceImmediateSwap === true;
         const preserveMapSplit = options.preserveMapSplit === true;
+        // Invalidate the automatic timer now. A direct step can attach its
+        // foreground consumer to the same URL before releasing the old one.
+        const slideshowLookahead = lightboxSlideshowPreloadController;
+        lightboxSlideshowPreloadController = null;
+        if (lightboxSlideshowPreparedPhoto === options.preparedPhoto) {
+            lightboxSlideshowPreparedPhoto = null;
+        }
         clearLightboxSlideshowTimer();
         const normalizedIndex = ((index % cards.length) + cards.length) % cards.length;
         const requestedResumeToken = Number.parseInt(String(options.navigationIntentToken || ''), 10);
         const resumesCurrentNavigation = Number.isInteger(requestedResumeToken)
             && isCurrentLightboxImageRequest(normalizedIndex, requestedResumeToken);
         if (!resumesCurrentNavigation) {
-            resetLightboxZoom(false, true);
+            const direction = options.direction || lightboxRelativeOffset(normalizedIndex, lightboxNavigation.index);
+            if (direction) lightboxPreloadDirection = Math.sign(direction);
         }
         // Every navigation intent owns a token before sparse metadata or image work begins.
         const imageToken = resumesCurrentNavigation
             ? requestedResumeToken
             : beginLightboxNavigationTransaction(normalizedIndex);
         if (imageToken < 0) {
+            slideshowLookahead?.abort();
+            options.preparedPhoto?.release();
             return;
         }
+        lightboxAutomaticNavigationToken = options.automatic ? imageToken : null;
         // Variable `card` stores this steps working value.
         const card = cards[normalizedIndex];
         if (card && !lightboxNavigation.bindImageId(normalizedIndex, imageToken, String(card.dataset.imageId || ''))) {
+            slideshowLookahead?.abort();
+            options.preparedPhoto?.release();
             finalizeLightboxNavigationTransaction(normalizedIndex, imageToken, false, 'metadata-target-mismatch');
             return;
         }
@@ -5535,6 +5722,9 @@ export function setupGalleryLightbox() {
             showInitialLightboxLoader(normalizedIndex, estimateInitialLightboxProgress(normalizedIndex));
         }
         if (!card) {
+            slideshowLookahead?.abort();
+            options.preparedPhoto?.release();
+            preloadAdjacentImages(normalizedIndex, false);
             markLightboxNavigationDiagnostic(normalizedIndex, imageToken, 'metadata');
             if (!isInitialPhotoOpen) {
                 scheduleLightboxNavigationPending(normalizedIndex, imageToken, '');
@@ -5547,7 +5737,7 @@ export function setupGalleryLightbox() {
                     finalizeLightboxNavigationTransaction(normalizedIndex, imageToken, false, 'metadata');
                     return;
                 }
-                openAt(normalizedIndex, {...options, navigationIntentToken: imageToken});
+                openAt(normalizedIndex, {...options, preparedPhoto: null, navigationIntentToken: imageToken});
             }).catch(() => {
                 finalizeLightboxNavigationTransaction(normalizedIndex, imageToken, false, 'metadata-rejected');
             });
@@ -5559,6 +5749,96 @@ export function setupGalleryLightbox() {
         }
         hideLightboxHelpPanel();
         markLightboxNavigationDiagnostic(normalizedIndex, imageToken, 'source-selection');
+        const preferFull = lightboxNeedsFullSource();
+        lightboxNavigationRequiresFull = preferFull;
+        const {primary} = selectLightboxSources({
+            previewSrc: card.dataset.previewSrc, fullSrc: card.dataset.fullSrc, preferFull,
+        });
+        const altText = card.dataset.title || '';
+        const shouldShowImmediately = isInitialPhotoOpen;
+        const navigationRequestedAt = performance.now();
+        const rapidManualNavigation = !shouldShowImmediately && !options.automatic
+            && navigationRequestedAt - lastLightboxNavigationRequestedAt <= lightboxRapidNavigationThreshold;
+        if (!options.automatic) lastLightboxNavigationRequestedAt = navigationRequestedAt;
+        const shouldSwapImmediately = forceImmediateSwap || shouldShowImmediately || rapidManualNavigation;
+        if (!shouldShowImmediately && !options.preparedPhoto) {
+            scheduleLightboxNavigationPending(normalizedIndex, imageToken, primary);
+        }
+        let initialMainPromise = null;
+        let presentationFailureReason = 'presentation-false';
+        try {
+            initialMainPromise = prepareLightboxTarget(card, preferFull, {
+                signal: lightboxNavigation.signal,
+                telemetryIndex: normalizedIndex,
+                telemetryToken: imageToken,
+                allowReadyPreview: !displayedLightboxPhoto && !lightboxSlideshowActive && !lightboxPresentationIntro,
+            }, options.preparedPhoto).then((prepared) => prepared ? presentLightboxPreparedTarget(
+                normalizedIndex, imageToken, prepared, altText,
+                {
+                    card,
+                    immediate: shouldSwapImmediately,
+                    automatic: options.automatic === true,
+                    fullSource: prepared.fullSource,
+                    onCommit: () => commitLightboxCardMetadata(
+                        card, normalizedIndex, preserveMapSplit, options.telemetryTrigger || 'unknown',
+                    ),
+                },
+            ) : false);
+        } catch (error) {
+            options.preparedPhoto?.release();
+            presentationFailureReason = lightboxNavigationExceptionReason('source-setup', error);
+            markLightboxNavigationDiagnostic(normalizedIndex, imageToken, 'setup-failed', presentationFailureReason);
+            initialMainPromise = Promise.resolve(false);
+        } finally {
+            slideshowLookahead?.abort();
+        }
+        Promise.resolve(initialMainPromise)
+            .then((wasDisplayed) => finalizeLightboxNavigationTransaction(
+                normalizedIndex,
+                imageToken,
+                Boolean(wasDisplayed),
+                presentationFailureReason,
+            ))
+            .catch((error) => {
+                finalizeLightboxNavigationTransaction(
+                    normalizedIndex,
+                    imageToken,
+                    false,
+                    lightboxNavigationExceptionReason('presentation-rejected', error),
+                );
+            });
+        // The foreground owns the requested URL before obsolete queue consumers are released.
+        preloadAdjacentImages(normalizedIndex, false);
+        overlay.hidden = false;
+        openPublicModal(overlay, card);
+        document.documentElement.classList.add('has-lightbox');
+        document.body.classList.add('has-lightbox');
+        if (isMobileTouchDevice && !isLightboxFullscreen()) {
+            enterMobileLightboxFullscreen();
+        }
+        updateLightboxViewportMode();
+        if (revealHud) {
+            showLightboxHud();
+        }
+    }
+
+    /**
+     * Publish route, photo identity and related controls at the same commit as the image.
+     * @param {HTMLElement} card Authorized metadata for the image just installed.
+     * @param {number} normalizedIndex Canonical index of the installed photo.
+     * @param {boolean} preserveMapSplit Whether map selection owns the existing split.
+     * @param {string} trigger Navigation trigger to report after successful display.
+     * @returns {void} Updates photo-specific UI without changing the displayed source.
+     */
+    function commitLightboxCardMetadata(card, normalizedIndex, preserveMapSplit, trigger) {
+        const previous = displayedLightboxPhoto;
+        const samePhoto = previous && previous.card.dataset.imageId === card.dataset.imageId
+            && (previous.card.dataset.sourceGalleryId || previous.card.dataset.galleryId)
+                === (card.dataset.sourceGalleryId || card.dataset.galleryId);
+        displayedLightboxPhoto = {
+            index: normalizedIndex, card, trigger: samePhoto ? previous.trigger : trigger,
+            reported: Boolean(samePhoto && previous.reported),
+        };
         // pageUrl stores state or configuration for the gallery front-end flow.
         const pageUrl = card.dataset.pageUrl
             ? lightboxContextUrl(card.dataset.pageUrl) : '';
@@ -5580,14 +5860,6 @@ export function setupGalleryLightbox() {
             window.history.replaceState({lightbox: true}, '', pageUrl);
             syncPublicHeaderRoute();
         }
-        // previewSrc stores the lightweight thumbnail source used for nearby previews and fallback loading.
-        const previewSrc = card.dataset.previewSrc || '';
-        // fullSrc stores the protected browser-displayable source available for fallback or quality promotion.
-        const fullSrc = card.dataset.fullSrc || previewSrc;
-        // mainSrc provides a safe fallback when no generated preview can be displayed.
-        const mainSrc = fullSrc || previewSrc;
-        // altText stores state or configuration for the gallery front-end flow.
-        const altText = card.dataset.title || '';
         const titleText = (card.dataset.title || '').trim();
         title.textContent = titleText;
         title.hidden = titleText === '';
@@ -5596,16 +5868,6 @@ export function setupGalleryLightbox() {
         overlay.dataset.currentImageId = card.dataset.imageId || '';
         overlay.dataset.currentSourceGalleryId = card.dataset.sourceGalleryId
             || card.dataset.galleryId || '';
-        overlay.querySelectorAll('[data-lightbox-description-edit]').forEach((button) => {
-            const editingAllowed = lightboxNavigation.phase === 'displayed'
-                && String(image?.dataset.lightboxImageId || '')
-                    === String(card.dataset.imageId || normalizedIndex)
-                && card.dataset.descriptionEditEnabled === '1'
-                && !lightboxSlideshowActive
-                && !overlay.classList.contains('is-presentation-exclusive');
-            button.hidden = !editingAllowed;
-            button.disabled = !editingAllowed;
-        });
         overlay.dataset.currentTitle = card.dataset.title || '';
         overlay.dataset.currentQuickTagEnabled = card.dataset.quickTagEnabled || '0';
         overlay.dataset.currentQuickPhotoTags = card.dataset.quickPhotoTags || '[]';
@@ -5625,95 +5887,7 @@ export function setupGalleryLightbox() {
         syncLightboxVote(card, lightboxVotePanel);
         const mapPoint = lightboxMapPointForCard(card);
         syncLightboxMapControls(mapPoint);
-        updateNormalLightboxStageSize(card);
-        // shouldShowImmediately stores state or configuration for the gallery front-end flow.
-        const shouldShowImmediately = overlay.hidden || !image.getAttribute('src');
-        const navigationRequestedAt = performance.now();
-        const rapidManualNavigation = !shouldShowImmediately && !lightboxSlideshowActive && navigationRequestedAt - lastLightboxNavigationRequestedAt <= lightboxRapidNavigationThreshold;
-        lastLightboxNavigationRequestedAt = navigationRequestedAt;
-        const shouldSwapImmediately = forceImmediateSwap || shouldShowImmediately || rapidManualNavigation;
-        // slideshowPreparedImage is supplied only by automatic slideshow navigation after the full source has decoded.
-        const slideshowPreparedImage = lightboxSlideshowActive
-            && options.slideshowPreparedImage instanceof HTMLImageElement
-            && String(options.slideshowPreparedSrc || '') === fullSrc
-            ? options.slideshowPreparedImage
-            : null;
-        if (!shouldShowImmediately && !slideshowPreparedImage) {
-            scheduleLightboxNavigationPending(normalizedIndex, imageToken, previewSrc || mainSrc);
-        }
-        if (!slideshowPreparedImage) {
-            try {
-                preloadCardLightboxImages(card, false, {reason: 'current-preview'});
-            } catch (error) {
-                // Current-card preloading is only an optimization. A synchronous
-                // cache/telemetry failure must not abandon the foreground navigation.
-                if (galleryDevModeEnabled) {
-                    devLog(`preview:preload-sync-error:${lightboxNavigationExceptionReason('preload', error)}`);
-                }
-            }
-        }
-        /**
-         * Handle show lightweight preview image before the full media source.
-         *
-         * Used by browser-side gallery behavior.
-         * @returns {Promise<void>} Resolves after the preview source request has settled.
-         */
-        const showPreviewFirst = () => showLightboxImageSource(normalizedIndex, imageToken, previewSrc, altText, shouldSwapImmediately);
-        /**
-         * Handle show main media image when no separate preview is available.
-         *
-         * Used by browser-side gallery behavior.
-         *
-         * @param {HTMLImageElement|null} loadedImage Optional image already decoded for a slideshow transition.
-         * @returns {Promise<void>} Resolves after the selected source presentation has settled.
-         */
-        const showMainImage = (loadedImage = null) => showLightboxImageSource(
-            normalizedIndex,
-            imageToken,
-            mainSrc,
-            altText,
-            shouldSwapImmediately,
-            loadedImage,
-            loadedImage === slideshowPreparedImage,
-        );
-        let initialMainPromise = null;
-        let presentationFailureReason = 'presentation-false';
-        try {
-            initialMainPromise = slideshowPreparedImage
-                ? showMainImage(slideshowPreparedImage)
-                : (previewSrc
-                    ? showPreviewFirst().then((wasDisplayed) => {
-                        if (!isCurrentLightboxImageRequest(normalizedIndex, imageToken)) {
-                            return false;
-                        }
-                        if (wasDisplayed) {
-                            return true;
-                        }
-                        return mainSrc ? showMainImage(null) : false;
-                    })
-                    : (mainSrc
-                        ? showMainImage(null)
-                        : Promise.resolve(false)));
-        } catch (error) {
-            presentationFailureReason = lightboxNavigationExceptionReason('source-setup', error);
-            markLightboxNavigationDiagnostic(normalizedIndex, imageToken, 'setup-failed', presentationFailureReason);
-            initialMainPromise = Promise.resolve(false);
-        }
-        Promise.resolve(initialMainPromise)
-            .then((wasDisplayed) => finalizeLightboxNavigationTransaction(
-                normalizedIndex,
-                imageToken,
-                Boolean(wasDisplayed),
-                presentationFailureReason,
-            ))
-            .catch((error) => {
-                finalizeLightboxNavigationTransaction(
-                    normalizedIndex,
-                    imageToken,
-                    false,
-                    lightboxNavigationExceptionReason('presentation-rejected', error),
-                );
-            });
+        updateLightboxDescriptionOverlay();
         syncPictureStrip(normalizedIndex);
         if (lightboxMapSplit && !lightboxMapSplit.hidden && !preserveMapSplit) {
             if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen()) {
@@ -5726,19 +5900,6 @@ export function setupGalleryLightbox() {
                 openLightboxMapUnavailable(currentLightboxMapTitle(card, i18n('lightbox.map', 'Map')));
             }
         }
-        preloadAdjacentImages(normalizedIndex);
-        overlay.hidden = false;
-        openPublicModal(overlay, card);
-        document.documentElement.classList.add('has-lightbox');
-        document.body.classList.add('has-lightbox');
-        if (isMobileTouchDevice && !isLightboxFullscreen()) {
-            enterMobileLightboxFullscreen();
-        }
-        updateLightboxViewportMode();
-        if (revealHud) {
-            showLightboxHud();
-        }
-        telemetryPhotoOpened(card, options.telemetryTrigger || 'unknown');
     }
 
         /**
@@ -5759,6 +5920,7 @@ export function setupGalleryLightbox() {
             : lightboxNavigation.index + offset;
         const nextIndex = ((rawIndex % cards.length) + cards.length) % cards.length;
         retainedDescriptionPhoto = null;
+        options = {...options, direction: Math.sign(offset)};
         openAt(nextIndex, options);
     }
 
@@ -5792,6 +5954,14 @@ export function setupGalleryLightbox() {
      */
     function clearLightboxSlideshowTimer() {
         lightboxSlideshowScheduleToken += 1;
+        if (lightboxSlideshowPreparedPhoto) {
+            lightboxSlideshowPreparedPhoto.release();
+            lightboxSlideshowPreparedPhoto = null;
+        }
+        if (lightboxSlideshowPendingGeneration !== null) {
+            clearLightboxNavigationPending(lightboxSlideshowPendingGeneration);
+            lightboxSlideshowPendingGeneration = null;
+        }
         if (lightboxSlideshowPreloadController) {
             lightboxSlideshowPreloadController.abort();
             lightboxSlideshowPreloadController = null;
@@ -5810,8 +5980,8 @@ export function setupGalleryLightbox() {
      * decoded, allowing the transition to start without showing a preview or loader.
      *
      * @param {number} index Zero-based slideshow target index.
-     * @param {AbortSignal|null} signal Cancellation signal for the single prepared full image.
-     * @return {Promise<{index:number,src:string,image:HTMLImageElement}|null>} Prepared full image, or null on failure.
+     * @param {AbortSignal|null} signal Cancellation for this consumer of the shared image preparation.
+     * @return {Promise<LightboxPreparedPhoto|null>} Prepared authorized source, or null on failure.
      */
     function prepareLightboxSlideshowImage(index, signal = null) {
         const normalizedIndex = ((index % cards.length) + cards.length) % cards.length;
@@ -5826,18 +5996,8 @@ export function setupGalleryLightbox() {
             if (!(card instanceof HTMLElement)) {
                 return null;
             }
-            const fullSrc = String(card.dataset.fullSrc || card.dataset.previewSrc || '').trim();
-            if (!fullSrc) {
-                return null;
-            }
-            preloadedSources.add(fullSrc);
-            devMarkSource(fullSrc, 'preloading', 'slideshow-full');
-            return lightboxResources.loadFresh(fullSrc, {priority: 'high', signal})
-                .then((loadedImage) => loadedImage instanceof HTMLImageElement
-                    ? {index: normalizedIndex, src: fullSrc, image: loadedImage}
-                    : null)
-                .catch(() => null);
-        });
+            return prepareLightboxTarget(card, true, {signal});
+        }).catch(() => null);
     }
 
         /**
@@ -5846,6 +6006,9 @@ export function setupGalleryLightbox() {
      */
     function syncLightboxSlideshowControls() {
         overlay.classList.toggle('is-slideshow', lightboxSlideshowActive);
+        if (lightboxSlideshowActive) replacePictureStripItems();
+        else if (displayedLightboxPhoto) syncPictureStrip(displayedLightboxPhoto.index);
+        syncManualLightboxTransitionControl();
         overlay.dispatchEvent(new CustomEvent('quickPhotoTagSlideshowChanged', {
             bubbles: true,
             detail: {active: lightboxSlideshowActive},
@@ -5938,10 +6101,12 @@ export function setupGalleryLightbox() {
             scheduleLightboxPresentationIntro();
             return;
         }
-        if (!lightboxSlideshowActive || overlay.hidden || cards.length <= 1 || lightboxNavigation.phase !== 'displayed') {
+        if (!lightboxSlideshowActive || overlay.hidden || document.hidden
+            || cards.length <= 1 || lightboxNavigation.phase !== 'displayed') {
             return;
         }
         const scheduledFromIndex = lightboxNavigation.index;
+        const scheduledFromGeneration = lightboxNavigation.generation;
         const retainedIndex = retainedDescriptionPhoto?.originalIndex;
         const rawNextIndex = Number.isInteger(retainedIndex)
             ? retainedIndex % cards.length : scheduledFromIndex + 1;
@@ -5949,35 +6114,55 @@ export function setupGalleryLightbox() {
         const scheduleToken = lightboxSlideshowScheduleToken;
         const preloadController = new AbortController();
         lightboxSlideshowPreloadController = preloadController;
-        const preparedImagePromise = prepareLightboxSlideshowImage(nextIndex, preloadController.signal).finally(() => {
+        let preparationSettled = false;
+        const preparedImagePromise = prepareLightboxSlideshowImage(nextIndex, preloadController.signal).then((prepared) => {
+            if (prepared && scheduleToken === lightboxSlideshowScheduleToken
+                && isCurrentLightboxImageRequest(scheduledFromIndex, scheduledFromGeneration)) {
+                lightboxSlideshowPreparedPhoto = prepared;
+            } else if (prepared) {
+                prepared.release();
+                return null;
+            }
+            return prepared;
+        }).finally(() => {
+            preparationSettled = true;
             if (lightboxSlideshowPreloadController === preloadController) {
                 lightboxSlideshowPreloadController = null;
             }
         });
         lightboxSlideshowTimer = window.setTimeout(() => {
             lightboxSlideshowTimer = null;
+            if (!preparationSettled) {
+                lightboxSlideshowPendingGeneration = scheduledFromGeneration;
+                scheduleLightboxNavigationPending(scheduledFromIndex, scheduledFromGeneration, '');
+            }
             preparedImagePromise.then((prepared) => {
                 if (
                     scheduleToken !== lightboxSlideshowScheduleToken
                     || !lightboxSlideshowActive
                     || overlay.hidden
-                    || lightboxNavigation.index !== scheduledFromIndex
+                    || document.hidden
+                    || !isCurrentLightboxImageRequest(scheduledFromIndex, scheduledFromGeneration)
                 ) {
                     return;
                 }
-                if (!prepared || prepared.index !== nextIndex) {
-                    scheduleLightboxSlideshowNext();
+                if (!prepared) {
+                    // Keep the displayed frame. A manual Next can advance beyond
+                    // this failed target immediately, while Play can retry it.
+                    const failedToken = beginLightboxNavigationTransaction(nextIndex);
+                    finalizeLightboxNavigationTransaction(nextIndex, failedToken, false, 'slideshow-target');
                     return;
                 }
                 // Automatic advance must not cut short the inactivity window after real HUD input.
                 openAt(nextIndex, {
                     revealHud: false,
-                    slideshowPreparedImage: prepared.image,
-                    slideshowPreparedSrc: prepared.src,
+                    automatic: true,
+                    direction: 1,
+                    preparedPhoto: prepared,
                     telemetryTrigger: 'slideshow',
                 });
             });
-        }, lightboxSlideshowVisibleDuration);
+        }, Math.max(0, lightboxSlideshowVisibleDuration - (performance.now() - lightboxStableSince)));
     }
 
     /**
@@ -5986,6 +6171,7 @@ export function setupGalleryLightbox() {
      */
     function cancelLightboxPresentationIntro() {
         lightboxPresentationIntro?.animation?.cancel();
+        lightboxPresentationIntro?.cover?.remove();
         lightboxPresentationIntro = null;
         overlay.classList.remove('is-presentation-intro', 'is-presentation-launch');
         const consent = overlay.querySelector('[data-presentation-consent]');
@@ -6003,21 +6189,37 @@ export function setupGalleryLightbox() {
         const consent = overlay.querySelector('[data-presentation-consent]');
         if (consent) consent.hidden = true;
         overlay.classList.remove('is-presentation-intro');
-        // Motion belongs to this launch, never to gallery order. Reduced motion
-        // and browsers without Web Animations permanently reveal immediately.
-        const animation = stageLink?.animate
-            && !matchMedia('(prefers-reduced-motion: reduce)').matches
-            ? stageLink.animate([{opacity: 0}, {opacity: 1}], {
-                duration: lightboxSlideshowTransitionDuration,
+        // Reveal under a separate black cover so the prepared photo remains at
+        // full opacity. Reduced motion and missing Web Animations reveal immediately.
+        const {duration} = selectLightboxTransition({
+            duration: lightboxSlideshowTransitionDuration,
+            immediate: document.hidden,
+            reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        });
+        const cover = duration > 0 ? document.createElement('span') : null;
+        intro.cover = cover;
+        if (cover) {
+            cover.className = 'lightbox-presentation-reveal';
+            cover.setAttribute('aria-hidden', 'true');
+            overlay.append(cover);
+        }
+        const animation = cover?.animate
+            ? cover.animate([{opacity: 1}, {opacity: 0}], {
+                duration,
                 easing: 'ease-in-out',
+                fill: 'forwards',
             }) : null;
         intro.animation = animation;
-        void (animation?.finished || Promise.resolve()).then(() => {
+        const finish = () => {
             if (intro !== lightboxPresentationIntro) return;
+            cover?.remove();
             lightboxPresentationIntro = null;
             overlay.classList.remove('is-presentation-launch');
+            lightboxStableSince = performance.now();
+            reportDisplayedLightboxPhotoOpened();
             scheduleLightboxSlideshowNext();
-        }, () => {});
+        };
+        void (animation?.finished || Promise.resolve()).then(finish, finish);
     }
 
     /**
@@ -6112,8 +6314,16 @@ export function setupGalleryLightbox() {
         if (!isLightboxFullscreen()) {
             await enterLightboxFullscreen();
         }
+        if (!lightboxSlideshowActive || overlay.hidden) return;
         showLightboxHud();
-        scheduleLightboxSlideshowNext();
+        const ready = await ensureCurrentLightboxFullSource();
+        if (ready && lightboxSlideshowActive && !overlay.hidden) {
+            lightboxStableSince = performance.now();
+            preloadAdjacentImages(lightboxNavigation.index);
+            scheduleLightboxSlideshowNext();
+        } else if (lightboxSlideshowActive && lightboxNavigation.phase === 'failed') {
+            stopLightboxSlideshow();
+        }
     }
 
         /**
@@ -6131,6 +6341,7 @@ export function setupGalleryLightbox() {
             return;
         }
         lightboxSlideshowActive = false;
+        cancelAutomaticLightboxNavigation();
         updateLightboxDescriptionOverlay();
         if (syncControls) {
             syncLightboxSlideshowControls();
@@ -6215,6 +6426,12 @@ export function setupGalleryLightbox() {
         telemetryPhotoClosed();
         musicPlayer.closeViewer();
         lightboxNavigation.invalidate();
+        displayedLightboxPhoto = null;
+        delete overlay.dataset.currentImageId;
+        delete overlay.dataset.currentSourceGalleryId;
+        delete overlay.dataset.currentTitle;
+        delete overlay.dataset.currentQuickTagEnabled;
+        delete overlay.dataset.currentQuickPhotoTags;
         updateLightboxDescriptionOverlay();
         resetLightboxZoom(false);
         stopLightboxSlideshow();
@@ -6226,9 +6443,7 @@ export function setupGalleryLightbox() {
         clearLightboxNavigationFailure();
         resetMobileSwipeVisuals(false);
         overlay.classList.remove('is-ui-visible', 'is-picture-strip-animating');
-        if (pictureStripTrack instanceof HTMLElement) {
-            pictureStripTrack.replaceChildren();
-        }
+        replacePictureStripItems();
         if (pictureStrip instanceof HTMLElement) {
             pictureStrip.hidden = !lightboxNeighborBrowserEnabled;
         }
@@ -6239,11 +6454,13 @@ export function setupGalleryLightbox() {
         closePublicModal(overlay);
         clearPendingLightboxQualityUpgrade();
         removeTransitionImage();
+        lightboxResources.forget(image.getAttribute('src'), image);
         image.removeAttribute('src');
         preloadedSources.clear();
         resetLightboxPreloadQueue();
         lightboxResources.clear();
         cancelLightboxMetadataRequests();
+        lightboxCatalogKey = '';
         refreshLightboxOrderFromDom();
         lightboxGalleryMapPayloadPromises.clear();
         failedLightboxQualitySources.clear();
@@ -6275,44 +6492,6 @@ export function setupGalleryLightbox() {
 
 
         /**
-     * Handles preload card lightbox images behavior for the gallery UI.
-     *
-     * @param {HTMLElement} card Current server-rendered or cached lightbox source card.
-     * @param {boolean} includeFullImage Whether the original source may also be warmed.
-     * @param {{queued?: boolean, reason?: string, reasonFull?: string, generation?: number}} options Queue path and reason metadata for preview/full source work.
-         * @returns {void} Warms the card preview and optional full source through the selected queue path.
-     */
-    function preloadCardLightboxImages(card, includeFullImage, options = {}) {
-        if (!card) {
-            return;
-        }
-        // previewSrc stores the lightweight preview source when one was rendered.
-        // Hidden pagination source nodes intentionally omit previews so normal
-        // page render does not resolve a thumbnail for every image. Do not treat
-        // the full-size source as a preview during adjacent preview preloading.
-        const previewSrc = card.dataset.previewSrc || '';
-        // fullSrc stores state or configuration for the gallery front-end flow.
-        const fullSrc = card.dataset.fullSrc || previewSrc;
-        const generation = Number.isInteger(options.generation) ? options.generation : lightboxPreloads.generation;
-        const sources = [
-            {src: previewSrc, reason: options.reason || 'adjacent-preview'},
-            {src: includeFullImage ? fullSrc : '', reason: options.reasonFull || 'adjacent-full'},
-        ];
-        sources.forEach((item) => {
-            if (!item.src) {
-                return;
-            }
-            preloadedSources.add(item.src);
-            if (options.queued) {
-                queueDecodedLightboxPreload(item.src, item.reason, generation);
-                return;
-            }
-            devMarkSource(item.src, 'preloading', item.reason);
-            preloadDecodedLightboxImage(item.src, {signal: lightboxPreloads.signal});
-        });
-    }
-
-        /**
      * Return the active nearby-preview preload radius for the current connection.
      * @return {number} Number of next/previous preview images to queue.
      */
@@ -6335,7 +6514,7 @@ export function setupGalleryLightbox() {
      * @return {number} Number of next/previous full media items to queue.
      */
     function lightboxActiveFullPreloadRadius() {
-        if (lightboxFullPreloadRadius <= 0 || shouldLimitLightboxPreloading()) {
+        if (!lightboxNeedsFullSource() || cards.length <= 1 || shouldLimitLightboxPreloading()) {
             return 0;
         }
         const connection = currentLightboxConnection();
@@ -6345,43 +6524,54 @@ export function setupGalleryLightbox() {
         return lightboxFullPreloadRadius;
     }
 
-        /**
-     * Handles preload adjacent images behavior for the gallery UI.
+    /**
+     * Rebase the ordered preview and full working set around the current target.
+     *
+     * Known full neighbors in the navigation direction lead the one-step window.
+     * Sparse positions share their server metadata ranges. Each requested range is
+     * reconsidered once, and only while this navigation still owns the window.
      *
      * @param {number} index Zero-based active card index.
-         * @returns {void} Queues authorized nearby previews and requests missing metadata windows.
+     * @param {boolean} fetchMissing Whether to resolve nearby sparse ranges after commit.
+     * @returns {void} Updates queue and cache retention for authorized neighbor URLs.
      */
-    function preloadAdjacentImages(index) {
-        if (cards.length === 0) {
-            return;
-        }
-        const previewRadius = lightboxActivePreviewPreloadRadius();
-        const fullRadius = lightboxActiveFullPreloadRadius();
-        const edgeDistance = Math.max(previewRadius + 4, 12);
-        const nearStart = index <= edgeDistance;
-        const nearEnd = index >= cards.length - edgeDistance - 1;
-        if (!cards[index] || nearStart || nearEnd) {
-            fetchLightboxWindowAround(index);
-        }
-        if (previewRadius <= 0) {
-            return;
-        }
-        const generation = lightboxPreloads.generation;
-        // previewOffsets warms likely next steps first, then less likely previous steps.
-        const previewOffsets = [];
-        for (let distance = 1; distance <= previewRadius; distance += 1) {
-            previewOffsets.push(distance, -distance);
-        }
-        previewOffsets.forEach((offset) => {
-            // normalizedIndex stores state or configuration for the gallery front-end flow.
-            const normalizedIndex = (index + offset + cards.length) % cards.length;
-            // card stores state or configuration for the gallery front-end flow.
-            const card = cards[normalizedIndex];
-            if (!card) {
-                fetchLightboxWindowAround(normalizedIndex);
-                return;
+    function preloadAdjacentImages(index, fetchMissing = true) {
+        if (cards.length <= 1 || document.hidden) return;
+        const token = lightboxNavigation.generation;
+        const items = new Map();
+        const missing = new Map();
+        const addNeighbors = (radius, kind) => {
+            for (let distance = 1; distance <= radius; distance += 1) {
+                for (const direction of [lightboxPreloadDirection, -lightboxPreloadDirection]) {
+                    const neighborIndex = normalizeLightboxIndex(index + distance * direction);
+                    if (neighborIndex < 0 || neighborIndex === index) continue;
+                    const card = cards[neighborIndex];
+                    if (!card) {
+                        missing.set(lightboxWindowForIndex(neighborIndex).offset, neighborIndex);
+                        continue;
+                    }
+                    const src = kind === 'full' ? card.dataset.fullSrc : card.dataset.previewSrc;
+                    if (!src || items.has(src) || (kind === 'preview' && src === card.dataset.fullSrc)) continue;
+                    const candidate = lightboxQualityCandidatesForCard(card).find((item) => item.src === src);
+                    items.set(src, {src, kind, width: candidate?.width, height: candidate?.height,
+                        priority: kind === 'full' && direction === lightboxPreloadDirection ? 1 : 0,
+                        reason: kind === 'full' ? 'adjacent-full' : 'adjacent-preview'});
+                }
             }
-            preloadCardLightboxImages(card, Math.abs(offset) <= fullRadius, {queued: true, reason: 'adjacent-preview', reasonFull: 'adjacent-full', generation});
+        };
+        addNeighbors(lightboxActiveFullPreloadRadius(), 'full');
+        addNeighbors(lightboxActivePreviewPreloadRadius(), 'preview');
+        preloadedSources.clear();
+        items.forEach((_item, src) => preloadedSources.add(src));
+        lightboxResources.setPreloadWindow([...items.keys()]);
+        lightboxPreloads.rebase([...items.values()]);
+        if (!fetchMissing) return;
+        missing.forEach((neighborIndex) => {
+            fetchLightboxWindowAround(neighborIndex).then((loaded) => {
+                if (loaded && !overlay.hidden && isCurrentLightboxImageRequest(index, token)) {
+                    preloadAdjacentImages(index, false);
+                }
+            });
         });
     }
 
@@ -6450,6 +6640,7 @@ export function setupGalleryLightbox() {
             fullscreen: Promise.resolve(true),
             phase: 'preparing',
             animation: null,
+            cover: null,
         };
         overlay.classList.add('is-presentation-intro', 'is-presentation-launch');
         overlay.classList.toggle('is-presentation-exclusive', presentationOptions.exclusive);
@@ -6563,9 +6754,7 @@ export function setupGalleryLightbox() {
             event.preventDefault();
             event.stopPropagation();
             // A transition owns its captured geometry until the target commits.
-            if (transitionImage || image?.dataset.lightboxImageId
-                !== String(cards[lightboxNavigation.index]?.dataset.imageId
-                    || lightboxNavigation.index)) return;
+            if (transitionImage || !ownsDisplayedLightboxPhoto(displayedLightboxPhoto)) return;
             lightboxContentEnabled = !lightboxContentEnabled;
             resetLightboxZoom(false);
             updateNormalLightboxStageSizeFromLoadedImage(image, false);
@@ -6716,13 +6905,15 @@ export function setupGalleryLightbox() {
     document.addEventListener('fullscreenchange', syncLightboxFullscreenState, {signal: controller.signal});
     overlay.addEventListener('quickPhotoTagFocus', showLightboxHud, {signal: controller.signal});
     window.addEventListener('resize', () => {
-        if (controller.signal.aborted || overlay.hidden || lightboxNavigation.index < 0) {
+        if (controller.signal.aborted || overlay.hidden) {
             return;
         }
         updateMobileLightboxViewport();
-        updateNormalLightboxStageSize(cards[lightboxNavigation.index]);
-        renderPictureStrip(lightboxNavigation.index, false);
-        updateFullscreenMapImageFit(cards[lightboxNavigation.index]);
+        if (displayedLightboxPhoto) {
+            updateNormalLightboxStageSize(displayedLightboxPhoto.card);
+            renderPictureStrip(displayedLightboxPhoto.index, false);
+            updateFullscreenMapImageFit(displayedLightboxPhoto.card);
+        }
         applyLightboxZoomState(false);
         refreshLightboxTransitionGeometry();
         scheduleLightboxQualityUpgrade();
@@ -6882,7 +7073,180 @@ export function setupGalleryLightbox() {
         return overlay.classList.contains('is-fullscreen') || overlay.classList.contains('is-mobile-fullscreen');
     }
 
-        /**
+    /**
+     * Recognize explicit fullscreen separately from the ordinary mobile viewport shell.
+     * @returns {boolean} True for manual native, viewport fallback or requested mobile fullscreen.
+     */
+    function isManualLightboxFullscreen() {
+        return overlay.classList.contains('is-fullscreen') || mobileFullscreenRequested;
+    }
+
+    /**
+     * Determine whether navigation should prepare the authorized full source first.
+     * @returns {boolean} True for explicit fullscreen, slideshow, or a presentation launch.
+     */
+    function lightboxNeedsFullSource() {
+        return isManualLightboxFullscreen() || lightboxSlideshowActive || lightboxPresentationIntro !== null;
+    }
+
+    /**
+     * Update the manual speed control's visibility in the existing HUD.
+     * @returns {void} Preserves the session selection across viewer modes.
+     */
+    function syncManualLightboxTransitionControl() {
+        manualLightboxTransition.sync({
+            fullscreen: isManualLightboxFullscreen(), slideshow: lightboxSlideshowActive,
+        });
+    }
+
+    /**
+     * Cancel the one same-photo mode-entry consumer of the resource owner.
+     * @returns {void} Retires fullscreen promotion while retaining shared work with other consumers.
+     */
+    function cancelLightboxModePreparation() {
+        lightboxModePreparation?.controller.abort();
+        lightboxModePreparation = null;
+    }
+
+    /**
+     * Adopt a tracked same-photo preparation within the shared foreground deadline.
+     * @param {Promise<boolean|void>} presentation Existing tracked result for the exact URL.
+     * @param {AbortController|null} owner Controller of that existing quality request.
+     * @param {AbortSignal} signal Fullscreen mode-entry cancellation signal.
+     * @returns {Promise<boolean>} True when the already-active request installs its image.
+     */
+    function waitForLightboxTrackedPreparation(presentation, owner, signal) {
+        if (signal.aborted) return Promise.resolve(false);
+        return new Promise((resolve) => {
+            const finish = (ready) => {
+                window.clearTimeout(timer);
+                signal.removeEventListener('abort', dismiss);
+                resolve(ready === true);
+            };
+            const dismiss = () => finish(false);
+            const timer = window.setTimeout(() => {
+                owner?.abort();
+                finish(false);
+            }, LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS);
+            signal.addEventListener('abort', dismiss, {once: true});
+            presentation.then(finish, dismiss);
+        });
+    }
+
+    /**
+     * Prepare the current authorized original once on entry from ordinary browsing.
+     *
+     * Adopt a same-URL tracked request within the shared wait limit and honor
+     * its terminal outcome. A preview-only pending navigation is reissued in
+     * the same viewer with the new source policy. An installed photo keeps its
+     * crop, zoom, identity, and focus while the exact replacement is prepared.
+     *
+     * @returns {Promise<boolean>} True when the current photo is ready in the requested mode.
+     */
+    function ensureCurrentLightboxFullSource() {
+        if (!lightboxNeedsFullSource() || overlay.hidden) return Promise.resolve(false);
+        const photo = displayedLightboxPhoto;
+        const retainsRemovedPhoto = lightboxNavigation.phase === 'closed'
+            && retainedDescriptionPhoto?.card === photo?.card;
+        if ((lightboxNavigation.phase === 'failed' || retainsRemovedPhoto)
+            && ownsDisplayedLightboxPhoto(photo)) {
+            restoreDisplayedLightboxNavigation();
+        }
+        const index = lightboxNavigation.index;
+        const token = lightboxNavigation.generation;
+        if (!isCurrentLightboxImageRequest(index, token)) return Promise.resolve(false);
+        if (lightboxNavigation.phase !== 'displayed') {
+            if (!lightboxNavigationRequiresFull && lightboxNavigation.phase !== 'failed'
+                && cards[index] instanceof HTMLElement) {
+                openAt(index, {revealHud: false, forceImmediateSwap: true, preserveMapSplit: true});
+            }
+            return Promise.resolve(false);
+        }
+        // A saved Smart Gallery photo can remain visible after its old position is reused.
+        if (!ownsDisplayedLightboxPhoto(photo) || photo.index !== index) return Promise.resolve(false);
+        const {card} = photo;
+        const fullSrc = String(card.dataset.fullSrc || '').trim();
+        if (!fullSrc || (image.getAttribute('src') === fullSrc && image.complete
+            && image.naturalWidth > 0 && pendingLightboxQualitySource !== fullSrc)) {
+            return Promise.resolve(true);
+        }
+        if (lightboxModePreparation) return lightboxModePreparation.promise;
+        const modeController = new AbortController();
+        const ownsMode = () => !modeController.signal.aborted && lightboxNeedsFullSource()
+            && isCurrentLightboxImageRequest(index, token) && ownsDisplayedLightboxPhoto(photo);
+        const activeQuality = pendingLightboxQualitySource === fullSrc ? pendingLightboxQualityPresentation : null;
+        const adoptedQuality = activeQuality ? waitForLightboxTrackedPreparation(
+            activeQuality, activeLightboxQualityAbortController, modeController.signal,
+        ) : null;
+        const ready = Promise.resolve(adoptedQuality).then((promoted) => {
+            if (!ownsMode()) return false;
+            if (activeQuality) {
+                if (promoted && image.getAttribute('src') === fullSrc) return true;
+                throw new Error('Tracked full-source preparation failed.');
+            }
+            clearPendingLightboxQualityUpgrade();
+            scheduleLightboxNavigationPending(index, token, fullSrc);
+            return prepareLightboxTarget(card, true, {signal: modeController.signal}).then((prepared) => {
+                if (!prepared || !ownsMode()) {
+                    prepared?.release();
+                    return false;
+                }
+                return presentLightboxPreparedTarget(index, token, prepared, card.dataset.title || '',
+                    {card, immediate: true, automatic: false, fullSource: prepared.fullSource});
+            });
+        }).then((displayed) => {
+            if (displayed && ownsMode()) preloadAdjacentImages(index);
+            return displayed;
+        }).catch((error) => {
+            if (ownsMode()) {
+                if (lightboxSlideshowActive) stopLightboxSlideshow();
+                showLightboxNavigationFailure(index, token, lightboxNavigationExceptionReason('full-source', error));
+            }
+            return false;
+        }).finally(() => {
+            if (lightboxModePreparation?.controller === modeController) {
+                lightboxModePreparation = null;
+                clearLightboxNavigationPending(token);
+            }
+        });
+        lightboxModePreparation = {controller: modeController, promise: ready};
+        return ready;
+    }
+
+    /**
+     * Retire a scheduled target when Stop wins before its prepared image commits.
+     * @returns {void} Restores navigation ownership of the already-displayed photograph.
+     */
+    function cancelAutomaticLightboxNavigation() {
+        const token = lightboxAutomaticNavigationToken;
+        lightboxAutomaticNavigationToken = null;
+        if (token === null || !isCurrentLightboxImageRequest(lightboxNavigation.index, token)
+            || lightboxNavigation.phase === 'displayed' || lightboxNavigation.phase === 'failed'
+            || image.dataset.lightboxImageId === lightboxNavigation.imageId) return;
+        restoreDisplayedLightboxNavigation();
+    }
+
+    /**
+     * Revoke the pending choice for an action anchored to the displayed photo.
+     * @returns {void} Makes the still-displayed photo the latest navigation target.
+     */
+    function restoreDisplayedLightboxNavigation() {
+        clearLightboxSlideshowTimer();
+        cancelMapPhotoNavigation();
+        const photo = displayedLightboxPhoto;
+        if (!ownsDisplayedLightboxPhoto(photo)) {
+            lightboxNavigation.invalidate();
+            clearLightboxNavigationPending();
+            removeTransitionImage();
+            return;
+        }
+        const generation = beginLightboxNavigationTransaction(photo.index, photo.card.dataset.imageId);
+        lightboxNavigation.settle(photo.index, generation, 'displayed');
+        updateLightboxDescriptionOverlay();
+        preloadAdjacentImages(photo.index);
+    }
+
+    /**
      * Toggle native fullscreen or upgrade a shared link's viewport-only shell.
      * @returns {Promise<void>} Settle native entry/refusal or restore the viewer.
      */
@@ -6917,6 +7281,7 @@ export function setupGalleryLightbox() {
         updateMobileLightboxViewport();
         overlay.classList.add('is-mobile-fullscreen');
         overlay.classList.remove('is-fullscreen');
+        syncManualLightboxTransitionControl();
         updateLightboxDescriptionOverlay();
         document.documentElement.classList.add('has-mobile-lightbox');
         document.body.classList.add('has-mobile-lightbox');
@@ -6938,10 +7303,14 @@ export function setupGalleryLightbox() {
         if (isMobileTouchDevice) {
             mobileFullscreenRequested = true;
             enterMobileLightboxFullscreen();
+            void ensureCurrentLightboxFullSource();
             showLightboxHud();
             return true;
         }
         overlay.classList.add('is-fullscreen');
+        replacePictureStripItems();
+        syncManualLightboxTransitionControl();
+        void ensureCurrentLightboxFullSource();
         updateLightboxDescriptionOverlay();
         try {
             if (document.fullscreenElement) {
@@ -7008,6 +7377,25 @@ export function setupGalleryLightbox() {
         overlay.classList.remove('is-css-fullscreen');
         overlay.classList.remove('is-mobile-fullscreen');
         mobileFullscreenRequested = false;
+        syncManualLightboxTransitionControl();
+        if (lightboxModePreparation) {
+            cancelLightboxModePreparation();
+            clearLightboxNavigationPending();
+        }
+        if (!overlay.hidden) {
+            const index = lightboxNavigation.index;
+            if (displayedLightboxPhoto) syncPictureStrip(displayedLightboxPhoto.index);
+            // A pending photo choice survives leaving fullscreen, using the now
+            // windowed source policy. An image already installed stays intact.
+            if (lightboxNavigationRequiresFull
+                && isCurrentLightboxImageRequest(index, lightboxNavigation.generation)
+                && lightboxNavigation.phase !== 'failed'
+                && image.dataset.lightboxImageId !== lightboxNavigation.imageId) {
+                openAt(index, {revealHud: false, forceImmediateSwap: true});
+            } else {
+                preloadAdjacentImages(index, false);
+            }
+        }
         overlay.classList.remove('is-ui-visible');
         hideLightboxHelpPanel();
         closeLightboxMapSplit();
@@ -7045,6 +7433,7 @@ export function setupGalleryLightbox() {
             overlay.classList.add('is-fullscreen');
             overlay.classList.remove('is-css-fullscreen');
             overlay.classList.remove('is-mobile-fullscreen');
+            syncManualLightboxTransitionControl();
             updateLightboxDescriptionOverlay();
             document.documentElement.classList.remove('has-mobile-lightbox');
             document.body.classList.remove('has-mobile-lightbox');
@@ -7083,7 +7472,7 @@ export function setupGalleryLightbox() {
         return isLightboxFullscreen() && (
             lightboxHelpPanel?.hidden === false
             || quickTagPopoverOpen || descriptionEditorOpen
-            || splitMapNavigation || slideshowSpeedDragging
+            || splitMapNavigation || slideshowSpeedDragging || manualLightboxTransition.interacting
         );
     }
 
@@ -7100,7 +7489,8 @@ export function setupGalleryLightbox() {
             return explicitTitle;
         }
         const galleryTitle = currentLightboxGalleryMapTitle('').trim();
-        const counterText = lightboxNavigation.index >= 0 && cards.length > 0 ? `${lightboxNavigation.index + 1} / ${cards.length}` : '';
+        const counterText = displayedLightboxPhoto && cards.length > 0
+            ? `${displayedLightboxPhoto.index + 1} / ${cards.length}` : '';
         if (galleryTitle && counterText) {
             return `${galleryTitle}, ${counterText}`;
         }
@@ -8582,12 +8972,13 @@ export function setupGalleryLightbox() {
         lightboxMapSplit.classList.add('is-map-unavailable');
         lightboxMapSplit.setAttribute('aria-disabled', 'true');
         overlay.classList.add('is-map-split', 'is-map-split-disabled');
+        replacePictureStripItems();
         scheduleLightboxZoomReclamp();
         if (lightboxMapSplitTitle) {
             lightboxMapSplitTitle.textContent = title || i18n('lightbox.map', 'Map');
         }
         lightboxMapSplitCanvas.innerHTML = `<div class="lightbox-map-unavailable" role="status"><strong>${escapeHtml(i18n('lightbox.no_gps_title', 'No GPS EXIF data'))}</strong><span>${escapeHtml(i18n('lightbox.no_gps_detail', 'This photo has no coordinates, so the fullscreen map is unavailable for this item.'))}</span></div>`;
-        requestAnimationFrame(() => updateFullscreenMapImageFit(cards[lightboxNavigation.index] || null));
+        requestAnimationFrame(() => updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null));
     }
 
         /**
@@ -8603,7 +8994,7 @@ export function setupGalleryLightbox() {
             return;
         }
         // card stores state or configuration for the gallery front-end flow.
-        const card = cards[lightboxNavigation.index] || null;
+        const card = displayedLightboxPhoto?.card || null;
         // mapPoint stores the active photo marker payload when one is available.
         const mapPoint = (json || lightboxMapPointForCard(card) || lightboxMapButton?.dataset.mapPoint || '').trim();
         if (isLightboxFullscreen()) {
@@ -8751,9 +9142,10 @@ export function setupGalleryLightbox() {
         lightboxMapSplit.removeAttribute('aria-disabled');
         lightboxMapSplitTitle.textContent = title || i18n('lightbox.map', 'Map');
         overlay.classList.add('is-map-split');
+        replacePictureStripItems();
         overlay.classList.remove('is-map-split-disabled');
         scheduleLightboxZoomReclamp();
-        requestAnimationFrame(() => updateFullscreenMapImageFit(cards[lightboxNavigation.index] || null));
+        requestAnimationFrame(() => updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null));
         await waitForElementSize(lightboxMapSplitCanvas);
         if (!isCurrentLightboxMapSplit(generation)) return;
         lightboxMapSplitCanvas.innerHTML = '';
@@ -8789,7 +9181,7 @@ export function setupGalleryLightbox() {
         overlay.galleryLeafletSplitResizeObserver.observe(lightboxMapSplitCanvas);
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
-                updateFullscreenMapImageFit(cards[lightboxNavigation.index] || null);
+                updateFullscreenMapImageFit(displayedLightboxPhoto?.card || null);
                 if (isUsableLeafletMap(overlay.galleryLeafletSplitMap)) {
                     overlay.galleryLeafletSplitMap.invalidateSize(false);
                 }
@@ -8911,6 +9303,7 @@ export function setupGalleryLightbox() {
      * @returns {void} Dispose map resources, hide its controls and restore sizing.
      */
     function closeLightboxMapSplit(cancelPhotoNavigation = true) {
+        const wasSplit = overlay.classList.contains('is-map-split');
         lightboxMapSplitGeneration += 1;
         if (cancelPhotoNavigation) {
             cancelMapPhotoNavigation();
@@ -8923,6 +9316,7 @@ export function setupGalleryLightbox() {
             lightboxMapSplit.removeAttribute('aria-disabled');
         }
         overlay.classList.remove('is-map-split', 'is-map-split-disabled');
+        if (wasSplit && displayedLightboxPhoto) syncPictureStrip(displayedLightboxPhoto.index);
         scheduleLightboxZoomReclamp();
         if (lightboxMapSplitCanvas) {
             lightboxMapSplitCanvas.innerHTML = '';
@@ -9036,7 +9430,7 @@ export function setupGalleryLightbox() {
             if (imageId > 0 && overlay instanceof HTMLElement && (!overlay.hidden || smartGalleryTarget)) {
                 // cards owns both visible and detached metadata for the active ordered result set.
                 targetIndex = cards.findIndex((candidate) => candidate && String(candidate.dataset.imageId || '') === String(imageId));
-                const activeGalleryId = Number.parseInt(String(cards[lightboxNavigation.index]?.dataset.galleryId || '0'), 10);
+                const activeGalleryId = Number.parseInt(String(displayedLightboxPhoto?.card.dataset.galleryId || '0'), 10);
                 if (targetIndex < 0 && (smartGalleryTarget || (galleryId > 0 && activeGalleryId === galleryId))) {
                     targetIndex = await fetchLightboxTargetIndex(imageId, navigation.signal);
                 }
@@ -9053,7 +9447,7 @@ export function setupGalleryLightbox() {
         }
         try {
             if (targetIndex >= 0 && cards[targetIndex]?.dataset.imageId === String(imageId)) {
-                if (targetIndex !== lightboxNavigation.index) {
+                if (targetIndex !== lightboxNavigation.index || lightboxNavigation.phase === 'failed') {
                     openAt(targetIndex, {
                         forceImmediateSwap: target.preserveMapSplit === true,
                         preserveMapSplit: target.preserveMapSplit === true,

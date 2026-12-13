@@ -1,0 +1,311 @@
+<!doctype html>
+<!--
+Project: PHP Gallery
+Repository: https://github.com/klusik/PHP_gallery
+File: tests/fixtures/lightbox_hdr_transition.html
+Module Type: Browser Regression Fixture
+Purpose: Observe production fullscreen navigation with real Ultra HDR JPEG bytes.
+Responsibilities:
+  - Serve a paired synthetic SDR, preview, and Ultra HDR gain-map source.
+  - Record the exact source and geometry during manual fullscreen navigation.
+  - Keep browser output claims limited to source lifecycle and SDR raster behavior.
+Author: Rudolf Klusal
+License: MIT License (see LICENSE file in repository)
+-->
+<html lang="en"><meta charset="utf-8"><title>Lightbox HDR transition fixture</title>
+<link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/public.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-button.css">
+<link rel="stylesheet" href="/public/assets/styles/lightbox.css">
+<link rel="stylesheet" href="/public/assets/styles/mobile-gallery.css">
+<style>
+    [hidden] { display: none !important; }
+    #cards { position: absolute; inset: auto auto 100vh 0; }
+</style>
+<body>
+<pre id="results">RUNNING</pre>
+<div id="cards"></div>
+<div data-lightbox-config data-lightbox-endpoint="/metadata" data-lightbox-total="2" data-lightbox-window-size="2"></div>
+<div class="lightbox" data-lightbox data-lightbox-slideshow-enabled="0" hidden>
+    <div class="lightbox-toolbar">
+        <button data-lightbox-action="close">Close</button>
+        <button data-lightbox-action="next">Next</button>
+        <button data-lightbox-action="fullscreen">Fullscreen</button>
+    </div>
+    <div class="lightbox-manual-transition lightbox-hud" data-lightbox-manual-transition hidden>
+        <span class="visually-hidden" id="lightbox-manual-transition-help">Choose a manual fullscreen transition duration.</span>
+        <label class="lightbox-slideshow-speed">
+            <span id="lightbox-manual-transition-label">Manual transition</span>
+            <input type="range" min="0" max="4" step="1" value="1"
+                data-lightbox-manual-transition-duration
+                aria-labelledby="lightbox-manual-transition-label"
+                aria-describedby="lightbox-manual-transition-help"
+                aria-valuetext="Fast">
+            <span class="lightbox-slideshow-speed-options" aria-hidden="true">
+                <span data-lightbox-speed-option>Off</span>
+                <span data-lightbox-speed-option class="is-selected">Fast</span>
+                <span data-lightbox-speed-option>Medium</span>
+                <span data-lightbox-speed-option>Slow</span>
+                <span data-lightbox-speed-option>Very slow</span>
+            </span>
+        </label>
+    </div>
+    <figure><a class="lightbox-stage-link" data-lightbox-stage><span class="lightbox-initial-loader" data-lightbox-initial-loader data-lightbox-loading-count-template="Preparing photo {current} of {total}" role="status" aria-live="polite" hidden><span data-lightbox-initial-loader-label>Preparing gallery...</span><span data-lightbox-initial-loader-track aria-hidden="true"><span data-lightbox-initial-loader-fill></span></span><span data-lightbox-initial-loader-count></span></span><div class="lightbox-zoom-surface" data-lightbox-zoom-surface><img data-lightbox-img alt="Synthetic sample"></div></a></figure>
+    <div class="lightbox-meta"><h2 data-lightbox-title></h2><p data-lightbox-description></p><span data-lightbox-counter></span></div><div data-lightbox-description-overlay></div>
+</div>
+<script type="module">
+    import {setupGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js';
+
+    const result = document.querySelector('#results');
+    const box = document.querySelector('[data-lightbox]');
+    const query = new URL(location.href).searchParams;
+    const mode = query.get('mode') || 'cold';
+    const photoOpenEvents = [];
+    window.PHPGalleryTelemetryPhotoOpened = (...args) => photoOpenEvents.push(args);
+    const reportHighDynamicRange = query.get('dynamicRange') === 'high';
+    const targetKind = query.get('target') === 'sdr' ? 'sdr' : 'hdr';
+    const startIndex = targetKind === 'sdr' ? 1 : 0;
+    const startId = String(startIndex + 1);
+    const targetId = String(startIndex === 0 ? 2 : 1);
+    const nativeMatchMedia = window.matchMedia.bind(window);
+    if (reportHighDynamicRange) {
+        // Emulates only the media-query report for the transition-policy
+        // contract. It does not emulate or assert physical HDR output.
+        window.matchMedia = queryText => queryText === '(dynamic-range: high)'
+            ? {matches: true, media: queryText, addEventListener: () => {}, removeEventListener: () => {}}
+            : nativeMatchMedia(queryText);
+    }
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+    const liveImage = () => box.querySelector('[data-lightbox-img]');
+    const transitionImage = () => box.querySelector('.lightbox-transition-image');
+    const outgoingStage = () => box.querySelector('.lightbox-stage-link.is-underlay-outgoing');
+    const snapshot = node => {
+        if (!node) return null;
+        const rect = node.getBoundingClientRect();
+        const css = getComputedStyle(node);
+        return {
+            source: new URL(node.currentSrc || node.src, location.href).pathname,
+            id: node.dataset.lightboxImageId || '',
+            width: node.naturalWidth,
+            height: node.naturalHeight,
+            rect: [rect.x, rect.y, rect.width, rect.height],
+            ready: node.complete && node.naturalWidth > 0,
+            opacity: Number(css.opacity),
+            blend: css.mixBlendMode,
+            willChange: css.willChange,
+            clip: css.clipPath,
+            transform: css.transform,
+        };
+    };
+    const waitFor = async (predicate, label, timeoutMs = 7000) => {
+        const deadline = performance.now() + timeoutMs;
+        while (performance.now() < deadline) {
+            if (await predicate()) return;
+            await frame();
+        }
+        throw new Error(`${label}: ${JSON.stringify(snapshot(liveImage()))}`);
+    };
+
+    try {
+        const source = kind => `/__lightbox_hdr_media/${kind}.jpg?v=${mode}`;
+        const kinds = mode === 'failure' ? ['sdr', 'hdr', 'sdr'] : ['sdr', 'hdr'];
+        const cards = kinds.map((kind, index) => {
+            const card = document.createElement('a');
+            const fullSrc = source(kind) + (index === 2 ? '&photo=3' : '');
+            const previewSrc = source('preview');
+            card.href = fullSrc;
+            Object.assign(card.dataset, {
+                lightboxImage: '',
+                imageId: String(index + 1),
+                galleryId: '7', sourceGalleryId: String(20 + index),
+                fullSrc,
+                previewSrc,
+                imageWidth: '480',
+                imageHeight: '320',
+                title: `Synthetic ${kind.toUpperCase()} sample ${index + 1}`,
+                description: `Description ${index + 1}`,
+                lightboxQualitySources: JSON.stringify([
+                    {src: previewSrc, width: 120, height: 80, kind: 'preview'},
+                    {src: fullSrc, width: 480, height: 320, kind: 'full'},
+                ]),
+            });
+            card.textContent = `Photo ${index + 1}`;
+            document.querySelector('#cards').append(card);
+            return card;
+        });
+        if (mode === 'warm') {
+            const warmImage = new Image();
+            warmImage.src = cards[1].dataset.fullSrc;
+            await warmImage.decode();
+        }
+        setupGalleryLightbox();
+        cards[startIndex].click();
+        await waitFor(() => liveImage()?.dataset.lightboxImageId === startId
+            && liveImage().naturalWidth === 120, 'initial preview-first source');
+        const ordinary = snapshot(liveImage());
+        const openingEventsBeforeNavigation = photoOpenEvents.map(event => [...event]);
+        box.requestFullscreen = () => Promise.reject(new Error('Use production CSS fullscreen fallback'));
+        box.querySelector('[data-lightbox-action="fullscreen"]').click();
+        await waitFor(() => box.classList.contains('is-css-fullscreen')
+            && liveImage()?.dataset.lightboxImageId === startId
+            && liveImage().naturalWidth === 480, 'fullscreen full-source promotion');
+        const manualControl = box.querySelector('[data-lightbox-manual-transition]');
+        await waitFor(() => manualControl && !manualControl.hidden,
+            'independent manual speed control without slideshow playback');
+        const manualInput = manualControl.querySelector(
+            '[data-lightbox-manual-transition-duration]');
+        const manualOptions = [...manualControl.querySelectorAll('[data-lightbox-speed-option]')]
+            .map(option => option.textContent.trim());
+        if (manualInput?.min !== '0' || manualInput?.max !== '4'
+            || manualInput?.value !== '1' || manualOptions.length !== 5) {
+            throw new Error(`Manual speed control must expose its independent five choices: ${JSON.stringify({
+                min: manualInput?.min, max: manualInput?.max, value: manualInput?.value,
+                manualOptions,
+            })}`);
+        }
+        if (mode === 'zero') {
+            manualInput.value = '0';
+            manualInput.dispatchEvent(new Event('input', {bubbles: true}));
+        }
+        const manualDurationIndex = manualInput.value;
+        await delay(240);
+        const before = snapshot(liveImage());
+        const startedAt = performance.now();
+        box.querySelector('[data-lightbox-action="next"]').click();
+        const observations = [];
+        const recorded = new Set();
+        let firstTransitionNode = null;
+        const sample = () => {
+            const incomingNode = transitionImage();
+            if (incomingNode && !firstTransitionNode) firstTransitionNode = incomingNode;
+            const incoming = snapshot(incomingNode);
+            const visible = snapshot(liveImage());
+            const stage = incoming ? incoming.opacity >= 0.98 ? 'end'
+                : incoming.opacity > 0.15 ? 'middle' : 'start' : 'live';
+            const outgoing = snapshot(outgoingStage());
+            const key = JSON.stringify([stage, incoming?.source, visible?.source, outgoing?.opacity]);
+            if (!recorded.has(key)) {
+                recorded.add(key);
+                observations.push({ms: Math.round(performance.now() - startedAt), stage,
+                    incoming, visible, outgoing});
+            }
+        };
+        let pendingObservation = null;
+        let failedPendingIdentity = null;
+        if (mode === 'cold') {
+            await waitFor(async () => {
+                const response = await fetch('/__fixture/hdr-pending', {cache: 'no-store'});
+                return (await response.json()).pending > 0;
+            }, 'held cold FULL response');
+            await delay(80);
+            sample();
+            pendingObservation = {incoming: snapshot(transitionImage()), visible: snapshot(liveImage()),
+                imageId: box.dataset.currentImageId, title: box.dataset.currentTitle,
+                caption: box.querySelector('[data-lightbox-title]')?.textContent || '',
+                sourceGalleryId: box.dataset.currentSourceGalleryId,
+                telemetryIds: photoOpenEvents.map(event => event[0])};
+            if (pendingObservation.visible?.id !== startId || pendingObservation.incoming
+                || pendingObservation.imageId !== startId
+                || pendingObservation.title !== `Synthetic ${startIndex === 0 ? 'SDR' : 'HDR'} sample ${startIndex + 1}`
+                || pendingObservation.caption !== pendingObservation.title
+                || pendingObservation.sourceGalleryId !== String(20 + startIndex)
+                || pendingObservation.telemetryIds.includes(2)) {
+                throw new Error(`Cold full target must keep the previous photo visible until prepared: ${JSON.stringify(pendingObservation)}`);
+            }
+            await fetch('/__fixture/release-hdr', {method: 'POST', cache: 'no-store'});
+        }
+        if (mode === 'failure') {
+            await waitFor(() => box.classList.contains('is-navigation-error'), 'controlled FULL failure');
+            failedPendingIdentity = {imageId: box.dataset.currentImageId,
+                title: box.dataset.currentTitle, caption: box.querySelector('[data-lightbox-title]')?.textContent || '',
+                liveId: liveImage()?.dataset.lightboxImageId, telemetryIds: photoOpenEvents.map(event => event[0])};
+            if (failedPendingIdentity.imageId !== '1' || failedPendingIdentity.liveId !== '1'
+                || failedPendingIdentity.title !== 'Synthetic SDR sample 1'
+                || failedPendingIdentity.caption !== failedPendingIdentity.title
+                || failedPendingIdentity.telemetryIds.includes(2)) {
+                throw new Error(`Failed FULL navigation must retain the last committed photo and telemetry identity: ${JSON.stringify(failedPendingIdentity)}`);
+            }
+            box.querySelector('[data-lightbox-action="next"]').click();
+        }
+        const expectedFinalId = mode === 'failure' ? '3' : targetId;
+        const expectedFinalKind = mode === 'failure' ? 'sdr' : targetKind;
+        await waitFor(() => {
+            sample();
+            return liveImage()?.dataset.lightboxImageId === expectedFinalId
+                && liveImage().currentSrc.includes(`/${expectedFinalKind}.jpg`);
+        }, 'manual fullscreen commit');
+        for (let iteration = 0; iteration < 12; iteration += 1) {
+            sample();
+            await frame();
+        }
+        const final = snapshot(liveImage());
+        const transitionNodeCommitted = firstTransitionNode
+            ? firstTransitionNode === liveImage() : null;
+        const resources = performance.getEntriesByType('resource')
+            .filter(entry => entry.name.includes('/__lightbox_hdr_media/'))
+            .map(entry => ({url: new URL(entry.name).pathname, initiator: entry.initiatorType,
+                ms: Math.round(entry.duration), transfer: entry.transferSize,
+                body: entry.encodedBodySize}));
+        const fullRequests = resources.filter(entry => entry.url.endsWith('/hdr.jpg'));
+        const data = {mode, ordinary, before, manualOptions, manualDurationIndex,
+            openingEventsBeforeNavigation, failedPendingIdentity, pendingObservation, observations, final,
+            photoOpenEvents,
+            transitionNodeCommitted, resources,
+            fullRequestCount: fullRequests.length,
+            dynamicRangeQuery: matchMedia('(dynamic-range: high)').matches,
+            qualification: 'Source/geometry/lifecycle only; no physical HDR output claim.'};
+        box.querySelector('[data-lightbox-action="close"]').click();
+        data.closed = {hidden: box.hidden, transition: !!transitionImage()};
+        if (ordinary.source !== '/__lightbox_hdr_media/preview.jpg') {
+            throw new Error(`Ordinary lightbox must remain preview-first: ${JSON.stringify(data)}`);
+        }
+        if (final.source !== `/__lightbox_hdr_media/${expectedFinalKind}.jpg`
+            || final.id !== expectedFinalId) {
+            throw new Error(`Fullscreen must commit the exact FULL source: ${JSON.stringify(data)}`);
+        }
+        if (mode === 'failure'
+            ? fullRequests.length < 1 || fullRequests.length > 3
+                || fullRequests.some(entry => entry.body >= 10000)
+            : fullRequests.length !== 1) {
+            throw new Error(`FULL request ownership must reuse successful decodes and retain only bounded failed responses: ${JSON.stringify(data)}`);
+        }
+        if (observations.some(item => item.incoming
+            && item.incoming.source !== `/__lightbox_hdr_media/${expectedFinalKind}.jpg`)) {
+            throw new Error(`Transition must use the exact FULL source, never the SDR preview: ${JSON.stringify(data)}`);
+        }
+        if (mode === 'zero' && observations.some(item => item.incoming)) {
+            throw new Error(`Zero-duration manual transition must not retain an animation cover: ${JSON.stringify(data)}`);
+        }
+        if (mode !== 'zero' && reportHighDynamicRange) {
+            const animated = observations.filter(item => item.incoming && item.outgoing);
+            if (!data.dynamicRangeQuery || animated.length < 2
+                || animated.some(item => item.incoming.opacity !== 1
+                    || item.incoming.blend !== 'normal'
+                    || item.incoming.willChange.includes('opacity'))
+                || !animated.some(item => item.outgoing.opacity < 0.98
+                    && item.outgoing.opacity > 0.02)) {
+                throw new Error(`High dynamic-range report must preserve an animated opaque source-over incoming image and fade only the outgoing stage: ${JSON.stringify(data)}`);
+            }
+        }
+        const geometryMatchesCommit = observations.filter(item => item.incoming).every(item =>
+            item.incoming.rect.every((value, index) => Math.abs(value - final.rect[index]) <= 1));
+        if (!geometryMatchesCommit) {
+            throw new Error(`Prepared incoming geometry must match the committed frame: ${JSON.stringify(data)}`);
+        }
+        if (photoOpenEvents.filter(event => event[0] === 2).length !== (mode === 'failure' ? 0 : 1)
+            || mode === 'failure' && photoOpenEvents.filter(event => event[0] === 3).length !== 1) {
+            throw new Error(`Photo-open telemetry must follow committed display identity exactly once: ${JSON.stringify(data)}`);
+        }
+        if (transitionNodeCommitted === false) {
+            throw new Error(`The prepared transition node must become the committed image node: ${JSON.stringify(data)}`);
+        }
+        if (data.closed.hidden !== true || data.closed.transition !== false) {
+            throw new Error(`Close must remove the transition surface: ${JSON.stringify(data)}`);
+        }
+        result.textContent = `BROWSER PASS: ${JSON.stringify(data)}`;
+    } catch (error) {
+        result.textContent = `BROWSER FAIL: ${error.stack || error}`;
+    }
+</script>
+</body>

@@ -412,6 +412,40 @@ function view_render_lightbox(array $viewModel): void
         }
         $slideshowSpeedHtml .= '</div>';
     }
+    $manualTransitionHtml =
+        '<div class="lightbox-manual-transition lightbox-hud"'
+        . ' data-lightbox-manual-transition hidden>'
+        . '<span class="visually-hidden" id="lightbox-manual-transition-help">'
+        . e(t(
+            'lightbox.manual_transition_help',
+            'Choose how long manual fullscreen photo changes fade.',
+        ))
+        . '</span>'
+        . '<label class="lightbox-slideshow-speed">'
+        . '<span id="lightbox-manual-transition-label" title="'
+        . e(t('lightbox.manual_transition_duration', 'Manual transition'))
+        . '">'
+        . e(t('lightbox.manual_transition_duration', 'Manual transition'))
+        . '</span>'
+        . '<input type="range" min="0" max="4" step="1" value="1"'
+        . ' data-lightbox-manual-transition-duration'
+        . ' aria-labelledby="lightbox-manual-transition-label"'
+        . ' aria-describedby="lightbox-manual-transition-help"'
+        . ' aria-valuetext="'
+        . e(t('lightbox.transition_speed_fast', 'Fast'))
+        . '">'
+        . '<span class="lightbox-slideshow-speed-options" aria-hidden="true">'
+        . '<span data-lightbox-speed-option>'
+        . e(t('lightbox.transition_speed_off', 'Off'))
+        . '</span><span data-lightbox-speed-option class="is-selected">'
+        . e(t('lightbox.transition_speed_fast', 'Fast'))
+        . '</span><span data-lightbox-speed-option>'
+        . e(t('lightbox.transition_speed_medium', 'Medium'))
+        . '</span><span data-lightbox-speed-option>'
+        . e(t('lightbox.transition_speed_slow', 'Slow'))
+        . '</span><span data-lightbox-speed-option>'
+        . e(t('lightbox.transition_speed_long', 'Very slow'))
+        . '</span></span></label></div>';
     $helpShortcuts = $slideshowAllowed
         ? t(
             'lightbox.help_shortcuts',
@@ -575,7 +609,10 @@ function view_render_lightbox(array $viewModel): void
     }
     echo $quickTagHudHtml;
     echo $slideshowSpeedHtml;
+    echo '<div class="lightbox-hud-panel-stack">';
+    echo $manualTransitionHtml;
     echo view_music_player_controls(true);
+    echo '</div>';
     echo
         '<button type="button" class="lightbox-map-hud-button lightbox-hud" data-lightbox-map aria-label="'
             . e(t('lightbox.map', 'Map'))

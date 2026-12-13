@@ -54,7 +54,7 @@ License: MIT License (see LICENSE file in repository)
     <p class="quick-photo-tag-status" data-quick-photo-tag-status id="quick-photo-tag-status" role="status" aria-live="polite"></p>
 </section>
 <script type="module">
-    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261212-description-edit-v2';
+    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261212-fullscreen-hdr-v3';
     import {setupQuickPhotoTags} from '/public/assets/gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6-20261203-r1';
 
     // Type: integer. Units: CSS pixels.
@@ -81,6 +81,16 @@ License: MIT License (see LICENSE file in repository)
     const quickTagInput = document.querySelector('[data-quick-photo-tag-input]');
     const quickTagPopover = document.querySelector('[data-quick-photo-tag-popover]');
     const quickTagViewer = document.querySelector('[data-lightbox]');
+    let quickTagInputPhase = '';
+    const quickTagPhaseStartTimes = new Map();
+    Object.defineProperty(window, 'quickTagInputPhase', {
+        configurable: true,
+        get: () => quickTagInputPhase,
+        set: value => {
+            quickTagInputPhase = String(value || '');
+            quickTagPhaseStartTimes.set(quickTagInputPhase, performance.now());
+        },
+    });
     const quickTagKeyboardLock = {
         supported: false,
         attempts: 0,
@@ -907,8 +917,12 @@ License: MIT License (see LICENSE file in repository)
             'slideshow state hides both viewer tag controls');
 
         const requestedPaths = (await imageStats()).map(item => item.path);
-        check(!requestedPaths.some(source => source.startsWith('/media/b/full.svg')),
-            'navigation and zoom must not request neighboring photos original sources');
+        const fullscreenStartedAt = quickTagPhaseStartTimes.get('fullscreen-f');
+        const photoBFullRequests = performance.getEntriesByType('resource')
+            .filter(entry => new URL(entry.name).pathname === '/media/b/full.svg');
+        check(photoBFullRequests.length === 1 && Number.isFinite(fullscreenStartedAt)
+            && photoBFullRequests[0].startTime >= fullscreenStartedAt,
+        `ordinary browsing must not warm neighboring originals, while entering fullscreen prepares the current photo once: ${JSON.stringify(photoBFullRequests.map(entry => ({startTime: entry.startTime, fullscreenStartedAt})))}`);
         check(requestedPaths.some(source => source.startsWith('/media/a/full.svg')),
             'the reopened active photo original must be requested for the bounded failure and preview-restore case');
         check(requestedPaths.some(source => source.startsWith('/media/c/full.svg')),

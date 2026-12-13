@@ -136,4 +136,5 @@ preload.images[0].finish();
 await backgroundLoad;
 assert.equal(preload.events.length, 0, 'Background lookup without active navigation ownership emits no visible telemetry.');
 await assert.rejects(preload.load(''), /Missing lightbox image source/);
+for (const {owner} of [hit, failed, absent, stale, preload]) owner.dispose();
 console.log('Production resource owner cache accounting fixtures passed.');

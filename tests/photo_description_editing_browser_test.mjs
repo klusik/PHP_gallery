@@ -37,6 +37,13 @@ const pollIntervalMs = 25;
 // Type: integer. Units: CSS pixels. Scope: standard, viewer and fullscreen screenshot set.
 // Consumers: setViewport(). Rationale: captures compare editor states while the requested width matrix varies.
 const desktopHeight = 900;
+// Purpose: Distinguish the retained Smart Gallery photo's ordinary preview from its fullscreen original.
+// Type: string. Units: Same-origin URL path plus query.
+// Scope: Photo 401's stable decoded preview and exact authorized FULL source.
+// Consumers: The fullscreen editor identity regression below.
+// Rationale: A URL change must be observable without introducing a different crop or photo.
+const smartPhotoFullPath = '/fixtures/description-overlay-photos/nasa-frozen-lake.jpg?photo=401-full';
+const smartPhotoPreviewPath = '/fixtures/description-overlay-photos/nasa-frozen-lake.jpg?photo=401-preview';
 // Purpose: Bound one submitted multipart request body.
 // Type: integer. Units: bytes. Scope: isolated image-editor endpoint fixture.
 // Consumers: request parser. Rationale: editor controls are small and a bounded body prevents unbounded fixture buffering.
@@ -540,6 +547,13 @@ try {
             await waitFor('document.querySelector("[data-lightbox-description-dialog]")?.open === false', 'delayed save settles before navigation');
             await nativeClick('.lightbox-nav[data-lightbox-action="next"]');
             await waitFor('document.querySelector("[data-lightbox-img]")?.dataset.lightboxImageId === "401"', 'Smart Gallery photo identity committed');
+            const smartPreviewUrl = await evaluate(`(() => {
+                const image=document.querySelector('[data-lightbox-img]');
+                const source=new URL(image.currentSrc || image.src, location.href);
+                return source.pathname + source.search;
+            })()`);
+            assert.equal(smartPreviewUrl, smartPhotoPreviewPath,
+                'Ordinary browsing presents photo 401 from its distinct preview URL.');
             await waitFor('document.querySelector("[data-lightbox-description-overlay]")?.textContent.includes("Smart Gallery source description.") === true', 'Smart description overlay rendered for the selected photo');
             const delayedStateAfter = await evaluate(`(() => ({
                 photo:document.querySelector('[data-lightbox-img]').dataset.lightboxImageId,
@@ -615,19 +629,57 @@ try {
             await waitFor('document.querySelector("[data-lightbox-description-dialog]")?.open === false', 'mobile Escape closes only its editor');
 
             await setViewport({width: 1280, height: desktopHeight});
+            const retainedPhotoBeforeFullscreen = await evaluate(`(() => {
+                const viewer=document.querySelector('[data-lightbox]');
+                const image=viewer.querySelector('[data-lightbox-img]');
+                return {viewer:viewer.dataset.currentImageId,displayed:image?.dataset.lightboxImageId};
+            })()`);
+            assert.equal(retainedPhotoBeforeFullscreen.viewer, '401',
+                'The viewer still owns the Smart Gallery photo after its result card is ejected.');
+            assert.equal(retainedPhotoBeforeFullscreen.displayed, '401',
+                'The displayed identity stays with the retained Smart Gallery photo.');
+            await evaluate(`(() => {
+                const viewer=document.querySelector('[data-lightbox]');
+                const image=viewer.querySelector('[data-lightbox-img]');
+                window.__fullscreenObservedImageIds=[image?.dataset.lightboxImageId || ''];
+                window.__fullscreenImageObserver=new MutationObserver(() => {
+                    const current=viewer.querySelector('[data-lightbox-img]')?.dataset.lightboxImageId || '';
+                    const ids=window.__fullscreenObservedImageIds;
+                    if (current && ids.at(-1) !== current) ids.push(current);
+                });
+                window.__fullscreenImageObserver.observe(viewer, {childList:true,subtree:true,
+                    attributes:true,attributeFilter:['data-lightbox-image-id']});
+            })()`);
             if (await evaluate('document.querySelector("[data-lightbox]")?.classList.contains("is-fullscreen") === false')) {
                 await nativeClick('.lightbox-toolbar [data-lightbox-action="fullscreen"]');
             }
             await waitFor('document.fullscreenElement instanceof Element', 'native fullscreen acquired');
             await evaluate('document.querySelector(".lightbox-hud[data-lightbox-description-edit]")?.click()');
-            await waitFor('document.querySelector("[data-lightbox-description-dialog]")?.open === true', 'fullscreen description editor opened');
+            await waitFor(`(() => {
+                const dialog=document.querySelector('[data-lightbox-description-dialog]');
+                const image=document.querySelector('[data-lightbox-img]');
+                if (!dialog?.open || !image) return false;
+                const source=new URL(image.currentSrc || image.src, location.href);
+                return source.pathname + source.search === ${JSON.stringify(smartPhotoFullPath)};
+            })()`, 'fullscreen editor remains on photo 401 and installs its exact FULL source');
             const fullscreenState = await evaluate(`(() => ({native:!!document.fullscreenElement,
                 inside:document.fullscreenElement?.contains(document.querySelector('[data-lightbox-description-dialog]')),
                 photo:document.querySelector('[data-lightbox-img]').dataset.lightboxImageId,
+                viewerPhoto:document.querySelector('[data-lightbox]').dataset.currentImageId,
+                editDescription:document.querySelector('[data-lightbox-description-field]').value,
+                imageSource:document.querySelector('[data-lightbox-img]').currentSrc,
                 dialogWidth:document.querySelector('[data-lightbox-description-dialog]').getBoundingClientRect().width,
                 viewport:innerWidth}))()`);
             assert.equal(fullscreenState.native, true, 'Capture uses native browser fullscreen');
             assert.equal(fullscreenState.inside, true, 'Editor is inside the fullscreen DOM owner');
+            assert.equal(fullscreenState.photo, '401', 'The fullscreen image remains the retained Smart Gallery photo.');
+            assert.equal(fullscreenState.viewerPhoto, '401', 'Viewer metadata remains bound to physical photo 401.');
+            assert.equal(fullscreenState.editDescription, 'Smart caption — Αθήνα',
+                'The fullscreen editor keeps the retained photo 401 description.');
+            assert.equal(new URL(fullscreenState.imageSource).pathname + new URL(fullscreenState.imageSource).search,
+                smartPhotoFullPath, 'Fullscreen uses photo 401’s exact FULL source URL.');
+            assert.notEqual(smartPhotoPreviewPath, smartPhotoFullPath,
+                'The fixture keeps the ordinary preview and authorized FULL URLs distinguishable.');
             assert.ok(fullscreenState.dialogWidth > 0 && fullscreenState.dialogWidth <= fullscreenState.viewport);
             const fullscreenHudGeometry = await evaluate(`(() => {
                 const pencil=document.querySelector('.lightbox-hud[data-lightbox-description-edit]');
@@ -673,6 +725,23 @@ try {
                     && image.dataset.lightboxImageId === '${fullscreenPhotoBeforeDismissal}'
                     && document.activeElement === document.querySelector('[data-lightbox-description-field]');
             })()`, 'Fullscreen exit retains the same photo and reanchors the focused editor');
+            const fullscreenExitIdentity = await evaluate(`(() => ({
+                viewer:document.querySelector('[data-lightbox]').dataset.currentImageId,
+                displayed:document.querySelector('[data-lightbox-img]').dataset.lightboxImageId,
+                editDescription:document.querySelector('[data-lightbox-description-field]').value
+            }))()`);
+            assert.equal(fullscreenExitIdentity.viewer, '401',
+                'Windowed viewer metadata remains bound to physical photo 401.');
+            assert.equal(fullscreenExitIdentity.displayed, '401',
+                'Fullscreen exit keeps the committed image on photo 401.');
+            assert.equal(fullscreenExitIdentity.editDescription, 'Smart caption — Αθήνα unsaved',
+                'The retained photo editor keeps its own unsaved edit.');
+            const fullscreenImageIds = await evaluate(`(() => {
+                window.__fullscreenImageObserver?.disconnect();
+                return window.__fullscreenObservedImageIds;
+            })()`);
+            assert.deepEqual(fullscreenImageIds, ['401'],
+                'Fullscreen entry and exit do not make a second commit to adjacent photo 402.');
             await capture('windowed-description-editor-after-fullscreen-exit', false);
             await nativeClick('[data-lightbox-description-cancel]');
             await waitFor(`(() => {

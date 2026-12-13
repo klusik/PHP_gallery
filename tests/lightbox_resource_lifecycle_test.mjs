@@ -9,7 +9,7 @@
  *   Exercise decoded-cache and detached-resource ownership deterministically.
  *
  * Responsibilities:
- *   - Protect cache reuse, bounds, idle release, and retry behavior
+ *   - Protect cache reuse, count/byte bounds, idle release, and retry behavior
  *   - Protect detached Image decode failure, retry, and tracked Fetch cancellation cleanup
  *   - Verify optional diagnostics cannot interrupt resource settlement
  *
@@ -20,12 +20,32 @@
  *   MIT License (see LICENSE file in repository)
  *
  * Last Updated:
- *   2026-10-06
+ *   2026-12-12
  */
 
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {createLightboxResourceLifecycle} from '../public/assets/gallery-modules/lightbox-resource-lifecycle.js';
+import vm from 'node:vm';
+import {
+    createLightboxResourceLifecycle,
+    LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS,
+} from '../public/assets/gallery-modules/lightbox-resource-lifecycle.js';
+
+const lightboxSource = readFileSync(new URL(
+    '../public/assets/gallery-modules/lightbox.js', import.meta.url,
+), 'utf8');
+
+// Purpose: Exercise a representative 8K decoded image beyond the speculation budget.
+// Type: integer dimensions. Units: pixels. Scope: oversized foreground/cache cases.
+// Consumers: memory-pressure and mandatory-foreground regressions below.
+// Rationale: 8192×4320 at 8 B/pixel exceeds the 256 MiB default decoded budget.
+const oversizedFixtureDimensions = Object.freeze({width: 8192, height: 4320});
+// Purpose: Use known small preview dimensions when isolating the entry-count cap.
+// Type: integer dimensions. Units: pixels. Scope: LRU/count-bound scenarios.
+// Consumers: bounded desktop/mobile cache regressions.
+// Rationale: prevent the unknown-dimensions reserve from dominating these cases.
+const boundedPreviewDimensions = Object.freeze({width: 120, height: 80});
 
 /**
  * One manually scheduled callback and its fake-clock deadline.
@@ -53,12 +73,29 @@ import {createLightboxResourceLifecycle} from '../public/assets/gallery-modules/
  * @property {number} naturalWidth Decoded fixture width.
  * @property {number} naturalHeight Decoded fixture height.
  * @property {boolean} removed Whether cancellation detached its source.
+ * @property {FakeDocumentFragment|null} parentNode Current fixture parent node.
+ * @property {FakeDocument} ownerDocument Document that creates disconnected fragments.
+ * @property {number} fragmentAppends Number of fragment append operations.
+ * @property {number} fragmentRemovals Number of fragment removal operations.
  * @property {string} source Exact assigned source URL.
- * @property {string} src Readable assigned source URL.
  * @property {function(string):void} removeAttribute Record removal of the source attribute.
  * @property {string} src The exact URL currently assigned to the image.
  * @property {function():void} finish Dispatch image load completion.
  * @property {function():void} fail Dispatch image load failure.
+ */
+
+/**
+ * Disconnected fragment used to exercise native IMG retirement.
+ * @typedef {Object} FakeDocumentFragment
+ * @property {FakeImage|null} child One temporarily appended retired image.
+ * @property {function(FakeImage):void} appendChild Attach the image to the disconnected fragment.
+ * @property {function(FakeImage):void} removeChild Detach the image from the fragment.
+ */
+
+/**
+ * Minimal fake document that creates disconnected fragments.
+ * @typedef {Object} FakeDocument
+ * @property {function():FakeDocumentFragment} createDocumentFragment Create one disconnected fragment.
  */
 
 /**
@@ -190,6 +227,30 @@ function createScheduler() {
 }
 
 /**
+ * Extract the production waiter with deterministic timers.
+ * @param {Scheduler} scheduler The fake scheduler used for timeout ownership.
+ * @return {function(Promise<*>,AbortController,AbortSignal):Promise<boolean>} Waiter that adopts or cancels one tracked request.
+ */
+function trackedPreparationWaiter(scheduler) {
+    const start = lightboxSource.indexOf('    function waitForLightboxTrackedPreparation(');
+    const end = lightboxSource.indexOf(
+        '    function ensureCurrentLightboxFullSource(', start,
+    );
+    assert.ok(start >= 0 && end > start,
+        'Production tracked-preparation waiter must remain available for focused timer tests.');
+    const context = vm.createContext({
+        LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS,
+        window: {
+            setTimeout: (callback, delay) => scheduler.setTimeout(callback, delay),
+            clearTimeout: id => scheduler.clearTimeout(id),
+        },
+    });
+    vm.runInContext(`${lightboxSource.slice(start, end)}\n`
+        + 'globalThis.waitForLightboxTrackedPreparation = waitForLightboxTrackedPreparation;', context);
+    return context.waitForLightboxTrackedPreparation;
+}
+
+/**
  * Make a controllable fake Image factory and record every supplied URL.
  * @return {FakeImages} Fake image nodes, exact source URLs, and factory callback.
  */
@@ -210,6 +271,41 @@ function createImages() {
                 naturalWidth: 120,
                 naturalHeight: 80,
                 removed: false,
+                parentNode: null,
+                fragmentAppends: 0,
+                fragmentRemovals: 0,
+                ownerDocument: {
+                    /**
+                     * Create a disconnected parent for the retired image.
+                     * @return {FakeDocumentFragment} Fragment that records append and removal.
+                     */
+                    createDocumentFragment() {
+                        return {
+                            child: null,
+                            /**
+                             * Attach the fixture image without connecting it to the document.
+                             * @param {FakeImage} node Retired image being detached from its native listener.
+                             * @return {void} Records the temporary parent and append count.
+                             */
+                            appendChild(node) {
+                                this.child = node;
+                                node.parentNode = this;
+                                node.fragmentAppends += 1;
+                            },
+                            /**
+                             * Complete removal from the disconnected fragment.
+                             * @param {FakeImage} node Image temporarily attached to the fragment.
+                             * @return {void} Clears the temporary parent and records one removal.
+                             */
+                            removeChild(node) {
+                                assert.equal(this.child, node);
+                                this.child = null;
+                                node.parentNode = null;
+                                node.fragmentRemovals += 1;
+                            },
+                        };
+                    },
+                },
                 /**
                  * Record detached-source cleanup requested by the production owner.
                  * @param {string} name Attribute name requested for removal.
@@ -450,14 +546,15 @@ test('a cleared hidden timer callback cannot trim reopened cache or orphan the r
     const pending = f.owner.preload('/approved/reopened-pending.jpg');
 
     f.owner.setHidden(true, true);
-    assert.equal(f.scheduler.timers.size, 1);
-    const currentTimerId = [...f.scheduler.timers.keys()][0];
+    assert.equal(f.owner.snapshot().hiddenCleanupScheduled, true);
+    const replacementTimerIds = [...f.scheduler.timers.keys()];
     staleTimer.callback();
 
     assert.equal(f.owner.cacheStatus('/approved/reopened-cache.jpg'), 'cached', 'an obsolete timer cannot release reopened settled entries');
     assert.equal(f.owner.cacheStatus('/approved/reopened-pending.jpg'), 'pending', 'a stale timer cannot cancel newly owned work');
     assert.equal(f.owner.snapshot().hiddenCleanupScheduled, true, 'the replacement hidden timer remains owned');
-    assert.equal(f.scheduler.timers.has(currentTimerId), true);
+    assert.deepEqual([...f.scheduler.timers.keys()], replacementTimerIds,
+        'The stale callback cannot clear the new hidden or idle deadline timer.');
     f.owner.dispose();
     assert.equal(f.scheduler.timers.size, 0, 'terminal disposal still cancels the live replacement timer');
     assert.equal(await pending, null);
@@ -568,7 +665,8 @@ test('pending URL cache work reuses one promise and failed preview resolves null
     const failed = f.owner.preload('/authorized/broken-preview.jpg');
     f.images.images[1].fail();
     assert.equal(await failed, null);
-    assert.equal(f.owner.cacheStatus('/authorized/broken-preview.jpg'), 'cached');
+    assert.equal(f.owner.cacheStatus('/authorized/broken-preview.jpg'), null,
+        'A failed speculative source is removed so foreground retry can start cleanly.');
     const retry = f.owner.loadDecoded('/authorized/broken-preview.jpg');
     await settlePromises();
     assert.equal(f.images.images.length, 3, 'foreground use must retry the null cache sentinel');
@@ -598,7 +696,8 @@ test('decode rejection and zero-dimension images fail the cache entry and permit
     const rejectedDecode = f.owner.preload('/authorized/decode-rejected.jpg');
     f.images.images[0].finish();
     assert.equal(await rejectedDecode, null, 'a rejected decoder must not become a reusable preview image');
-    assert.equal(f.owner.cacheStatus('/authorized/decode-rejected.jpg'), 'cached');
+    assert.equal(f.owner.cacheStatus('/authorized/decode-rejected.jpg'), null,
+        'A failed decode does not retain an exhausted negative cache entry.');
     assert.equal(f.events.filter((event) => event.type === 'load' && event.src === '/authorized/decode-rejected.jpg' && event.name === 'completed').length, 0);
     assert.equal(f.events.filter((event) => event.type === 'load' && event.src === '/authorized/decode-rejected.jpg' && event.name === 'failed').length, 1);
 
@@ -616,7 +715,8 @@ test('decode rejection and zero-dimension images fail the cache entry and permit
     f.images.images[2].naturalHeight = 0;
     f.images.images[2].finish();
     assert.equal(await zeroGeometry, null, 'an image without decoded geometry must not be cached as successful');
-    assert.equal(f.owner.cacheStatus('/authorized/zero-dimensions.jpg'), 'cached');
+    assert.equal(f.owner.cacheStatus('/authorized/zero-dimensions.jpg'), null,
+        'A zero-dimension failure does not retain an exhausted negative cache entry.');
     assert.equal(f.events.filter((event) => event.type === 'load' && event.src === '/authorized/zero-dimensions.jpg' && event.name === 'completed').length, 0);
     assert.equal(f.events.filter((event) => event.type === 'load' && event.src === '/authorized/zero-dimensions.jpg' && event.name === 'failed').length, 1);
 
@@ -631,24 +731,31 @@ test('decode rejection and zero-dimension images fail the cache entry and permit
     f.owner.dispose();
 });
 
-test('desktop and mobile limits retain unresolved work and evict only settled least-recent entries', async () => {
+test('desktop and mobile cache admission stays within entry limits while retaining admitted pending work', async () => {
     const desktop = createFixture();
-    const desktopLoads = Array.from({length: 13}, (_, index) => desktop.owner.preload(`/approved/desktop-${index}.jpg`));
-    assert.equal(desktop.owner.snapshot().entries, 13, 'in-flight entries may exceed the limit without being orphaned');
+    const smallPreview = {kind: 'preview', width: boundedPreviewDimensions.width,
+        height: boundedPreviewDimensions.height};
+    const desktopLoads = Array.from({length: 13}, (_, index) => desktop.owner.preload(`/approved/desktop-${index}.jpg`, smallPreview));
+    assert.equal(desktop.owner.snapshot().entries, 12,
+        'Speculative pending entries remain within the desktop count cap.');
+    assert.equal(desktop.images.images.length, 12,
+        'The thirteenth speculative request is deferred before network/decode work.');
     assert.equal(desktop.owner.cacheStatus('/approved/desktop-0.jpg'), 'pending');
     desktop.images.images[0].finish();
     await desktopLoads[0];
     assert.equal(desktop.owner.snapshot().entries, 12);
-    assert.equal(desktop.owner.cacheStatus('/approved/desktop-0.jpg'), null);
+    assert.equal(desktop.owner.cacheStatus('/approved/desktop-0.jpg'), 'cached');
     assert.equal(desktop.owner.cacheStatus('/approved/desktop-1.jpg'), 'pending');
+    assert.equal(await desktopLoads[12], null,
+        'Over-cap speculation resolves as a deferred result.');
     desktop.owner.dispose();
 
     const lru = createFixture();
-    const settledLoads = Array.from({length: 12}, (_, index) => lru.owner.preload(`/approved/lru-${index}.jpg`));
+    const settledLoads = Array.from({length: 12}, (_, index) => lru.owner.preload(`/approved/lru-${index}.jpg`, smallPreview));
     for (let index = 0; index < settledLoads.length; index += 1) lru.images.images[index].finish();
     await Promise.all(settledLoads);
     await lru.owner.loadDecoded('/approved/lru-0.jpg');
-    const thirteenth = lru.owner.preload('/approved/lru-12.jpg');
+    const thirteenth = lru.owner.preload('/approved/lru-12.jpg', smallPreview);
     lru.images.images[12].finish();
     await thirteenth;
     assert.equal(lru.owner.cacheStatus('/approved/lru-0.jpg'), 'cached', 'a cache touch makes that settled entry newest');
@@ -656,19 +763,127 @@ test('desktop and mobile limits retain unresolved work and evict only settled le
     lru.owner.dispose();
 
     const mobile = createFixture({mobile: true});
-    const mobileLoads = Array.from({length: 7}, (_, index) => mobile.owner.preload(`/approved/mobile-${index}.jpg`));
+    const mobileLoads = Array.from({length: 7}, (_, index) => mobile.owner.preload(`/approved/mobile-${index}.jpg`, smallPreview));
     mobile.images.images[0].finish();
     await mobileLoads[0];
     assert.equal(mobile.owner.snapshot().limit, 6);
     assert.equal(mobile.owner.snapshot().entries, 6);
-    assert.equal(mobile.owner.cacheStatus('/approved/mobile-0.jpg'), null);
+    assert.equal(mobile.owner.cacheStatus('/approved/mobile-0.jpg'), 'cached');
+    assert.equal(mobile.images.images.length, 6,
+        'The mobile cache defers speculation beyond its smaller entry limit.');
+    assert.equal(await mobileLoads[6], null);
     mobile.owner.dispose();
 });
 
-test('LRU touch refreshes age and hidden cleanup is one bounded timer that preserves displayed image nodes', async () => {
+test('mandatory oversized foreground decode remains usable beyond the speculative cache budget', async () => {
     const f = createFixture();
-    const first = f.owner.preload('/approved/first.jpg');
-    const second = f.owner.preload('/approved/second.jpg');
+    const src = '/authorized/mandatory-8k-full.jpg';
+    const foreground = f.owner.loadDecoded(src, {
+        kind: 'full',
+        priority: 'high',
+        width: oversizedFixtureDimensions.width,
+        height: oversizedFixtureDimensions.height,
+    });
+    const image = f.images.images[0];
+    image.naturalWidth = oversizedFixtureDimensions.width;
+    image.naturalHeight = oversizedFixtureDimensions.height;
+    image.finish();
+    const decoded = await foreground;
+    assert.equal(decoded, image,
+        'The required foreground source resolves even when it cannot remain cached.');
+    const snapshot = f.owner.snapshot();
+    assert.ok(snapshot.peakEstimatedBytes > snapshot.budgetBytes,
+        'The cache accounts for the mandatory image exceeding its speculative budget.');
+    assert.equal(f.owner.cacheStatus(src), null,
+        'An unpinned oversized result may be evicted after its foreground consumer receives it.');
+    f.owner.dispose();
+});
+
+test('memory pressure evicts oversized speculation while retaining pinned presentation pixels', async () => {
+    const f = createFixture();
+    const displayedSrc = '/authorized/current-full.jpg';
+    const displayedPromise = f.owner.loadDecoded(displayedSrc, {
+        kind: 'full', width: 480, height: 320,
+    });
+    const displayed = f.images.images[0];
+    displayed.naturalWidth = 480;
+    displayed.naturalHeight = 320;
+    displayed.finish();
+    await displayedPromise;
+    f.owner.setPresentationSources([{
+        src: displayedSrc, kind: 'full', width: 480, height: 320,
+    }]);
+
+    const oneSurfaceBytes = f.owner.snapshot().estimatedPresentationBytes;
+    f.owner.setPresentationSources([
+        {src: displayedSrc, kind: 'full', width: 480, height: 320},
+        {src: displayedSrc, kind: 'full', width: 480, height: 320},
+    ]);
+    assert.equal(f.owner.snapshot().presentationSurfaces, 2,
+        'Two actual nodes may share a URL while retaining separate compositor surfaces.');
+    assert.equal(f.owner.snapshot().estimatedPresentationBytes,
+        oneSurfaceBytes + 480 * 320 * 4,
+        'Each duplicate displayed surface receives its own 4 B/pixel reserve.');
+
+    const speculativeSrc = '/authorized/speculative-8k-full.jpg';
+    const speculation = f.owner.preload(speculativeSrc, {
+        kind: 'full', priority: 'low',
+        width: oversizedFixtureDimensions.width,
+        height: oversizedFixtureDimensions.height,
+    });
+    assert.equal(await speculation, null,
+        'Speculation larger than the total budget is deferred before a detached request starts.');
+    assert.equal(f.images.images.length, 1,
+        'Deferring oversized speculation avoids an unnecessary network/decode operation.');
+    assert.equal(f.owner.cacheStatus(displayedSrc), 'cached',
+        'Visible presentation sources remain pinned under cache pressure.');
+    assert.equal(f.owner.cacheStatus(speculativeSrc), null,
+        'An oversized speculative result cannot displace the visible photograph.');
+    assert.ok(f.owner.snapshot().estimatedBytes <= f.owner.snapshot().budgetBytes);
+    f.owner.dispose();
+});
+
+test('presentation lease retains a ready target until render ownership is handed off', async () => {
+    const f = createFixture();
+    const src = '/approved/prepared-full.jpg';
+    const ready = f.owner.preload(src, {kind: 'full', width: 120, height: 80});
+    f.images.images[0].finish();
+    await ready;
+    const release = f.owner.retainForPresentation(src);
+    assert.equal(f.owner.snapshot().presentationLeaseSources, 1);
+    f.scheduler.advance(60000);
+    assert.equal(f.owner.cacheStatus(src), 'cached',
+        'Idle cleanup must not evict a prepared target while the coordinator owns its lease.');
+    release();
+    release();
+    assert.equal(f.owner.snapshot().presentationLeaseSources, 0,
+        'Repeated release calls retire one exact-source lease.');
+    f.scheduler.advance(60000);
+    assert.equal(f.owner.cacheStatus(src), null,
+        'The idempotent handoff release restores normal idle eviction.');
+
+    const controller = new AbortController();
+    const secondSrc = '/approved/aborted-presentation-lease.jpg';
+    const second = f.owner.preload(secondSrc, {kind: 'preview', width: 120, height: 80});
+    f.images.images[1].finish();
+    await second;
+    f.owner.retainForPresentation(secondSrc, controller.signal);
+    assert.equal(f.owner.snapshot().presentationLeaseSources, 1);
+    controller.abort();
+    assert.equal(f.owner.snapshot().presentationLeaseSources, 0,
+        'Caller abort releases the source lease immediately.');
+    f.scheduler.advance(60000);
+    assert.equal(f.owner.cacheStatus(secondSrc), null,
+        'Aborting the navigation signal releases its presentation lease.');
+    f.owner.dispose();
+});
+
+test('LRU touch refreshes idle age while hidden cleanup preserves displayed image nodes', async () => {
+    const f = createFixture();
+    const first = f.owner.preload('/approved/first.jpg', {kind: 'preview',
+        width: boundedPreviewDimensions.width, height: boundedPreviewDimensions.height});
+    const second = f.owner.preload('/approved/second.jpg', {kind: 'preview',
+        width: boundedPreviewDimensions.width, height: boundedPreviewDimensions.height});
     f.images.images[0].finish();
     f.images.images[1].finish();
     const displayed = await first;
@@ -682,31 +897,51 @@ test('LRU touch refreshes age and hidden cleanup is one bounded timer that prese
     f.owner.setHidden(false, true);
     assert.equal(f.owner.cacheStatus('/approved/first.jpg'), 'cached');
     f.owner.setHidden(true, true);
-    assert.equal(f.scheduler.timers.size, 1);
-    assert.equal([...f.scheduler.timers.values()][0].delay, 60000);
+    assert.equal(f.owner.snapshot().hiddenCleanupScheduled, true);
+    assert.equal(f.owner.snapshot().idleCleanupScheduled, true);
+    assert.equal(f.scheduler.timers.size, 2,
+        'One idle-age timer and one hidden-page cleanup timer are independently owned.');
+    assert.deepEqual([...f.scheduler.timers.values()].map(timer => timer.delay).sort((a, b) => a - b),
+        [1, 60000],
+        'Idle expiry keeps its remaining visible age while hidden release owns a full bounded window.');
     f.owner.setHidden(false, true);
-    assert.equal(f.scheduler.timers.size, 0, 'visible transition cancels the pending hidden release');
+    assert.equal(f.owner.snapshot().hiddenCleanupScheduled, false,
+        'Visible transition cancels the hidden-page cleanup timer.');
+    assert.equal(f.owner.snapshot().idleCleanupScheduled, true,
+        'Visible cache entries retain their own bounded idle-age release.');
     const pending = f.owner.preload('/approved/still-loading.jpg');
     f.owner.setHidden(true, true);
-    f.scheduler.advance(60000);
+    f.scheduler.advance(19999);
+    assert.equal(f.owner.cacheStatus('/approved/still-loading.jpg'), 'pending',
+        'Unsettled work remains owned until its bounded load deadline.');
+    f.scheduler.advance(1);
+    assert.equal(await pending, null,
+        'An unavailable speculative image settles through the bounded load deadline.');
+    f.scheduler.advance(40000);
     assert.equal(f.owner.cacheStatus('/approved/first.jpg'), null);
     assert.equal(f.owner.cacheStatus('/approved/second.jpg'), null);
-    assert.equal(f.owner.cacheStatus('/approved/still-loading.jpg'), 'pending', 'idle release never evicts unresolved work');
+    assert.equal(f.owner.cacheStatus('/approved/still-loading.jpg'), null,
+        'The hidden release drops settled failures after their load deadline.');
     assert.equal(displayed.src, '/approved/first.jpg', 'eviction must not detach an image already handed to presentation');
     assert.equal(displayed.removed, false);
     f.owner.dispose();
     assert.equal(await pending, null);
 });
 
-test('a pending decode that outlives the idle window receives a full idle window after settlement', async () => {
-    const f = createFixture();
+test('a pending decode outlives a short idle age and receives a full idle window after settlement', async () => {
+    let finishDecode;
+    const f = createFixture({idleMs: 10,
+        decodeImage: () => new Promise(resolve => { finishDecode = resolve; })});
     const pending = f.owner.preload('/approved/slow-to-decode.jpg');
-    f.scheduler.advance(60001);
-    assert.equal(f.owner.cacheStatus('/approved/slow-to-decode.jpg'), 'pending');
     f.images.images[0].finish();
+    await settlePromises();
+    f.scheduler.advance(15);
+    assert.equal(f.owner.cacheStatus('/approved/slow-to-decode.jpg'), 'pending',
+        'The short idle age cannot evict an active decode.');
+    finishDecode();
     await pending;
     assert.equal(f.owner.cacheStatus('/approved/slow-to-decode.jpg'), 'cached');
-    f.scheduler.advance(59999);
+    f.scheduler.advance(9);
     f.owner.sweep();
     assert.equal(f.owner.cacheStatus('/approved/slow-to-decode.jpg'), 'cached');
     f.scheduler.advance(1);
@@ -725,6 +960,10 @@ test('clear cancels pending detached images, fences late completion, and leaves 
     assert.equal(image.removed, true);
     assert.equal(image.onload, null);
     assert.equal(image.onerror, null);
+    assert.equal(image.fragmentAppends, 1,
+        'A retired parentless IMG briefly enters a disconnected fragment to release native listeners.');
+    assert.equal(image.fragmentRemovals, 1);
+    assert.equal(image.parentNode, null, 'The retirement fragment stays disconnected after removal.');
     assert.equal(await rejectionName(pending), 'AbortError');
     lateOnload();
     await settlePromises();
@@ -733,17 +972,26 @@ test('clear cancels pending detached images, fences late completion, and leaves 
     const next = f.owner.preload('/authorized/reopened.jpg');
     f.images.images[1].finish();
     assert.equal((await next).src, '/authorized/reopened.jpg');
+    assert.equal(f.images.images[1].removed, false,
+        'A successfully decoded image retains its exact source.');
+    assert.equal(f.images.images[1].fragmentAppends, 0,
+        'Successful presentation-ready images are not retired through a fragment.');
     assert.equal(f.owner.snapshot().disposed, false);
     f.owner.dispose();
 });
 
-test('shared foreground decode ignores navigation cancellation and old same-URL settlement cannot evict its replacement', async () => {
+test('one shared foreground consumer can cancel without aborting another exact-URL consumer', async () => {
     const f = createFixture();
     const navigation = new AbortController();
-    const foreground = f.owner.loadDecoded('/approved/shared.jpg', {signal: navigation.signal});
+    const source = '/approved/shared.jpg';
+    const foreground = f.owner.loadDecoded(source, {signal: navigation.signal});
+    const retainedConsumer = f.owner.loadDecoded(source);
     navigation.abort();
+    assert.equal(await rejectionName(foreground), 'AbortError',
+        'A stale navigation consumer settles as cancelled.');
     f.images.images[0].finish();
-    assert.equal((await foreground).src, '/approved/shared.jpg', 'shared decoded work is not owned by a navigation signal');
+    assert.equal((await retainedConsumer).src, source,
+        'The remaining exact-URL consumer keeps the shared decoded operation alive.');
 
     const preloadSignal = new AbortController();
     const oldPromise = f.owner.preload('/approved/reused-key.jpg', {signal: preloadSignal.signal});
@@ -756,6 +1004,94 @@ test('shared foreground decode ignores navigation cancellation and old same-URL 
     f.images.images[2].finish();
     assert.equal((await replacement).src, '/approved/reused-key.jpg');
     f.owner.dispose();
+});
+
+test('fullscreen adopts tracked preparation success/failure, mode abort, and shared timeout', async () => {
+    const successful = createFixture();
+    const successfulWait = trackedPreparationWaiter(successful.scheduler);
+    const successfulOwner = new AbortController();
+    const successfulLoad = successful.owner.loadTracked('/approved/adopted-full.jpg', {
+        signal: successfulOwner.signal,
+    }).then(() => true);
+    await settlePromises();
+    assert.equal(successful.images.images.length, 1);
+    successful.images.images[0].finish();
+    assert.equal(await successfulLoad, true);
+    assert.equal(await successfulWait(successfulLoad, successfulOwner, new AbortController().signal), true);
+    assert.equal(successfulOwner.signal.aborted, false,
+        'A ready tracked original is reused without cancelling its owner.');
+    assert.equal(successful.scheduler.timers.size, 0,
+        'Successful adoption clears its shared wait timer.');
+    successful.owner.dispose();
+
+    const terminal = createFixture();
+    const terminalWait = trackedPreparationWaiter(terminal.scheduler);
+    const terminalOwner = new AbortController();
+    assert.equal(await terminalWait(Promise.resolve(false), terminalOwner,
+        new AbortController().signal), false);
+    assert.equal(terminalOwner.signal.aborted, false,
+        'A terminal active-quality failure must not abort or retry its completed owner.');
+    assert.equal(terminal.scheduler.timers.size, 0,
+        'Terminal failure clears the shared wait timer immediately.');
+    terminal.owner.dispose();
+
+    const modeAbort = createFixture();
+    const modeAbortWait = trackedPreparationWaiter(modeAbort.scheduler);
+    const oldOwner = new AbortController();
+    const modeController = new AbortController();
+    let completeOldPresentation;
+    const oldPresentation = new Promise(resolve => { completeOldPresentation = resolve; });
+    const modeReady = modeAbortWait(oldPresentation, oldOwner, modeController.signal);
+    assert.equal(modeAbort.scheduler.timers.size, 1);
+    modeController.abort();
+    assert.equal(await modeReady, false);
+    assert.equal(oldOwner.signal.aborted, false,
+        'Leaving fullscreen releases only the mode consumer, preserving shared tracked work.');
+    assert.equal(modeAbort.scheduler.timers.size, 0,
+        'Mode cancellation clears its own deadline timer.');
+    completeOldPresentation(false);
+    await settlePromises();
+    modeAbort.owner.dispose();
+
+    let resolveRead;
+    let signalFetchStarted;
+    const fetchStarted = new Promise(resolve => { signalFetchStarted = resolve; });
+    const timedOut = createFixture({fetchImpl: async () => ({
+        ok: true,
+        headers: {get: () => '1'},
+        body: {getReader: () => ({
+            read: () => {
+                signalFetchStarted();
+                return new Promise(resolve => { resolveRead = resolve; });
+            },
+            cancel: () => {
+                resolveRead?.({done: true});
+                return Promise.resolve();
+            },
+            releaseLock: () => {},
+        })},
+    })});
+    const timeoutWait = trackedPreparationWaiter(timedOut.scheduler);
+    const timeoutOwner = new AbortController();
+    const activeFetch = timedOut.owner.loadTracked('/approved/slow-active-full.jpg', {
+        signal: timeoutOwner.signal,
+    }).then(() => true, () => false);
+    await fetchStarted;
+    await settlePromises();
+    assert.equal(typeof resolveRead, 'function', 'Tracked fetch must be waiting on its owned reader.');
+    const deadline = timeoutWait(activeFetch, timeoutOwner, new AbortController().signal);
+    assert.ok([...timedOut.scheduler.timers.values()].some(timer =>
+        timer.delay === LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS));
+    timedOut.scheduler.advance(LIGHTBOX_SHARED_LOAD_DEADLINE_MILLISECONDS);
+    assert.equal(await deadline, false);
+    assert.equal(await activeFetch, false);
+    assert.equal(timeoutOwner.signal.aborted, true,
+        'The shared deadline cancels the legacy tracked owner that did not settle.');
+    assert.equal(timedOut.owner.snapshot().activeOperations, 0,
+        'A deadline-aborted tracked request releases its owner operation.');
+    assert.equal(timedOut.scheduler.timers.size, 0,
+        'Timeout clears both the adoption timer and tracked request deadline.');
+    timedOut.owner.dispose();
 });
 
 test('tracked Fetch reports real byte progress, decodes the exact URL, and isolates throwing observers', async () => {

@@ -1936,7 +1936,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.12.3. Release verification uses the
+This guide applies to PHP Gallery Version 1.12.4. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -7676,8 +7676,9 @@ viewport-bounded panels and dynamically replaced editors without writes.
 The confined keyboard adapter admits Enter for this fixture, and the fixture
 requires successful adapter responses before asserting focus or commitment.
 `lightbox_content_fit.html`, owned by `lightbox_race_browser_test.mjs`, checks
-additive incoming composition during actual manual and slideshow fades while
-retaining outgoing geometry and the gradual exposed-edge fade.
+additive windowed fades and opaque incoming layers in fullscreen during manual
+navigation and slideshow. It checks outgoing geometry and the gradual
+exposed-edge fade in both paths.
 Its `?pixels` journey also compares actual screenshot colors on both sides of
 automatic crop/original handoffs, including the final cover removal.
 
@@ -10596,7 +10597,96 @@ a missing validator on an older server, and a gallery that is no longer
 public. Compare cloud, partial and downloaded cache indicators against
 current catalogue and local-file coverage.
 
-Open the lightbox with a compatible HDR source and an EDR display on macOS.
+## Web lightbox HDR transition qualification
+
+`tests/lightbox_race_browser_test.mjs` serves the test-only assets in
+`tests/fixtures/lightbox-hdr/` through its isolated loopback server and renders
+them with the production lightbox CSS and module. Its cold, warm and zero-speed
+manual fullscreen journeys start from ordinary preview-first viewing and record the
+exact incoming/live image source, decode dimensions, frame geometry, opacity,
+blend mode, clipping and transform while navigation settles. It requires the
+FULL fixture URL on any transition layer and the committed image,
+with matching prepared geometry; a ready preview must never be shown in place
+of a ready or pending full target. Browser resource entries report media request
+bytes and durations. These are bounded functional observations, not a capacity
+workload or a physical HDR measurement. The fixture forbids slideshow playback
+and verifies the independent five-choice manual HUD remains available in
+fullscreen; the zero-speed path must not retain an animation cover. A browser
+fixture reporting a high dynamic-range media query is also exercised. That case
+must keep animating: the incoming prepared FULL image stays opaque with normal
+source-over blending while only the outgoing stage group fades. The same decoded
+node must become the committed live image. The media-query override is a browser
+test control only and does not emulate a physical HDR display.
+The held and failed FULL journeys also verify that displayed image identity,
+caption/source-gallery state, and photo-open telemetry remain tied to the last
+committed photo until another prepared target successfully commits; after the
+failed target, a later valid photo can still open and report once.
+
+The cropped/original screenshot owner pauses and captures the actual outgoing
+stage opacity transition, then captures the incoming image with the outgoing
+stage fully covered, and finally compares the live committed frame. Its raster
+samples also retain mixed-aspect crop edges and the opaque fullscreen backing.
+It observes the real prepared node and requires no extra clone decode. Headless
+SDR pixels can diagnose SDR layer composition; they cannot establish HDR
+headroom on a physical display.
+
+Run the web browser owner in hosted Chromium. It can verify image identity,
+load/decode readiness, CSS transition geometry, SDR screenshot pixels and close
+cleanup. It must not describe a successful decode, `dynamic-range` media query,
+or SDR screenshot as proof of HDR output.
+
+## Issue #510 baseline browser observations
+
+The before-change owner reproduction used Chromium 156 on Debian, headless SDR,
+at a 1440×900 viewport, with the synthetic Ultra HDR gain-map JPEG and paired
+SDR fixture. Cold manual navigation sampled the SDR full source underneath an
+SDR preview transition at 6 ms, 60 ms and 110 ms. The preview remained alone at
+176 ms; the full gain-map source was promoted at 327 ms. With the full target
+already decoded in the browser cache, the transition still used the preview at
+5–109 ms, displayed it alone at 142 ms, and promoted the full source at 275 ms.
+Automatic presentation used the exact full JPEG URL at the transition samples
+from 510 through 1,027 ms and retained it after commit at 1,176 ms. Each manual
+or automatic probe recorded four media requests totaling 24,268 response bytes.
+
+A same-byte, source-fixed compositor probe sampled 5×5 near-white screenshot
+patches alone/mid-transition/after commit. In headless SDR, production
+`plus-lighter` measured 246/245/246 per channel for both the gain-map JPEG and
+the paired SDR base. Normal blending measured 246/186/246, showing midpoint
+darkening in that specific test composition; removing figure isolation,
+`will-change`, equivalent clipping, equivalent centering transform, and HUD
+backdrop filters kept 246/245/246. Disabling opacity transition produced
+246/246 without a midpoint. These SDR pixel values diagnose source/layer and
+blend behavior only. They neither establish that the user's physical HDR
+output was toned down nor prove which compositor stage caused a physical
+brightness change. The before-change evidence supports the narrower finding
+that manual fullscreen selected a preview for its transition and promoted the
+full source later, while the slideshow already prepared the full source.
+
+The candidate outgoing-stage fade was measured separately with the same bytes
+and source-fixed geometry. In headless SDR, the sampled gain-map and paired SDR
+patches each remained 246/246/246 alone, mid-transition and after commit; the
+incoming image remained opacity 1 with normal blending while the outgoing stage
+group reached opacity 0.575. This confirms the expected SDR layer ownership and
+pixel behavior in that Chromium run only; it is not evidence of physical HDR
+output or display headroom.
+
+For physical qualification, use the same test media and current production
+build on a gain-map-capable HDR/EDR display. Record the OS, exact browser and
+version, display model and HDR/headroom setting. In Safari/WebKit and Chromium,
+compare the synthetic SDR source and the exact same full Ultra HDR JPEG rendered
+alone, during manual fullscreen fade, and after commit; repeat with the
+automatic presentation transition. Record observed image source, transition
+duration, visible frame geometry, compositor/display mode, and whether the
+highlight patches remain extended above SDR white. Compare the production
+outgoing-stage fade with an atomic full-source presentation. The current path
+keeps the incoming image opaque with normal blending and no `will-change` hint;
+inspect the OS/browser compositor and HUD/backdrop filters without changing the
+incoming image's source, opacity, blend mode, or DOM identity. Repeat on an SDR
+display as a control. Headless results cannot replace this step; if the display
+or browser is unavailable, report physical HDR output as **BLOCKED** or
+**NOT RUN** and retain the exact blocker.
+
+Open the native lightbox viewer with a compatible HDR source and an EDR display on macOS.
 Check the same-window AppKit surface and extended image headroom before and
 after fullscreen, zoom, pan and control reveal. Check SDR fallback with an
 SDR source or display. Verify the wheel or trackpad zoom, 0 reset, movement

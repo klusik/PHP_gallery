@@ -146,7 +146,10 @@ function fixture() {
         // as the real viewer when an accepted caption mutation has not occurred.
         acceptedDescriptions: new Map(), descriptionMutationEpoch: 0,
         retainedDescriptionPhoto: null,
+        lightboxCatalogKey: '',
         cards: Array.from({length: 200}, (_, i) => i === 0 ? visible : null),
+        // The metadata owner may select a new target while the old photo remains presented.
+        displayedLightboxPhoto: {index: 0, card: visible},
         lightboxNavigation: createLightboxNavigationLifecycle(),
         lightboxEndpoint: '/index.php?page=gallery_lightbox_data&id=7', lightboxTotal: 200, lightboxWindowSize: 60,
         lightboxOrderRefreshGeneration: 0, lightboxMapSplitGeneration: 0,
@@ -266,6 +269,10 @@ const cases = [
     ['cached detached target survives marker selection', async () => {
         const f = fixture(); f.load(101, 100); f.select(101); await f.flush();
         assert.equal(f.opened[0]?.index, 100); assert.equal(f.pending.length, 0); assert.deepEqual(f.navigated, []);
+        assert.equal(f.context.lightboxNavigation.index, 100,
+            'The navigation owner records the requested target.');
+        assert.equal(f.context.displayedLightboxPhoto.card.dataset.imageId, '1',
+            'The fixture keeps displayed identity on the previously committed photo until a render commit.');
     }],
     ['detached current photo retains gallery identity for cross-page lookup', async () => {
         const f = fixture(); f.load(101, 100); f.context.lightboxNavigation.begin(100, '101');

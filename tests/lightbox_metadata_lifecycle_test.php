@@ -138,15 +138,23 @@ lightbox_metadata_assert(
 $fetchSource = lightbox_metadata_function_source(
     $lightbox,
     'fetchLightboxRange',
-    'fetchLightboxWindowAround',
+    'fetchLightboxTargetIndex',
 );
 lightbox_metadata_assert(
     $fetchSource !== '',
     'Lazy metadata fetch helper is missing.',
 );
 lightbox_metadata_assert(
-    str_contains($fetchSource, 'signal: metadataSignal'),
-    'Lazy metadata fetches must use the per-viewer metadata AbortSignal.',
+    str_contains($fetchSource, 'const metadataSignal = currentLightboxMetadataSignal();')
+        && str_contains($fetchSource, 'const cancelRequest = () => requestController.abort();')
+        && str_contains($fetchSource, "metadataSignal.addEventListener('abort', cancelRequest, {once: true});")
+        && str_contains($fetchSource, 'signal: requestController.signal,'),
+    'Lazy metadata fetches must forward per-viewer cancellation to their bounded request controller.',
+);
+lightbox_metadata_assert(
+    str_contains($fetchSource, 'window.clearTimeout(deadline);')
+        && str_contains($fetchSource, "metadataSignal.removeEventListener('abort', cancelRequest);"),
+    'A settled metadata request must release its deadline and viewer cancellation listener.',
 );
 lightbox_metadata_assert(
     str_contains($fetchSource, "error?.name === 'AbortError'"),
@@ -212,9 +220,13 @@ lightbox_metadata_assert(
 lightbox_metadata_assert(
     str_contains(
         $refreshSource,
-        'const sparseCards = Array.from({length: lightboxTotal}, () => null);',
-    ),
-    'Paginated metadata pruning must restore a sparse array with the full gallery length.',
+        'const sparseCards = sameCatalog && cards.length === lightboxTotal',
+    )
+        && str_contains(
+            $refreshSource,
+            'Array.from({length: lightboxTotal}, () => null)',
+        ),
+    'A new paginated catalog must start with a fresh sparse array of the full gallery length.',
 );
 lightbox_metadata_assert(
     str_contains($refreshSource, 'sparseCards[index] = card;'),
@@ -222,12 +234,17 @@ lightbox_metadata_assert(
 );
 
 $cancelPosition = strpos($closeSource, 'cancelLightboxMetadataRequests();');
+$resetCatalogPosition = strpos($closeSource, "lightboxCatalogKey = '';");
 $refreshPosition = strpos($closeSource, 'refreshLightboxOrderFromDom();');
 lightbox_metadata_assert(
     $cancelPosition !== false
         && $refreshPosition !== false
         && $cancelPosition < $refreshPosition,
     'Metadata requests must be generation-invalidated and aborted before detached lazy cards are pruned.',
+);
+lightbox_metadata_assert(
+    $resetCatalogPosition !== false && $refreshPosition !== false && $resetCatalogPosition < $refreshPosition,
+    'Close must discard the previous catalog identity before rebuilding the sparse list.',
 );
 
 $releaseSource = lightbox_metadata_function_source(

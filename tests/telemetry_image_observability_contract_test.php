@@ -135,11 +135,7 @@ telemetry_image_observability_contract_assert(
 $preloadStart = strpos($lightboxSource, 'function preloadDecodedLightboxImage');
 $preloadEnd = $preloadStart === false
     ? false
-    : strpos(
-        $lightboxSource,
-        'function queueDecodedLightboxPreload',
-        $preloadStart,
-    );
+    : strpos($lightboxSource, "\n    }", $preloadStart);
 $preloadSource =
     $preloadStart !== false && $preloadEnd !== false
         ? substr($lightboxSource, $preloadStart, $preloadEnd - $preloadStart)
@@ -168,17 +164,35 @@ telemetry_image_observability_contract_assert(
     $showSource !== ''
         && php_source_contains(
             $showSource,
-            "loadDecodedLightboxImage(src, {priority: 'high', telemetryIndex: index, telemetryToken: token})",
-        )
-        && php_source_contains(
-            $showSource,
             'const displayStartedAt = performance.now();',
         )
         && php_source_contains(
             $showSource,
-            'telemetryVisibleImageDisplayed(index, token, src, decodedImage, performance.now() - displayStartedAt);',
+            'telemetryVisibleImageDisplayed(',
+        )
+        && php_source_contains(
+            $showSource,
+            'index, token, options.card, src, decodedImage, performance.now() - displayStartedAt,',
         ),
-    'Visible presentation timing must start only after decode and finish at a successful display boundary.',
+    'Visible timing must start after decode and report the prepared photo only after its successful display.',
+);
+$openStart = strpos($lightboxSource, 'function openAt(index, options = {})');
+$openEnd = $openStart === false ? false : strpos(
+    $lightboxSource,
+    'function commitLightboxCardMetadata(',
+    $openStart,
+);
+$openSource = $openStart !== false && $openEnd !== false
+    ? substr($lightboxSource, $openStart, $openEnd - $openStart) : '';
+telemetry_image_observability_contract_assert(
+    $openSource !== ''
+        && str_contains($openSource, 'prepareLightboxTarget(card, preferFull, {')
+        && str_contains($openSource, 'telemetryIndex: normalizedIndex')
+        && str_contains($openSource, 'telemetryToken: imageToken')
+        && !str_contains($openSource, 'telemetryPhotoOpened(')
+        && str_contains($lightboxSource, 'if (!lightboxPresentationIntro) reportDisplayedLightboxPhotoOpened();')
+        && str_contains($lightboxSource, 'telemetryPhotoOpened(photo.card, photo.trigger);'),
+    'An owned foreground target can report decode metrics, but photo-open telemetry requires the committed display.',
 );
 telemetry_image_observability_contract_assert(
     str_contains(

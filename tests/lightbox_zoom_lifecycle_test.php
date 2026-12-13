@@ -11,7 +11,8 @@
  *   Protects reset and recalculation boundaries for public lightbox zoom state.
  *
  * Responsibilities:
- *   - Require canonical reset before every openAt image transition
+ *   - Keep displayed zoom while a different photo is pending or fails
+ *   - Reset logical zoom only when the replacement photo commits
  *   - Require close and slideshow startup to clear presentation state
  *   - Require decoded-image replacement to remeasure the active viewport
  *   - Preserve the shared navigation path for arrows, strip, swipe, and slideshow
@@ -58,13 +59,72 @@ $openSource = substr(
     (int) $openStart,
     (int) $openEnd - (int) $openStart,
 );
-$openResetPosition = strpos($openSource, 'resetLightboxZoom(false, true);');
-$openCardPosition = strpos($openSource, 'const card = cards[normalizedIndex]');
 lightbox_zoom_lifecycle_assert(
-    $openResetPosition !== false
-        && $openCardPosition !== false
-        && $openResetPosition < $openCardPosition,
-    'Logical zoom must reset before navigation while the outgoing crop remains until replacement.',
+    !str_contains($openSource, 'resetLightboxZoom(false, true);')
+        && str_contains($openSource, '!displayedLightboxPhoto && !lightboxSlideshowActive')
+        && str_contains($openSource, 'prepareLightboxTarget(card, preferFull,'),
+    'A pending navigation must keep the current displayed photo and zoom model alive.',
+);
+
+$commitStart = strpos($lightboxSource, 'function commitPreparedLightboxImage(');
+$commitEnd = strpos($lightboxSource, 'function positionLightboxTransitionImage(', $commitStart === false ? 0 : $commitStart);
+lightbox_zoom_lifecycle_assert(
+    $commitStart !== false && $commitEnd !== false,
+    'Prepared-image commit boundary is missing.',
+);
+$commitSource = substr($lightboxSource, (int) $commitStart, (int) $commitEnd - (int) $commitStart);
+$photoChangePosition = strpos($commitSource, 'const changesPhoto = previousImage.dataset.lightboxImageId !== imageId;');
+$resetAtCommitPosition = strpos($commitSource, 'if (changesPhoto) resetLightboxZoom(false, true);');
+$metadataCommitPosition = strpos($commitSource, 'options.onCommit?.();');
+lightbox_zoom_lifecycle_assert(
+    $photoChangePosition !== false
+        && $resetAtCommitPosition !== false
+        && $metadataCommitPosition !== false
+        && $photoChangePosition < $resetAtCommitPosition
+        && $resetAtCommitPosition < $metadataCommitPosition,
+    'A new photo resets zoom and updates displayed identity only at the prepared-image commit.',
+);
+
+$fullscreenStart = strpos($lightboxSource, 'function ensureCurrentLightboxFullSource()');
+$fullscreenEnd = strpos(
+    $lightboxSource,
+    'function cancelAutomaticLightboxNavigation',
+    $fullscreenStart === false ? 0 : $fullscreenStart,
+);
+lightbox_zoom_lifecycle_assert(
+    $fullscreenStart !== false && $fullscreenEnd !== false,
+    'Fullscreen source preparation boundary is missing.',
+);
+$fullscreenSource = substr(
+    $lightboxSource,
+    (int) $fullscreenStart,
+    (int) $fullscreenEnd - (int) $fullscreenStart,
+);
+$activeQualityPosition = strpos($fullscreenSource, 'const activeQuality =');
+$adoptedQualityPosition = strpos($fullscreenSource, 'const adoptedQuality =');
+$terminalFailurePosition = strpos(
+    $fullscreenSource,
+    "throw new Error('Tracked full-source preparation failed.')",
+);
+$newPreparationPosition = strpos(
+    $fullscreenSource,
+    'return prepareLightboxTarget(card, true,',
+);
+lightbox_zoom_lifecycle_assert(
+    $activeQualityPosition !== false
+        && $adoptedQualityPosition !== false
+        && $terminalFailurePosition !== false
+        && $newPreparationPosition !== false
+        && $activeQualityPosition < $adoptedQualityPosition
+        && $terminalFailurePosition < $newPreparationPosition,
+    'Fullscreen must adopt an active full-quality request and must not retry after its terminal failure.',
+);
+lightbox_zoom_lifecycle_assert(
+    str_contains($fullscreenSource, 'const photo = displayedLightboxPhoto;')
+        && str_contains($fullscreenSource, 'const {card} = photo;')
+        && str_contains($fullscreenSource, '&& ownsDisplayedLightboxPhoto(photo);')
+        && str_contains($commitSource, 'String(options.card.dataset.imageId || index)'),
+    'Same-photo fullscreen preparation and commit must keep the displayed card when its catalog position has changed.',
 );
 
 $closeStart = strpos($lightboxSource, 'function close()');
@@ -129,6 +189,28 @@ lightbox_zoom_lifecycle_assert(
         "openAt(stripIndex, {telemetryTrigger: 'click'});",
     ),
     'Picture-strip navigation must keep using openAt with the bounded click telemetry origin.',
+);
+$stripReplaceStart = strpos($lightboxSource, 'function replacePictureStripItems(items = null)');
+$stripReplaceEnd = strpos(
+    $lightboxSource,
+    'function renderPictureStrip(centerIndex, animate = true)',
+    $stripReplaceStart === false ? 0 : $stripReplaceStart,
+);
+lightbox_zoom_lifecycle_assert(
+    $stripReplaceStart !== false && $stripReplaceEnd !== false,
+    'Picture-strip replacement cleanup boundary is missing.',
+);
+$stripReplaceSource = substr(
+    $lightboxSource,
+    (int) $stripReplaceStart,
+    (int) $stripReplaceEnd - (int) $stripReplaceStart,
+);
+lightbox_zoom_lifecycle_assert(
+    str_contains($stripReplaceSource, 'window.clearTimeout(pictureStripAnimationTimer);')
+        && str_contains($stripReplaceSource, "pictureStripAnimationTimer = null;")
+        && str_contains($stripReplaceSource, "preview.removeAttribute('src')")
+        && str_contains($stripReplaceSource, 'pictureStripTrack.replaceChildren(items);'),
+    'Replacing strip thumbnails must cancel the prior animation timer and release outgoing preview sources.',
 );
 lightbox_zoom_lifecycle_assert(
     str_contains(

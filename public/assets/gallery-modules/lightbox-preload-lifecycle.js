@@ -35,6 +35,32 @@ const LIGHTBOX_PRELOAD_IDLE_TIMEOUT_MILLISECONDS = 350;
 const LIGHTBOX_PRELOAD_TIMER_FALLBACK_MILLISECONDS = 80;
 
 /**
+ * Queue priority at which browser fetch priority becomes high.
+ * Type: number. Units: coordinator priority rank. Scope: one queue item.
+ * Consumers: drainLightboxPreloadQueue(). Rationale: speculative entries stay
+ * low priority unless the coordinator marks a truly imminent source at 100+.
+ */
+const LIGHTBOX_PRELOAD_HIGH_PRIORITY_THRESHOLD = 100;
+
+/**
+ * One exact authorized source in the coordinator's rebase window.
+ * @typedef {Object} LightboxPreloadDescriptor
+ * @property {string} src Exact source URL supplied by the coordinator.
+ * @property {string} reason Bounded coordinator reason for diagnostics.
+ * @property {'full'|'preview'} kind Semantic source class.
+ * @property {number} width Expected pixel width for memory admission.
+ * @property {number} height Expected pixel height for memory admission.
+ * @property {number} priority Numeric queue rank; higher values run first.
+ */
+
+/**
+ * One active queue item and its cancellation owner.
+ * @typedef {Object} LightboxActivePreload
+ * @property {LightboxPreloadDescriptor} item Source descriptor occupying one concurrency slot.
+ * @property {AbortController} controller Per-item cancellation owner.
+ */
+
+/**
  * Browser scheduling operations used by the preview queue.
  * @typedef {Object} LightboxPreloadScheduler
  * @property {function(function():void, {timeout:number}):number} [requestIdleCallback] Schedule a low-priority drain with a finite timeout.
@@ -51,7 +77,7 @@ const LIGHTBOX_PRELOAD_TIMER_FALLBACK_MILLISECONDS = 80;
  * it never selects media, changes the DOM, or owns foreground navigation tokens.
  *
  * @param {{signal:AbortSignal, preload:function(string, {signal:AbortSignal}, string):Promise<unknown>|unknown, concurrency:function():number, onError?:function(unknown, string):void, scheduler?:LightboxPreloadScheduler}} options Lifecycle owner signal, authorized preload operation, concurrency provider and optional scheduler/diagnostics hooks.
- * @returns {{enqueue:function(string, string, number=):void, reset:function({abortActive?:boolean=}):void, dispose:function():void, generation:number, signal:AbortSignal, snapshot:function():{queued:number, queuedSources:number, active:number, generation:number, scheduled:boolean, disposed:boolean}}} Frozen queue lifecycle API.
+ * @returns {{enqueue:function(string, string, number=):void, rebase:function(Array<{src:string,reason:string,kind:'full'|'preview',width:number,height:number,priority:number}>):void, reset:function({abortActive?:boolean=}):void, dispose:function():void, generation:number, signal:AbortSignal, snapshot:function():{queued:number, queuedSources:number, active:number, generation:number, scheduled:boolean, disposed:boolean}}} Frozen queue lifecycle API.
  */
 export function createLightboxPreloadLifecycle(options) {
     const {signal, preload, concurrency, onError = () => {}, scheduler = globalThis} = options;
@@ -65,6 +91,7 @@ export function createLightboxPreloadLifecycle(options) {
     let activeLightboxPreloads = 0;
     // lightboxPreloadAbortController owns active nearby preview preloads for the current navigation generation.
     let lightboxPreloadAbortController = new AbortController();
+    const activeItems = new Map();
     // lightboxPreloadDrainHandle stores the pending queue drain callback handle.
     let lightboxPreloadDrainHandle = null;
     // lightboxPreloadDrainUsesIdleCallback tracks which browser timer API owns the drain handle.
@@ -122,7 +149,53 @@ export function createLightboxPreloadLifecycle(options) {
         if (abortActive) {
             lightboxPreloadAbortController.abort();
             lightboxPreloadAbortController = new AbortController();
+            for (const active of activeItems.values()) active.controller.abort();
+            activeItems.clear();
         }
+    }
+
+    /**
+     * Reconcile ordered source descriptors and abort work outside the new window.
+     * @param {Array<LightboxPreloadDescriptor>} items Authorized sources in coordinator priority order; higher numeric priority runs first.
+     * @return {void} Retains eligible work and schedules missing in-window sources.
+     */
+    function rebase(items) {
+        if (disposed) return;
+        const bySource = new Map();
+        for (const item of Array.isArray(items) ? items : []) {
+            if (!item?.src) continue;
+            const previous = bySource.get(item.src);
+            if (!previous) {
+                bySource.set(item.src, {...item, priority: Number(item.priority) || 0});
+                continue;
+            }
+            previous.priority = Math.max(previous.priority, Number(item.priority) || 0);
+            if (item.kind === 'full') previous.kind = 'full';
+            previous.width = previous.width || item.width || 0;
+            previous.height = previous.height || item.height || 0;
+        }
+        const descriptors = Array.from(bySource.values());
+        const wanted = new Map(descriptors.map((item) => [item.src, item]));
+        lightboxPreloadGeneration += 1;
+        lightboxPreloadQueue.length = 0;
+        lightboxQueuedSources.clear();
+        if (lightboxPreloadDrainHandle !== null) {
+            if (lightboxPreloadDrainUsesIdleCallback && typeof scheduler.cancelIdleCallback === 'function') scheduler.cancelIdleCallback(lightboxPreloadDrainHandle);
+            else scheduler.clearTimeout(lightboxPreloadDrainHandle);
+            lightboxPreloadDrainHandle = null;
+            lightboxPreloadDrainUsesIdleCallback = false;
+        }
+        for (const [src, active] of activeItems) {
+            if (!wanted.has(src)) {
+                active.controller.abort();
+            }
+        }
+        for (const item of descriptors) {
+            if (activeItems.has(item.src) && !activeItems.get(item.src).controller.signal.aborted) continue;
+            lightboxQueuedSources.add(item.src);
+            lightboxPreloadQueue.push({...item, generation: lightboxPreloadGeneration});
+        }
+        if (lightboxPreloadQueue.length) scheduleLightboxPreloadDrain();
     }
 
     /** Add one low-priority nearby-image preload to the queue.
@@ -136,7 +209,7 @@ export function createLightboxPreloadLifecycle(options) {
             return;
         }
         lightboxQueuedSources.add(src);
-        lightboxPreloadQueue.push({src, reason, generation});
+        lightboxPreloadQueue.push({src, reason, generation, priority: 0, kind: 'preview'});
         scheduleLightboxPreloadDrain();
     }
 
@@ -147,31 +220,39 @@ export function createLightboxPreloadLifecycle(options) {
     function drainLightboxPreloadQueue() {
         const limit = concurrency();
         while (!disposed && activeLightboxPreloads < limit && lightboxPreloadQueue.length > 0) {
+            lightboxPreloadQueue.sort((a, b) => b.priority - a.priority || Number(b.kind === 'full') - Number(a.kind === 'full'));
             const item = lightboxPreloadQueue.shift();
             lightboxQueuedSources.delete(item.src);
             if (item.generation !== lightboxPreloadGeneration) {
                 continue;
             }
+            const controller = new AbortController();
+            const activeRecord = {item, controller};
+            activeItems.set(item.src, activeRecord);
             activeLightboxPreloads += 1;
             let preloadPromise = null;
             try {
-                preloadPromise = preload(item.src, {signal: lightboxPreloadAbortController.signal}, item.reason || 'queued-preview');
+                preloadPromise = preload(item.src, {signal: controller.signal, kind: item.kind, width: item.width, height: item.height, priority: item.priority >= LIGHTBOX_PRELOAD_HIGH_PRIORITY_THRESHOLD ? 'high' : 'low'}, item.reason || 'queued-preview');
             } catch (error) {
+                if (activeItems.get(item.src) === activeRecord) activeItems.delete(item.src);
                 activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);
                 reportError(error, item.src);
                 continue;
             }
             // Both fulfillment and rejection release exactly one slot. Rejection
             // is consumed here because background warming has no foreground result.
-            Promise.resolve(preloadPromise).then(releaseSlot, releaseSlot);
+            Promise.resolve(preloadPromise).then(() => releaseSlot(item.src, activeRecord), () => releaseSlot(item.src, activeRecord));
         }
     }
 
     /**
      * Release one settled preload slot and schedule remaining work for a live owner.
+     * @param {string} src Exact source URL for the settled queue item.
+     * @param {LightboxActivePreload} record Identity of the active queue slot.
      * @returns {void} Decrements active work and schedules another drain when queued items remain.
      */
-    function releaseSlot() {
+    function releaseSlot(src, record) {
+        if (activeItems.get(src) === record) activeItems.delete(src);
         activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);
         if (!disposed && lightboxPreloadQueue.length > 0) {
             scheduleLightboxPreloadDrain();
@@ -203,6 +284,7 @@ export function createLightboxPreloadLifecycle(options) {
         disposed = true;
         signal.removeEventListener('abort', dispose);
         lightboxPreloadAbortController.abort();
+        for (const active of activeItems.values()) active.controller.abort();
     }
 
     signal.addEventListener('abort', dispose, {once: true});
@@ -212,6 +294,7 @@ export function createLightboxPreloadLifecycle(options) {
 
     return Object.freeze({
         enqueue: queueDecodedLightboxPreload,
+        rebase,
         reset: resetLightboxPreloadQueue,
         dispose,
         /** Current generation; reset advances it to invalidate stale queue entries. @returns {number} Monotonic generation for this lifecycle instance. */
