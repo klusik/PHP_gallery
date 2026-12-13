@@ -1,5 +1,52 @@
 # Patch notes
 
+## Version 1.12.6
+
+Ordinary test and maintenance changes now run the required CI matrix without
+starting log archive or export capacity workloads when their inputs are
+unchanged.
+
+### Highlights
+
+#### CI qualification
+
+- Evaluated log archive and export capacity independently from their registered
+  workloads and effective dependencies. A proven unrelated change records
+  `not_applicable` for the corresponding owner.
+  [#490](https://github.com/klusik/PHP_gallery/issues/490)
+- Corrected the capacity report to identify ordinary registry edits that keep
+  the effective inputs of both workloads equivalent.
+
+### Technical Details
+
+#### Qualification
+
+- Derived owner-specific fingerprints from the central audit registry,
+  executable PHP dependencies, translation lookups, and shared CI inputs.
+  Unresolved dependencies require conservative qualification.
+- Kept BASIC, FULL, and evidence authentication in the protected integration
+  process. Fresh applicable workload runs begin after FULL succeeds. Each
+  applicable owner retains its 200,000-row workload on MariaDB 10.11,
+  MariaDB 11.4, and MySQL 8.4.
+
+#### Tests
+
+- Replayed the historical false positives and verified independent dispatch,
+  retained-evidence authentication, and equivalent registry fingerprints.
+- Verified in hosted qualification that a newly registered ordinary Node test
+  runs in the complete FULL matrix with zero capacity dispatches.
+
+### User Impact
+
+#### For visitors and administrators
+
+- Existing gallery and Admin workflows continue to operate as before.
+
+#### For maintainers
+
+- Proven unrelated changes use fewer CI runners and reach the integration gate
+  without waiting for archive or export capacity jobs.
+
 ## Version 1.12.5
 
 Improved the public gallery download workflow with a compact, responsive ZIP
