@@ -111,12 +111,12 @@ test('presentation resets timing and prepares photo one before music', () => {
         syncLightboxSlideshowControls: () => {},
         scheduleLightboxSlideshowNext: () => {},
         stopLightboxSlideshow: () => {}, refreshLightboxOrderFromDom: () => {},
-        openAt: index => opened.push(index),
+        openAt: (index, options) => opened.push({index, revealHud: options.revealHud}),
         startLightboxSlideshow: force => music.push(force),
     });
     vm.runInContext(productionFunction('presentGalleryFromStart'), context);
     context.presentGalleryFromStart();
-    assert.deepEqual(opened, [0]);
+    assert.deepEqual(opened, [{index: 0, revealHud: false}]);
     assert.deepEqual(music, [[false, true]], 'Opening must hold music silent.');
     assert.equal(context.lightboxPresentationIntro.music, true);
     assert.equal(context.lightboxPresentationIntro.readyAt, 1000);
@@ -131,7 +131,9 @@ test('presentation resets timing and prepares photo one before music', () => {
     assert.equal(context.lightboxSlideshowActive, false, 'Paused link must stay paused.');
     context.lightboxSlideshowEnabled = false;
     context.presentGalleryFromStart();
-    assert.deepEqual(opened, [0, 0], 'Disabled slideshow must remain unavailable.');
+    assert.deepEqual(opened, [
+        {index: 0, revealHud: false}, {index: 0, revealHud: false},
+    ], 'Disabled slideshow must remain unavailable.');
 });
 
 test('presentation links launch once and require an authorized viewer', async () => {
@@ -329,6 +331,10 @@ function fixture() {
         reportDisplayedLightboxPhotoOpened: () => {},
         lightboxSlideshowActive: true,
         manualLightboxTransition: {duration: 160, interacting: false},
+        displayedLightboxPhoto: {card: {dataset: {fullSrc: 'original'}}},
+        lightboxHasReadySource: src => src === 'original',
+        lightboxNeedsFullSource: () => false,
+        cancelLightboxModePreparation: () => {},
         cancelAutomaticLightboxNavigation: () => {},
         selectLightboxTransition,
         musicPlayer: {stop: () => {}, start: () => Promise.resolve('playing')},
@@ -642,6 +648,37 @@ test('HUD hides after inactivity and stays visible for open Help, slider drag or
     context.scheduleLightboxSlideshowNext();
     assert.equal(context.loads.length, 0);
     assert.equal(context.timers.size, 0);
+});
+
+test('slideshow waits for the current original before starting a stable interval', () => {
+    const context = fixture();
+    const requests = [];
+    context.lightboxHasReadySource = () => false;
+    context.ensureCurrentLightboxFullSource = () => { requests.push('original'); };
+    context.scheduleLightboxSlideshowNext();
+    assert.deepEqual(requests, ['original']);
+    assert.equal(context.loads.length, 0, 'Next must wait until the current original is visible.');
+    assert.equal(context.timers.size, 0);
+    context.lightboxHasReadySource = src => src === 'original';
+    context.scheduleLightboxSlideshowNext();
+    assert.equal(context.loads.length, 1);
+    assert.equal(context.timers.size, 1);
+});
+
+test('slideshow HUD movement requires actual input instead of retargeting', () => {
+    const context = fixture();
+    context.isActiveMobileLightbox = () => false;
+    context.isMobileLightboxStageEvent = () => false;
+    vm.runInContext(productionFunction('showLightboxHudFromPointerMove'), context);
+    context.showLightboxHudFromPointerMove({isTrusted: true, movementX: 0, movementY: 0});
+    context.showLightboxHudFromPointerMove({isTrusted: false, movementX: 1, movementY: 1});
+    assert.equal(context.hudShown, 0, 'Retargeting and synthetic movement must stay quiet.');
+    context.showLightboxHudFromPointerMove({isTrusted: true, movementX: 0, movementY: 1});
+    assert.equal(context.hudShown, 1, 'Real movement must reveal the HUD.');
+    context.isActiveMobileLightbox = () => true;
+    context.isMobileLightboxStageEvent = () => true;
+    context.showLightboxHudFromPointerMove({isTrusted: true, movementX: 1, movementY: 0});
+    assert.equal(context.hudShown, 1, 'A stage swipe must retain the existing touch HUD policy.');
 });
 
 test('markup and keyboard routing expose exactly two localized native ranges', () => {

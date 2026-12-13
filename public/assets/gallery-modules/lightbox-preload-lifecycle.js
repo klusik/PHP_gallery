@@ -43,6 +43,14 @@ const LIGHTBOX_PRELOAD_TIMER_FALLBACK_MILLISECONDS = 80;
 const LIGHTBOX_PRELOAD_HIGH_PRIORITY_THRESHOLD = 100;
 
 /**
+ * Allow one original to occupy the nearby preload queue at a time.
+ * Type: number. Units: active originals. Scope: one viewer's speculative queue.
+ * Consumers: drainLightboxPreloadQueue().
+ * Rationale: leave a slot available for previews even when an original stalls.
+ */
+const LIGHTBOX_PRELOAD_MAX_ACTIVE_ORIGINALS = 1;
+
+/**
  * One exact authorized source in the coordinator's rebase window.
  * @typedef {Object} LightboxPreloadDescriptor
  * @property {string} src Exact source URL supplied by the coordinator.
@@ -89,6 +97,7 @@ export function createLightboxPreloadLifecycle(options) {
     let lightboxPreloadGeneration = 0;
     // activeLightboxPreloads tracks how many background image decodes are currently active.
     let activeLightboxPreloads = 0;
+    let activeOriginalPreloads = 0;
     // lightboxPreloadAbortController owns active nearby preview preloads for the current navigation generation.
     let lightboxPreloadAbortController = new AbortController();
     const activeItems = new Map();
@@ -221,7 +230,11 @@ export function createLightboxPreloadLifecycle(options) {
         const limit = concurrency();
         while (!disposed && activeLightboxPreloads < limit && lightboxPreloadQueue.length > 0) {
             lightboxPreloadQueue.sort((a, b) => b.priority - a.priority || Number(b.kind === 'full') - Number(a.kind === 'full'));
-            const item = lightboxPreloadQueue.shift();
+            const nextIndex = lightboxPreloadQueue.findIndex((item) =>
+                item.kind === 'preview'
+                || activeOriginalPreloads < LIGHTBOX_PRELOAD_MAX_ACTIVE_ORIGINALS);
+            if (nextIndex < 0) return;
+            const [item] = lightboxPreloadQueue.splice(nextIndex, 1);
             lightboxQueuedSources.delete(item.src);
             if (item.generation !== lightboxPreloadGeneration) {
                 continue;
@@ -230,18 +243,24 @@ export function createLightboxPreloadLifecycle(options) {
             const activeRecord = {item, controller};
             activeItems.set(item.src, activeRecord);
             activeLightboxPreloads += 1;
+            if (item.kind === 'full') activeOriginalPreloads += 1;
             let preloadPromise = null;
             try {
                 preloadPromise = preload(item.src, {signal: controller.signal, kind: item.kind, width: item.width, height: item.height, priority: item.priority >= LIGHTBOX_PRELOAD_HIGH_PRIORITY_THRESHOLD ? 'high' : 'low'}, item.reason || 'queued-preview');
             } catch (error) {
-                if (activeItems.get(item.src) === activeRecord) activeItems.delete(item.src);
-                activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);
+                releaseSlot(item.src, activeRecord);
                 reportError(error, item.src);
                 continue;
             }
             // Both fulfillment and rejection release exactly one slot. Rejection
             // is consumed here because background warming has no foreground result.
-            Promise.resolve(preloadPromise).then(() => releaseSlot(item.src, activeRecord), () => releaseSlot(item.src, activeRecord));
+            const settle = () => {
+                releaseSlot(item.src, activeRecord);
+                if (!disposed && lightboxPreloadQueue.length > 0) {
+                    scheduleLightboxPreloadDrain();
+                }
+            };
+            Promise.resolve(preloadPromise).then(settle, settle);
         }
     }
 
@@ -249,14 +268,12 @@ export function createLightboxPreloadLifecycle(options) {
      * Release one settled preload slot and schedule remaining work for a live owner.
      * @param {string} src Exact source URL for the settled queue item.
      * @param {LightboxActivePreload} record Identity of the active queue slot.
-     * @returns {void} Decrements active work and schedules another drain when queued items remain.
+     * @returns {void} Releases the corresponding global and original slot.
      */
     function releaseSlot(src, record) {
         if (activeItems.get(src) === record) activeItems.delete(src);
         activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);
-        if (!disposed && lightboxPreloadQueue.length > 0) {
-            scheduleLightboxPreloadDrain();
-        }
+        if (record.item.kind === 'full') activeOriginalPreloads -= 1;
     }
 
     /** Report a synchronous preload failure without letting diagnostics interrupt the queue.

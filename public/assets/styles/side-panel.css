@@ -143,12 +143,17 @@
 }
 .admin-side-panel-progress-anchor .thumbnail-progress-bar {
     width: 100%;
-    height: 0.8rem;
+    height: var(--thumbnail-progress-height, 0.8rem);
 }
 .admin-side-panel-progress-anchor .thumbnail-progress p {
     margin: 0.45rem 0 0;
     color: #334155;
     font-weight: 700;
+}
+.admin-side-panel-progress-anchor .upload-progress-metric-label,
+.admin-side-panel-progress-anchor .upload-progress-metric-value,
+.admin-side-panel-progress-anchor .upload-progress-metric-status {
+    color: inherit;
 }
 .admin-side-panel-progress-anchor .upload-progress-metrics {
     font-weight: 600;

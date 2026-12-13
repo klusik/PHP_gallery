@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.12.6}
+\newcommand{\version}{1.12.7}
 \newcommand{\manualdate}{13.~Dezember~2026}
 
 \hypersetup{
@@ -5780,6 +5780,13 @@ Vorschaubildneuaufbau verwendete Quellblockgröße begrenzen. Die Normalisierung
 erzwingt außerdem eine harte Arbeitsprozessgrenze, damit eine versehentliche
 Einstellung keine unbegrenzten parallelen Anfragen auf Shared Hosting erzeugt.
 
+Die~kompakte Uploadübersicht zeigt vorbereitete Bilder und~Originale,
+übertragene ZIP-Daten sowie vom~Server bestätigte Bilder und~Chargen. Ein
+voller Balken für die~aktuelle ZIP-Charge zeigt, dass der~Browser sie gesendet
+hat. Der~Server bestätigt die~Charge nach der~Verarbeitung. Die~EXIF- und
+GPS-Zähler zeigen, bei wie vielen Bildern der~Browser diese Metadaten während
+der~Vorbereitung gefunden hat.
+
 Bei der Annahme einer im Browser vorbereiteten ZIP-Charge prüft der Server
 außerdem die CRC-32-Prüfsumme jeder gespeicherten Datei sowie ein vollständiges
 Zentralverzeichnis und einen Enddatensatz mit übereinstimmenden Dateinamen,
@@ -6455,11 +6462,14 @@ manuellen Bildwechsel für die laufende Sitzung. Sie steht auch in Galerien
 ohne Diashow zur Verfügung. Die Diashow hat
 eigene Einstellungen.
 
-Im Vollbild wird das autorisierte Original vor dem Wechsel vorbereitet.
-Während einer langsamen Übertragung bleibt das aktuelle Foto sichtbar. Die
-Diashow zeigt jedes Foto nach dem Wechsel für die vollständige Anzeigedauer.
-Bei reduzierter Bewegung oder ausgeschaltetem Übergang wechselt der Betrachter
-sofort. Beim normalen Blättern erscheint eine verfügbare Vorschau schnell.
+Beim manuellen Blättern im Vollbild erscheint das autorisierte Original,
+sobald es bereitsteht. Ist die Vorschau früher bereit, zeigt der Betrachter
+sie zuerst und ersetzt sie durch das dekodierte Original, solange dasselbe
+Foto ausgewählt ist. Zoom, Bildposition und Ausschnitt bleiben erhalten.
+Schlägt das Laden des Originals fehl, bleibt die Vorschau sichtbar. Solange
+beide Quellen noch vorbereitet werden, bleibt das vorherige Foto sichtbar.
+Bei reduzierter Bewegung oder ausgeschaltetem Übergang erfolgt der Bildwechsel
+sofort.
 
 \subsection{Geschwindigkeit der Diashow ändern}
 
@@ -6469,23 +6479,27 @@ des Bildwechsels} und \ui{Übergangsgeschwindigkeit}. Jeder Regler bietet
 \ui{Schnell}, \ui{Mittel} und \ui{Langsam}; die aktuelle Auswahl steht daneben.
 Beide Regler reichen von Langsam links bis Schnell rechts. Pfeiltasten ändern
 den fokussierten Regler, ohne Fotos zu wechseln. Tatsächliche Eingaben starten
-die Inaktivitätsfrist neu. Danach verschwinden sämtliche Bedienelemente
-einschließlich optionaler Entwicklerdiagnose, auch bei verbleibendem Fokus oder
-ruhendem Zeiger über einem Regler. Während des Ziehens bleiben sie bis zum
-Loslassen sichtbar; eine Zeigerbewegung zeigt sie erneut.
+die Inaktivitätsfrist neu. Danach verschwinden die Bedienelemente auch bei
+verbleibendem Fokus oder ruhendem Zeiger über einem Regler. Während des Ziehens
+bleiben sie bis zum Loslassen sichtbar. Eine Zeigerbewegung zeigt sie erneut.
 
 Auf Mobilgeräten werden beide Regler und das Musikpanel bei Inaktivität mit
 den übrigen Bedienelementen ausgeblendet. Tippen Sie auf das Foto, um sie
 wieder einzublenden; Fotos und Musik werden weiter abgespielt.
 
-Die Fotoanzeige dauert 1, 2 oder 4 Sekunden, der Übergang 0,5, 1 oder 2
-Sekunden. Mittel erhält die bisherigen Standardzeiten. Änderungen wirken sofort
-und unabhängig: das Intervall ersetzt die laufende Wartezeit, während die
-nächste Überblendung die neue Übergangsdauer übernimmt. Eine laufende Animation
-endet unverändert; das nächste Foto wartet weiterhin auf das vorbereitete Bild
-in voller Qualität. Die Auswahl bleibt beim Stoppen, Fortsetzen sowie Schließen
-und erneuten Öffnen derselben Betrachterinstanz erhalten; Neuladen setzt Mittel
-zurück. Speichern ist nicht erforderlich.
+Die Fotoanzeige dauert 1, 2 oder 4 Sekunden. Der Übergang dauert 0,5, 1 oder
+2 Sekunden. Mittel erhält die bisherigen Standardzeiten. Eine Intervalländerung
+passt die laufende Wartezeit an. Eine neue Übergangsdauer gilt ab der nächsten
+Überblendung und lässt eine laufende Animation enden. Die Auswahl bleibt beim
+Stoppen, Fortsetzen sowie Schließen und erneuten Öffnen derselben
+Betrachterinstanz erhalten. Neuladen setzt Mittel zurück.
+
+Das vollständige Anzeigeintervall beginnt, sobald das Original zu sehen ist.
+Braucht das nächste Original mehr Zeit, bleibt das aktuelle Foto sichtbar und
+die Ladeanzeigen bleiben ausgeblendet. Schlägt das Laden des nächsten Originals
+fehl, hält die Diashow beim letzten Foto an und zeigt eine Fehlermeldung. Mit
+\ui{Nächstes Bild} können Sie weiterblättern. Starten Sie die Diashow erneut,
+um den Versuch zu wiederholen.
 
 \subsection{Ein Foto vergrößern und verschieben}
 \index{l00164@Lightbox!z00279@Zoom}

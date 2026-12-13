@@ -19,7 +19,7 @@ import vm from 'node:vm';
  * Describe production orchestration with controlled deterministic boundary adapters.
  * @typedef {Object} UploadHarness
  * @property {import('node:vm').Context} context Isolated uploader scope, including the actual transaction wrapper.
- * @property {{quota:boolean,loseAck:boolean,cancelOnUpload:AbortController|null,inserts:Set<string>,requests:string[],abortCount:number,cleaned:number}} state Observed failure switches and server replay identities.
+ * @property {{quota:boolean,loseAck:boolean|number,cancelOnUpload:AbortController|null,inserts:Set<string>,requests:string[],storedAtRender:number[],abortCount:number,cleaned:number}} state Failure switches, replay identities and observed stored counts. A numeric loseAck targets one batch.
  * @property {function(HTMLFormElement,HTMLElement,{prepared:import('../../public/assets/gallery-modules/admin-browser-upload.js').PreparedUploadAttempt|null,unresolved:boolean},AbortSignal|null):Promise<import('../../public/assets/gallery-modules/admin-side-panel.js').AdminPanelResponse>} upload Normal production upload coordinator.
  */
 /**
@@ -28,7 +28,7 @@ import vm from 'node:vm';
  */
 async function harness() {
     const source = await readFile(new URL('../../public/assets/gallery-modules/admin-browser-upload.js', import.meta.url), 'utf8');
-    const state = {quota: false, loseAck: false, cancelOnUpload: null, inserts: new Set(), requests: [], abortCount: 0, cleaned: 0};
+    const state = {quota: false, loseAck: false, cancelOnUpload: null, inserts: new Set(), requests: [], storedAtRender: [], abortCount: 0, cleaned: 0};
     const files = [new File(['one'], '01.png'), new File(['two'], '02.png')];
     const context = vm.createContext({URL, Blob, File, AbortController, window: {location: {href: 'https://gallery.example/index.php?page=admin_upload', origin: 'https://gallery.example'}},
         state, files, appendUploadProgressLog: () => {}, updateBasicProgress: () => {}, updateUploadProgressMetrics: () => {}, assertAdminOperationCurrent: () => {},
@@ -36,6 +36,9 @@ async function harness() {
     });
     const transformed = source.replace(/^import .*;\s*$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.url', "'https://gallery.example/assets/admin-browser-upload.js'");
     vm.runInContext(transformed + '\nthis.productionPool=processFilesWithWorkerPool;\n' + `
+        renderBrowserProgressMetrics = (_progress, counters) => {
+            state.storedAtRender.push(counters.uploadedFiles);
+        };
         browserUploadConfig = () => ({enabled:true,endpoint:'/upload',thumbnailSizes:[],thumbnailFormats:[],workerCount:1,uploadLimitBytes:1000});
         selectedBrowserUploadFiles = () => files;
         selectedBrowserUploadPdfFiles = () => [];
@@ -63,7 +66,10 @@ async function harness() {
             state.requests.push(identity);
             state.inserts.add(identity);
             if (state.cancelOnUpload) { state.cancelOnUpload.abort(); throwIfUploadStreamAborted(options.signal); }
-            if (state.loseAck) { state.loseAck=false; throw new Error('lost acknowledgment'); }
+            if (state.loseAck === true || state.loseAck === index) {
+                state.loseAck = false;
+                throw new Error('lost acknowledgment');
+            }
             return {ok:true,gallery_id:41,gallery_ids:[41],image_ids:[index+1],uploaded:1,scanned:0,thumbnails:0,upload_events:[],
                 mutation:{type:'image.upload',entity:'image',action:'create',entity_ids:[index+1]},contexts:[],fallback:{}};
         };
@@ -87,6 +93,18 @@ assert.equal(result.uploaded, 2);
 assert.equal(operation.prepared.batches[0].blob, firstBatch, 'Retry retains the exact ZIP bytes');
 assert.equal(replay.state.inserts.size, 2, 'Server adapter sees only two distinct replay identities');
 assert.deepEqual(replay.state.requests, ['original-session:0', 'original-session:0', 'original-session:1']);
+
+const repeatedReplay = await harness();
+const repeatedOperation = {prepared: null, unresolved: false};
+for (const batchIndex of [0, 1]) {
+    repeatedReplay.state.loseAck = batchIndex;
+    await assert.rejects(() => repeatedReplay.upload(form, progress, repeatedOperation), /lost acknowledgment/);
+}
+const nextRender = repeatedReplay.state.storedAtRender.length;
+await repeatedReplay.upload(form, progress, repeatedOperation);
+assert.equal(repeatedReplay.state.storedAtRender[nextRender], 1, 'The next retry retains the previously confirmed picture count');
+assert.equal(repeatedReplay.state.storedAtRender.at(-1), 2, 'Replayed acknowledgments count each stored picture once');
+assert.equal(repeatedReplay.state.inserts.size, 2, 'The transport keeps the same two identities across both retries');
 
 const cancelled = await harness();
 const cancelOperation = {prepared: null, unresolved: false};

@@ -117,12 +117,22 @@ $catchPosition = strpos(
 );
 $syncReleasePosition = strpos(
     $drainSource,
-    'activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);',
+    'releaseSlot(item.src, activeRecord);',
     $catchPosition === false ? 0 : $catchPosition,
+);
+$asyncReleasePosition = strpos(
+    $drainSource,
+    'releaseSlot(item.src, activeRecord);',
+    $syncReleasePosition === false ? 0 : $syncReleasePosition + 1,
 );
 $settlementPosition = strpos(
     $drainSource,
     'Promise.resolve(preloadPromise).then(',
+);
+$releaseSource = lightbox_cache_eviction_liveness_function(
+    $preloadSource,
+    'releaseSlot',
+    'reportError',
 );
 lightbox_cache_eviction_liveness_assert(
     $incrementPosition !== false
@@ -134,9 +144,12 @@ lightbox_cache_eviction_liveness_assert(
         && $tryPosition < $preloadPosition
         && $preloadPosition < $catchPosition
         && $catchPosition < $syncReleasePosition
+        && $asyncReleasePosition !== false
         && $settlementPosition !== false
-        && str_contains($drainSource, 'releaseSlot(item.src, activeRecord)')
-        && str_contains($drainSource, 'function releaseSlot(src, record)'),
+        && $syncReleasePosition < $asyncReleasePosition
+        && $asyncReleasePosition < $settlementPosition
+        && str_contains($releaseSource, 'activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);')
+        && str_contains($releaseSource, "if (record.item.kind === 'full') activeOriginalPreloads -= 1;"),
     'Every queued preload slot must be released for both synchronous throws and asynchronous settlement.',
 );
 

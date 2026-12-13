@@ -14,7 +14,7 @@
  */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -39,6 +39,22 @@ const browserResultTimeoutMs = (process.argv[3] || 'admin_panel_lifecycle.html')
  * Rationale: retain its previous bounded 30-second startup allowance.
  */
 const browserStartupTimeoutMs = 30000;
+/** Purpose: Bound upload screenshot checkpoint synchronization.
+ * Type: number. Units: milliseconds. Scope: the three held prepared-upload evidence checkpoints.
+ * Consumers: waitForCapture inside the upload clipboard browser run.
+ * Rationale: fit all visual evidence collection inside the owner's existing 45-second alias result budget.
+ */
+const uploadProgressScreenshotTimeoutMs = 30000;
+/** Purpose: Check for the held upload fixture state every 20 milliseconds.
+ * Type: number. Units: milliseconds. Scope: one upload clipboard browser run.
+ * Consumers: waitForCapture inside the upload clipboard browser run.
+ * Rationale: Let Chromium advance between readiness checks within the shared deadline.
+ */
+const uploadProgressScreenshotPollMs = 20;
+/** Structural viewport used for desktop upload progress evidence. */
+const uploadProgressDesktopViewport = {width: 1280, height: 900};
+/** Structural narrow viewport used for responsive upload progress evidence. */
+const uploadProgressNarrowViewport = {width: 360, height: 800};
 /** Chromium executable supplied by the central browser registry. */
 const executable = process.argv[2];
 /** Explicit fixture allowlist; alternate wrapper never exposes arbitrary repository files. */
@@ -202,7 +218,7 @@ try {
                 return readFixtureResult ? await readFixtureResult() : '';
             },
             interact: async api => {
-                const {evaluate, key, mouse, setViewport} = api;
+                const {evaluate, key, mouse, setViewport, captureScreenshot} = api;
                 setFixtureWidth = async width => setViewport({width, height: 900});
                 sendKey = async (value, shift) => {
                     const modifiers = shift ? 8 : 0;
@@ -218,6 +234,59 @@ try {
                 ) || '');
                 browserSetupSettled = true;
                 browserSetup.resolve();
+                if (fixtureName === 'admin_upload_clipboard.html') {
+                    const evidenceDirectory = process.env.UPLOAD_PROGRESS_EVIDENCE_DIR || '';
+                    if (evidenceDirectory) await mkdir(evidenceDirectory, {recursive: true});
+                    /** Wait for the upload fixture to hold a chosen visual state.
+                     * @param {string} name Window checkpoint name.
+                     * @returns {Promise<void>} Resolves when the exact fixture checkpoint is ready.
+                     */
+                    async function waitForCapture(name) {
+                        const deadline = Date.now() + uploadProgressScreenshotTimeoutMs;
+                        while (!(await evaluate(`Boolean(window.${name})`))) {
+                            const fixtureResult = String(await evaluate('(document.getElementById("results")?.textContent || "")'));
+                            if (fixtureResult.startsWith('BROWSER FAIL')) throw new Error('Upload screenshot checkpoint followed fixture failure: ' + fixtureResult.slice(0, 500));
+                            if (Date.now() > deadline) throw new Error('Upload screenshot checkpoint timed out: ' + name);
+                            await new Promise(resolve => setTimeout(resolve, uploadProgressScreenshotPollMs));
+                        }
+                    }
+                    /** Save a full-page screenshot from the owned Chromium session.
+                     * @param {string} name Evidence filename under the shared external artifact directory.
+                     * @returns {Promise<void>} Writes the captured PNG bytes.
+                     */
+                    async function saveScreenshot(name) {
+                        if (!evidenceDirectory) return;
+                        const screenshot = await captureScreenshot({fullPage: true});
+                        await writeFile(path.join(evidenceDirectory, name), Buffer.from(screenshot, 'base64'));
+                    }
+                    await waitForCapture('fixtureProgressCaptureReady');
+                    if (evidenceDirectory) {
+                        const originalViewport = await evaluate('({width: innerWidth, height: innerHeight})');
+                        await setViewport(uploadProgressDesktopViewport);
+                        await evaluate("(() => { const style = document.createElement('style'); style.id = 'upload-progress-evidence-style'; style.textContent = '#page, #results { display: none !important; } .admin-side-panel-dialog { width: min(58rem, calc(100vw - 3rem)) !important; max-width: calc(100vw - 3rem) !important; }'; document.head.append(style); })()");
+                        await evaluate("(() => { const root = document.querySelector('[data-upload-progress-metrics]'); const old = document.createElement('p'); old.className = 'upload-progress-metrics'; old.textContent = 'Pictures prepared 1/1 | Pictures uploaded 0/1 | originals prepared 189 B / 189 B | prepared package 947 B | EXIF 0/1 | GPS 0/1 | ZIPs 0/1 | ZIP data 947 B / 947 B | current ZIP 947 B / 947 B'; root.replaceWith(old); window.__compactProgressRoot = root; })()");
+                        await saveScreenshot('before-reconstructed-summary-pending-desktop.png');
+                        await evaluate("document.querySelector('.upload-progress-metrics').replaceWith(window.__compactProgressRoot)");
+                        await saveScreenshot('after-prepared-pending-desktop.png');
+                        await setViewport(uploadProgressNarrowViewport);
+                        await saveScreenshot('after-prepared-pending-narrow.png');
+                        await setViewport(uploadProgressDesktopViewport);
+                        await evaluate("document.getElementById('upload-progress-evidence-style')?.remove()");
+                        await setViewport(originalViewport);
+                    }
+                    await evaluate('window.releaseProgressCapture()');
+                    await waitForCapture('fixtureProgressSuccessCaptureReady');
+                    if (evidenceDirectory) {
+                        const originalViewport = await evaluate('({width: innerWidth, height: innerHeight})');
+                        await setViewport(uploadProgressDesktopViewport);
+                        await evaluate("(() => { const style = document.createElement('style'); style.id = 'upload-progress-evidence-style'; style.textContent = '#page, #results { display: none !important; } .admin-side-panel-dialog { width: min(58rem, calc(100vw - 3rem)) !important; max-width: calc(100vw - 3rem) !important; }'; document.head.append(style); })()");
+                        await saveScreenshot('after-prepared-success-desktop.png');
+                        await evaluate("document.getElementById('upload-progress-evidence-style')?.remove()");
+                        await setViewport(originalViewport);
+                    }
+                    await evaluate('window.releaseProgressSuccessCapture()');
+                    if (evidenceDirectory) console.log('Upload progress screenshots saved to ' + evidenceDirectory);
+                }
             },
         });
     browserOutcome = result.result;

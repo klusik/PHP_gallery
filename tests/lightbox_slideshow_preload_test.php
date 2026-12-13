@@ -58,7 +58,7 @@ function slideshow_preload_assert(bool $condition, string $message): void
 $targetStart = strpos($source, 'function prepareLightboxTarget(');
 $targetEnd = strpos(
     $source,
-    'function updateLightboxResourcePresentation(',
+    'function lightboxHasReadySource(',
     $targetStart === false ? 0 : $targetStart,
 );
 slideshow_preload_assert(
@@ -76,7 +76,27 @@ slideshow_preload_assert(
     'Shared preparation must select the exact source according to the requested quality policy.',
 );
 slideshow_preload_assert(
-    str_contains($targetSource, 'loadDecodedLightboxImage('),
+    str_contains($targetSource, 'prepareLightboxSource(card, primary, options)'),
+    'The required representation must use shared source preparation.',
+);
+
+$resourceStart = strpos($source, 'async function prepareLightboxSource(');
+$resourceEnd = strpos(
+    $source,
+    'function prepareLightboxModeTarget(',
+    $resourceStart === false ? 0 : $resourceStart,
+);
+slideshow_preload_assert(
+    $resourceStart !== false && $resourceEnd !== false,
+    'Shared representation preparation helper is missing.',
+);
+$resourceSource = substr(
+    $source,
+    (int) $resourceStart,
+    (int) $resourceEnd - (int) $resourceStart,
+);
+slideshow_preload_assert(
+    str_contains($resourceSource, 'loadDecodedLightboxImage('),
     'Foreground and slideshow preparation must use reusable decoded-resource ownership.',
 );
 

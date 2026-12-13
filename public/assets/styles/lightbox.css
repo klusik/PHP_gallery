@@ -779,6 +779,10 @@ dialog.lightbox-help-panel[open] {
 .lightbox-initial-loader[hidden] {
     display: none !important;
 }
+/* Keep the initial status accessible while the first slide prepares in black. */
+.lightbox.is-slideshow .lightbox-initial-loader {
+    opacity: 0;
+}
 .lightbox-initial-loader-label,
 .lightbox-initial-loader-count {
     display: block;
@@ -824,13 +828,13 @@ dialog.lightbox-help-panel[open] {
     background: linear-gradient(110deg, transparent 0%, rgba(15, 23, 42, 0.16) 38%, rgba(255, 255, 255, 0.45) 50%, rgba(15, 23, 42, 0.16) 62%, transparent 100%);
     transform: translateX(-100%);
 }
-.lightbox.is-initial-loading .lightbox-initial-loader-track::before {
+.lightbox.is-initial-loading:not(.is-slideshow) .lightbox-initial-loader-track::before {
     animation: lightbox-initial-loader-track-sweep 1.8s ease-in-out infinite;
 }
-.lightbox.is-initial-loading .lightbox-initial-loader-fill {
+.lightbox.is-initial-loading:not(.is-slideshow) .lightbox-initial-loader-fill {
     animation: lightbox-initial-loader-creep 7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards, lightbox-initial-loader-pulse 1.4s ease-in-out infinite;
 }
-.lightbox.is-initial-loading .lightbox-initial-loader-fill::after {
+.lightbox.is-initial-loading:not(.is-slideshow) .lightbox-initial-loader-fill::after {
     animation: lightbox-initial-loader-fill-sheen 1.05s linear infinite;
 }
 @keyframes lightbox-initial-loader-creep {
@@ -869,19 +873,19 @@ dialog.lightbox-help-panel[open] {
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .lightbox.is-initial-loading .lightbox-initial-loader-track::before,
-    .lightbox.is-initial-loading .lightbox-initial-loader-fill,
-    .lightbox.is-initial-loading .lightbox-initial-loader-fill::after {
+    .lightbox.is-initial-loading:not(.is-slideshow) .lightbox-initial-loader-track::before,
+    .lightbox.is-initial-loading:not(.is-slideshow) .lightbox-initial-loader-fill,
+    .lightbox.is-initial-loading:not(.is-slideshow) .lightbox-initial-loader-fill::after {
         animation: none;
     }
 }
-.lightbox.is-initial-loading .lightbox-stage-link {
+.lightbox.is-initial-loading:not(.is-slideshow) .lightbox-stage-link {
     cursor: progress;
 }
 .lightbox.is-initial-loading .lightbox-zoom-surface > img {
     opacity: 0;
 }
-.lightbox.is-navigation-loading .lightbox-stage-link {
+.lightbox.is-navigation-loading:not(.is-slideshow) .lightbox-stage-link {
     cursor: progress;
 }
 /* Navigation and quality promotion share one progress surface. Fast stepping therefore
@@ -907,9 +911,11 @@ dialog.lightbox-help-panel[open] {
 .lightbox-quality-progress[hidden] {
     display: none !important;
 }
-.lightbox.is-quality-loading:not(.is-initial-loading) .lightbox-quality-progress,
-.lightbox.is-navigation-loading:not(.is-initial-loading) .lightbox-quality-progress,
-.lightbox.is-navigation-error:not(.is-initial-loading) .lightbox-quality-progress {
+/* Slideshow retains the pending and accessible status while the current photo
+   holds. Terminal recovery leaves slideshow mode and uses the same surface. */
+.lightbox.is-quality-loading:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress,
+.lightbox.is-navigation-loading:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress,
+.lightbox.is-navigation-error:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress {
     display: grid;
 }
 .lightbox.is-navigation-error .lightbox-quality-progress-track {
@@ -1264,7 +1270,7 @@ dialog.lightbox-help-panel[open] {
     [data-lightbox-manual-transition]
 ),
 .lightbox.is-fullscreen .lightbox-meta,
-.lightbox.is-fullscreen.is-slideshow .gallery-dev-overlay {
+.lightbox.is-slideshow .gallery-dev-overlay {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -1276,12 +1282,21 @@ dialog.lightbox-help-panel[open] {
     .lightbox-slideshow-speeds, .lightbox-music,
     [data-lightbox-manual-transition]
 ),
-.lightbox.is-fullscreen.is-ui-visible .lightbox-meta,
-.lightbox.is-fullscreen.is-slideshow.is-ui-visible .gallery-dev-overlay {
+.lightbox.is-fullscreen.is-ui-visible .lightbox-meta {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
     transform: translateY(0);
+}
+
+.lightbox.is-mobile-fullscreen.is-slideshow:not(.is-ui-visible) .lightbox-hud {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.lightbox:is(.is-fullscreen, .is-mobile-fullscreen).is-slideshow:not(.is-ui-visible),
+.lightbox:is(.is-fullscreen, .is-mobile-fullscreen).is-slideshow:not(.is-ui-visible) .lightbox-stage-link {
+    cursor: none;
 }
 
 .lightbox.is-fullscreen:not(.is-mobile-fullscreen).is-map-split figure {

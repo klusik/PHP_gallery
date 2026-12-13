@@ -64,7 +64,7 @@ import { setupSimbriefDescriptionGenerator } from './gallery-modules/admin-simbr
 import { setupSimbriefOfpViewer } from './gallery-modules/simbrief-ofp-viewer.js?v=20261012-gallery-pdf-documents';
 import {
     setupGalleryPdfDocuments,
-} from './gallery-modules/admin-pdf-documents.js?v=20261115-pdf-title-v2-20261203-r1';
+} from './gallery-modules/admin-pdf-documents.js?v=20261213-compact-upload-progress-v3';
 import { setupGalleryMusic } from './gallery-modules/admin-gallery-music.js?v=20261102-repeat-modes-v1-20261203-r1';
 import { setupAdminMusic } from './gallery-modules/admin-music.js?v=20261102-album-song-edit-20261203-r1';
 import {
@@ -108,7 +108,7 @@ import { setupVoteForms } from './gallery-modules/votes.js?v=20260512-lightbox-v
 import { setupViewerFavourites } from './gallery-modules/viewer-favourites.js?v=20260818-viewer-favourites-v1-20261203-r1';
 import { setupGalleryDownload } from './gallery-modules/gallery-download.js?v=20261213-download-dialog-lifecycle-v1-r6';
 import { setupAdminBulkSelection, setupGalleryBulkDeleteConfirmation, setupImageBulkDeleteConfirmation, setupImageBulkMoveFields, setupThumbnailCacheDeleteConfirmation } from './gallery-modules/admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261212-fullscreen-hdr-v3';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261213-fullscreen-presentation-v1';
 import { setupQuickPhotoTags } from './gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6-20261203-r1';
 import {
     setupAdminGalleryFilters,
@@ -130,7 +130,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20261212-fullscreen-hdr-v3';
+} from './gallery-modules/admin-operations.js?v=20261213-fullscreen-presentation-v1';
 
 /**
  * Runs a setup callback after the DOM is ready.

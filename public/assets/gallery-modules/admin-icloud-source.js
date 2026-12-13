@@ -12,7 +12,7 @@
  */
 import {stageIcloudZip} from './admin-icloud-download.js?v=20261013-icloud-auto-v2-20261203-r1';
 import {createBrowserArchiveStream} from './browser-upload-archive-stream.js?v=20261029-manual-zip-v1-20261203-r1';
-import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20261115-pdf-title-v2-20261203-r1';
+import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20261213-compact-upload-progress-v3';
 import {adminOperationOwnsInput} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
 import {i18n, i18nForElement, updateBasicProgress} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 

@@ -46,6 +46,16 @@ const oversizedFixtureDimensions = Object.freeze({width: 8192, height: 4320});
 // Consumers: bounded desktop/mobile cache regressions.
 // Rationale: prevent the unknown-dimensions reserve from dominating these cases.
 const boundedPreviewDimensions = Object.freeze({width: 120, height: 80});
+// Purpose: Reserve 4 MiB per ready preview in a constrained decoded window.
+// Type: integer dimensions. Units: pixels. Scope: preload ranking fixture.
+// Consumers: two immediate preview requests in the ranked preload scenario.
+// Rationale: two reservations exceed the 4 MiB left by the test original.
+const nearestPreviewDimensions = Object.freeze({width: 1024, height: 1024});
+// Purpose: Exercise a large original that fits only without the useful previews.
+// Type: integer dimensions. Units: pixels. Scope: preload ranking fixture.
+// Consumers: speculative original request in the ranked preload scenario.
+// Rationale: 124 MiB of decoded pixels leave 4 MiB in the constrained budget.
+const nearBudgetOriginalDimensions = Object.freeze({width: 4096, height: 3968});
 
 /**
  * One manually scheduled callback and its fake-clock deadline.
@@ -72,6 +82,7 @@ const boundedPreviewDimensions = Object.freeze({width: 120, height: 80});
  * @property {function():void|null} onerror Load-failure callback owned by production code.
  * @property {number} naturalWidth Decoded fixture width.
  * @property {number} naturalHeight Decoded fixture height.
+ * @property {string} fetchPriority Browser request priority hint.
  * @property {boolean} removed Whether cancellation detached its source.
  * @property {FakeDocumentFragment|null} parentNode Current fixture parent node.
  * @property {FakeDocument} ownerDocument Document that creates disconnected fragments.
@@ -270,6 +281,7 @@ function createImages() {
                 onerror: null,
                 naturalWidth: 120,
                 naturalHeight: 80,
+                fetchPriority: 'auto',
                 removed: false,
                 parentNode: null,
                 fragmentAppends: 0,
@@ -843,6 +855,32 @@ test('memory pressure evicts oversized speculation while retaining pinned presen
     f.owner.dispose();
 });
 
+test('a ranked constrained window keeps both immediate previews when a large original cannot fit', async () => {
+    const f = createFixture({mobile: true});
+    const previews = ['/approved/next-preview.jpg', '/approved/reverse-preview.jpg'];
+    const original = '/approved/near-budget-original.jpg';
+    f.owner.setPreloadWindow([...previews, original]);
+    const loading = previews.map(src => f.owner.preload(src, {
+        kind: 'preview', ...nearestPreviewDimensions,
+    }));
+    for (const image of f.images.images) {
+        image.naturalWidth = nearestPreviewDimensions.width;
+        image.naturalHeight = nearestPreviewDimensions.height;
+        image.finish();
+    }
+    await Promise.all(loading);
+
+    const speculation = f.owner.preload(original, {
+        kind: 'full', ...nearBudgetOriginalDimensions,
+    });
+    assert.deepEqual(f.images.urls, previews,
+        'Speculation is deferred before a large original can displace a ranked preview.');
+    assert.equal(await speculation, null);
+    assert.ok(previews.every(src => f.owner.cacheStatus(src) === 'cached'));
+    assert.ok(f.owner.snapshot().estimatedBytes <= f.owner.snapshot().budgetBytes);
+    f.owner.dispose();
+});
+
 test('presentation lease retains a ready target until render ownership is handed off', async () => {
     const f = createFixture();
     const src = '/approved/prepared-full.jpg';
@@ -1003,6 +1041,62 @@ test('one shared foreground consumer can cancel without aborting another exact-U
     assert.equal(f.owner.cacheStatus('/approved/reused-key.jpg'), 'pending', 'late cancellation of an old entry cannot delete a newer same-key entry');
     f.images.images[2].finish();
     assert.equal((await replacement).src, '/approved/reused-key.jpg');
+    f.owner.dispose();
+});
+
+test('rebasing releases only retired interests and preserves the adopted full transfer', async () => {
+    const f = createFixture();
+    const source = '/approved/adopted-original.jpg';
+    const retired = new AbortController();
+    const remaining = new AbortController();
+    const originalOptions = {kind: 'full', ...boundedPreviewDimensions};
+    f.owner.setPreloadWindow([source]);
+    const oldInterest = f.owner.preload(source, {
+        ...originalOptions, signal: retired.signal, priority: 'low',
+    });
+    const retainedInterest = f.owner.preload(source, {
+        ...originalOptions, signal: remaining.signal,
+    });
+
+    f.owner.setPreloadWindow([]);
+    retired.abort();
+    assert.equal(await oldInterest, null,
+        'The obsolete queue interest settles before the shared transfer finishes.');
+    assert.equal(f.owner.snapshot().activeDetachedImageLoads, 1);
+    assert.equal(f.owner.cacheStatus(source), 'pending');
+
+    const foreground = f.owner.loadDecoded(source, {...originalOptions, priority: 'high'});
+    remaining.abort();
+    assert.equal(await retainedInterest, null);
+    assert.equal(f.images.images[0].fetchPriority, 'high');
+    assert.equal(f.owner.snapshot().activeDetachedImageLoads, 1,
+        'Dropping speculation preserves the foreground consumer and its request.');
+    assert.deepEqual(f.images.urls, [source], 'Phase handoff starts no duplicate request.');
+
+    f.images.images[0].finish();
+    assert.equal(await foreground, f.images.images[0]);
+    assert.equal(f.owner.snapshot().activeOperations, 0);
+    assert.equal(f.owner.cacheStatus(source), null,
+        'An unpinned original outside the window is evicted after handoff.');
+    f.owner.dispose();
+});
+
+test('a same-turn foreground request skips an abandoned speculative flight', async () => {
+    const f = createFixture();
+    const source = '/approved/abandoned-preview.jpg';
+    const retired = new AbortController();
+    const obsolete = f.owner.preload(source, {signal: retired.signal});
+    retired.abort();
+    assert.equal(f.owner.cacheStatus(source), null,
+        'An aborted operation is unavailable before its continuation settles.');
+    const foreground = f.owner.loadDecoded(source);
+    assert.equal(f.owner.cacheStatus(source), 'pending');
+    assert.equal(await obsolete, null);
+    f.images.images[1].finish();
+    assert.equal((await foreground).src, source);
+    assert.equal(f.owner.snapshot().retries, 0,
+        'An abandoned preload does not consume the new foreground attempt budget.');
+    assert.deepEqual(f.images.urls, [source, source]);
     f.owner.dispose();
 });
 

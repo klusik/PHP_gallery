@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.12.6}
+\newcommand{\version}{1.12.7}
 \newcommand{\manualdate}{13 December 2026}
 
 \hypersetup{
@@ -5169,6 +5169,12 @@ thumbnail rebuild. The~normalizer also enforces a~hard worker cap
 so~an~accidental setting cannot create unbounded parallel requests on~shared
 hosting.
 
+The~compact upload summary shows prepared pictures and~originals alongside
+transferred ZIP data and~pictures and~batches confirmed by~the~server. A~full
+current ZIP bar means the~browser has~finished sending that batch. The~server
+confirms it after processing. EXIF and~GPS counts show how~many pictures have
+metadata detected during browser preparation.
+
 Server-side acceptance of~browser-prepared ZIP batches also verifies the~CRC-32
 of~every stored file and~requires a~complete central directory and~end record
 matching entry names, offsets, sizes, and~counts. A~damaged or~inconsistent
@@ -5787,11 +5793,12 @@ The~choice applies to~the~next manual change and~stays in~this viewer session.
 It~is~available in~galleries with slideshow disabled. The~slideshow has its own
 settings.
 
-Fullscreen prepares the~authorized original before showing the~next photo.
-On~a~slow connection, the~current photo stays visible while the~new one loads.
-The~slideshow also gives each photo its full display interval after it~appears.
-The~viewer switches immediately when motion is~reduced or~the~transition is~Off.
-Ordinary browsing opens a~preview quickly when available.
+Manual fullscreen uses the~authorized original when it~is~ready. When the~preview
+is~ready first, the~viewer displays it~and~replaces it~with the~decoded original
+while that photo is~still selected. Zoom, pan, and~crop stay in~place. A~failed
+original leaves the~preview visible. If~both sources are~still preparing, the~last
+photo stays on~screen. The~viewer switches immediately when motion is~reduced
+or~the~transition is~Off.
 
 \subsection{Adjusting slideshow speed}
 
@@ -5809,13 +5816,17 @@ On~mobile, both speed ranges and~the~soundtrack panel hide with the~idle
 controls. Tap the~photograph to~reveal them again; photos and~music keep
 playing.
 
-Photo display intervals are~1, 2, and~4 seconds; transition durations are~0.5,
-1, and~2 seconds. Medium preserves the~existing defaults. Changes apply
-immediately and~independently: the~interval replaces the~pending wait, while
-the~next blend uses the~new transition duration. An~animation already running
-finishes normally, and~the~next photograph still waits for~its full-quality
-image to~be~ready. Choices remain during stop/resume and~close/reopen within
-the~same viewer instance; reloading restores Medium. No~Save action is~needed.
+Photo display intervals are~1, 2, and~4 seconds. Transition durations are~0.5,
+1, and~2 seconds. Medium preserves the~existing defaults. An~interval change
+updates the~current wait. A~transition change applies to~the~next blend and~lets
+any current animation finish. Choices remain during stop/resume and~close/reopen
+within the~same viewer instance. Reloading restores Medium.
+
+The~full display interval starts after the~original appears. If~the~next original
+takes longer, the~current photograph stays visible and~the~loading indicators
+stay hidden. If~the~next original fails, the~slideshow stops on~the~last photo
+and~shows a~recovery message. Use \ui{Next image} to~continue browsing or~start
+the~slideshow again to~retry.
 
 \subsection{Zooming and~panning a~photograph}
 \index{lightbox!zoom}

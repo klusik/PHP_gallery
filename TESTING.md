@@ -1936,7 +1936,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.12.6. Release verification uses the
+This guide applies to PHP Gallery Version 1.12.7. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -5178,6 +5178,16 @@ to protect these invariants. Repeat once with browser preparation disabled to
 confirm the classic path still creates exactly one gallery and remains the
 explicit server-side choice.
 
+Run the registered `tests/admin_upload_clipboard_browser_test.mjs` owner in
+Chromium for the browser-prepared upload summary. Hold the server response
+after sending the ZIP and verify that the transfer meter fills while confirmed
+picture and batch counts stay at their earlier values. Force a retry and confirm
+that only the current transfer restarts. Then start a new upload and verify that
+its counters reset. Use a photo without browser-detected metadata. Compare the
+compact and standard native progress bars at matching viewport widths in the
+light and dark Themes, and observe the metric region and upload queue while
+counters change.
+
 Run `node tests/browser_upload_zip_worker_test.mjs` for the generated
 stored/Deflate mixed-archive worker fixture, manual mixed-selection streaming,
 sparse large-archive admission above 64 MiB, global/drawer ordering, real worker
@@ -6370,19 +6380,27 @@ closure with controlled timers and
 deferred full-image decode, using the real navigation owner. It covers unchanged
 medium defaults, independent
 Fast/Medium/Slow values, rapid interval replacement, stale decode after timer
-expiry, decode-before-timer gating,
-changes during presentation, stop cancellation, closed-viewer scheduling,
-complete idle HUD hiding despite focus/hover,
-pointer-drag retention and release, native
+expiry, and gating on both the current original and the next decoded source.
+It also covers changes during presentation, stop cancellation, closed-viewer
+scheduling, and idle HUD hiding despite stationary pointer and focus events.
+It checks the trusted movement gate, pointer-drag retention and release, native
 three-position markup, keyboard scope and EN/CS/DE/SV JSON/PHP catalog
 membership.
 
-The existing gallery-music browser fixture also launches the production mobile
-viewer in a narrow iframe with an explicit mobile/touch detection adapter. It
-waits for the real HUD idle timer, checks that speed ranges and soundtrack
-controls become hidden and reject pointer input, then taps the stage to reveal
-and hide them while photos and music continue. This establishes the mobile CSS
-shell contract, not physical Android Chrome touch behavior.
+The registered gallery-music Chromium fixture holds the next original's HTTP
+response beyond the stable interval at desktop and narrow widths. It verifies
+that the displayed photo and accessible busy state remain while visual progress
+stays hidden. It sends native mouse movement and Tab, checks the real HUD idle
+timer and cursor, releases the response, and verifies that the full source
+appears without reviving the HUD. A following original fails while a preview
+exists. Playback stops, the last frame and recovery feedback remain visible,
+and manual Next succeeds.
+
+The fixture also launches the production mobile viewer in a narrow iframe
+with a touch detection adapter. It checks that Close, the speed ranges, and
+soundtrack controls hide at idle, then taps the stage to reveal and hide them
+while photos and music continue. This exercises the mobile CSS shell in
+Chromium. Physical Android touch remains part of device acceptance.
 
 In a real local gallery, start slideshow and move the pointer to reveal the two
 compact outlined rows. Change each
@@ -6393,10 +6411,9 @@ focus and no accidental navigation/voting. Change repeatedly during a blend and
 while the next original is loading;
 there must be no double advance, flash or overlapping animation. Stop input
 while leaving a range focused and the
-pointer over it: after inactivity the complete HUD, including developer
-diagnostics, must disappear. Move again to
-reveal it; hold a drag past the idle interval and release outside the panel to
-verify retention and cleanup.
+pointer over it. After inactivity the complete HUD and cursor must disappear.
+Move again to reveal the HUD. Hold a drag past the idle interval and release
+outside the panel to verify retention and cleanup.
 Stop/resume, manually navigate, exit fullscreen and close/reopen; choices
 remain within the viewer instance, and page reload restores Medium. Repeat with
 slideshow disabled and in the
@@ -10675,25 +10692,30 @@ current catalogue and local-file coverage.
 `tests/lightbox_race_browser_test.mjs` serves the test-only assets in
 `tests/fixtures/lightbox-hdr/` through its isolated loopback server and renders
 them with the production lightbox CSS and module. Its cold, warm and zero-speed
-manual fullscreen journeys start from ordinary preview-first viewing and record the
-exact incoming/live image source, decode dimensions, frame geometry, opacity,
-blend mode, clipping and transform while navigation settles. It requires the
-FULL fixture URL on any transition layer and the committed image,
-with matching prepared geometry; a ready preview must never be shown in place
-of a ready or pending full target. Browser resource entries report media request
-bytes and durations. These are bounded functional observations, not a capacity
-workload or a physical HDR measurement. The fixture forbids slideshow playback
-and verifies the independent five-choice manual HUD remains available in
-fullscreen; the zero-speed path must not retain an animation cover. A browser
-fixture reporting a high dynamic-range media query is also exercised. That case
-must keep animating: the incoming prepared FULL image stays opaque with normal
-source-over blending while only the outgoing stage group fades. The same decoded
-node must become the committed live image. The media-query override is a browser
-test control only and does not emulate a physical HDR display.
-The held and failed FULL journeys also verify that displayed image identity,
-caption/source-gallery state, and photo-open telemetry remain tied to the last
-committed photo until another prepared target successfully commits; after the
-failed target, a later valid photo can still open and report once.
+manual fullscreen journeys start from ordinary preview-first viewing. They
+record incoming and live source URLs, decode dimensions, frame geometry,
+opacity, blend mode, clipping and transform during presentation. The
+original-first cases require the exact original for both the transition and
+the committed image, even when a preview's decode finishes later. The
+five-choice manual control is tested with slideshow disabled. The zero-speed
+path commits without an animation cover.
+
+The progressive journey requires a decoded preview to commit while the
+original's HTTP response is held. Releasing it must install the exact HDR
+source even when the preview and original have equal dimensions. Assertions
+preserve stage geometry, zoom and pan, photo identity, and a single photo-open
+event. A failed original retains the successful preview. The fixture also
+switches between manual fullscreen and slideshow while the selected photo is
+preparing, exits during download and decode, and verifies that a late result
+cannot replace a reopened photo. While targets are held or fail, the
+caption and source gallery stay tied to the last committed photo.
+
+The high dynamic-range media query cases preserve the fade with either an
+HDR or SDR original. The incoming image remains opaque with normal source-over
+blending while the outgoing stage group fades. The same decoded node becomes
+the live image. Browser resource entries report media request bytes and
+durations. These are bounded source and compositing observations. Physical
+HDR output requires independent display evidence.
 
 The cropped/original screenshot owner pauses and captures the actual outgoing
 stage opacity transition, then captures the incoming image with the outgoing
@@ -10735,13 +10757,13 @@ brightness change. The before-change evidence supports the narrower finding
 that manual fullscreen selected a preview for its transition and promoted the
 full source later, while the slideshow already prepared the full source.
 
-The candidate outgoing-stage fade was measured separately with the same bytes
-and source-fixed geometry. In headless SDR, the sampled gain-map and paired SDR
-patches each remained 246/246/246 alone, mid-transition and after commit; the
-incoming image remained opacity 1 with normal blending while the outgoing stage
-group reached opacity 0.575. This confirms the expected SDR layer ownership and
-pixel behavior in that Chromium run only; it is not evidence of physical HDR
-output or display headroom.
+The outgoing-stage fade for issue #510 was measured separately with the same
+bytes and source-fixed geometry. In headless SDR, the sampled gain-map and
+paired SDR patches each remained 246/246/246 alone, mid-transition and after
+commit. The incoming image remained opacity 1 with normal blending while the
+outgoing stage group reached opacity 0.575. The Chromium run established SDR
+layer ownership and pixel behavior. Physical HDR output and display headroom
+require separate measurements.
 
 For physical qualification, use the same test media and current production
 build on a gain-map-capable HDR/EDR display. Record the OS, exact browser and

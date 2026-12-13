@@ -1,5 +1,64 @@
 # Patch notes
 
+## Version 1.12.7
+
+Manual fullscreen browsing shows ready photos sooner, and slideshows hold the
+current photo while the next original prepares. Browser-prepared uploads show
+preparation, transfer, and server confirmation in a compact progress summary.
+
+### Highlights
+
+#### Fullscreen viewer and slideshow
+
+- Restored responsive manual browsing by showing the ready original or preview.
+  When the original is ready, it replaces the preview in place and preserves
+  the current zoom and pan. If the original fails, the preview stays visible.
+- Removed visible loading indicators during slideshow playback. When the next
+  original needs more time, the current photo stays on screen. Pointer motion,
+  a tap, or keyboard input can reveal the existing controls.
+
+#### Browser-prepared gallery uploads
+
+- Replaced the upload statistics line with compact progress meters for picture
+  preparation, uploaded originals, and ZIP batches. Kept EXIF, GPS, and the
+  prepared package size in the summary.
+- Distinguished a completed transfer from server confirmation so a full ZIP
+  meter shows when the browser is still waiting for a response.
+
+### Technical Details
+
+#### Frontend
+
+- Updated `public/assets/gallery-modules/lightbox.js` to reuse decoded images
+  and pending requests when choosing between authorized representations.
+  Immediate previews and the next likely original use the existing bounded
+  preload window. Slideshows retain the original-quality transition,
+  presentation timing, accessible loading state, and soundtrack.
+- Reused the native progress component in
+  `public/assets/gallery-modules/admin-browser-upload.js`. Transfer metrics
+  track the current attempt, and acknowledged picture and batch counts come
+  from server responses.
+
+#### Tests
+
+- Extended Chromium coverage for blocked originals, same-size SDR to Ultra HDR
+  source upgrades, zoom, mode changes, and terminal slideshow recovery.
+- Verified browser upload progress while server confirmation is held, during
+  retry, and across the existing ZIP, streamed iCloud, and PDF upload paths.
+
+### User Impact
+
+#### For visitors
+
+- Step through a gallery with less waiting, and see the original when it is
+  ready. A slow original extends the current slide without showing a loading
+  indicator.
+
+#### For administrators
+
+- See how many pictures are prepared, how much data has been sent, and which
+  batches the server has confirmed.
+
 ## Version 1.12.6
 
 Ordinary test and maintenance changes now run the required CI matrix without

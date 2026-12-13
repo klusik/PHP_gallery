@@ -13,7 +13,7 @@
  *   - Deliver sparse metadata and decoded images out of order.
  *   - Verify close/reopen invalidation, resource cancellation, and zoom promotion.
  *   - Compare rendered colors before and after cropped/original slideshow handoffs.
- *   - Verify manual fullscreen uses a prepared Ultra HDR FULL JPEG through commit.
+ *   - Verify direct Ultra HDR presentation, progressive promotion, and mode races.
  *
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
@@ -31,15 +31,15 @@ const executable = process.argv[2];
 // Purpose: Bound each fixture synchronization step while real viewer transitions settle.
 // Type: integer.
 // Units: milliseconds.
-// Scope: one expected quick-tag keyboard phase in this browser fixture.
-// Consumers: interact() phase wait deadline.
+// Scope: one expected keyboard phase or one HDR scenario in this browser fixture.
+// Consumers: the keyboard and HDR fixture state waits.
 // Rationale: the loopback fixture is deterministic, but fullscreenchange and image decode are asynchronous.
 const interactionDeadlineMs = 12000;
 // Purpose: Pace synchronization with the fixture without generating excessive DevTools traffic.
 // Type: integer.
 // Units: milliseconds.
-// Scope: quick-tag phase polling in the owned browser fixture.
-// Consumers: interact() phase observation cadence.
+// Scope: phase polling in the owned browser fixture.
+// Consumers: the keyboard and HDR fixture state waits.
 // Rationale: a short interval keeps input close to each fixture checkpoint while remaining bounded.
 const interactionPollMs = 20;
 // Purpose: Average a flat screenshot patch without sampling JPEG edges or text.
@@ -76,7 +76,8 @@ if (!executable || executable.startsWith('--')) {
 
 const imageResponses = [];
 const failedImagePaths = new Set();
-const heldHdrResponses = new Set();
+const heldHdrResponses = new Map();
+const releasedHdrPaths = new Map();
 const hdrFixtureMediaRoot = path.join(root, 'tests', 'fixtures', 'lightbox-hdr');
 const hdrFixtureMedia = Object.fromEntries(await Promise.all(
     ['hdr', 'sdr', 'preview'].map(async kind => [kind,
@@ -151,44 +152,68 @@ function failImageResponses(response, requestPath) {
     sendJson(response, {ok: records.length > 0, count: records.length});
 }
 
+/** Deliver the selected real JPEG bytes with the same cache policy for every representation.
+ * @param {import('node:http').ServerResponse} response Browser media response.
+ * @param {Buffer} body Original or derivative fixture bytes.
+ * @returns {void} Completes the released or ungated image response.
+ */
+function sendHdrMedia(response, body) {
+    response.writeHead(200, {
+        'Content-Type': 'image/jpeg',
+        'Content-Length': body.length,
+        'Cache-Control': 'private, max-age=600',
+    });
+    response.end(body);
+}
+
+/** Respond with the fixture's controlled original or derivative failure.
+ * @param {import('node:http').ServerResponse} response Browser media response.
+ * @returns {void} Completes a non-cacheable failure without sending JPEG bytes.
+ */
+function failHdrMedia(response) {
+    response.writeHead(503, {'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store'});
+    response.end('controlled media-source failure');
+}
+
 const server = createServer(async (request, response) => {
     const url = new URL(request.url || '/', 'http://127.0.0.1');
-    const hdrMediaMatch = /^\/__lightbox_hdr_media\/(hdr|sdr|preview)\.jpg$/.exec(url.pathname);
+    const hdrMediaMatch = /^\/__lightbox_hdr_media\/(hdr|sdr|sdr-preview|preview)\.jpg$/.exec(url.pathname);
     if (hdrMediaMatch) {
-        const body = hdrFixtureMedia[hdrMediaMatch[1]];
-        if (hdrMediaMatch[1] === 'hdr' && url.searchParams.get('v') === 'failure') {
-            response.writeHead(503, {'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store'});
-            response.end('controlled full-source failure');
+        const kind = hdrMediaMatch[1];
+        const body = hdrFixtureMedia[kind === 'sdr-preview' ? 'sdr' : kind];
+        const source = url.pathname + url.search;
+        const version = url.searchParams.get('v');
+        if (releasedHdrPaths.get(source) === 'fail'
+            || (kind === 'hdr' && version === 'failure')
+            || (kind === 'preview' && version === 'failure' && url.searchParams.has('target'))) {
+            failHdrMedia(response);
             return;
         }
-        if (hdrMediaMatch[1] === 'hdr' && url.searchParams.get('v') === 'cold') {
-            heldHdrResponses.add(response);
+        if (url.searchParams.has('hold') && !releasedHdrPaths.has(source)) {
+            heldHdrResponses.set(response, {source, body});
             response.once('close', () => heldHdrResponses.delete(response));
-            response.writeHead(200, {
-                'Content-Type': 'image/jpeg',
-                'Content-Length': body.length,
-                'Cache-Control': 'private, max-age=600',
-            });
             return;
         }
-        response.writeHead(200, {
-            'Content-Type': 'image/jpeg',
-            'Content-Length': body.length,
-            'Cache-Control': 'private, max-age=600',
-        });
-        response.end(body);
+        sendHdrMedia(response, body);
         return;
     }
     if (url.pathname === '/__fixture/hdr-pending') {
-        sendJson(response, {pending: heldHdrResponses.size});
+        const source = url.searchParams.get('path');
+        const pending = [...heldHdrResponses.values()].filter(item => item.source === source);
+        sendJson(response, {pending: pending.length});
         return;
     }
     if (url.pathname === '/__fixture/release-hdr') {
-        const body = hdrFixtureMedia.hdr;
-        const pending = [...heldHdrResponses];
-        heldHdrResponses.clear();
-        pending.forEach(item => {
-            if (!item.destroyed && !item.writableEnded) item.end(body);
+        const source = url.searchParams.get('path');
+        const pending = [...heldHdrResponses].filter(([, item]) => item.source === source);
+        const outcome = url.searchParams.has('fail') ? 'fail' : 'success';
+        releasedHdrPaths.set(source, outcome);
+        pending.forEach(([mediaResponse, item]) => {
+            heldHdrResponses.delete(mediaResponse);
+            if (!mediaResponse.destroyed && !mediaResponse.writableEnded) {
+                if (outcome === 'fail') failHdrMedia(mediaResponse);
+                else sendHdrMedia(mediaResponse, item.body);
+            }
         });
         sendJson(response, {released: pending.length});
         return;
@@ -511,24 +536,51 @@ try {
     // Real gain-map and paired SDR bytes exercise the production CSS/module path.
     // The browser's SDR screenshot and dynamic-range query are diagnostics only;
     // neither is evidence of physical HDR output.
-    for (const scenario of [
+    const hdrScenarios = [
         {mode: 'cold'}, {mode: 'warm'}, {mode: 'zero'},
         {mode: 'warm', dynamicRange: 'high', target: 'hdr'},
         {mode: 'warm', dynamicRange: 'high', target: 'sdr'},
-        {mode: 'failure'},
-    ]) {
+        {mode: 'failure'}, {mode: 'progressive'}, {mode: 'preview-failure'},
+    ].map((scenario, index) => {
         const parameters = new URLSearchParams(scenario);
-        const hdrTransition = await runHeadlessBrowserFixture(executable,
-            `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?${parameters}`,
-            'lightbox-hdr-transition-profile-', {
-                viewport: {width: 1440, height: 900},
-            });
-        console.log(hdrTransition.result);
-        assert.equal(hdrTransition.exitCode, 0,
-            `HDR transition browser (${parameters}) must exit successfully`);
-        assert.ok(hdrTransition.result?.includes('BROWSER PASS'),
-            `HDR transition browser (${parameters}) must keep the prepared FULL source through commit`);
-    }
+        const caseId = String(index);
+        parameters.set('case', caseId);
+        parameters.set('benchmark_token', 'lightbox-hdr-fixture');
+        return {caseId, parameters,
+            url: `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?${parameters}`};
+    });
+    const hdrTransition = await runHeadlessBrowserFixture(executable, hdrScenarios[0].url,
+        'lightbox-hdr-transition-profile-', {
+            viewport: {width: 1440, height: 900},
+            interact: async ({evaluate, readPage}) => {
+                for (const [index, scenario] of hdrScenarios.entries()) {
+                    if (index > 0) {
+                        // Load a fresh owned document after the previous viewer
+                        // closes. Schedule navigation after the DevTools result.
+                        await evaluate(`setTimeout(() => location.replace(${JSON.stringify(scenario.url)}), 0)`);
+                    }
+                    const deadline = performance.now() + interactionDeadlineMs;
+                    let result = '';
+                    while (performance.now() < deadline) {
+                        const observed = await readPage(`(() => {
+                            const marker = document.getElementById('results');
+                            return {caseId: marker?.dataset.hdrCase, result: marker?.textContent};
+                        })()`);
+                        if (observed?.caseId === scenario.caseId && /^BROWSER (PASS|FAIL)/.test(observed.result)) {
+                            result = observed.result;
+                            break;
+                        }
+                        await new Promise(resolve => setTimeout(resolve, interactionPollMs));
+                    }
+                    console.log(result);
+                    assert.ok(result.startsWith('BROWSER PASS'),
+                        `HDR transition fixture (${scenario.parameters}) must obey the authorized representation lifecycle`);
+                }
+            },
+        });
+    assert.equal(hdrTransition.exitCode, 0, 'HDR transition browser must exit successfully');
+    assert.ok(hdrTransition.result?.startsWith('BROWSER PASS'),
+        'HDR transition browser must retain the final document result');
 
 } finally {
     server.close();
