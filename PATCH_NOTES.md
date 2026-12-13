@@ -1,5 +1,33 @@
 # Patch notes
 
+## Unreleased
+
+Browser-prepared uploads show preparation, transfer, and server confirmation in
+a compact progress summary.
+
+### Highlights
+
+#### Gallery uploads
+
+- Replaced the upload statistics line with thin progress meters for pictures,
+  originals, and ZIP batches. Kept EXIF, GPS, and the prepared package size
+  visible beside the meters.
+
+### Technical Details
+
+#### Frontend
+
+- Reused the gallery's native progress bar with an opt-in compact size.
+- Updated logical transferred bytes from the current attempt and confirmed
+  picture and batch counts from server acknowledgments.
+
+### User Impact
+
+#### For administrators
+
+- See at a glance which pictures are ready, how much data has been sent, and
+  which batches the server has confirmed.
+
 ## Version 1.12.6
 
 Ordinary test and maintenance changes now run the required CI matrix without

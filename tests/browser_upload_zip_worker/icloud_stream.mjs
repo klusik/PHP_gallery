@@ -37,6 +37,7 @@ export async function streamHarness(options = {}) {
         i18n: (key, fallback, parameters = {}) => Object.entries(parameters).reduce((text, [name, value]) => text.replaceAll('{' + name + '}', String(value)), fallback || key)});
     const source = await readFile(new URL('../../public/assets/gallery-modules/admin-browser-upload.js', import.meta.url), 'utf8');
     vm.runInContext(source.replace(/^import .*;\s*$/gm, '').replace(/^export /gm, '').replaceAll('import.meta.url', "'https://gallery.example/assets/admin-browser-upload.js'") + `
+        renderBrowserProgressMetrics = () => {};
         browserUploadConfig = () => config;
         selectedBrowserGalleryId = () => options.newGallery ? 0 : 41;
         browserUploadSessionId = () => 'stable-stream-session';

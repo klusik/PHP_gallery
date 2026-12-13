@@ -5169,6 +5169,12 @@ thumbnail rebuild. The~normalizer also enforces a~hard worker cap
 so~an~accidental setting cannot create unbounded parallel requests on~shared
 hosting.
 
+The~compact upload summary shows prepared pictures and~originals alongside
+transferred ZIP data and~pictures and~batches confirmed by~the~server. A~full
+current ZIP bar means the~browser has~finished sending that batch. The~server
+confirms it after processing. EXIF and~GPS counts show how~many pictures have
+metadata detected during browser preparation.
+
 Server-side acceptance of~browser-prepared ZIP batches also verifies the~CRC-32
 of~every stored file and~requires a~complete central directory and~end record
 matching entry names, offsets, sizes, and~counts. A~damaged or~inconsistent

@@ -194,7 +194,7 @@
     gap: 0.18rem;
 }
 .admin-page .thumbnail-progress-bar {
-    height: 0.55rem;
+    height: var(--thumbnail-progress-height, 0.55rem);
     border-radius: 3px;
 }
 @media (max-width: 680px) {

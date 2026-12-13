@@ -5178,6 +5178,16 @@ to protect these invariants. Repeat once with browser preparation disabled to
 confirm the classic path still creates exactly one gallery and remains the
 explicit server-side choice.
 
+Run the registered `tests/admin_upload_clipboard_browser_test.mjs` owner in
+Chromium for the browser-prepared upload summary. Hold the server response
+after sending the ZIP and verify that the transfer meter fills while confirmed
+picture and batch counts stay at their earlier values. Force a retry and confirm
+that only the current transfer restarts. Then start a new upload and verify that
+its counters reset. Use a photo without browser-detected metadata. Compare the
+compact and standard native progress bars at matching viewport widths in the
+light and dark Themes, and observe the metric region and upload queue while
+counters change.
+
 Run `node tests/browser_upload_zip_worker_test.mjs` for the generated
 stored/Deflate mixed-archive worker fixture, manual mixed-selection streaming,
 sparse large-archive admission above 64 MiB, global/drawer ordering, real worker

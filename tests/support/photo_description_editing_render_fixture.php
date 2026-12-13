@@ -74,7 +74,7 @@ namespace Gallery\Core {
         ]);
         echo '</main><script type="module">
             import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261212-fullscreen-hdr-v3";
-            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261212-fullscreen-hdr-v3";
+            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261213-compact-upload-progress-v3";
             window.adminI18n = {};
             window.__photoDescriptionErrors = [];
             window.addEventListener("error", event => window.__photoDescriptionErrors.push(String(event.message || "unknown").slice(0, 180)));

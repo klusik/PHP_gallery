@@ -3660,6 +3660,16 @@ dedicated settings view lives in `app/views/admin_upload_settings.php`.
 Controllers only handle HTTP validation, persistence orchestration, and response
 formatting.
 
+The browser upload summary projects the existing preparation and transport
+counters onto the shared native `thumbnail-progress-bar` compact variant.
+Preparation tracks source originals and package bytes separately. EXIF and GPS
+count detected metadata. Transfer tracks acknowledged ZIP bytes plus the current
+attempt's bytes, restarting the current contribution on retry. The browser
+reports the wait for server confirmation once the request body has been sent.
+Only a successful acknowledgment advances completed batches and the server's
+stored picture count. A streaming source can report counts and bytes before
+its final totals are known.
+
 When browser-assisted upload is selected, the file input also accepts user ZIP
 archives such as iCloud Photos exports. Archives are inspected and expanded
 through bounded metadata inspection in a browser worker before any server

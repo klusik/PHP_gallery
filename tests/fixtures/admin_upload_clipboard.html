@@ -10,8 +10,13 @@ Author: Rudolf Klusal
 License: MIT License (see LICENSE file in repository)
 -->
 <html lang="en"><meta charset="utf-8"><title>Disposable clipboard upload fixture</title>
+<link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/public.css">
+<link rel="stylesheet" href="/public/assets/styles/admin.css">
+<link rel="stylesheet" href="/public/assets/styles/admin-layout.css">
 <link rel="stylesheet" href="/public/assets/styles/side-panel.css">
 <style>.admin-side-panel-dialog { width: 320px; max-width: 100%; } [hidden] { display: none !important; } label { display: block; padding: 8px; }</style>
+<body class="admin-page">
 <main id="page" tabindex="0"></main>
 <div data-admin-side-panel hidden><div class="admin-side-panel-dialog" data-admin-side-panel-body></div></div>
 <pre id="results">BROWSER PENDING</pre>
@@ -121,7 +126,7 @@ async function settle() { await new Promise(resolve => setTimeout(resolve, 30));
 async function until(predicate, description) {
     const deadline = performance.now() + 5000;
     while (!predicate()) {
-        if (performance.now() > deadline) throw new Error(description);
+        if (performance.now() > deadline) throw new Error(description + '; posts=' + posts.length + '; status=' + document.querySelector('[data-upload-progress-metrics]')?.textContent + '; message=' + document.querySelector('[data-thumbnail-progress-text]')?.textContent + '; log=' + document.querySelector('[data-upload-progress-log]')?.textContent.slice(-300));
         await settle();
     }
 }
@@ -134,7 +139,7 @@ class FixtureXHR extends EventTarget {
      * @param {string} url Endpoint URL.
      * @return {void} Checks the ordinary POST target.
      */
-    open(method, url) { check(method === 'POST' && new URL(url).pathname === '/fixture-clipboard-upload', 'Classic POST endpoint'); }
+    open(method, url) { check(method === 'POST' && new URL(url, location.href).pathname === '/fixture-clipboard-upload', 'Classic and prepared POST endpoint'); }
     /** Accept the ordinary header API.
      * @param {string} name Header name.
      * @param {string} value Header value.
@@ -159,6 +164,13 @@ class FixtureXHR extends EventTarget {
                 : {ok: false, error: 'Fixture upload size limit'});
             this.dispatchEvent(new Event('load'));
         };
+        const zip = body.get('zip_batch');
+        if (zip instanceof Blob) {
+            this.upload.dispatchEvent(new ProgressEvent('progress', {
+                lengthComputable: true, loaded: zip.size, total: zip.size,
+            }));
+            this.upload.dispatchEvent(new ProgressEvent('load'));
+        }
     }
 }
 window.XMLHttpRequest = FixtureXHR;
@@ -372,6 +384,83 @@ try {
     panel.querySelectorAll('[data-gallery-upload-queue-discard-prompt] button')[1].click();
     await settle();
     check(discarded && finalForm.querySelector('[type="file"]').files.length === 0 && liveURLs.size === 0, 'Confirmed local discard releases resources without touching existing photos');
+    panelBody.replaceChildren();
+    const preparedForm = mount(panelBody, 104);
+    const preparedInput = preparedForm.querySelector('[type="file"]');
+    const compactPreparedToggle = preparedForm.querySelector('[data-browser-upload-toggle]');
+    compactPreparedToggle.checked = true;
+    compactPreparedToggle.dataset.browserUploadConfig = JSON.stringify({
+        enabled: true, endpoint: '/fixture-clipboard-upload',
+        batch_target_bytes: 1024 * 1024, upload_limit_bytes: 2 * 1024 * 1024,
+        max_items_per_batch: 1, thumbnail_sizes: [], thumbnail_formats: [],
+    });
+    const preparedSelection = new DataTransfer();
+    preparedSelection.items.add(named);
+    preparedInput.files = preparedSelection.files;
+    setupGalleryUploadProgress();
+    finishRequest = null;
+    preparedForm.requestSubmit();
+    await until(() => finishRequest !== null, 'Prepared browser upload reaches held server acknowledgment');
+    await new Promise(resolve => {
+        window.releaseProgressCapture = resolve;
+        window.fixtureProgressCaptureReady = true;
+    });
+    const metrics = preparedForm.querySelector('[data-upload-progress-metrics]');
+    const metric = name => metrics?.querySelector(`[data-upload-metric="${name}"]`);
+    check(metrics && metric('prepared') && metric('uploaded') && metric('batches'), 'Prepared upload renders stable named metric rows');
+    const preparedRoot = metrics;
+    const preparedRow = metric('prepared');
+    const metricsHeight = metrics.getBoundingClientRect().height;
+    const focusBefore = document.activeElement;
+    const transferredZip = posts.at(-1).get('zip_batch');
+    check(metric('zip-current')?.querySelector('[data-upload-metric-bar]')?.value
+        === metric('zip-current')?.querySelector('[data-upload-metric-bar]')?.max,
+        'Completed XHR byte transfer reaches its known total while the server response remains pending: '
+        + JSON.stringify({value: metric('zip-current')?.querySelector('[data-upload-metric-value]')?.textContent,
+            bar: metric('zip-current')?.querySelector('[data-upload-metric-bar]')?.value,
+            message: preparedForm.querySelector('[data-thumbnail-progress-text]')?.textContent}));
+    check(metric('zip-current').querySelector('[data-upload-metric-status]').textContent === 'Waiting for server',
+        'Completed browser transfer remains visibly distinct from pending server processing');
+    const compactBarHeight = Number.parseFloat(getComputedStyle(metric('prepared').querySelector('[data-upload-metric-bar]')).height);
+    check(compactBarHeight >= 3 && compactBarHeight <= 4,
+        'Prepared-upload native bars use the shared 3–4 CSS-pixel compact variant: ' + compactBarHeight);
+    const mainBar = preparedForm.closest('.admin-side-panel-dialog')?.querySelector('.thumbnail-progress-bar:not(.thumbnail-progress-bar--compact)');
+    check(mainBar && Number.parseFloat(getComputedStyle(mainBar).height) > compactBarHeight,
+        'Existing main progressbar remains visually dominant over secondary native bars');
+    check(metric('uploaded').querySelector('[data-upload-metric-value]').textContent === '0/1'
+        && metric('batches').querySelector('[data-upload-metric-value]').textContent === '0/1',
+        'Uploaded photos and completed batches wait for server acknowledgment');
+    check(metrics === preparedRoot && metric('prepared') === preparedRow && document.activeElement === focusBefore,
+        'Metric updates retain their nodes and do not move keyboard focus');
+    check(metrics.scrollWidth <= metrics.clientWidth,
+        'Prepared-upload metric grid stays within the 320-pixel drawer');
+    responseStatus = 413;
+    finishRequest(); finishRequest = null;
+    await until(() => Array.from(preparedForm.querySelectorAll('button')).some(button => !button.hasAttribute('data-upload-queue-action') && !button.disabled), 'Prepared transport failure restores retry controls');
+    check(metric('uploaded').querySelector('[data-upload-metric-value]').textContent === '0/1',
+        'Failed server processing never advances logical uploaded count');
+    check(metrics.getBoundingClientRect().height === metricsHeight,
+        'Failure status does not shift the metric panel height: ' + metricsHeight + ' → ' + metrics.getBoundingClientRect().height);
+    responseStatus = 200;
+    preparedForm.requestSubmit();
+    await until(() => finishRequest !== null, 'Exact prepared ZIP retry reaches acknowledgment');
+    const retryZip = posts.at(-1).get('zip_batch');
+    const originalZipBytes = new Uint8Array(await transferredZip.arrayBuffer());
+    const retryZipBytes = new Uint8Array(await retryZip.arrayBuffer());
+    check(retryZipBytes.length === originalZipBytes.length
+        && retryZipBytes.every((byte, index) => byte === originalZipBytes[index]),
+        'Retry retains the exact prepared ZIP bytes instead of rebuilding logical work');
+    finishRequest(); finishRequest = null;
+    await until(() => metric('uploaded')?.querySelector('[data-upload-metric-value]')?.textContent === '1/1',
+        'Successful server acknowledgment advances uploaded count');
+    await new Promise(resolve => {
+        window.releaseProgressSuccessCapture = resolve;
+        window.fixtureProgressSuccessCaptureReady = true;
+    });
+    check(metric('batches').querySelector('[data-upload-metric-value]').textContent === '1/1',
+        'Batch completion advances only after successful acknowledgment');
+    check(metrics.getBoundingClientRect().height === metricsHeight,
+        'Success status does not shift the metric panel height: ' + metricsHeight + ' → ' + metrics.getBoundingClientRect().height);
     check(location.href === originalUrl && !panel.hidden, 'All queue actions preserve the panel and URL');
     document.querySelector('#results').textContent = `BROWSER PASS ${assertions} assertions; 100-item append ${appendMilliseconds}ms; peak miniature URLs ${maximumURLs}; peak decoders ${maximumDecodes}`;
 } catch (error) { document.querySelector('#results').textContent = 'BROWSER FAIL ' + error.stack; }

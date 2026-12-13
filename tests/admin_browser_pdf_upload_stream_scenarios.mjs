@@ -126,6 +126,7 @@ async function loadUploaderHarness() {
         console,
     });
     const overrides = `
+        renderBrowserProgressMetrics = () => {};
         function browserUploadConfig() {
             return {enabled: true, endpoint: '/upload', thumbnailSizes: [], thumbnailFormats: [], workerCount: 1,
                 uploadLimitBytes: 1024 * 1024, batchTargetBytes: 1024 * 1024, maxItemsPerBatch: 2};
