@@ -2,10 +2,19 @@
 
 ## Unreleased
 
-Browser-prepared uploads show preparation, transfer, and server confirmation in
-a compact progress summary.
+Manual fullscreen navigation shows ready photos sooner, and slideshow holds the
+last photo while the next original prepares. Browser-prepared uploads show
+preparation, transfer, and server confirmation in a compact progress summary.
 
 ### Highlights
+
+#### Fullscreen viewer and slideshow
+
+- Restored responsive manual browsing by showing the ready original or preview.
+  A decoded original replaces the preview once it is ready, preserving the
+  current photo and its zoom and pan.
+- Removed visible loading indicators during slideshow playback. When a new
+  original needs more time, the last photograph stays on screen.
 
 #### Gallery uploads
 
@@ -20,8 +29,23 @@ a compact progress summary.
 - Reused the gallery's native progress bar with an opt-in compact size.
 - Updated logical transferred bytes from the current attempt and confirmed
   picture and batch counts from server acknowledgments.
+- Reused decoded images and pending requests when moving between preview and
+  original. Prioritized immediate previews and the next likely original within
+  the existing preload budget.
+
+#### Tests
+
+- Exercised blocked originals, same-size HDR source promotion, stale completion,
+  active zoom, and fullscreen mode changes in Chromium. Verified slideshow HUD
+  interactions and recovery after a failed original.
 
 ### User Impact
+
+#### For visitors
+
+- Step through photos with less waiting and see the original when it is ready.
+  Move the pointer, tap the photo, or use the keyboard to reveal slideshow
+  controls.
 
 #### For administrators
 

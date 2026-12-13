@@ -74,7 +74,7 @@ lightbox_navigation_loading_assert(
         )
         && str_contains(
             $lightboxStyles,
-            '.lightbox.is-navigation-loading:not(.is-initial-loading) .lightbox-quality-progress',
+            '.lightbox.is-navigation-loading:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress',
         )
         && str_contains(
             $lightboxStyles,
@@ -179,8 +179,9 @@ $rebaseSource = substr(
 lightbox_navigation_loading_assert(
     str_contains($rebaseSource, "addNeighbors(lightboxActiveFullPreloadRadius(), 'full');")
         && str_contains($rebaseSource, "addNeighbors(lightboxActivePreviewPreloadRadius(), 'preview');")
-        && str_contains($rebaseSource, 'lightboxPreloads.rebase([...items.values()]);')
-        && str_contains($rebaseSource, 'lightboxResources.setPreloadWindow([...items.keys()]);'),
+        && str_contains($rebaseSource, 'lightboxPreloads.rebase(orderedItems);')
+        && str_contains($rebaseSource, 'const orderedSources = orderedItems.map((item) => item.src);')
+        && str_contains($rebaseSource, 'lightboxResources.setPreloadWindow(orderedSources);'),
     'Navigation must adaptively rebase ordered authorized preview/full neighbors while retaining cache ownership.',
 );
 
@@ -210,7 +211,7 @@ lightbox_navigation_loading_assert(
 lightbox_navigation_loading_assert(
     str_contains(
         $lightboxStyles,
-        '.lightbox.is-navigation-error:not(.is-initial-loading) .lightbox-quality-progress',
+        '.lightbox.is-navigation-error:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress',
     ),
     'A terminal current-navigation failure must replace permanent busy state with recoverable feedback.',
 );

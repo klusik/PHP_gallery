@@ -61,7 +61,10 @@ $openSource = substr(
 );
 lightbox_zoom_lifecycle_assert(
     !str_contains($openSource, 'resetLightboxZoom(false, true);')
-        && str_contains($openSource, '!displayedLightboxPhoto && !lightboxSlideshowActive')
+        && str_contains(
+            $openSource,
+            'progressive: preferFull && !lightboxSlideshowActive && !lightboxPresentationIntro',
+        )
         && str_contains($openSource, 'prepareLightboxTarget(card, preferFull,'),
     'A pending navigation must keep the current displayed photo and zoom model alive.',
 );
@@ -106,23 +109,28 @@ $terminalFailurePosition = strpos(
     $fullscreenSource,
     "throw new Error('Tracked full-source preparation failed.')",
 );
-$newPreparationPosition = strpos(
-    $fullscreenSource,
-    'return prepareLightboxTarget(card, true,',
-);
+$newPreparationPosition = strpos($fullscreenSource, 'if (!activeQuality && !mode.target)');
+$modeInstallationPosition = strpos($fullscreenSource, ': mode.target.then(');
 lightbox_zoom_lifecycle_assert(
     $activeQualityPosition !== false
         && $adoptedQualityPosition !== false
         && $terminalFailurePosition !== false
         && $newPreparationPosition !== false
+        && $modeInstallationPosition !== false
         && $activeQualityPosition < $adoptedQualityPosition
-        && $terminalFailurePosition < $newPreparationPosition,
+        && $adoptedQualityPosition < $newPreparationPosition
+        && $newPreparationPosition < $terminalFailurePosition
+        && $terminalFailurePosition < $modeInstallationPosition
+        && str_contains($fullscreenSource, 'mode.target = prepareLightboxModeTarget('),
     'Fullscreen must adopt an active full-quality request and must not retry after its terminal failure.',
 );
 lightbox_zoom_lifecycle_assert(
     str_contains($fullscreenSource, 'const photo = displayedLightboxPhoto;')
         && str_contains($fullscreenSource, 'const {card} = photo;')
-        && str_contains($fullscreenSource, '&& ownsDisplayedLightboxPhoto(photo);')
+        && str_contains($fullscreenSource, '&& ownsDisplayedLightboxPhoto(photo)')
+        && str_contains($fullscreenSource, 'lightboxCatalogKey === catalogKey')
+        && str_contains($fullscreenSource, 'authorized?.dataset.sourceGalleryId')
+        && str_contains($fullscreenSource, 'authorized?.dataset.fullSrc')
         && str_contains($commitSource, 'String(options.card.dataset.imageId || index)'),
     'Same-photo fullscreen preparation and commit must keep the displayed card when its catalog position has changed.',
 );

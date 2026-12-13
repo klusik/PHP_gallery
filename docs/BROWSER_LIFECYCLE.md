@@ -122,25 +122,42 @@ can retain the underlying resource work. Shared metadata, map selection and
 explicit zoom keep their own scopes. Close invalidates the generation and
 retains the last selected index. Setup teardown calls terminal `dispose()`.
 
-Manual fullscreen and slideshow use `prepareLightboxTarget()` before preparing
-the target crop and geometry, presenting the image, committing the photo state,
-and rebasing the preload window. A cold request leaves the current photo in
-place and reuses the delayed pending indicator. The user's latest intent
-controls the target throughout this sequence. Entering fullscreen prepares the
-current original while retaining zoom and crop. This uses the committed card
-when a Smart Gallery edit leaves the displayed photo outside the refreshed
-order. The ordinary mobile viewport shell and other windowed navigation use
-preview-first selection. A gallery catalog revision invalidates pending work
-before reconciling the visible photo with the new authorized order.
+Manual fullscreen and slideshow use `prepareLightboxTarget()` to acquire a
+decoded source before the guarded geometry, presentation, and metadata commit.
+Manual fullscreen uses a ready authorized original directly. A ready exact
+preview can commit the requested photo while its original is still preparing.
+For a cold, isolated selection, both authorized representations can prepare
+concurrently. The first decoded result can present, with priority for an
+original that is already ready. A new original waits through the 150 ms
+coalescing window when a preview is ready or when rapid input or constrained
+preloading makes early cancellation likely. Existing ready and pending work,
+including an existing retry allowance, can be acquired immediately. A photo
+with a single authorized source uses that source. The previous valid photo
+remains visible until the chosen representation is ready to present. The
+ordinary mobile viewport shell and other windowed navigation stay preview-first.
 
-The automatic scheduler starts next-photo preparation while the current photo
-is stable, then waits for both gates. The stable interval begins after commit
-or the first-photo reveal. When the next source fails, autoplay stops. The
-current photo and controls stay visible with the existing recoverable error.
-Next can move beyond the failed target immediately and Play can retry it. A
-manual fullscreen first open without a displayed photo may use its separately
-authorized, already-decoded preview after terminal original failure. The first
-photo of a presentation remains gated on full-quality preparation. Consent and
+The mode preparation can replace a preview with its decoded original inside
+the existing zoom surface. This uses the currently authorized URL and checks
+the displayed photo, source gallery, catalog, and navigation generation.
+Entering fullscreen can upgrade the photo already displayed in ordinary
+lightbox, including a retained Smart Gallery photo outside a refreshed order.
+The same-photo swap preserves the current zoom, pan, crop, URL and photo
+context, with one photo-open event and one navigation transition. A failed
+original leaves the successfully displayed preview available. A gallery catalog
+revision invalidates pending work before reconciling the visible photo with
+the new authorized order.
+
+Automatic playback starts the next original's preparation while the current
+photo is stable. The transition begins after both the stable interval and the
+next original's decode are complete. The interval starts after the original
+commits or the first-photo reveal completes. If preparation runs past the
+interval, the previous photo stays on screen and the loading visuals stay
+hidden. The pending state, accessibility announcements, and diagnostics remain
+available to their owners. Movement, a tap or keyboard navigation can reveal
+the controls. Inactivity hides the HUD and cursor while configured photo
+captions remain visible. If the next source fails, autoplay stops and shows
+the existing recovery message with the retained photo. Next can move beyond
+the failed target. Starting the slideshow again retries it. Consent and
 soundtrack remain under their existing owners.
 
 `lightbox-transition-policy.js` owns the independent session-only fullscreen
@@ -212,14 +229,17 @@ slots. Canceled slots remain active until their promises settle. Neither queue
 cancellation nor a new foreground generation can cancel a shared decode while
 another current consumer still owns it.
 
-The window contains up to four previews per direction. Fullscreen desktop adds
-one full source per direction and queues the likely next step first. Save-Data,
-slow connections and mobile viewport policy reduce the preview window and
-suppress speculative originals. Foreground navigation can still acquire its
-requested original. Missing metadata uses the existing authorized range
-endpoint, deduplicated by range. Hidden neighbors without a preview URL do not
-use their original as a speculative preview. Both public thumbnail renderers
-feed this same card-source adapter.
+The window contains up to four previews per direction. On eligible desktop
+connections, fullscreen queues the two immediate previews first, then the
+original in the latest navigation direction, farther previews and the
+opposite original. Reversing direction reorders that same window. The queue
+limits speculative originals to one active slot, leaving capacity for
+previews. Save-Data, slow connections and mobile viewport policy reduce the
+preview window and suppress speculative originals. Foreground navigation can
+still acquire its requested original. Missing metadata uses the existing
+authorized range endpoint, deduplicated by range. Preview speculation uses
+separately authorized preview URLs. Both public thumbnail renderers feed
+this same card-source adapter.
 
 Idle scheduling uses the existing 350 ms idle timeout and 80 ms timer fallback.
 The viewer supplies one or two active slots according to device and connection
@@ -243,7 +263,8 @@ Explicit zoom still assigns the displayed original in the input task and
 forgets the old cache key before mutating the live node. An owned error restores
 the authorized preview and clears progress. Fullscreen entry can adopt a
 tracked same-photo load within the shared 12-second wait budget. A terminal
-tracked result leaves the existing frame and reports recovery status.
+manual promotion keeps the existing frame. A terminal slideshow preparation
+exits playback and displays the owned recovery status.
 
 The cache uses 12 desktop and six mobile reusable entries. Its estimated byte
 budget is 256 MiB by default, 384 MiB on desktops reporting at least 8 GiB of

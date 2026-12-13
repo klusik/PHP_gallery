@@ -5995,11 +5995,12 @@ Valet gäller från nästa manuella bildbyte under den aktuella visarsessionen.
 Reglaget finns även när bildspel är avstängt för
 galleriet. Bildspelet har egna inställningar.
 
-I helskärm förbereds det behöriga originalet före bildbytet. Det aktuella
-fotografiet visas medan nästa laddas. Bildspelet håller varje foto synligt
-under hela det angivna visningsintervallet efter bytet. Visaren byter direkt
-vid minskad rörelse eller när övergången är avstängd. Vid vanlig bläddring
-öppnas en tillgänglig förhandsvisning snabbt.
+Vid manuell bläddring i helskärm visas det behöriga originalet när det är klart.
+Om förhandsvisningen blir klar först visar visaren den och ersätter den med
+det avkodade originalet så länge samma foto är valt. Zoom, panorering och
+beskärning behålls. Om originalet inte kan laddas visas förhandsvisningen
+fortfarande. Medan båda källorna förbereds ligger det föregående fotot kvar.
+Visaren byter direkt vid minskad rörelse eller när övergången är avstängd.
 
 \subsection{Ändra bildspelets hastighet}
 
@@ -6009,21 +6010,26 @@ för att visa två kompakta inramade rader: \ui{Bildväxlingshastighet} och
 \ui{Långsam}; det aktuella valet visas bredvid. Båda reglagen går från Långsam
 till vänster till Snabb till höger. Piltangenter ändrar det fokuserade reglaget
 utan att byta fotografi. Faktisk inmatning startar om inaktivitetstimern. Efter
-inaktivitet försvinner alla kontroller, inklusive valfri utvecklardiagnostik,
-även om ett reglage behåller fokus eller pekaren vilar över det. Under dragning
-visas kontrollerna tills pekaren släpps; en pekarrörelse visar dem igen.
+inaktivitet försvinner kontrollerna även om ett reglage behåller fokus eller
+pekaren vilar över det. Under dragning visas kontrollerna tills pekaren släpps.
+En pekarrörelse visar dem igen.
 
 På mobilen döljs båda hastighetsreglagen och musikpanelen tillsammans med
 övriga kontroller vid inaktivitet. Tryck på fotografiet för att visa dem igen;
 fotografier och musik fortsätter att spelas upp.
 
-Fotografiet visas i 1, 2 eller 4 sekunder och övergången tar 0,5, 1 eller 2
-sekunder. Medel behåller tidigare standardtider. Ändringar gäller direkt och
-oberoende: intervallet ersätter den pågående väntetiden, medan nästa övertoning
-använder den nya övergångstiden. En pågående animation avslutas oförändrad och
-nästa fotografi väntar fortfarande på en förberedd bild i full kvalitet. Valen
-behålls när samma visarinstans stoppas, fortsätter, stängs och öppnas igen;
-omladdning återställer Medel. Ingen sparåtgärd behövs.
+Fotografiet visas i 1, 2 eller 4 sekunder. Övergången tar 0,5, 1 eller 2
+sekunder. Medel behåller tidigare standardtider. En ändring av intervallet
+justerar den pågående väntetiden. En ny övergångstid gäller från nästa
+övertoning och låter pågående animation slutföras. Valen behålls när samma
+visarinstans stoppas, fortsätter, stängs och öppnas igen. Omladdning återställer
+Medel.
+
+Hela visningsintervallet räknas från det att originalet visas. Om nästa original
+tar längre tid ligger det aktuella fotot kvar och laddningsindikatorerna förblir
+dolda. Om nästa original inte kan laddas stannar bildspelet på det senaste
+fotot och visar ett felmeddelande. Välj \ui{Nästa bild} för att bläddra vidare.
+Starta bildspelet igen för att försöka på nytt.
 
 \subsection{Zooma och panorera ett fotografi}
 \index{l00152@ljuslåda!z00274@zoom}

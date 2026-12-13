@@ -888,12 +888,16 @@ reuse the existing viewer for compact and legacy launches.
 `gallery_paths.php` reserves presentation-like URL slug bases; editor, Smart,
 public-path generation and import/migration callers retain displayed titles.
 
-The shared lightbox fullscreen and slideshow use `lightbox.js` for guarded
-presentation, `lightbox-navigation-lifecycle.js` for the latest target, and
-`lightbox-resource-lifecycle.js` for authorized source selection, shared decodes
-and memory ownership. `lightbox-preload-lifecycle.js` rebases nearby work and
-`lightbox-transition-policy.js` owns manual HUD timing and motion selection.
-See `docs/BROWSER_LIFECYCLE.md` for commit and teardown ownership.
+The shared lightbox uses `lightbox.js` for guarded presentation. Manual
+fullscreen can present the first ready authorized representation and upgrade
+the same photo. Slideshow requires the prepared original and keeps loading
+visuals hidden in `public/assets/styles/lightbox.css`.
+`lightbox-navigation-lifecycle.js` owns the latest target.
+`lightbox-resource-lifecycle.js` owns source selection, shared decodes and memory.
+`lightbox-preload-lifecycle.js` rebases directional nearby work and reserves
+capacity for previews. `lightbox-transition-policy.js` owns the manual transition
+control and motion selection. See `docs/BROWSER_LIFECYCLE.md` for commit and
+teardown ownership.
 
 The lightbox development dashboard in
 `public/assets/gallery-modules/lightbox-dev-dashboard.js` consumes bounded

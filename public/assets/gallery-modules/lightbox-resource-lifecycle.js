@@ -446,15 +446,15 @@ export function createLightboxResourceLifecycle(options = {}) {
     }
 
     /**
-     * Retire settled or speculative FULL work outside a configured source window.
-     * @return {void} Releases unpinned out-of-window entries and aborts speculation.
+     * Retire unowned FULL work outside a configured source window.
+     * @return {void} Releases unpinned entries without an active consumer.
      */
     function evictOutOfWindowFull() {
         if (!preloadWindowConfigured) return;
         const inWindow = new Set(preloadWindow);
         for (const [src, entry] of cache) {
             if (entry.kind !== 'full' || inWindow.has(src) || isPinned(src)) continue;
-            if (entry.consumers.size) continue;
+            if (entry.consumers.size || (!entry.settled && entry.speculativeConsumers.size)) continue;
             if (!entry.settled) entry.flightController?.abort();
             cache.delete(src);
             report(onCacheEvent, {name: 'evicted', src, reason: 'outside-preload-window'});
@@ -528,12 +528,16 @@ export function createLightboxResourceLifecycle(options = {}) {
     /**
      * Touch one cache entry and move it to the most-recently-used position.
      * @param {string} src Exact caller-supplied URL key.
-     * @return {object|null} Reusable entry or null when the URL is not cached.
+     * @return {LightboxResourceCacheEntry|null} Reusable entry or null for a cache miss or retired flight.
      */
     function useEntry(src) {
         sweep();
         const entry = cache.get(src);
         if (!entry) {
+            return null;
+        }
+        if (entry.flightController?.signal.aborted) {
+            cache.delete(src);
             return null;
         }
         entry.lastUsedAt = now();
@@ -1056,25 +1060,39 @@ export function createLightboxResourceLifecycle(options = {}) {
     }
 
     /**
-     * Retain one speculative consumer interest until cancellation or settlement.
+     * Wait for one speculative consumer while sharing the source transfer.
      * @param {LightboxResourceCacheEntry} entry Shared pending or settled source.
      * @param {AbortSignal|null} signal Queue item's cancellation signal.
-     * @return {void} Attaches interest and removes it after cancellation or work.
+     * @return {Promise<HTMLImageElement|null>} Decoded image or null after cancellation or failure.
      */
-    function retainSpeculativeInterest(entry, signal) {
+    function consumeSpeculativeEntry(entry, signal) {
         const interest = {};
         entry.speculativeConsumers.add(interest);
-        let released = false;
         const release = () => {
-            if (released) return;
-            released = true;
-            signal?.removeEventListener?.('abort', release);
-            entry.speculativeConsumers.delete(interest);
-            if (!entry.consumers.size && !entry.speculativeConsumers.size && !entry.settled) entry.flightController?.abort();
+            if (!entry.speculativeConsumers.delete(interest)) return false;
+            if (!entry.consumers.size && !entry.speculativeConsumers.size && !entry.settled) {
+                entry.flightController?.abort();
+            }
+            return true;
         };
-        if (signal?.aborted) release();
-        else signal?.addEventListener?.('abort', release, {once: true});
-        entry.promise.finally(release);
+        if (!signal) {
+            entry.promise.then(release, release);
+            return entry.promise;
+        }
+        return new Promise((resolve) => {
+            const finish = (image) => {
+                if (!release()) return;
+                signal.removeEventListener('abort', onAbort);
+                resolve(image);
+            };
+            const onAbort = () => finish(null);
+            if (signal.aborted) {
+                onAbort();
+                return;
+            }
+            signal.addEventListener('abort', onAbort, {once: true});
+            entry.promise.then(finish, onAbort);
+        });
     }
 
     /**
@@ -1125,7 +1143,7 @@ export function createLightboxResourceLifecycle(options = {}) {
      * Warm one supplied source through the reusable cache, converting load failures to null.
      * @param {string} src Exact authorized URL supplied by the preload coordinator.
      * @param {LightboxPreloadOptions} options Priority, queue signal, and bounded diagnostic reason.
-     * @return {Promise<HTMLImageElement|null>} Shared decoded promise or a null failure sentinel.
+     * @return {Promise<HTMLImageElement|null>} Reusable decoded image or null for failure, cancellation, or deferred admission.
      */
     function preload(src, options = {}) {
         if (!src || disposed || options.signal?.aborted) {
@@ -1133,8 +1151,7 @@ export function createLightboxResourceLifecycle(options = {}) {
         }
         const entry = useEntry(src);
         if (entry) {
-            retainSpeculativeInterest(entry, options.signal || null);
-            return entry.promise;
+            return consumeSpeculativeEntry(entry, options.signal || null);
         }
         if (presentationSurfaces.has(src)) return Promise.resolve(null);
         const sourceKind = options.kind || 'preview';
@@ -1167,9 +1184,9 @@ export function createLightboxResourceLifecycle(options = {}) {
         preloadEntry.height = options.height || 0;
         preloadEntry.image = preloadState.image;
         recordPeaks();
-        retainSpeculativeInterest(preloadEntry, options.signal || null);
+        const speculativeResult = consumeSpeculativeEntry(preloadEntry, options.signal || null);
         evictOutOfWindowFull();
-        return reusable;
+        return speculativeResult;
     }
 
     /**
@@ -1206,12 +1223,14 @@ export function createLightboxResourceLifecycle(options = {}) {
     /**
      * Return a non-mutating cache state for one exact URL key.
      * @param {string} src Exact URL to inspect.
-     * @return {'cached'|'pending'|null} Current reusable cache state.
+     * @return {'cached'|'pending'|null} Current ready or active cache state, or null for unavailable entries.
      */
     function cacheStatus(src) {
         const entry = cache.get(src);
-        if (!entry || (entry.settled && !entry.image)) return null;
-        return entry.settled ? 'cached' : 'pending';
+        if (!entry || entry.flightController?.signal.aborted) return null;
+        if (!entry.settled) return 'pending';
+        if (!entry.image) return null;
+        return isPinned(src) || now() - entry.lastUsedAt < effectiveIdleMs ? 'cached' : null;
     }
 
     /**

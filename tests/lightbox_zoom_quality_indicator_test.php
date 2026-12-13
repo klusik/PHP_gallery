@@ -111,11 +111,11 @@ lightbox_zoom_quality_indicator_assert(
 lightbox_zoom_quality_indicator_assert(
     str_contains(
         $lightboxStyles,
-        '.lightbox.is-quality-loading:not(.is-initial-loading) .lightbox-quality-progress',
+        '.lightbox.is-quality-loading:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress',
     )
         && str_contains(
             $lightboxStyles,
-            '.lightbox.is-navigation-loading:not(.is-initial-loading) .lightbox-quality-progress',
+            '.lightbox.is-navigation-loading:not(.is-initial-loading, .is-slideshow) .lightbox-quality-progress',
         )
         && str_contains($lightboxStyles, '.lightbox-quality-progress[hidden]'),
     'The shared progress bar must be available for both quality promotion and navigation while respecting the [hidden] attribute.',

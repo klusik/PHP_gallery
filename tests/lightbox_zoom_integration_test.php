@@ -208,11 +208,11 @@ foreach ([
 lightbox_zoom_integration_assert(
     str_contains(
         $publicEntrypointSource,
-        'lightbox-deferred.js?v=20261212-fullscreen-hdr-v3',
+        'lightbox-deferred.js?v=20261213-fullscreen-presentation-v1',
     )
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261212-fullscreen-hdr-v3',
+            'lightbox-deferred.js?v=20261213-fullscreen-presentation-v1',
         ),
     'Anonymous and authenticated browser entrypoints must invalidate the deferred lightbox cache together.',
 );

@@ -65,7 +65,7 @@ lightbox_zoom_quality_lifecycle_assert(
         )
         && str_contains(
             $lightboxSource,
-            'const lightboxQualityUpgradeDelay = 140;',
+            'const lightboxQualityUpgradeDelay = 150;',
         ),
     'At 100% quality may remain demand-driven, but any zoom above 100% must select the full/original candidate.',
 );
@@ -388,10 +388,10 @@ lightbox_zoom_quality_lifecycle_assert(
     'Teardown, navigation, and close must invalidate pending quality work.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261212-fullscreen-hdr-v3')
+    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261213-fullscreen-presentation-v1')
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261212-fullscreen-hdr-v3',
+            'lightbox-deferred.js?v=20261213-fullscreen-presentation-v1',
         )
         && str_contains(
             $lightboxSource,

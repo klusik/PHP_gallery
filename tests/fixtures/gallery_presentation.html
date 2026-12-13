@@ -8,6 +8,7 @@ Purpose: Verify direct presentation links and mobile idle playback controls.
 Responsibilities:
   - Use production entrypoint, viewer geometry and slideshow scheduling.
   - Decode real synthetic images and confirm blocked launches before revealing.
+  - Verify quiet late-image preparation, HUD input, and terminal recovery.
   - Verify mobile controls hide and return without interrupting playback.
 Author: Rudolf Klusal
 License: MIT License (see LICENSE file in repository)
@@ -56,10 +57,16 @@ License: MIT License (see LICENSE file in repository)
    <span data-lightbox-speed-option>Medium</span>
    <span data-lightbox-speed-option>Fast</span></label>
  </div>
- <button class="lightbox-close" data-lightbox-action="close">Close</button>
- <button class="lightbox-nav prev" data-lightbox-action="previous">Previous</button>
+ <button class="lightbox-close lightbox-hud" data-lightbox-action="close">Close</button>
+ <span class="lightbox-mobile-counter lightbox-hud" data-lightbox-counter aria-hidden="true"></span>
+ <button class="lightbox-nav lightbox-previous lightbox-hud"
+  data-lightbox-action="previous">Previous</button>
  <figure>
   <button class="lightbox-stage-link" data-lightbox-stage>
+   <span class="lightbox-initial-loader" data-lightbox-initial-loader
+    role="status" aria-live="polite" hidden>
+    <span class="lightbox-initial-loader-label">Loading picture</span>
+   </span>
    <span class="lightbox-zoom-surface" data-lightbox-zoom-surface>
     <img data-lightbox-img alt="">
    </span>
@@ -68,7 +75,8 @@ License: MIT License (see LICENSE file in repository)
    <h2 data-lightbox-title></h2><p data-lightbox-description></p>
   </figcaption>
  </figure>
- <button class="lightbox-nav next" data-lightbox-action="next">Next</button>
+ <button class="lightbox-nav lightbox-next lightbox-hud"
+  data-lightbox-action="next">Next</button>
  <div class="lightbox-music lightbox-hud" data-lightbox-music
   data-music-gallery="42" data-music-playback-error="Press Play to retry">
   <button data-music-action="play">Play</button>
@@ -80,6 +88,25 @@ License: MIT License (see LICENSE file in repository)
 const overlay = document.querySelector('[data-lightbox]');
 const fixtureMode = new URLSearchParams(location.search).get('fixture_audio');
 const mobileMode = fixtureMode === 'mobile';
+const quietMode = fixtureMode === 'quiet';
+// The quiet lane adds one failure after the retained photo and the held original.
+const photoCount = quietMode ? 3 : 2;
+if (quietMode) {
+    const next = document.querySelector('[data-image-id="2"]');
+    next.dataset.previewSrc = '/presentation-image.svg?photo=2&quiet=preview';
+    next.dataset.fullSrc = '/presentation-image.svg?photo=2&quiet=original';
+    const failed = next.cloneNode(false);
+    failed.href = '/presentation?photo=3';
+    failed.textContent = 'Three';
+    Object.assign(failed.dataset, {
+        imageId: '3', lightboxIndex: '2', pageUrl: failed.href,
+        previewSrc: '/presentation-image.svg?photo=3&quiet=preview',
+        fullSrc: '/presentation-image.svg?photo=3&quiet=original',
+        title: 'Photo three',
+    });
+    next.after(failed);
+    document.querySelector('[data-lightbox-config]').dataset.lightboxTotal = String(photoCount);
+}
 if (mobileMode) {
     // Exercise the production mobile-device branch with one touch contact.
     // This models detection, not native Android Chrome or physical touch input.
@@ -146,7 +173,7 @@ try {
     const consent = overlay.querySelector('[data-presentation-consent]');
     if (fixtureMode !== 'allowed' && !mobileMode) {
         await until(() => !consent.hidden, 'activation confirmation');
-        check(counter.textContent === '1 / 2'
+        check(counter.textContent === '1 / ' + photoCount
             && overlay.classList.contains('is-presentation-intro')
             && getComputedStyle(consent).visibility === 'visible'
             && PresentationAudio.instances.every(item => item.paused),
@@ -157,11 +184,12 @@ try {
         // Actual trusted activation is a separate local browser acceptance.
         confirm.click();
     }
-    await until(() => !overlay.classList.contains('is-presentation-intro'),
+    // The overlay-level reveal cover owns completion, outside stage animations.
+    await until(() => !overlay.classList.contains('is-presentation-launch'),
         'decoded first-photo reveal');
     await Promise.all(overlay.querySelector('[data-lightbox-stage]')
         .getAnimations().map(item => item.finished));
-    check(counter.textContent === '1 / 2'
+    check(counter.textContent === '1 / ' + photoCount
         && activeImage().dataset.lightboxImageId === '1',
         'Link did not start at photo one');
     const stage = overlay.querySelector('[data-lightbox-stage]');
@@ -183,11 +211,8 @@ try {
     const music = overlay.querySelector('[data-lightbox-music]');
     await until(() => status.textContent === '', 'settled launch feedback');
     const speeds = overlay.querySelector('[data-lightbox-slideshow-speeds]');
-    if (mobileMode) {
-        // Let the production inactivity timer expire while photos keep moving.
-        await until(() => !overlay.classList.contains('is-ui-visible'),
-            'mobile idle HUD');
-    } else overlay.classList.remove('is-ui-visible');
+    // Let production decide the HUD state while photos and sound keep moving.
+    await until(() => !overlay.classList.contains('is-ui-visible'), 'idle HUD');
     check(getComputedStyle(speeds).visibility === 'hidden'
         && getComputedStyle(speeds).pointerEvents === 'none',
         'Speed controls remained visible or interactive with the idle HUD');
@@ -195,11 +220,15 @@ try {
         && getComputedStyle(music).pointerEvents === 'none',
         'Soundtrack controls did not hide with the idle HUD');
     if (mobileMode) {
+        const close = overlay.querySelector('[data-lightbox-action="close"]');
+        check(getComputedStyle(close).visibility === 'hidden',
+            'Mobile Close remained on the idle photo');
         stage.click();
         await until(() => getComputedStyle(speeds).opacity === '1',
             'mobile tap reveals speed controls');
         check(getComputedStyle(speeds).visibility === 'visible'
             && getComputedStyle(speeds).pointerEvents === 'auto'
+            && getComputedStyle(close).visibility === 'visible'
             && getComputedStyle(music).visibility === 'visible',
             'Stage tap did not restore usable mobile playback controls');
         stage.click();
@@ -221,7 +250,42 @@ try {
         check(ownedAudio.some(item => !item.paused),
             'Requested soundtrack did not start or recover');
     }
-    if (fixtureMode === 'paused') {
+    if (quietMode) {
+        const progress = overlay.querySelector('.lightbox-quality-progress');
+        await until(() => overlay.classList.contains('is-navigation-loading'),
+            'blocked original outlives the stable interval');
+        check(activeImage().dataset.lightboxImageId === '1'
+            && stage.getAttribute('aria-busy') === 'true'
+            && getComputedStyle(progress).display === 'none',
+            'Waiting must retain photo one and accessible busy state without visual progress');
+        speeds.dispatchEvent(new PointerEvent('pointerenter'));
+        speeds.dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
+        check(!overlay.classList.contains('is-ui-visible'),
+            'Stage retargeting or programmatic focus woke the HUD');
+        // The outer Chromium fixture drives trusted movement and keyboard input
+        // before releasing this original at the HTTP response boundary.
+        overlay.dataset.quietPresentationPhase = 'holding';
+        await until(() => activeImage().dataset.lightboxImageId === '2',
+            'released original');
+        check(activeImage().getAttribute('src') === '/presentation-image.svg?photo=2&quiet=original'
+            && !overlay.classList.contains('is-ui-visible')
+            && getComputedStyle(progress).display === 'none',
+            'Automatic advance must present the original quietly');
+        await until(() => overlay.classList.contains('is-navigation-error'),
+            'terminal failure of the following original');
+        check(!overlay.classList.contains('is-slideshow')
+            && activeImage().dataset.lightboxImageId === '2'
+            && getComputedStyle(progress).display === 'grid'
+            && ownedAudio.every(item => item.paused),
+            'Terminal failure must retain photo two, stop autoplay and show recovery feedback');
+        overlay.querySelector('[data-lightbox-action="next"]').click();
+        await until(() => activeImage().dataset.lightboxImageId === '1',
+            'manual next after terminal failure');
+        check(!overlay.classList.contains('is-navigation-error'),
+            'Successful manual navigation must clear the slideshow error');
+        overlay.querySelector('[data-lightbox-action="close"]').click();
+        parent.postMessage({kind: 'presentation-fixture', ok: true}, location.origin);
+    } else if (fixtureMode === 'paused') {
         check(!overlay.classList.contains('is-slideshow')
             && counter.textContent === '1 / 2',
             'Autoplay-off link did not open paused at photo one');

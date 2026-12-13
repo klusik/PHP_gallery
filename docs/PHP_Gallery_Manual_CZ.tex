@@ -5776,11 +5776,12 @@ Velmi pomalý (2000~ms). Volba platí od~dalšího ručního přepnutí po~dobu
 relace prohlížeče fotografií. Je~dostupná i~v~galerii
 s~vypnutou prezentací. Prezentace má vlastní nastavení.
 
-Režim celé obrazovky před přepnutím připraví dostupný autorizovaný originál.
-Při~pomalém načítání zůstane současná fotografie viditelná. Prezentace odměřuje
-celou nastavenou dobu zobrazení od~zobrazení fotografie. Při~omezeném pohybu
-nebo vypnutém přechodu prohlížeč přepne okamžitě. Běžné procházení otevře
-dostupný náhled rychle.
+Při~ručním listování na~celé obrazovce se použije připravený autorizovaný
+originál. Je-li dříve připraven náhled, prohlížeč jej zobrazí a~u~stále vybrané
+fotografie jej později nahradí dekódovaným originálem. Přiblížení, posun
+a~výřez zůstanou zachovány. Při~selhání originálu zůstane náhled viditelný.
+Dokud se oba zdroje připravují, zůstává na~obrazovce poslední fotografie.
+Při~omezeném pohybu nebo vypnutém přechodu prohlížeč přepne okamžitě.
 
 \subsection{Změna rychlosti prezentace}
 
@@ -5789,22 +5790,26 @@ Pohybem ukazatele zobrazíte dva kompaktní orámované řádky: \ui{Rychlost st
 fotografií} a~\ui{Rychlost přechodu}. Každý posuvník nabízí polohy \ui{Rychlá},
 \ui{Střední} a~\ui{Pomalá}; zvolená hodnota je uvedena vedle něj. U~obou
 posuvníků je vlevo pomalá a~vpravo rychlá. Šipky upravují aktivní posuvník bez
-přepínání fotografií. Skutečný vstup obnovuje časovač nečinnosti. Po nečinnosti
-zmizí veškeré ovládání včetně volitelné vývojářské diagnostiky, i~když posuvník
-zůstane zaměřený nebo nad ním stojí ukazatel. Při tažení ovládání zůstává
-viditelné do uvolnění; pohyb je znovu zobrazí.
+přepínání fotografií. Skutečný vstup obnovuje časovač nečinnosti. Po~nečinnosti
+zmizí ovládání, i~když posuvník zůstane zaměřený nebo nad ním stojí ukazatel.
+Při~tažení ovládání zůstává viditelné do~uvolnění. Pohyb je znovu zobrazí.
 
 Na~mobilu se~oba posuvníky i~hudební panel skryjí s~ostatním ovládáním
 po~nečinnosti. Klepnutím na~fotografii je~znovu zobrazíte; fotografie i~hudba
 pokračují v~přehrávání.
 
-Intervaly zobrazení fotografie jsou 1, 2 a~4 sekundy, délky přechodu 0,5, 1 a~2
-sekundy. Střední poloha zachovává dosavadní výchozí časy. Změny se projeví ihned
-a~nezávisle: interval nahradí zbývající čekání, délka přechodu se použije od
-následující animace. Probíhající animace se dokončí a~další fotografie nadále
-čeká na připravený snímek v~plné kvalitě. Volby zůstávají při zastavení,
-opětovném spuštění a~zavření i~otevření stejné instance prohlížeče; obnovení
-stránky vrátí střední polohu. Ukládání není potřeba.
+Intervaly zobrazení fotografie jsou 1, 2 a~4 sekundy. Délky přechodu jsou
+0,5, 1 a~2 sekundy. Střední poloha zachovává dosavadní výchozí časy. Změna
+intervalu upraví zbývající čekání. Nová délka platí od~následujícího přechodu
+a~probíhající animace se dokončí. Volby zůstávají při~zastavení, opětovném
+spuštění a~zavření i~otevření stejné instance prohlížeče. Obnovení stránky
+vrátí střední polohu.
+
+Celý interval odměřuje prezentace od~zobrazení originálu. Trvá-li příprava
+dalšího originálu déle, aktuální fotografie zůstane viditelná a~ukazatele
+načítání zůstanou skryté. Pokud další originál selže, prezentace se zastaví
+na~poslední fotografii a~zobrazí chybové hlášení. Tlačítkem \ui{Další obrázek}
+pokračujete v~listování. Opětovným spuštěním prezentace zopakujete pokus.
 
 \subsection{Přibližování a~posouvání fotografie}
 \index{l00075@lightbox!p00180@přiblížení}

@@ -254,6 +254,34 @@ test('working-set rebase retains relevant in-flight work, cancels stale neighbor
     await settle();
 });
 
+test('a stalled speculative original keeps the other slot available for previews', async () => {
+    const f = fixture();
+    f.queue.rebase([
+        {src: 'next-full', kind: 'full', priority: 100},
+        {src: 'reverse-full', kind: 'full', priority: 80},
+        {src: 'next-preview', kind: 'preview', priority: 0},
+        {src: 'reverse-preview', kind: 'preview', priority: 0},
+    ]);
+    f.scheduler.run();
+    assert.deepEqual(f.calls.map(call => call.src), ['next-full', 'next-preview']);
+
+    f.calls[1].resolve({});
+    await settle();
+    f.scheduler.run();
+    assert.deepEqual(f.calls.map(call => call.src), [
+        'next-full', 'next-preview', 'reverse-preview',
+    ], 'Preview work can keep using its slot while the original is pending.');
+
+    f.calls[0].resolve({});
+    await settle();
+    f.scheduler.run();
+    assert.equal(f.calls[3].src, 'reverse-full',
+        'Settlement releases the original slot without changing total capacity.');
+    f.queue.dispose();
+    await settle();
+    assert.equal(f.queue.snapshot().active, 0);
+});
+
 test('hard reset cancels active and immediate preview signals; late settlement cannot exceed the limit', async () => {
     const f = fixture({limit: 1, settleOnAbort: false});
     const immediatePreviewSignal = f.queue.signal;
@@ -435,6 +463,7 @@ for (const renderer of ['progressive', 'responsive']) {
             isMobileTouchDevice: false,
             lightboxPreviewPreloadRadius: 4,
             lightboxFullPreloadRadius: 1,
+            lightboxNearestPreviewPriority: 2,
             lightboxPreloadDirection: 1,
             lightboxNavigation: {generation: 17},
             overlay: {hidden: false},
@@ -473,13 +502,17 @@ for (const renderer of ['progressive', 'responsive']) {
         const fullscreen = JSON.parse(JSON.stringify(rebases.at(-1)));
         assert.equal(fullscreen.filter(item => item.kind === 'full').length, 2,
             'Manual fullscreen warms only previous and next full originals.');
-        assert.equal(fullscreen[0].src, '/authorized/photo-5/original.jpg');
-        assert.equal(fullscreen[0].priority, 1,
-            'The current direction next source has the highest speculative priority.');
-        assert.equal(fullscreen[1].src, '/authorized/photo-3/original.jpg');
-        assert.ok(fullscreen.slice(2).every(item => item.kind === 'preview'));
+        assert.deepEqual(fullscreen.slice(0, 3).map(item => item.src), [
+            '/authorized/photo-5/preview.jpg',
+            '/authorized/photo-3/preview.jpg',
+            '/authorized/photo-5/original.jpg',
+        ], 'Both immediate previews precede the likely next original.');
+        assert.equal(fullscreen.at(-1).src, '/authorized/photo-3/original.jpg',
+            'The reverse original waits behind useful previews.');
+        assert.deepEqual(JSON.parse(JSON.stringify(cacheWindows.at(-1))),
+            fullscreen.map(item => item.src),
+            'Memory retention uses the same rank as the preload queue.');
 
-        policy.fullRequired = false;
         context.navigator.connection.saveData = true;
         vm.runInContext('preloadAdjacentImages(4, false);', context);
         const constrained = JSON.parse(JSON.stringify(rebases.at(-1)));
@@ -492,13 +525,16 @@ for (const renderer of ['progressive', 'responsive']) {
         vm.runInContext('preloadAdjacentImages(4, false);', context);
         assert.equal(rebases.at(-1).length, 4,
             'Slow mobile networks use two preview neighbors per direction.');
+        assert.ok(rebases.at(-1).every(item => item.kind === 'preview'));
 
         context.navigator.connection.effectiveType = '4g';
         vm.runInContext('lightboxPreloadDirection = -1;', context);
-        policy.fullRequired = true;
         vm.runInContext('preloadAdjacentImages(4, false);', context);
         const reversed = JSON.parse(JSON.stringify(rebases.at(-1)));
-        assert.equal(reversed[0].src, '/authorized/photo-3/original.jpg',
-            'Reversing direction gives the previous full source next-image priority.');
+        assert.deepEqual(reversed.slice(0, 3).map(item => item.src), [
+            '/authorized/photo-3/preview.jpg',
+            '/authorized/photo-5/preview.jpg',
+            '/authorized/photo-3/original.jpg',
+        ], 'Reversing direction immediately changes preview and original priority.');
     });
 }

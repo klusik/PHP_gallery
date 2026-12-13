@@ -829,6 +829,7 @@ try {
     // A fresh document exercises URL startup without dispatching a launch click.
     // Its actual CSS and decoded images catch a zero-sized fullscreen stage.
     for (const [launchFlag, music, mode] of [
+        ['presentation', '1', 'quiet'],
         ['presentation', '1', 'blocked'],
         ['presentation', '1', 'allowed'],
         ['presentation', '1', 'mobile'],
@@ -840,6 +841,9 @@ try {
         directLink.style.cssText = 'width:100%;height:100vh;border:0';
         // Match the narrow portrait boundary below even in the desktop run.
         if (mode === 'mobile') directLink.style.width = '360px';
+        if (mode === 'quiet') {
+            directLink.style.cssText = 'position:fixed;inset:0;width:100vw;height:100dvh;border:0';
+        }
         const directResult = new Promise(resolve => {
             const receive = event => {
                 if (event.origin !== location.origin
@@ -867,6 +871,111 @@ try {
 }
 </script></body></html>`;
 
+/** @type {Set<import('node:http').ServerResponse>} Held original consumers for the current browser. */
+const heldQuietOriginals = new Set();
+let quietOriginalReleased = false;
+
+/**
+ * Complete an image response with a decoded landscape source.
+ * @param {import('node:http').ServerResponse} response HTTP response to complete.
+ * @returns {void} Writes the fixture SVG at its requested URL.
+ */
+function sendPresentationImage(response) {
+    response.writeHead(200, {'Content-Type': 'image/svg+xml'});
+    response.end('<svg xmlns="http://www.w3.org/2000/svg"'
+        + ' width="800" height="600"><rect width="800" height="600"'
+        + ' fill="slateblue"/></svg>');
+}
+
+/**
+ * Bound each HUD observation on the active browser.
+ * Type: number. Units: milliseconds. Scope: one quiet lane postcondition.
+ * Consumers: waitForQuietPresentation.
+ * Rationale: 10000 covers setup before the quiet frame and the production idle timer.
+ */
+const QUIET_PRESENTATION_PHASE_TIMEOUT_MS = 10000;
+/**
+ * Sample owned browser state without busy polling.
+ * Type: number. Units: milliseconds. Scope: one quiet lane postcondition.
+ * Consumers: waitForQuietPresentation.
+ * Rationale: 20 yields to browser and network tasks between passive reads.
+ */
+const QUIET_PRESENTATION_POLL_MS = 20;
+
+/**
+ * @typedef {{phase:string,x:number,y:number,hud:boolean,cursor:string,
+ *     progress:string}} QuietPresentationSnapshot
+ */
+
+/**
+ * Observe the active quiet iframe and the computed CSS that the visitor sees.
+ * @param {function(string):Promise<object|undefined>} readPage Owned passive browser reader.
+ * @param {function(QuietPresentationSnapshot):boolean} isReady Predicate for this phase.
+ * @param {string} phase Postcondition name for a deadline failure.
+ * @returns {Promise<QuietPresentationSnapshot>} The first matching quiet frame snapshot.
+ */
+async function waitForQuietPresentation(readPage, isReady, phase) {
+    const deadline = performance.now() + QUIET_PRESENTATION_PHASE_TIMEOUT_MS;
+    while (performance.now() < deadline) {
+        const snapshot = await readPage(`(() => {
+            const frame = document.querySelector('iframe[src*="fixture_audio=quiet"]');
+            const viewer = frame?.contentDocument?.querySelector('[data-lightbox]');
+            const stage = viewer?.querySelector('[data-lightbox-stage]');
+            const progress = viewer?.querySelector('.lightbox-quality-progress');
+            if (!progress || !viewer.dataset.quietPresentationPhase) return null;
+            const frameBounds = frame.getBoundingClientRect();
+            const bounds = stage.getBoundingClientRect();
+            const view = frame.contentWindow;
+            return {
+                phase: viewer.dataset.quietPresentationPhase,
+                x: frameBounds.left + bounds.left + bounds.width / 2,
+                y: frameBounds.top + bounds.top + bounds.height / 2,
+                hud: viewer.classList.contains('is-ui-visible'),
+                cursor: view.getComputedStyle(stage).cursor,
+                progress: view.getComputedStyle(progress).display,
+            };
+        })()`);
+        if (snapshot && isReady(snapshot)) return snapshot;
+        await new Promise(resolve => setTimeout(resolve, QUIET_PRESENTATION_POLL_MS));
+    }
+    throw new Error('Quiet slideshow phase timed out: ' + phase);
+}
+
+/**
+ * Exercise the visible HUD with real DevTools mouse and keyboard input while
+ * the next authorized original remains blocked at the HTTP response boundary.
+ * @param {{readPage:function(string):Promise<object|undefined>,
+ *     mouse:function('mouseMoved',number,number):Promise<void>,
+ *     key:function('keyDown'|'keyUp',string):Promise<void>}} browser Owned input methods.
+ * @returns {Promise<void>} Checks the idle and interactive visuals before releasing the held response.
+ */
+async function interactWithQuietPresentation(browser) {
+    const {readPage, mouse, key} = browser;
+    const holding = await waitForQuietPresentation(
+        readPage, state => state.phase === 'holding', 'waiting for original',
+    );
+    assert.ok(heldQuietOriginals.size > 0, 'The fixture must hold a real original response.');
+    assert.equal(holding.progress, 'none');
+    assert.equal(holding.hud, false);
+    assert.equal(holding.cursor, 'none');
+    // Two positions a CSS pixel apart ensure the first tracked motion has a delta.
+    await mouse('mouseMoved', holding.x - 1, holding.y);
+    await mouse('mouseMoved', holding.x, holding.y);
+    const moved = await waitForQuietPresentation(readPage, state => state.hud, 'mouse input');
+    assert.notEqual(moved.cursor, 'none');
+    assert.equal(moved.progress, 'none', 'Movement must not reveal loading metrics.');
+    await waitForQuietPresentation(readPage, state => !state.hud, 'pointer inactivity');
+    await key('keyDown', 'Tab');
+    await key('keyUp', 'Tab');
+    const keyed = await waitForQuietPresentation(readPage, state => state.hud, 'keyboard input');
+    assert.equal(keyed.progress, 'none', 'Tab must reveal controls without loading metrics.');
+    const idle = await waitForQuietPresentation(readPage, state => !state.hud, 'keyboard inactivity');
+    assert.equal(idle.cursor, 'none');
+    quietOriginalReleased = true;
+    heldQuietOriginals.forEach(sendPresentationImage);
+    heldQuietOriginals.clear();
+}
+
 const server = createServer(async (request, response) => {
     try {
         const url = new URL(request.url || '/', 'http://127.0.0.1');
@@ -882,11 +991,19 @@ const server = createServer(async (request, response) => {
             return;
         }
         if (url.pathname === '/presentation-image.svg') {
-            // A real decoded landscape source, with distinct scheduled URLs.
-            response.writeHead(200, {'Content-Type': 'image/svg+xml'});
-            response.end('<svg xmlns="http://www.w3.org/2000/svg"'
-                + ' width="800" height="600"><rect width="800" height="600"'
-                + ' fill="slateblue"/></svg>');
+            const photo = url.searchParams.get('photo');
+            if (url.searchParams.get('quiet') === 'original') {
+                if (photo === '3') {
+                    response.writeHead(404).end();
+                    return;
+                }
+                if (photo === '2' && !quietOriginalReleased) {
+                    heldQuietOriginals.add(response);
+                    response.once('close', () => heldQuietOriginals.delete(response));
+                    return;
+                }
+            }
+            sendPresentationImage(response);
             return;
         }
         const file = path.resolve(root, '.' + url.pathname);
@@ -908,8 +1025,11 @@ try {
         {width: 1280, height: 800},
         {width: 360, height: 640},
     ]) {
+        quietOriginalReleased = false;
         const result = await runHeadlessBrowserFixture(
-            executable, url, 'gallery-music-browser-', {viewport}
+            executable, url, 'gallery-music-browser-', {
+                viewport, interact: interactWithQuietPresentation,
+            },
         );
         console.log(result.result);
         assert.equal(result.exitCode, 0);
