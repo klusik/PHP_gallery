@@ -613,6 +613,15 @@ function replayRegistryOnlyDelta(repositoryRoot,record,originalOnly) {
             assert.deepEqual(working.impact.decisions,{archive:'not_applicable',export:'not_applicable'},
                 'corrected registry-only classifier decisions');
             assert.deepEqual(working.owners,[],'corrected registry-only classifier owners');
+            const change=working.impact.changes.find(row=>row.path===path);
+            assert.equal(change?.reason,'equivalent-owner-input-projection',
+                'The registry remains in the capacity graph and its projected owner inputs match.');
+            for (const owner of ['archive','export']) {
+                const proof=change.owner_evidence[owner];
+                assert.equal(proof.semantic_proof,'projected',owner+' retained registry input proof');
+                assert.match(proof.before,/^sha256:[a-f0-9]{64}$/,owner+' base effective registry identity');
+                assert.equal(proof.before,proof.after,owner+' equal effective registry identities');
+            }
         }
         return {path,base_blob:record.base_blob,candidate_blob:record.candidate_blob,
             synthetic_candidate_sha:synthetic,synthetic_parent_sha:base,changed_paths:[changed],

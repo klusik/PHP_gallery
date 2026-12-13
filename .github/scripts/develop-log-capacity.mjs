@@ -555,6 +555,17 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
             }
             return Boolean(prior || proposed);
         });
+        if (equivalent.length) {
+            const owners=[...new Set([...inventoryOwners,...(runtimeImpact.get(path) ?? [])
+                .filter(owner=>!equivalent.some(row=>row.owner===owner))])];
+            runtimeImpact.set(path,owners);
+            const evidence=equivalent.flatMap(({owner,proof:inputProof})=>[
+                owner+' effective input digest is equal across both trees',
+                ...(inputProof?.details ?? []),
+            ]);
+            proofs.set(path,{reason:'equivalent-owner-input-projection',evidence:[...new Set(evidence)]});
+            continue;
+        }
         const proof=proofs.get(path);
         if (!inventoryOwners.length && path.startsWith('.github/workflows/') && regularModification(path)) {
             try {
@@ -592,17 +603,6 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
                 'central portable test entrypoint has an independent source root',
                 'outside the disposable application copy and effective log capacity inputs in both trees',
             ]});
-            continue;
-        }
-        if (equivalent.length) {
-            const owners=[...new Set([...inventoryOwners,...(runtimeImpact.get(path) ?? [])
-                .filter(owner=>!equivalent.some(row=>row.owner===owner))])];
-            runtimeImpact.set(path,owners);
-            const evidence=equivalent.flatMap(({owner,proof:inputProof})=>[
-                owner+' effective input digest is equal across both trees',
-                ...(inputProof?.details ?? []),
-            ]);
-            proofs.set(path,{reason:'equivalent-owner-input-projection',evidence:[...new Set(evidence)]});
             continue;
         }
         if (!inventoryOwners.length || ['cms-version-only','read-only-log-navigation'].includes(proof?.reason)) continue;
