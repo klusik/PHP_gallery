@@ -3,10 +3,11 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: tests/lightbox_slideshow_speed_test.mjs
  * Module Type: Regression Test
- * Purpose: Exercise live slideshow timing changes through the production closure.
+ * Purpose: Exercise production slideshow timing and manual fullscreen transitions.
  * Responsibilities:
  *   - Verify independent presets, stale cycle rejection and presentation/cleanup gates.
  *   - Protect complete HUD inactivity hiding, keyboard routing and all four active catalogs.
+ *   - Verify manual speed choices and conservative full-source fade policy.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
@@ -19,8 +20,73 @@ import {
     galleryPresentationOptions, galleryPresentationRequested,
     GALLERY_PRESENTATION_SPEEDS,
 } from '../public/assets/gallery-modules/gallery-presentation.js';
+import {
+    createLightboxManualTransitionControl,
+    selectLightboxTransition,
+} from '../public/assets/gallery-modules/lightbox-transition-policy.js';
 
 const source = readFileSync(new URL('../public/assets/gallery-modules/lightbox.js', import.meta.url), 'utf8');
+// Purpose: Mirror the five discrete session choices rendered by the lightbox.
+// Type: readonly integer array. Units: milliseconds. Scope: manual transition contract.
+// Consumers: focused control behavior assertions below.
+// Rationale: check every preset without coupling the test to slideshow timing.
+const manualTransitionChoices = Object.freeze([0, 80, 500, 1000, 2000]);
+
+test('manual fullscreen duration is independent of slideshow availability', () => {
+    const listeners = new Map();
+    const attributes = {};
+    const input = {
+        value: '1',
+        addEventListener: (name, callback) => listeners.set(name, callback),
+        setAttribute: (name, value) => { attributes[name] = value; },
+    };
+    const options = ['Off', 'Fast', 'Medium', 'Slow', 'Very slow'].map((textContent) => {
+        const option = {textContent, selected: false};
+        option.classList = {toggle: (_name, selected) => { option.selected = selected; }};
+        return option;
+    });
+    const container = {
+        hidden: true,
+        querySelector: selector => selector === '[data-lightbox-manual-transition-duration]' ? input : null,
+        querySelectorAll: selector => selector === '[data-lightbox-speed-option]' ? options : [],
+    };
+    const overlay = {
+        querySelector: selector => selector === '[data-lightbox-manual-transition]' ? container : null,
+    };
+    const interactions = [];
+    const control = createLightboxManualTransitionControl(overlay, {
+        onInteraction: interacting => interactions.push(interacting),
+    });
+    assert.equal(control.duration, 80, 'Fast remains the existing manual default.');
+    assert.equal(attributes['aria-valuetext'], 'Fast (80 ms)');
+    control.sync({fullscreen: true, slideshow: false});
+    assert.equal(container.hidden, false,
+        'The manual control is available when slideshow is forbidden or inactive.');
+
+    for (const [index, duration] of manualTransitionChoices.entries()) {
+        input.value = String(index);
+        listeners.get('input')();
+        assert.equal(control.duration, duration);
+        assert.equal(options[index].selected, true);
+    }
+    control.sync({fullscreen: true, slideshow: true});
+    assert.equal(container.hidden, true, 'Active slideshow owns its separate speed panel.');
+    control.sync({fullscreen: false, slideshow: false});
+    assert.equal(container.hidden, true);
+});
+
+test('full-source fades remain animated on high dynamic-range displays', () => {
+    assert.deepEqual(selectLightboxTransition({duration: 2000}),
+        {duration: 2000, reason: 'configured'});
+    assert.deepEqual(selectLightboxTransition({duration: 80}),
+        {duration: 80, reason: 'configured'});
+    assert.deepEqual(selectLightboxTransition({duration: 0}),
+        {duration: 0, reason: 'configured'});
+    assert.deepEqual(selectLightboxTransition({duration: 500, reducedMotion: true}),
+        {duration: 0, reason: 'reduced-motion'});
+    assert.deepEqual(selectLightboxTransition({duration: 500, immediate: true}),
+        {duration: 0, reason: 'immediate'});
+});
 
 test('presentation resets timing and prepares photo one before music', () => {
     const opened = [];
@@ -258,7 +324,13 @@ function fixture() {
         // Production slideshow helpers share closure state with caption reconciliation.
         retainedDescriptionPhoto: null, descriptionEditDialog: null,
         lightboxSlideshowTimer: null, lightboxSlideshowScheduleToken: 0,
-        lightboxSlideshowPreloadController: null, lightboxSlideshowActive: true,
+        lightboxSlideshowPreloadController: null, lightboxSlideshowPreparedPhoto: null,
+        lightboxSlideshowPendingGeneration: null, lightboxStableSince: 0,
+        reportDisplayedLightboxPhotoOpened: () => {},
+        lightboxSlideshowActive: true,
+        manualLightboxTransition: {duration: 160, interacting: false},
+        cancelAutomaticLightboxNavigation: () => {},
+        selectLightboxTransition,
         musicPlayer: {stop: () => {}, start: () => Promise.resolve('playing')},
         presentationOptions: {fullscreen: true},
         enterLightboxFullscreen: () => Promise.resolve(true),
@@ -269,10 +341,12 @@ function fixture() {
         updateLightboxDescriptionOverlay: () => {},
         lightboxPresentationIntro: null, stageLink: null,
         quickTagPopover, lightboxHelpPanel: {hidden: true},
-        performance: {now: () => 0},
+        now: 0,
+        performance: {now: () => context.now},
         lightboxDefaultTransitionDuration: 160,
         overlay: {
             hidden: false, dataset: {},
+            append: () => {},
             querySelector: selector => selector === '[data-presentation-consent]'
                 ? consent : selector === '[data-presentation-confirm]'
                     ? confirm : selector === '[data-quick-photo-tag-popover]:not([hidden])'
@@ -281,7 +355,16 @@ function fixture() {
                 remove: (...names) => names.forEach(name => classes.delete(name)),
                 add: (...names) => names.forEach(name => classes.add(name))},
         },
-        document: {activeElement: null},
+        document: {activeElement: null, hidden: false,
+            createElement: () => ({setAttribute: () => {}, remove: () => {},
+                animate: () => ({finished: Promise.resolve()})})},
+        isManualLightboxFullscreen: () => false,
+        isCurrentLightboxImageRequest: (index, generation) =>
+            context.lightboxNavigation.isCurrent(index, generation),
+        scheduleLightboxNavigationPending: () => {},
+        clearLightboxNavigationPending: () => {},
+        showLightboxNavigationFailure: () => {},
+        updateLightboxResourcePresentation: () => {},
         isLightboxFullscreen: () => true,
         hideLightboxHud: () => {},
         showLightboxHud: () => { context.hudShown += 1; },
@@ -292,6 +375,7 @@ function fixture() {
             context.lightboxNavigation.begin(index, String(index));
         },
         window: {
+            matchMedia: () => ({matches: false}),
             setTimeout: (callback, duration) => {
                 const id = ++context.nextTimer;
                 context.timers.set(id, {callback, duration});
@@ -484,18 +568,18 @@ test('elapsed timers waiting for decode cannot advance after repeated input or s
     const stale = context.loads[0];
     expire(context);
     context.updateLightboxSlideshowSpeed({target: new Slider('interval', '0')});
-    stale.resolve({index: 1, src: 'old', image: {}});
+    stale.resolve({index: 1, src: 'old', image: {}, release: () => {}});
     await settle();
     assert.equal(stale.signal.aborted, true);
     assert.equal(context.opened.length, 0);
     const current = context.loads.at(-1);
-    current.resolve({index: 1, src: 'current', image: {}});
+    current.resolve({index: 1, src: 'current', image: {}, release: () => {}});
     await settle();
     assert.equal(context.opened.length, 0, 'A decoded photo must still wait for its display interval.');
     expire(context);
     await settle();
     assert.equal(context.opened.length, 1);
-    assert.equal(context.opened[0].options.slideshowPreparedSrc, 'current');
+    assert.equal(context.opened[0].options.preparedPhoto?.src, 'current');
     context.updateLightboxSlideshowSpeed({target: new Slider('interval', '2')});
     assert.equal(context.timers.size, 0, 'No new cycle may overlap the pending image presentation.');
     context.lightboxNavigation.settle(1, context.lightboxNavigation.generation, 'displayed');
@@ -504,7 +588,7 @@ test('elapsed timers waiting for decode cannot advance after repeated input or s
     const stopped = context.loads.at(-1);
     expire(context);
     context.stopLightboxSlideshow(false);
-    stopped.resolve({index: 2, src: 'stopped', image: {}});
+    stopped.resolve({index: 2, src: 'stopped', image: {}, release: () => {}});
     await settle();
     assert.equal(stopped.signal.aborted, true);
     assert.equal(context.timers.size, 0);
@@ -543,6 +627,10 @@ test('HUD hides after inactivity and stays visible for open Help, slider drag or
     assert.equal(context.overlay.classList.contains('is-ui-visible'), true);
     context.finishLightboxSlideshowSpeedPointer();
     assert.equal(context.shouldKeepLightboxHudVisible(), false);
+    context.manualLightboxTransition.interacting = true;
+    assert.equal(context.shouldKeepLightboxHudVisible(), true,
+        'An actively manipulated manual transition slider keeps the HUD visible.');
+    context.manualLightboxTransition.interacting = false;
     expire(context);
     assert.equal(context.overlay.classList.contains('is-ui-visible'), false);
     context.lightboxSlideshowActive = false;

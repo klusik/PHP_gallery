@@ -347,20 +347,23 @@ lightbox_zoom_quality_lifecycle_assert(
     'Passive promotion may replace the untransformed image child with an already-decoded larger source.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($lightboxSource, 'image.dataset.lightboxImageId = imageId;')
-        && substr_count(
-            $lightboxSource,
-            'String(cards[index]?.dataset.imageId || index)',
-        ) >= 3
+    str_contains($lightboxSource, 'displayedLightboxPhoto === photo')
         && str_contains(
             $lightboxSource,
-            'image.dataset.lightboxImageId !== imageId',
+            'image.dataset.lightboxImageId === String(photo.card.dataset.imageId || photo.index)',
+        )
+        && str_contains($explicitUpgradeSource, 'const photo = displayedLightboxPhoto;')
+        && str_contains($explicitUpgradeSource, 'const imageId = String(card.dataset.imageId || photo.index);')
+        && str_contains($explicitUpgradeSource, 'image.dataset.lightboxImageId = imageId;')
+        && str_contains(
+            $explicitUpgradeSource,
+            'requestImage.dataset.lightboxImageId !== imageId',
         )
         && str_contains(
-            $lightboxSource,
+            $explicitUpgradeSource,
             'ownsLightboxQualityRequest(qualityToken, qualityAbortController',
         ),
-    'Preview and full-quality phases must retain per-photo ownership across repeated navigation.',
+    'Explicit zoom must keep its source and completion bound to the displayed photo across navigation.',
 );
 $qualityInstallPosition = strpos(
     $lightboxSource,
@@ -385,10 +388,10 @@ lightbox_zoom_quality_lifecycle_assert(
     'Teardown, navigation, and close must invalidate pending quality work.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($publicEntrypointSource, '20261024-short-presentation-v1')
+    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261212-fullscreen-hdr-v3')
         && str_contains(
             $authenticatedEntrypointSource,
-            '20261024-short-presentation-v1',
+            'lightbox-deferred.js?v=20261212-fullscreen-hdr-v3',
         )
         && str_contains(
             $lightboxSource,

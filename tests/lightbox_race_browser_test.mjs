@@ -13,6 +13,7 @@
  *   - Deliver sparse metadata and decoded images out of order.
  *   - Verify close/reopen invalidation, resource cancellation, and zoom promotion.
  *   - Compare rendered colors before and after cropped/original slideshow handoffs.
+ *   - Verify manual fullscreen uses a prepared Ultra HDR FULL JPEG through commit.
  *
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
@@ -75,6 +76,12 @@ if (!executable || executable.startsWith('--')) {
 
 const imageResponses = [];
 const failedImagePaths = new Set();
+const heldHdrResponses = new Set();
+const hdrFixtureMediaRoot = path.join(root, 'tests', 'fixtures', 'lightbox-hdr');
+const hdrFixtureMedia = Object.fromEntries(await Promise.all(
+    ['hdr', 'sdr', 'preview'].map(async kind => [kind,
+        await readFile(path.join(hdrFixtureMediaRoot, `lightbox-${kind}.jpg`))]),
+));
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="steelblue"/></svg>';
 
 /** Send bounded JSON used by the fixture to inspect and release its own pending image requests.
@@ -146,6 +153,46 @@ function failImageResponses(response, requestPath) {
 
 const server = createServer(async (request, response) => {
     const url = new URL(request.url || '/', 'http://127.0.0.1');
+    const hdrMediaMatch = /^\/__lightbox_hdr_media\/(hdr|sdr|preview)\.jpg$/.exec(url.pathname);
+    if (hdrMediaMatch) {
+        const body = hdrFixtureMedia[hdrMediaMatch[1]];
+        if (hdrMediaMatch[1] === 'hdr' && url.searchParams.get('v') === 'failure') {
+            response.writeHead(503, {'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store'});
+            response.end('controlled full-source failure');
+            return;
+        }
+        if (hdrMediaMatch[1] === 'hdr' && url.searchParams.get('v') === 'cold') {
+            heldHdrResponses.add(response);
+            response.once('close', () => heldHdrResponses.delete(response));
+            response.writeHead(200, {
+                'Content-Type': 'image/jpeg',
+                'Content-Length': body.length,
+                'Cache-Control': 'private, max-age=600',
+            });
+            return;
+        }
+        response.writeHead(200, {
+            'Content-Type': 'image/jpeg',
+            'Content-Length': body.length,
+            'Cache-Control': 'private, max-age=600',
+        });
+        response.end(body);
+        return;
+    }
+    if (url.pathname === '/__fixture/hdr-pending') {
+        sendJson(response, {pending: heldHdrResponses.size});
+        return;
+    }
+    if (url.pathname === '/__fixture/release-hdr') {
+        const body = hdrFixtureMedia.hdr;
+        const pending = [...heldHdrResponses];
+        heldHdrResponses.clear();
+        pending.forEach(item => {
+            if (!item.destroyed && !item.writableEnded) item.end(body);
+        });
+        sendJson(response, {released: pending.length});
+        return;
+    }
     if (url.pathname.startsWith('/media/')) {
         holdImageResponse(request, response, url.pathname + url.search);
         return;
@@ -169,6 +216,7 @@ const server = createServer(async (request, response) => {
         !target.startsWith(root + path.sep)
         || (relative !== 'tests/fixtures/lightbox_race.html'
             && relative !== 'tests/fixtures/lightbox_content_fit.html'
+            && relative !== 'tests/fixtures/lightbox_hdr_transition.html'
             && !relative.startsWith('public/assets/'))
     ) {
         response.writeHead(404).end();
@@ -458,6 +506,28 @@ try {
         assert.equal(touchPixels.exitCode, 0, 'Touch slideshow browser must exit successfully');
         assert.ok(touchPixels.result?.includes('BROWSER PASS'),
             'Touch swipe styling must preserve both slideshow opacity transitions');
+    }
+
+    // Real gain-map and paired SDR bytes exercise the production CSS/module path.
+    // The browser's SDR screenshot and dynamic-range query are diagnostics only;
+    // neither is evidence of physical HDR output.
+    for (const scenario of [
+        {mode: 'cold'}, {mode: 'warm'}, {mode: 'zero'},
+        {mode: 'warm', dynamicRange: 'high', target: 'hdr'},
+        {mode: 'warm', dynamicRange: 'high', target: 'sdr'},
+        {mode: 'failure'},
+    ]) {
+        const parameters = new URLSearchParams(scenario);
+        const hdrTransition = await runHeadlessBrowserFixture(executable,
+            `${fixtureUrl}tests/fixtures/lightbox_hdr_transition.html?${parameters}`,
+            'lightbox-hdr-transition-profile-', {
+                viewport: {width: 1440, height: 900},
+            });
+        console.log(hdrTransition.result);
+        assert.equal(hdrTransition.exitCode, 0,
+            `HDR transition browser (${parameters}) must exit successfully`);
+        assert.ok(hdrTransition.result?.includes('BROWSER PASS'),
+            `HDR transition browser (${parameters}) must keep the prepared FULL source through commit`);
     }
 
 } finally {

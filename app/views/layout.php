@@ -1228,6 +1228,8 @@ function view_render_footer(string $page = 'home', array $model = []): void
             dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/lightbox-resource-lifecycle.js',
             dirname(__DIR__, 2)
+                . '/public/assets/gallery-modules/lightbox-transition-policy.js',
+            dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/lightbox-dev-dashboard.js',
             dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/lightbox-preload-lifecycle.js',
@@ -1275,6 +1277,8 @@ function view_render_footer(string $page = 'home', array $model = []): void
                 . '/public/assets/gallery-modules/lightbox-navigation-lifecycle.js',
             dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/lightbox-resource-lifecycle.js',
+            dirname(__DIR__, 2)
+                . '/public/assets/gallery-modules/lightbox-transition-policy.js',
             dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/lightbox-dev-dashboard.js',
             dirname(__DIR__, 2)

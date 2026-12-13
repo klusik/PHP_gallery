@@ -86,37 +86,71 @@ temporary normal-stage measurement is restored in the same task, and incoming
 pixels are first painted with their crop already applied. Navigation retains
 the outgoing DOM geometry until a guarded decoded replacement commits.
 An overlay-level cover avoids outgoing-stage clipping and global image maxima.
-Incoming and outgoing opacities share the fade duration, including when their
-visible rectangles differ. Stale-cover removal cannot clear a newer fade;
-current completion restores the live surface only after its replacement has
-survived the paint boundaries. Resize/fullscreen/map changes refit the cover.
+Fullscreen keeps the incoming photo fully opaque beneath the outgoing stage.
+The outgoing opacity fades over the prepared photograph. Its opaque matte
+covers incoming-only areas before the fade, including mixed crop rectangles.
+The map uses a separate pane. Windowed browsing retains complementary opacity
+for its fitted stages and translucent gallery overlay. The same incoming image
+node moves into the canonical zoom surface. Its source, cover style cleanup,
+crop and live opacity commit together. Cancellation releases the retired
+navigation's callbacks. Resize, fullscreen and map changes refit the cover.
 
 `public/assets/gallery-modules/lightbox-navigation-lifecycle.js` owns the
 canonical target index, image ID, generation, phase, and signal for one active
 lightbox intent. `lightbox.js` creates one owner per setup and reads its
-`index`, `imageId`, `generation`, and `snapshot()` accessors; it keeps no second
-mutable current-index or generation copy. DEV diagnostics render a copied owner
-snapshot rather than maintaining another navigation state machine.
+`index`, `imageId`, `generation`, and `snapshot()` accessors. The committed
+record separately owns the live node's card and index. Maps, zoom, captions,
+voting and editor controls use that record while a different target is pending.
+Photo-open telemetry is emitted after commit and paint, or after the first
+presentation reveal. Diagnostics can report both requested and displayed
+indices without inferring one from the other.
 
-`begin(index, imageId)` aborts the prior logical signal, advances the
-generation,
+`begin(index, imageId)` aborts the prior logical signal, advances the generation,
 and returns a frozen transaction token. Sparse-card navigation begins before the
-shared metadata-window request; `bindImageId(index, generation, imageId)` binds
+shared metadata-window request. `bindImageId(index, generation, imageId)` binds
 the server-provided ID once the card arrives without changing the generation.
 Callbacks retain the established `(index, generation)` projections and ask
-`isCurrent()` before they can update the image, loading/error UI, quality
-progress, transition, or telemetry. `setPhase()` owns the current diagnostic
-phase; `settle()` records displayed/failed while leaving the displayed
-generation
-current so same-photo quality work remains valid.
+`isCurrent()` before committing the image, reporting request progress or
+changing transition state. `setPhase()` owns the diagnostic phase and
+`settle()` records whether the requested image displayed or failed. Explicit
+zoom and other actions captured on the displayed photo keep their own
+identity guard.
 
-The navigation signal retires logical callbacks when a newer intent starts or
-the viewer closes. It does not cancel shared metadata-range requests, reusable
-neighbor-preview work, the separately owned map-popup selection, slideshow
-preparation, or quality requests. Those owners keep their own cancellation
-scopes. Close invalidates the generation and retains the last selected index;
-setup teardown calls terminal `dispose()`. The independent transition token
-continues to guard cross-fade and zoom presentation work.
+The navigation signal retires logical callbacks and the foreground consumer of a
+shared decode when a newer intent starts or the viewer closes. Other consumers
+can retain the underlying resource work. Shared metadata, map selection and
+explicit zoom keep their own scopes. Close invalidates the generation and
+retains the last selected index. Setup teardown calls terminal `dispose()`.
+
+Manual fullscreen and slideshow use `prepareLightboxTarget()` before preparing
+the target crop and geometry, presenting the image, committing the photo state,
+and rebasing the preload window. A cold request leaves the current photo in
+place and reuses the delayed pending indicator. The user's latest intent
+controls the target throughout this sequence. Entering fullscreen prepares the
+current original while retaining zoom and crop. This uses the committed card
+when a Smart Gallery edit leaves the displayed photo outside the refreshed
+order. The ordinary mobile viewport shell and other windowed navigation use
+preview-first selection. A gallery catalog revision invalidates pending work
+before reconciling the visible photo with the new authorized order.
+
+The automatic scheduler starts next-photo preparation while the current photo
+is stable, then waits for both gates. The stable interval begins after commit
+or the first-photo reveal. When the next source fails, autoplay stops. The
+current photo and controls stay visible with the existing recoverable error.
+Next can move beyond the failed target immediately and Play can retry it. A
+manual fullscreen first open without a displayed photo may use its separately
+authorized, already-decoded preview after terminal original failure. The first
+photo of a presentation remains gated on full-quality preparation. Consent and
+soundtrack remain under their existing owners.
+
+`lightbox-transition-policy.js` owns the independent session-only fullscreen
+selector and motion policy. The 80 ms default, Off, 500 ms, 1000 ms, and 2000 ms
+options affect only manual fullscreen steps. Automatic timing retains its own
+controls. Reduced motion, Off and rapid navigation use an immediate swap. The
+fullscreen reveal has no blend mode or opacity animation on the incoming photo.
+Presentation launch fades a black cover away from the already opaque first
+photo. HDR source bytes and physical output are separate evidence. See the
+fixture and HDR verification steps in [TESTING.md](../TESTING.md).
 
 `tests/lightbox_navigation_lifecycle_test.mjs` executes the owner directly. It
 covers target identity, sparse-ID binding, phase settlement, stale completion,
@@ -167,164 +201,97 @@ route context and the browser's combined PointerEvent/TouchEvent gesture paths.
 names and standalone-map Escape. Real phones and other browser engines remain
 manual coverage.
 
-## Lightbox nearby-preview queue
+## Lightbox nearby preload queue
 
-`public/assets/gallery-modules/lightbox-preload-lifecycle.js` owns one bounded
-responsibility: scheduling and cancelling the nearby-preview queue for one
-`setupGalleryLightbox()` instance. `lightbox.js` creates it through
-`createLightboxPreloadLifecycle()` after validating the viewer markup. Importing
-the module starts no work; construction registers one abort listener and starts
-no timer or request.
+`public/assets/gallery-modules/lightbox-preload-lifecycle.js` schedules the
+ordered, authorized preload window for one viewer setup. `rebase(items)`
+retains applicable in-flight items and cancels obsolete interests by URL.
+Closure and backgrounding call `reset()` to release speculative work. Setup
+abort calls terminal `dispose()`. The queue owns its scheduled drain and active
+slots. Canceled slots remain active until their promises settle. Neither queue
+cancellation nor a new foreground generation can cancel a shared decode while
+another current consumer still owns it.
 
-The lifecycle module owns the queue, queued-source deduplication, generation,
-active slot count, scheduled drain handle, and preload abort controller. The
-viewer supplies authorized sources, decoding, connection policy, and optional
-diagnostics. The preload queue does not own foreground navigation generation;
-that state belongs to the transaction owner above. There is no second queue
-generation or event bus in the viewer.
-The decoded cache and detached media work belong to the resource owner below;
-metadata requests, slideshow-original preparation, quality promotion, DOM
-listeners, and viewer presentation remain in `lightbox.js`.
+The window contains up to four previews per direction. Fullscreen desktop adds
+one full source per direction and queues the likely next step first. Save-Data,
+slow connections and mobile viewport policy reduce the preview window and
+suppress speculative originals. Foreground navigation can still acquire its
+requested original. Missing metadata uses the existing authorized range
+endpoint, deduplicated by range. Hidden neighbors without a preview URL do not
+use their original as a speculative preview. Both public thumbnail renderers
+feed this same card-source adapter.
 
-### API and integration contract
-
-The factory takes the setup owner's `signal`, a `preload(src, {signal}, reason)`
-callback, a `concurrency()` callback, optional `onError(error, src)`
-diagnostics,
-and a scheduler (the viewer passes `window`). The preload callback must return
-its completion promise and honor cancellation. The existing detached loader
-removes its source and settles on abort; the queue does not claim to cancel
-arbitrary promises itself. Concurrency policy returns one or two slots, as
-before: one for mobile/touch, 3G, Save-Data, or slower connections; two
-otherwise.
-
-| API | Ownership and effect |
-| --- | --- |
-| `enqueue(src, reason, generation)` | Deduplicates queued URLs and schedules FIFO work. Empty sources, obsolete generations, and disposed instances are ignored. Omitted generation means the current one. |
-| `reset({abortActive: false})` | Advances the generation, clears queued work and its scheduled callback, and preserves already running requests and their signal. |
-| `reset()` | Also aborts active nearby/immediate preview work and creates a fresh signal for reopening. It does not reset the active count early: old promises release their own slots when they settle. |
-| `dispose()` | Terminal, idempotent cancellation. Removes the setup abort listener, clears queued work/timers, aborts the signal, and refuses later work. Setup owner abort calls it automatically. |
-| `generation`, `signal` | Read-only access to the single queue generation and current cancellation signal. Immediate current-preview warming shares this signal without occupying a queued slot. |
-| `snapshot()` | Returns copied scalar diagnostics; queue containers and counters cannot be mutated by the viewer. |
-
-Idle scheduling retains a 350 ms timeout and uses an 80 ms `setTimeout`
-fallback.
-At most one drain is scheduled at a time. The callback checks its captured queue
-generation, so a callback dispatched before cancellation cannot drain a reopened
-queue or clear that queue's handle. Successful or rejected preload promises each
-release one slot. Synchronous decoder or diagnostic errors cannot strand the
-remaining queue. Rejected background promises are consumed after releasing their
-slot; foreground presentation keeps its existing error path.
-
-| Viewer event | Queue action |
-| --- | --- |
-| Ordinary next/previous navigation | `reset({abortActive: false})`; active previews stay reusable. |
-| Close or backgrounding an open viewer | `reset()`; obsolete neighbors and active preview work are cancelled. Reopen uses the same owner with a fresh signal. |
-| Public fragment replacement / setup teardown | The setup controller aborts, permanently disposing the old queue. The replacement setup creates its own owner. |
+Idle scheduling uses the existing 350 ms idle timeout and 80 ms timer fallback.
+The viewer supplies one or two active slots according to device and connection
+policy. A superseded drain cannot consume a new window. A throwing callback or
+rejected preload still releases its slot.
+The visible picture strip owns its native preview elements. Replacement and
+dismissal clear their image sources and cancel the strip animation timer.
 
 ## Lightbox decoded-resource lifecycle
 
-`public/assets/gallery-modules/lightbox-resource-lifecycle.js` owns one setup's
-decoded exact-URL cache, detached image nodes, tracked Fetch readers, idle/size
-eviction, hidden cleanup timer, and cache-result association. The coordinator
-passes already-authorized URLs and keeps active quality tokens, progress UI,
-visible DOM images, metadata windows, and nearby queue scheduling in their
-existing owners. Navigation signals never cancel shared foreground decode or
-metadata work; the queue has its own cancellation scope, while active quality
-Fetch work uses its dedicated request signal.
+`public/assets/gallery-modules/lightbox-resource-lifecycle.js` owns the decoded
+exact-URL cache, per-consumer cancellation, detached images, and tracked zoom
+Fetch. Active fullscreen navigation and slideshow join an existing ready or
+pending exact-source result when available. A current navigation raises the
+request priority hint without restarting a pending transfer. The first shared
+attempt has an eight-second load/decode deadline, with at most one four-second
+foreground retry. A preparation lease protects a required resource through
+cache settlement and presentation handoff, including the automatic lookahead
+hold. The live and fading layers account for the separate compositor reserve.
+Explicit zoom still assigns the displayed original in the input task and
+forgets the old cache key before mutating the live node. An owned error restores
+the authorized preview and clears progress. Fullscreen entry can adopt a
+tracked same-photo load within the shared 12-second wait budget. A terminal
+tracked result leaves the existing frame and reports recovery status.
 
-The reusable cache retains a 12-entry desktop limit, a 6-entry mobile limit,
-pending-promise reuse, foreground retry of failed/null entries, and a 60-second
-idle age measured from settlement or the most recent touch. Pending entries are
-never evicted. Hidden viewers reset nearby previews immediately and let the
-resource owner release settled entries after the same bounded idle interval.
-`clear()` cancels work and empties a reusable owner on close; `dispose()` is
-terminal on setup teardown. Eviction only drops a cache reference, so a decoded
-node already handed to the visible image is unaffected.
+The cache uses 12 desktop and six mobile reusable entries. Its estimated byte
+budget is 256 MiB by default, 384 MiB on desktops reporting at least 8 GiB of
+device memory, and 128 MiB on mobile or devices reporting up to 2 GiB.
+Estimates use eight bytes per original pixel, four per derivative pixel and four
+extra bytes per pixel for each actual presentation layer. Three 3840 × 2160
+originals and one visible surface use about 221 MiB. Three 5120 × 2160
+originals and two active surfaces use about 338 MiB. Unknown preview
+dimensions reserve 24 MiB. The queue defers unknown original sizes until
+foreground demand or reliable dimensions. These estimates model budget pressure.
+Foreground can exceed the budget while speculation yields. The queue keeps
+relevant neighbors and releases unpinned originals outside its current window.
+Close, context replacement and teardown revoke cache ownership. Hidden and idle
+expiry release unpinned settled entries through the resource owner.
 
-`snapshot()` exposes copied scalar counts for detached image loads, tracked
-quality loads, and Fetch transfers. Performance diagnostics must report these
-categories separately; tracked Fetch work is not a detached `Image` load.
-`tests/lightbox_resource_lifecycle_test.mjs` covers pending reuse, retry,
-bounded eviction, hidden cleanup, settlement races, signal isolation, and
-clear/dispose behavior.
+A retired detached load releases its listeners, source and application-owned
+node references even when native decode is still pending. The resource owner
+also runs the DOM removal lifecycle for a retired parentless image in a
+disconnected document fragment. An isolated Chromium 156 replay identified a
+viewport listener that retains these wrappers after `src` removal alone. The
+fragment releases it without painting or transferring additional media. Keep
+this compatibility path until supported engines release this listener on
+source removal alone.
 
-`resetLightboxPreloadQueue()` remains the viewer adapter that clears
-`preloadedSources` diagnostic bookkeeping and delegates reset options.
-`queueDecodedLightboxPreload()` retains immediate decoded-cache reuse and
-delegates uncached sources. Close calls the reusable resource owner's `clear()`;
-setup teardown calls terminal `dispose()`. The viewer separately cancels
-metadata, quality, slideshow, transition, and map work through their existing
-owners. Settling promises may briefly retain a retired instance until their
-completion microtasks run; epoch and entry checks prevent cache reinsertion.
-
-### Public behavior boundaries
-
-Both permanent thumbnail renderers (`progressive` and `responsive`) feed the
-same card-source adapter. Nearby warming still selects only a provided preview;
-metadata-only cards cannot substitute an original for a missing preview.
-Neighbor full-source radius remains zero. Existing authorized card URLs are
-passed through unchanged; this module introduces no media endpoint or fetch.
-
-The single viewer, centered 100% geometry, 100-400% zoom range, pan/fullscreen
-controls, and synchronous assignment of the active original on deliberate zoom
-stay in the existing viewer. A current live-image error restores its protected
-preview immediately and cancels the matching tracked request; stale errors
-cannot restore over a newer navigation. Slideshow-only full-image preparation
-and the no-JavaScript navigation fallback also retain their existing paths.
+The existing diagnostic snapshot reports pending/ready reuse, peak estimated
+bytes and active work. It keeps detached image loads, tracked Fetch requests and
+body transfers identifiable. The browser test HTTP fixture measures encoded
+request counts/bytes separately from the decoded memory estimate.
 
 ### Verification and central integration
 
-`tests/lightbox_preload_lifecycle_test.mjs` executes the actual lifecycle module
-with controlled scheduling and promises. It covers FIFO/deduplication, both
-timer
-APIs (including handle zero), dynamic concurrency, soft/hard reset, stale
-callback
-suppression, synchronous throws, rejected promises, diagnostic failure, terminal
-disposal, pre-aborted setup, and 30 repeated close/reopen/fragment-owner
-replacement
-cycles. It also executes the production viewer factory, resource owner, and
-source-selection/reset adapters with both renderer labels to check preview-only
-warming, actual cache reuse, shared cancellation, and mobile/connection policy.
-These are runtime seam tests, not a full DOM/browser rendering simulation or
-server authorization test.
-
-The focused fixture passed 12/12 cases on 2026-10-06 using Node v24.18.1.
-A central PASS is not inferred from these focused results.
-
-`lightbox_preload_lifecycle_test.mjs` is registered in the `node_tests` map in
-`scripts/audit_registry.php`. No browser fixture or special arguments are
-needed.
-The three existing PHP contracts below now read the moved queue code from its
-owner while continuing to check the viewer adapters; their unrelated assertions
-remain in place:
-
-- `tests/lightbox_resource_lifecycle_test.php`
-- `tests/lightbox_navigation_loading_regression_test.php`
-- `tests/lightbox_cache_eviction_liveness_test.php`
-
-The central audit remains responsible for these contracts, the zoom and
-slideshow
-contracts, JavaScript syntax, and other registered suites. The measurement
-helper
-below is an explicit reporting command, not another runtime test registration.
+`tests/lightbox_preload_lifecycle_test.mjs` and
+`tests/lightbox_resource_lifecycle_test.mjs` cover the owned scheduling,
+cancellation, reuse and eviction contracts. The registered lightbox browser
+owner loads production CSS for navigation, zoom, source identity, crop and
+mixed-aspect composition. The central audit owns those regressions and the
+server authorization checks. Headless results establish source and SDR
+compositing behavior. Physical HDR requires the display and browser procedure
+in [TESTING.md](../TESTING.md).
 
 ### Asset revisions and deployment integration
 
-The viewer imports the new module with
-`?v=20260920-lightbox-preload-lifecycle-v1`. Both public entrypoints and the
-Admin side panel import the deferred loader at that revision. The side-panel
-change propagates through the Admin operations re-export and entrypoint.
-The new lifecycle asset participates in both `$scriptVersionPaths` arrays in
-`app/views/layout.php` beside `lightbox.js`.
-Future lifecycle-module edits must also bump the versioned import in
-`lightbox.js`.
-
-`lightbox-deferred.js` already propagates `data-gallery-asset-revision`, falling
-back to its own import revision, into the dynamic `lightbox.js` URL. Its loader
-implementation needs no change. Regenerate and check `app/core-manifest.json`
-after final
-source edits and before deployment/handoff packaging.
+The viewer, deferred loader consumers and the Admin re-export chain advance in
+concert with revisioned dependencies. Both `$scriptVersionPaths` arrays in
+`app/views/layout.php` include the transition policy beside the other lightbox
+owners. The deferred loader propagates `data-gallery-asset-revision` through
+the dynamic `lightbox.js` URL. Hosted candidate preparation owns generated
+inventory and manifest updates.
 
 ## Source and compression measurements
 

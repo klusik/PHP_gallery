@@ -215,11 +215,18 @@ $assertions = [
         'Cache insertion diagnostics must retain the established post-close counter with owner-reported insertion events.',
     ],
     [
-        str_contains(
-            $lightboxJs,
-            "recordLightboxBenchmarkEvent('image_load_abort'",
-        ) && str_contains($lightboxResourcesJs, "name: 'aborted'"),
+        str_contains($lightboxResourcesJs, "name: error?.name === 'AbortError' ? 'aborted'")
+            && str_contains($lightboxJs, "if (event.name === 'aborted')")
+            && str_contains($lightboxJs, 'detachedLoadsAborted += 1;')
+            && str_contains($lightboxJs, "recordLightboxBenchmarkEvent('image_load_abort'"),
         'Detached image-load abort diagnostics must remain observable.',
+    ],
+    [
+        str_contains($lightboxResourcesJs, "error?.name === 'TimeoutError' ? 'timed-out'")
+            && str_contains($lightboxJs, "if (event.name === 'timed-out')")
+            && str_contains($lightboxJs, 'detachedLoadsTimedOut += 1;')
+            && str_contains($lightboxJs, "recordLightboxBenchmarkEvent('image_load_timeout'"),
+        'Detached image-load deadlines must retain their own diagnostic event and counter.',
     ],
     [
         str_contains($lightboxJs, 'resources.activeDetachedImageLoads')

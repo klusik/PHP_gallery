@@ -24,8 +24,8 @@ declare(strict_types=1);
 /**
  * Regression contract for bounded lightbox decoded-image resources.
  *
- * The reusable decoded cache must keep desktop/mobile limits, refresh last-use
- * age on hits, age-evict only settled work, and shed low-priority resources when
+ * The reusable decoded cache must keep desktop/mobile count and byte limits,
+ * refresh last-use age on hits, age-evict only settled work, and shed speculation when
  * a live viewer remains backgrounded. Closing or tearing down the viewer must
  * still cancel unfinished detached work and discard all application references.
  */
@@ -92,6 +92,13 @@ function lightbox_resource_function_source(
 foreach ([
     'const desktopCacheLimit = 12;',
     'const mobileCacheLimit = 6;',
+    'const defaultDecodedBudgetBytes = 256 * 1024 * 1024;',
+    'const capableDecodedBudgetBytes = 384 * 1024 * 1024;',
+    'const constrainedDecodedBudgetBytes = 128 * 1024 * 1024;',
+    'const fullDecodedBytesPerPixel = 8;',
+    'const previewDecodedBytesPerPixel = 4;',
+    'const presentedSurfaceBytesPerPixel = 4;',
+    'const unknownFullEstimateBytes = 384 * 1024 * 1024;',
     'const defaultIdleMs = 60000;',
     'const cache = new Map();',
     'const cacheResults = new WeakMap();',
@@ -116,6 +123,23 @@ lightbox_resource_assert(
         && str_contains($resourceSource, 'cache.delete(src)')
         && str_contains($resourceSource, 'cache.set(src, entry)'),
     'Resource owner must touch exact URL entries, idle-evict only settled work, and preserve LRU ordering.',
+);
+lightbox_resource_assert(
+    str_contains($resourceSource, "function estimateDecodedBytes(width, height, kind = 'preview')")
+        && str_contains($resourceSource, "kind === 'full' ? fullDecodedBytesPerPixel : previewDecodedBytesPerPixel")
+        && str_contains($resourceSource, "function estimatePresentationBytes(width, height, kind = 'preview')")
+        && str_contains($resourceSource, 'kind === \'full\' ? unknownFullEstimateBytes : unknownPreviewEstimateBytes')
+        && str_contains($resourceSource, 'function estimatedBytes()')
+        && str_contains($resourceSource, 'function retainForPresentation(src, signal = null)')
+        && str_contains($resourceSource, 'function setPresentationSources(sources)')
+        && str_contains($resourceSource, 'while (cache.size + additionalEntries > limit() || estimatedBytes() + additionalBytes > effectiveBudgetBytes)'),
+    'Cache accounting must reserve HDR/duplicate surfaces, apply byte pressure, and pin the displayed presentation.',
+);
+lightbox_resource_assert(
+    str_contains($resourceSource, 'estimatedBytes: estimatedBytes()')
+        && str_contains($resourceSource, 'budgetBytes: effectiveBudgetBytes')
+        && str_contains($resourceSource, 'memoryPressure: estimatedBytes() > effectiveBudgetBytes'),
+    'Resource diagnostics must expose bounded byte usage and the active budget.',
 );
 lightbox_resource_assert(
     str_contains($resourceSource, 'entry.lastUsedAt = now();')
@@ -223,7 +247,7 @@ lightbox_resource_assert(
 $closeStart = strpos($source, 'function close()');
 $closeEnd = strpos(
     $source,
-    'function preloadCardLightboxImages(',
+    'function lightboxActivePreviewPreloadRadius()',
     $closeStart === false ? 0 : $closeStart,
 );
 lightbox_resource_assert(

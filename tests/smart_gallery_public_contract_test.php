@@ -589,15 +589,37 @@ smart_gallery_public_contract_assert(
     php_source_contains($lightboxView, 'bool $slideshowAllowed = true'),
     'Normal gallery lightbox keeps slideshow enabled by default.',
 );
+preg_match(
+    '/^    function fetchLightboxRange\([^)]*\) \{(.*?)^    \}/ms',
+    $lightbox,
+    $rangeMatch,
+);
+$lightboxRange = $rangeMatch[1] ?? '';
 smart_gallery_public_contract_assert(
-    str_contains($lightbox, 'lightboxPendingWindows.has(key)')
-        && str_contains($lightbox, 'lightboxPendingWindows.delete(key)'),
+    str_contains($lightboxRange, 'lightboxPendingWindows.has(key)')
+        && str_contains($lightboxRange, 'lightboxPendingWindows.get(key) === promise')
+        && str_contains($lightboxRange, 'lightboxPendingWindows.delete(key)'),
     'Shared lazy lightbox client deduplicates adjacent metadata requests and releases failed/completed windows.',
 );
+preg_match('/^    function close\(\) \{(.*?)^    \}/ms', $lightbox, $closeMatch);
+preg_match(
+    '/^    galleryLightboxState\.cleanup = \(\) => \{(.*?)^    \};/ms',
+    $lightbox,
+    $cleanupMatch,
+);
 smart_gallery_public_contract_assert(
-    str_contains($lightbox, 'return false;')
-        && str_contains($lightbox, 'signal: metadataSignal')
-        && str_contains($lightbox, 'cancelLightboxMetadataRequests();'),
+    str_contains($lightboxRange, 'if (!response.ok)')
+        && preg_match(
+            '/\.catch\(\(error\) => \{.*?return false;\s*\}\)\s*\.finally/s',
+            $lightboxRange,
+        ) === 1
+        && str_contains($lightboxRange, 'const metadataSignal = currentLightboxMetadataSignal();')
+        && str_contains($lightboxRange, 'const cancelRequest = () => requestController.abort();')
+        && str_contains($lightboxRange, "metadataSignal.addEventListener('abort', cancelRequest, {once: true})")
+        && str_contains($lightboxRange, 'signal: requestController.signal,')
+        && str_contains($lightboxRange, 'requestGeneration !== lightboxMetadataGeneration')
+        && str_contains($closeMatch[1] ?? '', 'cancelLightboxMetadataRequests();')
+        && str_contains($cleanupMatch[1] ?? '', 'cancelLightboxMetadataRequests();'),
     'Shared lazy lightbox client fails closed for metadata fetch errors and aborts stale work when the viewer closes or tears down.',
 );
 smart_gallery_public_contract_assert(

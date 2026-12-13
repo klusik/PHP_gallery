@@ -9,6 +9,12 @@ config.php.lock
 /galleries/
 /data/gallery-trash/
 /data/music/
+/data/gallery-benchmarks/
+
+# Runtime admin log archives and archival job state.
+/data/admin-log-archives/*
+!/data/admin-log-archives/.htaccess
+
 /public/assets/custom.css
 /public/assets/custom-overrides.css
 /public/assets/.custom-overrides.lock

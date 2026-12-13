@@ -139,8 +139,9 @@ function fixture(options = {}) {
     const policy = {limit};
     const queue = createLightboxPreloadLifecycle({
         signal: owner.signal, scheduler, concurrency: () => policy.limit, onError,
-        preload: preload || ((src, {signal}, reason) => new Promise((resolve, reject) => {
-            const call = {src, signal, reason, resolve: finish(resolve), reject: finish(reject)};
+        preload: preload || ((src, {signal, kind, priority}, reason) => new Promise((resolve, reject) => {
+            const call = {src, signal, kind, priority, reason,
+                resolve: finish(resolve), reject: finish(reject)};
             /** Wrap settlement to detach the abort listener before resolving or rejecting.
              * @param {PromiseSettler} callback Promise settlement callback.
              * @returns {PromiseSettler} Wrapped settlement callback.
@@ -214,6 +215,41 @@ test('soft reset preserves running previews, drops queued neighbors, and uses on
     f.scheduler.run();
     assert.deepEqual(f.calls.map(call => call.src), ['running', 'new-neighbor']);
     assert.equal(f.calls[1].reason, 'fresh');
+    f.queue.dispose();
+    await settle();
+});
+
+test('working-set rebase retains relevant in-flight work, cancels stale neighbors, and prioritizes full targets', async () => {
+    const f = fixture({limit: 2});
+    f.queue.enqueue('/authorized/kept-preview', 'old-window');
+    f.queue.enqueue('/authorized/obsolete-preview', 'old-window');
+    f.queue.enqueue('/authorized/dropped-preview', 'old-window');
+    f.scheduler.run();
+    const retained = f.calls[0];
+    const obsolete = f.calls[1];
+
+    f.queue.rebase([
+        {src: '/authorized/kept-preview', kind: 'preview', priority: 0,
+            reason: 'overlapping-window'},
+        {src: '/authorized/next-full.jpg', kind: 'full', priority: 100,
+            reason: 'likely-next'},
+        {src: '/authorized/previous-full.jpg', kind: 'full', priority: 80,
+            reason: 'previous'},
+    ]);
+    assert.equal(retained.signal.aborted, false,
+        'An in-flight URL still inside the rebased window keeps its owner.');
+    assert.equal(obsolete.signal.aborted, true,
+        'A stale speculative URL outside the rebased window is cancelled.');
+    assert.equal(f.queue.snapshot().queued, 2,
+        'Old queued work is replaced by the current bounded working set.');
+
+    await settle();
+    f.scheduler.run();
+    assert.equal(f.calls[2].src, '/authorized/next-full.jpg');
+    assert.equal(f.calls[2].kind, 'full');
+    assert.equal(f.calls[2].priority, 'high');
+    assert.equal(f.calls.some(call => call.src === '/authorized/dropped-preview'), false);
+
     f.queue.dispose();
     await settle();
 });
@@ -382,91 +418,87 @@ function productionFunction(name) {
 }
 
 for (const renderer of ['progressive', 'responsive']) {
-    test(`${renderer} card seam preserves cache hits, preview selection, cancellation, and mobile policy`, async () => {
-        const owner = new AbortController();
-        const scheduler = schedulerFixture();
-        const images = [];
-        const resources = createLightboxResourceLifecycle({
-            signal: owner.signal,
-            scheduler,
-            createImage: () => {
-                const image = {
-                    naturalWidth: 1200,
-                    naturalHeight: 800,
-                    onload: null,
-                    onerror: null,
-                    source: '',
-                    removeAttribute: (name) => { if (name === 'src') image.source = ''; },
-                    /**
-                     * Remember the authorized URL assigned by the resource owner.
-                     * @param {string} value URL for the detached fixture image.
-                     * @return {void} Updates the fixture source without performing network work.
-                     */
-                    set src(value) { this.source = value; },
-                    /**
-                     * Expose the source currently held by the detached fixture image.
-                     * @return {string} Last assigned URL or empty source after cancellation.
-                     */
-                    get src() { return this.source; },
-                    finish: () => image.onload?.(),
-                };
-                images.push(image);
-                return image;
+    test(`${renderer} viewer rebases preview-first and fullscreen full-source windows`, () => {
+        const cards = Array.from({length: 9}, (_, index) => ({
+            dataset: {
+                previewSrc: `/authorized/photo-${index}/preview.jpg`,
+                fullSrc: `/authorized/photo-${index}/original.jpg`,
             },
-            decodeImage: () => Promise.resolve(),
-        });
-        const card = {dataset: {previewSrc: '/authorized/preview', fullSrc: '/authorized/original'}};
+        }));
+        const rebases = [];
+        const cacheWindows = [];
+        const policy = {fullRequired: false};
         const context = vm.createContext({
-            createLightboxPreloadLifecycle, controller: owner, window: scheduler,
-            navigator: {connection: {effectiveType: '4g', saveData: false}}, isMobileTouchDevice: false,
-            document: {body: {dataset: {publicThumbnailRenderingMode: renderer}}},
-            lightboxResources: resources,
+            cards,
+            document: {hidden: false, body: {dataset: {publicThumbnailRenderingMode: renderer}}},
+            navigator: {connection: {effectiveType: '4g', saveData: false}},
+            isMobileTouchDevice: false,
+            lightboxPreviewPreloadRadius: 4,
+            lightboxFullPreloadRadius: 1,
+            lightboxPreloadDirection: 1,
+            lightboxNavigation: {generation: 17},
+            overlay: {hidden: false},
+            lightboxNeedsFullSource: () => policy.fullRequired,
+            normalizeLightboxIndex: index => ((index % cards.length) + cards.length) % cards.length,
+            lightboxWindowForIndex: index => ({offset: Math.floor(index / 4) * 4}),
+            lightboxQualityCandidatesForCard: card => [
+                {src: card.dataset.previewSrc, width: 120, height: 80},
+                {src: card.dataset.fullSrc, width: 1200, height: 800},
+            ],
+            fetchLightboxWindowAround: async () => true,
+            isCurrentLightboxImageRequest: () => true,
             preloadedSources: new Set(),
-            galleryDevModeEnabled: false,
-            galleryDevModeState: {cacheHits: 0, cacheMisses: 0, preloadStarted: 0},
-            /** Ignore source telemetry outside the lifecycle assertions.
-             * @returns {void} This viewer seam does not retain source telemetry.
-             */
-            devMarkSource() {},
-            /** Ignore diagnostic output in this isolated render seam.
-             * @returns {void} The isolated viewer does not render diagnostic output.
-             */
-            devLog() {},
-            shortenDevUrl: src => src,
-            card,
+            lightboxResources: {setPreloadWindow: sources => cacheWindows.push(sources)},
+            lightboxPreloads: {rebase: items => rebases.push(items)},
         });
-        const creation = viewerSource.match(/^    const lightboxPreloads = createLightboxPreloadLifecycle\(\{[^]*?^    \}\);/m);
-        assert.ok(creation, 'viewer must create the production lifecycle owner');
-        const functions = ['preloadDecodedLightboxImage', 'queueDecodedLightboxPreload', 'resetLightboxPreloadQueue', 'preloadCardLightboxImages',
-            'lightboxPreloadConcurrency', 'currentLightboxConnection', 'shouldLimitLightboxPreloading'];
-        vm.runInContext(functions.map(productionFunction).join('\n') + '\n' + creation[0]
-            + '\nglobalThis.queue = lightboxPreloads;', context);
-        vm.runInContext("preloadCardLightboxImages(card, false, {queued: true});", context);
-        assert.equal(images.length, 0);
-        scheduler.run();
-        await settle();
-        assert.deepEqual(images.map(image => image.src), ['/authorized/preview']);
-        vm.runInContext("preloadCardLightboxImages(card, false, {queued: true});", context);
-        assert.equal(images.length, 1, 'cached preview keeps its immediate reuse path without another detached load');
-        assert.equal(scheduler.pending.size, 0);
-        vm.runInContext("preloadCardLightboxImages({dataset: {fullSrc: '/authorized/other-original'}}, false, {queued: true});", context);
-        assert.equal(images.length, 1, 'hidden metadata cards must not fall back to neighboring originals');
-        vm.runInContext('resetLightboxPreloadQueue({abortActive: false});', context);
-        assert.equal(images[0].source, '/authorized/preview', 'queue-only reset preserves active reusable preview work');
-        assert.equal(context.preloadedSources.size, 0);
-        vm.runInContext('preloadCardLightboxImages(card, false);', context);
-        assert.equal(images.length, 1, 'immediate warming reuses the actual owner cache entry');
-        vm.runInContext('resetLightboxPreloadQueue();', context);
-        assert.equal(images[0].source, '', 'hard queue reset cancels its resource-owned detached preview');
-        assert.equal(vm.runInContext('lightboxPreloadConcurrency()', context), 2);
-        for (const settings of ["isMobileTouchDevice = true;", "isMobileTouchDevice = false; navigator.connection.effectiveType = '3g';",
-            "navigator.connection.effectiveType = '4g'; navigator.connection.saveData = true;"]) {
-            vm.runInContext(settings, context);
-            assert.equal(vm.runInContext('lightboxPreloadConcurrency()', context), 1);
-        }
-        owner.abort();
-        resources.dispose();
-        assert.equal(context.queue.snapshot().disposed, true);
-        assert.equal(getEventListeners(owner.signal, 'abort').length, 0);
+        const declarations = [
+            'currentLightboxConnection', 'shouldLimitLightboxPreloading',
+            'lightboxActivePreviewPreloadRadius', 'lightboxActiveFullPreloadRadius',
+            'preloadAdjacentImages',
+        ].map(productionFunction).join('\n');
+        vm.runInContext(declarations, context);
+
+        vm.runInContext('preloadAdjacentImages(4, false);', context);
+        const ordinary = JSON.parse(JSON.stringify(rebases.at(-1)));
+        assert.equal(ordinary.length, 8);
+        assert.ok(ordinary.every(item => item.kind === 'preview'),
+            'Ordinary browsing keeps the neighboring window preview-first.');
+        assert.equal(ordinary[0].src, '/authorized/photo-5/preview.jpg',
+            'The likely next preview leads the direction-ordered window.');
+        assert.deepEqual(JSON.parse(JSON.stringify(cacheWindows.at(-1))),
+            ordinary.map(item => item.src));
+
+        policy.fullRequired = true;
+        vm.runInContext('preloadAdjacentImages(4, false);', context);
+        const fullscreen = JSON.parse(JSON.stringify(rebases.at(-1)));
+        assert.equal(fullscreen.filter(item => item.kind === 'full').length, 2,
+            'Manual fullscreen warms only previous and next full originals.');
+        assert.equal(fullscreen[0].src, '/authorized/photo-5/original.jpg');
+        assert.equal(fullscreen[0].priority, 1,
+            'The current direction next source has the highest speculative priority.');
+        assert.equal(fullscreen[1].src, '/authorized/photo-3/original.jpg');
+        assert.ok(fullscreen.slice(2).every(item => item.kind === 'preview'));
+
+        policy.fullRequired = false;
+        context.navigator.connection.saveData = true;
+        vm.runInContext('preloadAdjacentImages(4, false);', context);
+        const constrained = JSON.parse(JSON.stringify(rebases.at(-1)));
+        assert.equal(constrained.length, 2,
+            'Save-Data constrains the preview radius and suppresses speculative originals.');
+        assert.ok(constrained.every(item => item.kind === 'preview'));
+
+        context.navigator.connection.saveData = false;
+        context.navigator.connection.effectiveType = '3g';
+        vm.runInContext('preloadAdjacentImages(4, false);', context);
+        assert.equal(rebases.at(-1).length, 4,
+            'Slow mobile networks use two preview neighbors per direction.');
+
+        context.navigator.connection.effectiveType = '4g';
+        vm.runInContext('lightboxPreloadDirection = -1;', context);
+        policy.fullRequired = true;
+        vm.runInContext('preloadAdjacentImages(4, false);', context);
+        const reversed = JSON.parse(JSON.stringify(rebases.at(-1)));
+        assert.equal(reversed[0].src, '/authorized/photo-3/original.jpg',
+            'Reversing direction gives the previous full source next-image priority.');
     });
 }
