@@ -1,9 +1,9 @@
 # Patch notes
 
-## Unreleased
+## Version 1.12.7
 
-Manual fullscreen navigation shows ready photos sooner, and slideshow holds the
-last photo while the next original prepares. Browser-prepared uploads show
+Manual fullscreen browsing shows ready photos sooner, and slideshows hold the
+current photo while the next original prepares. Browser-prepared uploads show
 preparation, transfer, and server confirmation in a compact progress summary.
 
 ### Highlights
@@ -11,46 +11,53 @@ preparation, transfer, and server confirmation in a compact progress summary.
 #### Fullscreen viewer and slideshow
 
 - Restored responsive manual browsing by showing the ready original or preview.
-  A decoded original replaces the preview once it is ready, preserving the
-  current photo and its zoom and pan.
-- Removed visible loading indicators during slideshow playback. When a new
-  original needs more time, the last photograph stays on screen.
+  When the original is ready, it replaces the preview in place and preserves
+  the current zoom and pan. If the original fails, the preview stays visible.
+- Removed visible loading indicators during slideshow playback. When the next
+  original needs more time, the current photo stays on screen. Pointer motion,
+  a tap, or keyboard input can reveal the existing controls.
 
-#### Gallery uploads
+#### Browser-prepared gallery uploads
 
-- Replaced the upload statistics line with thin progress meters for pictures,
-  originals, and ZIP batches. Kept EXIF, GPS, and the prepared package size
-  visible beside the meters.
+- Replaced the upload statistics line with compact progress meters for picture
+  preparation, uploaded originals, and ZIP batches. Kept EXIF, GPS, and the
+  prepared package size in the summary.
+- Distinguished a completed transfer from server confirmation so a full ZIP
+  meter shows when the browser is still waiting for a response.
 
 ### Technical Details
 
 #### Frontend
 
-- Reused the gallery's native progress bar with an opt-in compact size.
-- Updated logical transferred bytes from the current attempt and confirmed
-  picture and batch counts from server acknowledgments.
-- Reused decoded images and pending requests when moving between preview and
-  original. Prioritized immediate previews and the next likely original within
-  the existing preload budget.
+- Updated `public/assets/gallery-modules/lightbox.js` to reuse decoded images
+  and pending requests when choosing between authorized representations.
+  Immediate previews and the next likely original use the existing bounded
+  preload window. Slideshows retain the original-quality transition,
+  presentation timing, accessible loading state, and soundtrack.
+- Reused the native progress component in
+  `public/assets/gallery-modules/admin-browser-upload.js`. Transfer metrics
+  track the current attempt, and acknowledged picture and batch counts come
+  from server responses.
 
 #### Tests
 
-- Exercised blocked originals, same-size HDR source promotion, stale completion,
-  active zoom, and fullscreen mode changes in Chromium. Verified slideshow HUD
-  interactions and recovery after a failed original.
+- Extended Chromium coverage for blocked originals, same-size SDR to Ultra HDR
+  source upgrades, zoom, mode changes, and terminal slideshow recovery.
+- Verified browser upload progress while server confirmation is held, during
+  retry, and across the existing ZIP, streamed iCloud, and PDF upload paths.
 
 ### User Impact
 
 #### For visitors
 
-- Step through photos with less waiting and see the original when it is ready.
-  Move the pointer, tap the photo, or use the keyboard to reveal slideshow
-  controls.
+- Step through a gallery with less waiting, and see the original when it is
+  ready. A slow original extends the current slide without showing a loading
+  indicator.
 
 #### For administrators
 
-- See at a glance which pictures are ready, how much data has been sent, and
-  which batches the server has confirmed.
+- See how many pictures are prepared, how much data has been sent, and which
+  batches the server has confirmed.
 
 ## Version 1.12.6
 
