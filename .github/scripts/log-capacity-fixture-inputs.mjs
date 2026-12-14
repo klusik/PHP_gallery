@@ -16,7 +16,7 @@
  * @typedef {{value:string,start:number,end:number}} PhpToken
  */
 /** Bounded disposable HTTP router execution source with provenance.
- * @typedef {{path:string,source:string,evidence:string[],children:string[]}} FixtureRouterPrefix
+ * @typedef {{path:string,source:string,evidence:string[],children:string[],launcher:string}} FixtureRouterPrefix
  */
 /** Default fixture support paths selected by the exact launcher and PHP process proofs.
  * Type: readonly string[]. Units: Git paths. Scope: disposable capacity setup.
@@ -141,7 +141,7 @@ function confinedFixtureSelection(source,tokens) {
 /** Project the exact directly invoked disposable capacity launcher arm.
  * @param {string[]} source Launcher PHP token values.
  * @param {function(string):string[]} tokens Tokenize a trusted literal proof expression.
- * @returns {boolean} Whether the launcher starts the default fixture and selects only the capacity suite.
+ * @returns {string[]|null} Checkout launcher token values for capacity mode, or null when the mode is open.
  */
 function capacityLauncher(source,tokens) {
     const admission=tokens([
@@ -158,7 +158,7 @@ function capacityLauncher(source,tokens) {
         '$fixture->start();',
     ].join('\n'));
     const entry=exactSequence(source,admission),provision=exactSequence(source,start);
-    if (entry<0 || provision<entry) return false;
+    if (entry<0 || provision<entry) return null;
     const guards=[
         "if ($mode === '--development') {",
         "elseif ($mode === '--route-probes') {",
@@ -166,25 +166,25 @@ function capacityLauncher(source,tokens) {
         "elseif ($mode === '--audit-php-regression' || $capacitySuite !== null) {",
     ];
     const chain=exactSequence(source,tokens(guards[0]));
-    if (chain<provision || !directStatements(source,[entry,provision,chain],1)) return false;
+    if (chain<provision || !directStatements(source,[entry,provision,chain],1)) return null;
     let cursor=chain;
     let selected=[];
     for (const guard of guards) {
         const condition=tokens(guard);
-        if (!condition.every((token,index)=>source[cursor+index]===token)) return false;
+        if (!condition.every((token,index)=>source[cursor+index]===token)) return null;
         const open=cursor+condition.length-1,close=blockEnd(source,open);
-        if (close<0) return false;
+        if (close<0) return null;
         selected=source.slice(open+1,close);
         cursor=close+1;
     }
-    if (source[cursor]!=='else') return false;
+    if (source[cursor]!=='else') return null;
     const end=blockEnd(source,cursor+1);
     const launch=tokens("$fixture->run([PHP_BINARY, __DIR__ . '/audit.php', '--suite=' . $suite],"
         +' GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS, $stage,);');
     const active=[...source.slice(0,chain),...selected,...source.slice(end+1)];
     return end>cursor && exactSequence(selected,launch)>=0
         && exactSequence(selected,tokens("$suite = $capacitySuite ?? 'php-regression';"))>=0
-        && confinedFixtureSelection(active,tokens) && !additionalFixtureRequests(active);
+        && confinedFixtureSelection(active,tokens) && !additionalFixtureRequests(active) ? active : null;
 }
 
 /** Verify the fixture's single loopback HTTP request and its unchanged destination.
@@ -279,8 +279,8 @@ export function capacityFixtureRouterPrefix(read,roots,tokenize,testPaths=roots)
     if (router===null || !roots.size) return null;
     const values=source=>tokenize(source)?.map(token=>token.value) ?? [];
     const tokens=expression=>values('<?php\n'+expression);
-    if (!capacityLauncher(values(read('scripts/gallery_workflow_run.php')),tokens)
-        || !fixtureHealthProbe(values(read(fixture)),tokens)) return null;
+    const launcher=capacityLauncher(values(read('scripts/gallery_workflow_run.php')),tokens);
+    if (!launcher || !fixtureHealthProbe(values(read(fixture)),tokens)) return null;
     for (const root of new Set([...roots,...testPaths,seed])) {
         if (root===fixture || root===path || !root.startsWith('tests/')) continue;
         if (/\.[cm]?js$/.test(root)) return null;
@@ -304,9 +304,120 @@ export function capacityFixtureRouterPrefix(read,roots,tokenize,testPaths=roots)
     if (!actual || !expected.length || !expected.every((token,index)=>actual[index]?.value===token)) return null;
     const children=[...FIXTURE_SUPPORT];
     if (children.some(child=>read(child)===null)) return null;
-    return {path,source:router.slice(0,actual[expected.length-1].end),children,evidence:[
+    return {path,source:router.slice(0,actual[expected.length-1].end),children,
+        launcher:'<?php '+launcher.join(' '),evidence:[
         'capacity launcher selects the central workload in a disposable PHP process',
         'the loopback startup request returns its fixture token before public HTTP dispatch',
         'complete router bytes remain in the workload input identity',
     ]};
+}
+
+/** Prove which checkout root entries can be copied into the isolated application.
+ * @param {function(string):(?string)} read Immutable regular source reader.
+ * @param {function(string):(?PhpToken[])} tokenize Bounded PHP tokenizer used by the runtime graph.
+ * @returns {Set<string>|null} Literal copied root entries, or null when the copy boundary is open.
+ */
+export function capacityFixtureCopiedRootEntries(read,tokenize) {
+    const fixture=tokenize(read(FIXTURE_SUPPORT[0]))?.map(token=>token.value) ?? [];
+    const tokens=expression=>tokenize('<?php\n'+expression)?.map(token=>token.value) ?? [];
+    const temporaryRoot=tokens("$this->directory = sys_get_temp_dir() . '/gallery-workflow-' . $this->token;");
+    const validateCopy=tokens('validateFixture($this->directory, $this->token); $this->copyApplication();');
+    const fixtureStatements=[
+        [tokens('public function __construct(private string $source, array $environment,) {'),temporaryRoot],
+        [tokens('public function start(array $phpOptions = [], ?string $routerSource = null,): void {'),validateCopy],
+    ];
+    for (const [signature,statement] of fixtureStatements) {
+        const declaration=exactSequence(fixture,signature);
+        if (declaration<0) return null;
+        const opening=declaration+signature.length-1,closing=blockEnd(fixture,opening);
+        if (closing<0) return null;
+        const method=fixture.slice(opening+1,closing);
+        const position=exactSequence(method,statement);
+        if (position<0 || !directStatements(method,[position],0)) return null;
+    }
+    const safety=tokenize(read('tests/support/gallery_workflow_safety.php'))?.map(token=>token.value) ?? [];
+    const ownership=tokens([
+        '$resolved = realpath($directory);',
+        '$temporary = realpath(sys_get_temp_dir());',
+        "check(is_string($resolved) && is_string($temporary) && !is_link($directory), 'Fixture directory is unavailable or linked.',);",
+        "check(strcasecmp(dirname($resolved), $temporary) === 0 && basename($resolved) === 'gallery-workflow-' . $token,",
+        "    'Fixture must be a uniquely owned direct child of the system temporary directory.',);",
+        "check(is_file($resolved . '/.workflow-owner') && !is_link($resolved . '/.workflow-owner')",
+        "    && hash_equals($token, (string) file_get_contents($resolved . '/.workflow-owner'),),",
+        "    'Fixture ownership marker does not match.',);",
+        'return $resolved;',
+    ].join('\n'));
+    const verifier=tokens('function validateFixture(string $directory, string $token): string {');
+    const verifierDeclaration=exactSequence(safety,verifier);
+    if (verifierDeclaration<0) return null;
+    const verifierOpen=verifierDeclaration+verifier.length-1;
+    const verifierClose=blockEnd(safety,verifierOpen);
+    const verifierBody=safety.slice(verifierOpen+1,verifierClose);
+    const verified=exactSequence(verifierBody,ownership);
+    if (verifierClose<0 || verified<0 || verified+ownership.length!==verifierBody.length
+        || !directStatements(verifierBody,[verified],0)) return null;
+    const signature=tokens('private function copyApplication(): void {');
+    const position=exactSequence(fixture,signature);
+    const open=position+signature.length-1;
+    const close=blockEnd(fixture,open);
+    if (position<0 || close<0) return null;
+    const body=fixture.slice(open+1,close);
+    const operations=new Set(['foreach','if','check','isLink','str_replace','substr','strlen',
+        'getPathname','str_starts_with','isDir','is_dir','mkdir','copy','dirname','is_file','is_link',
+        'RecursiveIteratorIterator','RecursiveDirectoryIterator']);
+    if (body.some((token,index)=>/^[A-Za-z_][A-Za-z0-9_]*$/.test(token)
+        && body[index+1]==='(' && !operations.has(token))) return null;
+
+    const sourceObject=tokens('$this->source');
+    const acquisition=[
+        tokens("new \\RecursiveDirectoryIterator($this->source . '/' . $subdirectory,"),
+        tokens('strlen($this->source)'),
+        tokens("$source = $this->source . '/scripts/' . $name;"),
+    ];
+    const fixedUses=[];
+    for (const pattern of acquisition) {
+        const index=exactSequence(body,pattern);
+        if (index<0) return null;
+        fixedUses.push(index+exactSequence(pattern,sourceObject));
+    }
+
+    const copyTree=tokens('copy($entry->getPathname(), $target)');
+    const copyScript=tokens("copy($source, $this->directory . '/scripts/' . $name)");
+    if (exactSequence(body,copyTree)<0 || exactSequence(body,copyScript)<0
+        || exactSequence(body,tokens("$target = $this->directory . '/' . $relative;"))<0) return null;
+    const uses=sequence=>body.flatMap((token,index)=>token===sequence[0]
+        && sequence.every((part,offset)=>part===body[index+offset]) ? [index] : []);
+    const sourceUses=uses(sourceObject);
+    const rootCopies=new Set();
+    const rootCopyPrefix=tokens('copy($this->source .');
+    for (const index of uses(rootCopyPrefix)) {
+        const literal=body[index+rootCopyPrefix.length];
+        const rootFile=/^'\/([A-Za-z0-9_-]+\.[A-Za-z0-9]+)'$/.exec(literal ?? '')?.[1];
+        if (!rootFile || exactSequence(body.slice(index),tokens(
+            `copy($this->source . '/${rootFile}', $this->directory . '/${rootFile}');`,
+        ))!==0 || rootCopies.has(rootFile)) return null;
+        rootCopies.add(rootFile);
+        fixedUses.push(index+rootCopyPrefix.indexOf('$'));
+    }
+    if (sourceUses.some(index=>!fixedUses.includes(index))
+        || uses(['copy','(']).length!==rootCopies.size+2) return null;
+
+    // The recursive source iterator can only start from one literal child
+    // directory. The iterator rejects links before deriving a destination.
+    const rootLoop=tokens('foreach ( [');
+    const loop=exactSequence(body.slice(0,rootLoop.length),rootLoop);
+    const directoryListEnd=body.indexOf(']',rootLoop.length);
+    const directories=body.slice(rootLoop.length,directoryListEnd).join(' ');
+    if (loop!==0 || directoryListEnd<0 || !/^'[A-Za-z0-9_-]+'(?: , '[A-Za-z0-9_-]+')*(?: ,)?$/.test(directories)
+        || exactSequence(body.slice(directoryListEnd),tokens('] as $subdirectory) {'))!==0
+        || uses(['subdirectory']).length!==2) return null;
+    const iteration=tokens('foreach ($iterator as $entry) {');
+    const iterator=exactSequence(body,iteration);
+    if (iterator<0 || !directStatements(body,[iterator],1)) return null;
+    const innerOpen=iterator+iteration.length-1,innerClose=blockEnd(body,innerOpen);
+    if (innerClose<0) return null;
+    const items=body.slice(innerOpen+1,innerClose);
+    const noLinks=exactSequence(items,tokens("check(!$entry->isLink(), 'Application source contains a link; isolated copy refused.',);"));
+    if (noLinks<0 || !directStatements(items,[noLinks],0) || exactSequence(items,copyTree)<=noLinks) return null;
+    return rootCopies;
 }

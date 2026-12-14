@@ -108,6 +108,16 @@ observed callable names, top-level effects, observable file loads and
 unsupported or unresolved inputs retain their identities. The impact report
 keeps the original Git object identities and the reason each owner excluded
 the declaration files.
+For a modified standalone deployment PHP page, compare regular objects of
+the same mode and verify the request and document envelope in both trees.
+Require complete, equal capacity inputs and prove the disposable source copy
+and loopback startup boundary. The checkout PHP execution scope follows loads
+through the registered workload and its helpers. A call to an application
+declaration loaded from the validated copy retains that filesystem origin.
+Keep root entries selected by either owner, entries copied into either
+fixture, and explicit or unresolved checkout observations in qualification.
+The recorded standalone page decision identifies both Git objects. Other
+root PHP changes remain subject to the ordinary conservative path rules.
 Catalog input identities include the effective owner lookup values, fallback
 readers and the supported parser and resource shape. Named probes for dynamic
 lookups report their source sites. Compare actual mode and object identity as

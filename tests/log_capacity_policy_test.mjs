@@ -18,7 +18,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {deriveRequiredCapacityOwners,verifyCapacityReports,logCapacityPolicy}
     from '../.github/scripts/log-capacity-policy.mjs';
-import {deriveRuntimeCapacityImpact}
+import {deriveRuntimeCapacityImpact,fixtureOnlyBootstrap,isStandaloneDeploymentPage}
     from '../.github/scripts/log-capacity-dependencies.mjs';
 import {phpCapacityTokens,runtimeOwnerInventory}
     from '../.github/scripts/log-capacity-dependencies.mjs';
@@ -33,8 +33,9 @@ import {trustedTranslationCatalogInputs} from '../.github/scripts/log-capacity-c
 import {capacityAuditProjection} from '../.github/scripts/log-capacity-audit-inputs.mjs';
 import {capacityWorkflowImports,capacityWorkflowProjection}
     from '../.github/scripts/log-capacity-workflow-inputs.mjs';
-import {capacityFixtureRouterPrefix}
+import {capacityFixtureCopiedRootEntries,capacityFixtureRouterPrefix}
     from '../.github/scripts/log-capacity-fixture-inputs.mjs';
+import {checkoutRootPhpObservation} from '../.github/scripts/log-capacity-php-load-inputs.mjs';
 
 const policy=logCapacityPolicy();
 assert.deepEqual(policy.owners,['archive','export']);
@@ -1273,6 +1274,7 @@ const capacityFixtureSources=new Map([
     ['tests/support/gallery_workflow_fixture.php',readFileSync(new URL('../tests/support/gallery_workflow_fixture.php',import.meta.url),'utf8')],
     ['tests/support/gallery_workflow_router.php',readFileSync(new URL('../tests/support/gallery_workflow_router.php',import.meta.url),'utf8')],
     ['tests/support/gallery_workflow_seed.php',readFileSync(new URL('../tests/support/gallery_workflow_seed.php',import.meta.url),'utf8')],
+    ['tests/support/gallery_workflow_safety.php',readFileSync(new URL('../tests/support/gallery_workflow_safety.php',import.meta.url),'utf8')],
 ]);
 const capacityFixtureRead=overrides=>path=>overrides?.get(path)??capacityFixtureSources.get(path)??null;
 const smallCapacityRoot='<?php\nfunction capacity_fixture_root(): void {}\n';
@@ -1282,6 +1284,76 @@ assert.ok(healthPrefix && healthPrefix.source.length
     < capacityFixtureSources.get('tests/support/gallery_workflow_router.php').length,
 'The healthy startup request proves a bounded executable prefix before application dispatch.');
 const currentFixtureSource=capacityFixtureSources.get('tests/support/gallery_workflow_fixture.php');
+const deploymentEntry='deployment-sample.php';
+const deploymentPage=[
+    '<?php declare(strict_types=1);',
+    "$isPost = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST';",
+    '?><!doctype html><html><body><main>Setup</main></body></html>',
+].join('\n');
+const deploymentPresentation=deploymentPage.replace('<main>', '<main class="ui-surface">');
+assert.ok(isStandaloneDeploymentPage(deploymentPage,deploymentEntry)
+    && isStandaloneDeploymentPage(deploymentPresentation,deploymentEntry),
+'Both sides independently prove an HTTP deployment page even when its presentation changes.');
+assert.equal(isStandaloneDeploymentPage(deploymentPage.replace('?>','require $unknownSource; ?>'),deploymentEntry),
+    false,'A deployment page with unresolved PHP loading remains outside the proof.');
+assert.equal(isStandaloneDeploymentPage('<?php return ["key" => "value"];',deploymentEntry),false,
+    'A root configuration/data file is not a standalone deployment request.');
+const deploymentCopy=capacityFixtureCopiedRootEntries(capacityFixtureRead(),phpCapacityTokens);
+assert.deepEqual(deploymentCopy,new Set(['index.php']),
+    'Fixture excludes other root entries through its proved directory-copy boundary.');
+const extraRootCopy=currentFixtureSource.replace(
+    "        copy($this->source . '/index.php', $this->directory . '/index.php');",
+    "        copy($this->source . '/index.php', $this->directory . '/index.php');\n"
+        +`        copy($this->source . '/${deploymentEntry}', $this->directory . '/${deploymentEntry}');`,
+);
+assert.ok(capacityFixtureCopiedRootEntries(capacityFixtureRead(new Map([
+    ['tests/support/gallery_workflow_fixture.php',extraRootCopy],
+])),phpCapacityTokens)?.has(deploymentEntry),
+'An additional literal root copy is reported as an observable fixture input.');
+const safetyPath='tests/support/gallery_workflow_safety.php';
+const renamedVerifier=capacityFixtureSources.get(safetyPath).replace('function validateFixture(', 'function otherVerifier(');
+assert.equal(capacityFixtureCopiedRootEntries(capacityFixtureRead(new Map([[safetyPath,renamedVerifier]])),
+    phpCapacityTokens),null,'The expected ownership guard has to belong to its actual verifier.');
+const unverifiedCopy=currentFixtureSource.replace(
+    '        validateFixture($this->directory, $this->token);\n        $this->copyApplication();',
+    '        if (false) { validateFixture($this->directory, $this->token); $this->copyApplication(); }',
+);
+assert.equal(capacityFixtureCopiedRootEntries(capacityFixtureRead(new Map([
+    ['tests/support/gallery_workflow_fixture.php',unverifiedCopy],
+])),phpCapacityTokens),null,'A verifier and copy inside an incompatible conditional do not prove startup.');
+const dynamicRootCopy=extraRootCopy.replace(`$this->source . '/${deploymentEntry}'`,"$this->source . '/' . $selectedEntry");
+assert.equal(capacityFixtureCopiedRootEntries(capacityFixtureRead(new Map([
+    ['tests/support/gallery_workflow_fixture.php',dynamicRootCopy],
+])),phpCapacityTokens),null,'A computed source copy leaves the fixture boundary unresolved.');
+const deploymentReader='tests/support/deployment_observer.php';
+const checkoutFixtureSeed=capacityFixtureSources.get('tests/support/gallery_workflow_seed.php');
+assert.equal(fixtureOnlyBootstrap(checkoutFixtureSeed),true,'The seed loads only the validated disposable bootstrap.');
+assert.equal(fixtureOnlyBootstrap(checkoutFixtureSeed.replace(
+    "require $directory . '/app/bootstrap_full.php';","require dirname(__DIR__, 2) . '/app/bootstrap_full.php';",
+)),false,'A direct checkout bootstrap retains the checkout origin.');
+assert.match(checkoutRootPhpObservation(deploymentEntry,new Map([[deploymentReader,
+    `<?php $source = dirname(__DIR__, 2) . '/${deploymentEntry}'; file_get_contents($source);`,
+]]),phpCapacityTokens),/Checkout scope refers to the root entry/,
+'A literal checkout observation is retained even when the file reader takes a variable.');
+assert.match(checkoutRootPhpObservation(deploymentEntry,new Map([[deploymentReader,
+    "<?php file_get_contents(dirname(__DIR__, 2) . '/' . $observed);",
+]]),phpCapacityTokens),/Unresolved checkout path/,
+'A computed checkout observation keeps the deployment scope unresolved.');
+assert.match(checkoutRootPhpObservation(deploymentEntry,new Map([[deploymentReader,
+    "<?php $checkout = dirname(__DIR__, 2); $selected = $checkout . '/' . $observed; file_get_contents($selected);",
+]]),phpCapacityTokens),/Unresolved checkout path/,
+'A computed checkout scope stays observable when bound to local path variables.');
+assert.match(checkoutRootPhpObservation(deploymentEntry,new Map([[deploymentReader,
+    `<?php require_once dirname(__DIR__, 2) . '/${deploymentEntry}';`,
+]]),phpCapacityTokens),/PHP source loads the root entry/,
+'A literal checkout load is retained even without an explicit file observation.');
+assert.match(checkoutRootPhpObservation(deploymentEntry,new Map([[deploymentReader,
+    "<?php include dirname(__DIR__, 2) . '/' . $selectedEntry;",
+]]),phpCapacityTokens),/Unresolved PHP loads/,
+'A computed checkout include prevents proving the standalone page disjoint.');
+assert.equal(checkoutRootPhpObservation(deploymentEntry,new Map([[deploymentReader,
+    "<?php file_get_contents(dirname(__DIR__, 2) . '/cache/fixture.json');",
+]]),phpCapacityTokens),null,'A literal child file read is independent of the root page.');
 const routerSetupStart=currentFixtureSource.indexOf('        $selectedRouter = $routerSource ?? (');
 const routerCopyLine="        copy($resolvedRouter, $this->directory . '/router.php');";
 const routerSetupEnd=currentFixtureSource.indexOf(routerCopyLine,routerSetupStart)+routerCopyLine.length;
@@ -1456,6 +1528,7 @@ try {
         'tests/support/gallery_workflow_safety.php','tests/support/gallery_workflow_fixture.php',
         'scripts/audit_registry.php','app/views/picture_game.php','app/lang/en.php','app/lang/en.json',
         'public/assets/styles.css','docs/PRODUCTION_RELIABILITY.md',
+        deploymentEntry,
     ];
     const compactImpactBlobs=new Map([
         ['app/bootstrap/configuration.php','<?php\n'],['app/bootstrap/dispatch.php','<?php\n'],
@@ -1480,6 +1553,7 @@ try {
         ['public/assets/styles.css','/* immutable style fixture */\n'],
         ['docs/PRODUCTION_RELIABILITY.md','Capacity impact fixture documentation.\n'],
         ['app/core-manifest.json','{"version": "1.0.0"}\n'],
+        [deploymentEntry,deploymentPage],
     ]);
     for (const path of fixturePaths) {
         let bytes=compactImpactBlobs.get(path)??fixtureHeadBlob(path);
@@ -1545,6 +1619,18 @@ try {
         assert.ok(change,label+' retains its exact changed-path row: '+path);
         assert.deepEqual(change.owners,owners,label+' preserves the original owner decision for '+path);
     };
+    const rootWithoutStartup=scenario('root deployment presentation with unproved startup',{
+        [deploymentEntry]:deploymentPresentation,
+    });
+    assertPathOwners(rootWithoutStartup,deploymentEntry,['archive','export'],'missing fixture boundary');
+    assert.deepEqual(rootWithoutStartup.impact.unresolved_paths,[deploymentEntry],
+        'The standalone view shape alone cannot discharge an unproved owner graph.');
+    const rootWithArchiveInclude=scenario('archive directly loads the root deployment entry',{
+        [deploymentEntry]:deploymentPresentation,
+        'tests/admin_log_archive_scheduler_database_test.php':prior=>prior
+            +`\nrequire_once dirname(__DIR__) . '/${deploymentEntry}';\n`,
+    });
+    assertPathOwners(rootWithArchiveInclude,deploymentEntry,['archive'],'archive checkout include');
     const harmlessMatrix=scenario('independent harmless regression matrix',
         Object.assign({},...emptyCases.map(([_label,edits])=>edits)));
     assert.deepEqual(harmlessMatrix.owners,[],

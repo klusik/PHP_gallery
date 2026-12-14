@@ -5421,6 +5421,14 @@ counterfactual. The #519 replay requires its complete prepared commit and
 verifies both owner fingerprints, including the shared view loader and
 generated runtime plan. Supply `--issue-490-evidence-dir` to validate the
 original provider ZIPs and retained receipts alongside the Git replay.
+The `deployment_entry_preflight` record supplies the two immutable Git
+identities for the Stage 5A standalone deployment page. With both commits
+available, run the established read-only capacity `plan` under the recorded
+frozen authority and under the corrected policy. Compare the candidate and
+base identities, owner decisions and unresolved paths for the same pair.
+The central policy test covers independent deployment presentation, an
+entry loaded by an owner, direct and computed checkout observations, and an
+unproved fixture startup or copy boundary.
 `--issue-490-original-only` verifies original receipts, provider digests and
 original applicability without evaluating the working classifier. Omitting
 that flag also checks corrected applicability against the same immutable Git

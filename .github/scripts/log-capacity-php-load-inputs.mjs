@@ -11,6 +11,8 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {posix} from 'node:path';
+import {phpDispatchArguments} from './log-capacity-php-dispatch.mjs';
+import {phpStaticEdges} from './log-capacity-test-dependencies.mjs';
 
 /** Source token preserving its offset in immutable PHP bytes.
  * @typedef {{value:string,start:number,end:number}} LoadToken
@@ -202,6 +204,93 @@ function observedLoads(entries,reachable,symbols,direct,isolatedStartup,tokenize
         }
     }
     return {all:false,basenames,suffixes};
+}
+
+/** Prove that checkout-side sources do not observe a candidate root entry.
+ * @param {string} rootEntry Candidate repository-root PHP basename.
+ * @param {Map<string,string>} sources Effective checkout-side PHP source by canonical path.
+ * @param {function(string):(?LoadToken[])} tokenize Bounded PHP tokenizer used by the runtime graph.
+ * @param {Map<string,string>} [fixtureSources=new Map()] Application source projected to execution from the disposable copy.
+ * @param {Map<string,{imports:string[]}>} [auditImports=new Map()] Independently proved audit-chain include projections.
+ * @returns {string|null} First direct or unresolved checkout observation, or null when none is reachable.
+ */
+export function checkoutRootPhpObservation(rootEntry,sources,tokenize,fixtureSources=new Map(),auditImports=new Map()) {
+    const observers=new Map([
+        ...['copy','file','file_exists','file_get_contents','fileatime','filectime','filemtime',
+            'filesize','fileperms','filetype','fopen','glob','is_executable','is_file','is_link',
+            'is_readable','is_writable','lstat','md5_file','opendir','parse_ini_file','readfile',
+            'readlink','realpath','scandir','sha1_file','simplexml_load_file','stat','unlink',
+            'directoryiterator','recursivedirectoryiterator','splfileinfo','splfileobject','addfile']
+            .map(name=>[name,0]),
+        ['hash_file',1], ['hash_hmac_file',1],
+    ]);
+    const rootLower=rootEntry.toLowerCase();
+    const rootLiteral=value=>{
+        const literal=/^(['"])([A-Za-z0-9._/-]+)\1$/.exec(value)?.[2];
+        return Boolean(literal && posix.normalize(literal).replace(/^\/+|^(?:\.\.\/)+/g,'')
+            .toLowerCase()===rootLower);
+    };
+    for (const [path,source] of new Map([...fixtureSources,...sources])) {
+        const fromCheckout=sources.has(path);
+        if (!fromCheckout && !source.toLowerCase().includes(rootLower)
+            && !/\bgetcwd\s*\(|['"]GITHUB_WORKSPACE['"]/.test(source)) continue;
+        const tokens=tokenize(source);
+        if (!tokens) return 'Unsupported checkout source scope in '+path;
+        const values=tokens.map(token=>token.value);
+        const includes=phpStaticEdges(source,path);
+        const provedImports=auditImports.get(path)?.imports;
+        if (includes.targets.includes(rootEntry) || provedImports?.includes(rootEntry)) return 'PHP source loads the root entry in '+path;
+        if (fromCheckout && !provedImports && (includes.unresolved.length || values.some(value=>
+            /^(?:require|require_once|include|include_once)$/i.test(value) && value!==value.toLowerCase()))) {
+            return 'Unresolved PHP loads in checkout scope '+path;
+        }
+        // A filename can be stored in a variable or passed to a helper. Keep
+        // that literal in the observed scope even without a direct file call.
+        if (fromCheckout && values.some(rootLiteral)) return 'Checkout scope refers to the root entry in '+path;
+
+        const checkoutRoots=new Set();
+        const physicalRoot=fromCheckout
+            ? /^(?:getcwd \( \)|dirname \( __DIR__(?: , \d+)? \))$/i : /^getcwd \( \)$/i;
+        for (let index=0;index<values.length-3;index++) {
+            if (values[index]!=='$' || values[index+2]!=='=') continue;
+            const end=values.indexOf(';',index+3);
+            if (end<0) continue;
+            const operand=values.slice(index+3,end).join(' ');
+            if (physicalRoot.test(operand) || operand.startsWith('getenv ( \'GITHUB_WORKSPACE\'')) {
+                checkoutRoots.add(values[index+1]);
+            } else if (values[index+3]==='$' && checkoutRoots.has(values[index+4])
+                && !/^\$ \w+ \. ['"]\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+['"]$/.test(operand)) {
+                checkoutRoots.add(values[index+1]);
+            }
+        }
+
+        for (let index=0;index<values.length;index++) {
+            const observer=values[index].toLowerCase();
+            const position=observers.get(observer);
+            if (position===undefined || values[index+1]!=='(' || values[index-1]==='function') continue;
+            const span=phpDispatchArguments(values,index+1)?.[position];
+            if (!span) return 'Unresolved '+observer+' operand in '+path;
+            const args=values.slice(span.start,span.end);
+            const expression=args.join(' ');
+            const checkoutAlias=args.some((value,offset)=>value==='$' && checkoutRoots.has(args[offset+1]));
+            const atCheckout=checkoutAlias || /(?:\bgetcwd\s*\(|['"]GITHUB_WORKSPACE['"])/i.test(expression)
+                || fromCheckout && /\bdirname\s*\(\s*__DIR__/i.test(expression);
+            const rooted=args.length===1 && /^(['"])(?:\.\.?\/?|\/?[?*][\w*.?-]*)\1$/i.test(args[0]);
+            if (args.some(rootLiteral) && (fromCheckout || atCheckout || !/\b__DIR__\b/.test(expression))) {
+                return 'Root entry observed by '+observer+' in '+path;
+            }
+            if (!atCheckout && !rooted) continue;
+            // A canonical literal child path cannot name this unrelated root
+            // entry. Computed or whole-directory checkout observations cannot
+            // prove which PHP bytes the child consumes.
+            const literalChild=args.at(-1);
+            const confined=/^(['"])\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\1$/.test(literalChild ?? '')
+                && !rootLiteral(literalChild) && (checkoutAlias && /^\$ \w+ \. ['"][^'"]+['"]$/.test(expression)
+                    || /^(?:__DIR__|dirname \( __DIR__(?: , \d+)? \)) \. ['"][^'"]+['"]$/.test(expression));
+            if (!confined) return 'Unresolved checkout path observed by '+observer+' in '+path;
+        }
+    }
+    return null;
 }
 
 /** Determine which complete PHP load subgraphs are demonstrably unobservable.

@@ -18,12 +18,14 @@ import {fileURLToPath} from 'node:url';
 import {command,api} from './github-api-transport.mjs';
 import {readCoverageArtifact} from './artifact-transport.mjs';
 import {deriveRequiredCapacityOwners,verifySelectedCapacityReports,logCapacityPolicy} from './log-capacity-policy.mjs';
-import {deriveRuntimeCapacityImpact,phpCapacityTokens,runtimeOwnerInventory} from './log-capacity-dependencies.mjs';
+import {deriveRuntimeCapacityImpact,fixtureOnlyBootstrap,isStandaloneDeploymentPage,phpCapacityTokens,runtimeOwnerInventory} from './log-capacity-dependencies.mjs';
 import {analyzeRegisteredTestGraph,deriveTestCapacityImpact} from './log-capacity-test-dependencies.mjs';
 import {capacityDigest,independentPortableRoot,ownerCapacityInputs} from './log-capacity-inputs.mjs';
+import {capacityAuditProjection} from './log-capacity-audit-inputs.mjs';
 import {createCapacityLifecycle} from './log-capacity-lifecycle.mjs';
 import {independentWorkflowChange} from './log-capacity-workflow-inputs.mjs';
-import {capacityFixtureRouterPrefix,capacityFixtureSupportPaths} from './log-capacity-fixture-inputs.mjs';
+import {capacityFixtureCopiedRootEntries,capacityFixtureRouterPrefix,capacityFixtureSupportPaths} from './log-capacity-fixture-inputs.mjs';
+import {checkoutRootPhpObservation} from './log-capacity-php-load-inputs.mjs';
 
 /** Injectable hosted/Git transports used only by hermetic fixtures.
  * @typedef {{api?:(path:string,method?:string,payload?:unknown|null)=>unknown,dispatch?:(path:string,payload:unknown)=>unknown,execute?:(executable:string,args:string[])=>string,download?:(repository:string,artifactId:number)=>Buffer,pause?:(milliseconds:number)=>Promise<void>,now?:()=>number,wallTime?:()=>number,checkWaiting?:()=>void,reportImpact?:(report:object)=>void}} CapacityAdapters
@@ -466,9 +468,10 @@ function capacityInputs(base,candidate,execute) {
  * @param {'before'|'after'} side Selected immutable tree.
  * @param {CapacityInputReader} reader Verified Git content reader.
  * @param {boolean} includeOrdinary Whether this comparison needs ordinary test ownership evidence.
- * @returns {{plan:string|null,test:ReturnType<typeof analyzeRegisteredTestGraph>,runtime:ReturnType<typeof runtimeOwnerInventory>,inputs:ReturnType<typeof ownerCapacityInputs>,portableRoot:string|null}} Runtime, test and effective capacity input inventories.
+ * @param {boolean} inspectRootDeployment Whether this comparison contains a modified root PHP file.
+ * @returns {{plan:string|null,test:ReturnType<typeof analyzeRegisteredTestGraph>,runtime:ReturnType<typeof runtimeOwnerInventory>,inputs:ReturnType<typeof ownerCapacityInputs>,portableRoot:string|null,router:ReturnType<typeof capacityFixtureRouterPrefix>,copiedRootEntries:Set<string>|null}} Runtime, test and effective capacity input inventories.
  */
-function capacityTreeModel(side,reader,includeOrdinary) {
+function capacityTreeModel(side,reader,includeOrdinary,inspectRootDeployment) {
     const {readBlob,listPaths,object}=reader;
     const read=path=>readBlob(side,path);
     const plan=read('app/runtime/modules.php');
@@ -491,7 +494,97 @@ function capacityTreeModel(side,reader,includeOrdinary) {
     }
     const inputs=ownerCapacityInputs({runtime,test,paths,
         object:path=>object(side,path),read});
-    return {plan,test,runtime,inputs,portableRoot:independentPortableRoot(read)};
+    const copiedRootEntries=inspectRootDeployment && router
+        ? capacityFixtureCopiedRootEntries(read,phpCapacityTokens) : null;
+    return {plan,test,runtime,inputs,portableRoot:independentPortableRoot(read),router,copiedRootEntries};
+}
+
+/** Collect checkout-side PHP sources, leaving verified fixture-root includes in their disposable tree.
+ * @param {ReturnType<typeof capacityTreeModel>} tree Closed dependency graphs for one immutable tree.
+ * @param {'archive'|'export'} owner Capacity workload to inspect.
+ * @param {function(string):(?string)} read Immutable text reader for this tree.
+ * @returns {Map<string,string>} Sources that could refer to the checkout outside the copied application.
+ */
+function rootDeploymentCheckoutSources(tree,owner,read) {
+    const sources=new Map([
+        ['scripts/gallery_workflow_ci.php',read('scripts/gallery_workflow_ci.php') ?? ''],
+        ['scripts/gallery_workflow_run.php',tree.router.launcher],
+    ]);
+    const runtime=tree.runtime[owner];
+    for (const {path} of tree.inputs[owner].inputs) {
+        if (path.startsWith('scripts/') && path.endsWith('.php') && !sources.has(path)) {
+            sources.set(path,read(path) ?? '');
+        }
+    }
+    // The test graph also contains PHP reached from the fixture's bootstrap.
+    // Start from the checkout test files and assign source origin at loads.
+    const queue=(tree.test.pathsByOwner['capacity:'+owner] ?? []).filter(path=>path.startsWith('tests/'));
+    const edges=runtime.modulePlan.sourceEdges;
+    const visited=new Set();
+    while (queue.length) {
+        const path=queue.shift();
+        if (visited.has(path)) continue;
+        visited.add(path);
+        const source=tree.router.path===path ? tree.router.source : runtime.projections.get(path)?.source ?? read(path);
+        if (path.endsWith('.php')) sources.set(path,source ?? '');
+        for (const edge of edges) {
+            if (edge.from!==path) continue;
+            if (edge.kind==='module-load' && path.startsWith('app/')) {
+                queue.push(...runtime.modulePlan.modules.flatMap(module=>module.files));
+                continue;
+            }
+            // A reference calls an already loaded declaration. Only a source
+            // load can move its filesystem origin from fixture to checkout.
+            if (!['php-include','php-dynamic-proven'].includes(edge.kind)
+                || edge.to==='app/bootstrap_full.php' && path.startsWith('tests/')
+                && typeof source==='string' && fixtureOnlyBootstrap(source)) continue;
+            queue.push(edge.to);
+        }
+    }
+    return sources;
+}
+
+/** Explain whether a changed standalone deployment page is outside protected capacity execution.
+ * @param {string} path Modified regular repository-root PHP path.
+ * @param {ReturnType<typeof capacityTreeModel>} before Protected immutable source model.
+ * @param {ReturnType<typeof capacityTreeModel>} after Candidate immutable source model.
+ * @param {CapacityInputReader} reader Verified Git blobs and original object identities.
+ * @returns {{reason:string,evidence:string[]}|null} Closed independent or unresolved observation, or no applicable proof.
+ */
+function rootDeploymentChange(path,before,after,reader) {
+    const {readBlob,regularModification}=reader;
+    if (!regularModification(path) || !isStandaloneDeploymentPage(readBlob('before',path),path)
+        || !isStandaloneDeploymentPage(readBlob('after',path),path)) return null;
+    const owners=logCapacityPolicy().owners;
+    const sides=[['before',before],['after',after]];
+    for (const [side,tree] of sides) {
+        if (!tree.router || !tree.copiedRootEntries || tree.copiedRootEntries.has(path)) return null;
+        for (const owner of owners) {
+            if (!tree.runtime[owner].modulePlan || tree.runtime[owner].omittedLoads?.has(path)
+                || tree.inputs[owner].unresolved.length || !tree.inputs[owner].fingerprint
+                || tree.inputs[owner].fingerprint!==before.inputs[owner].fingerprint) return null;
+            const sources=rootDeploymentCheckoutSources(tree,owner,name=>readBlob(side,name));
+            if (sources.has(path)) {
+                return {reason:'unresolved-deployment-php-observation',evidence:[side+' '+owner+': checkout load reaches '+path]};
+            }
+            const fixtureSources=new Map([...tree.runtime[owner].projections]
+                .filter(([name])=>!sources.has(name)).map(([name,value])=>[name,value.source]));
+            let auditImports;
+            try {
+                auditImports=capacityAuditProjection(name=>readBlob(side,name),owner);
+            } catch (error) {
+                return {reason:'unresolved-deployment-php-observation',evidence:[side+' '+owner+': '+String(error.message ?? error)]};
+            }
+            const observation=checkoutRootPhpObservation(path,sources,phpCapacityTokens,fixtureSources,auditImports);
+            if (observation) return {reason:'unresolved-deployment-php-observation',evidence:[side+' '+owner+': '+observation]};
+        }
+    }
+    return {reason:'isolated-deployment-php-entry',evidence:[
+        'both immutable regular PHP blobs contain a standalone request and rendered document',
+        'the disposable application copy excludes the root entry and the authenticated HTTP startup stops at the loopback health response',
+        'the closed checkout-side PHP scopes do not load or observe the entry',
+        'archive and export have complete equal effective input fingerprints across both trees',
+    ]};
 }
 
 /** Derive capacity impact from complete immutable inputs and reviewed ownership.
@@ -507,8 +600,10 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
     const {readBlob,listPaths,regularModification,objectEvidence}=reader;
     const includeOrdinary=changes.some(change=>[change.path,change.oldPath,change.newPath]
         .some(path=>path?.startsWith('tests/')));
-    const before=capacityTreeModel('before',reader,includeOrdinary);
-    const after=capacityTreeModel('after',reader,includeOrdinary);
+    const rootDeploymentPaths=new Set(changes.filter(({status,path})=>status==='M'
+        && /^[A-Za-z0-9_-]+\.php$/.test(path ?? '')).map(({path})=>path));
+    const before=capacityTreeModel('before',reader,includeOrdinary,rootDeploymentPaths.size>0);
+    const after=capacityTreeModel('after',reader,includeOrdinary,rootDeploymentPaths.size>0);
     const statuses=new Map();
     for (const change of changes) {
         const paths=change.path===undefined ? [change.oldPath,change.newPath] : [change.path];
@@ -577,6 +672,14 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
             continue;
         }
         const proof=proofs.get(path);
+        if (!inventoryOwners.length && complete && rootDeploymentPaths.has(path) && statuses.get(path).length===1) {
+            const deployment=rootDeploymentChange(path,before,after,reader);
+            if (deployment) {
+                proofs.set(path,deployment);
+                if (deployment.reason==='isolated-deployment-php-entry') runtimeImpact.set(path,[]);
+                continue;
+            }
+        }
         if (!inventoryOwners.length && path.startsWith('.github/workflows/') && regularModification(path)) {
             try {
                 if (independentWorkflowChange(path,readBlob('before',path),readBlob('after',path))) {

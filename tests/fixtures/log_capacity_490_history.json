@@ -4,6 +4,18 @@
   "provider": "GitHub Actions REST API",
   "recorded_at": "2026-12-13",
   "external_evidence_layout": "<evidence-dir>/artifacts/<artifact-id>.zip (original provider bytes; not committed)",
+  "deployment_entry_preflight": {
+    "name": "stage-5a-standalone-deployment-page",
+    "recorded_at": "2026-12-14",
+    "base_sha": "9348b7b70663031cb2532856df868b1430933b68",
+    "candidate_sha": "65127b0579fdd124a4f9ee9893b3de8ff390d97a",
+    "path": "install.php",
+    "frozen_report_sha256": "sha256:e0083244aba336939c2040275c04901c7012e278cb298147fe3815e738e9250f",
+    "frozen_analysis_ms": 88191,
+    "frozen_decisions": { "archive": "required", "export": "required" },
+    "frozen_unresolved_paths": ["install.php"],
+    "capacity_dispatches": 0
+  },
   "scenarios": [
     {
       "name": "issue-510",

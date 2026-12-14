@@ -1274,6 +1274,57 @@ function phpTopLevelEffects(source) {
     return effects;
 }
 
+/** Prove content that is recognizably a standalone deployment request and response.
+ * @param {string} source Complete immutable PHP entrypoint blob.
+ * @param {string} path Canonical root path for literal include resolution.
+ * @returns {boolean} Whether a bounded request reads browser input and emits its own document.
+ */
+export function isStandaloneDeploymentPage(source,path) {
+    const tokens=phpTokens(source);
+    if (!tokens || tokens.slice(0,7).map(token=>token.value).join(' ')!=='declare ( strict_types = 1 ) ;') {
+        return false;
+    }
+    const boundary=/\?>\s*<!doctype\s+html\b/i.exec(source);
+    if (!boundary || tokens.some(token=>token.start<=boundary.index && token.end>boundary.index)
+        || !/<\/html>\s*$/i.test(source)) return false;
+    const startup=phpTopLevelEffects(source.slice(0,boundary.index));
+    return startup!==null && startup.some((token,index)=>token==='$' && startup[index+1]==='_SERVER'
+        && startup[index+2]==='[' && /^['"]REQUEST_METHOD['"]$/.test(startup[index+3] ?? ''))
+        && runtimeStaticEdges(source,path).unresolved.length===0;
+}
+
+/** Prove that a checkout helper loads bootstrap only from the validated disposable root.
+ * @param {string} source Complete checkout-side PHP helper or workload.
+ * @returns {boolean} Whether the only literal bootstrap include uses the validated temporary root.
+ */
+export function fixtureOnlyBootstrap(source) {
+    const tokens=phpTokens(source)?.map(token=>token.value) ?? [];
+    const bootstraps=tokens.flatMap((token,index)=>/^['"]\/app\/bootstrap_full\.php['"]$/.test(token)?[index]:[]);
+    if (bootstraps.length!==1) return false;
+    const target=bootstraps[0],root=tokens[target-2];
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(root ?? '') || tokens[target-3]!=='$' || tokens[target-1]!=='.'
+        || !['require','require_once'].includes(tokens[target-4]) || tokens[target+1]!==';') return false;
+    const {units,supported}=phpDeclarationUnits(source);
+    if (!supported) return false;
+    const unit=phpInnermostUnit(units,target);
+    const active=tokens.slice(0,target-4).filter((token,index)=>phpInnermostUnit(units,index)===unit);
+    const statements=active.join(' ');
+    const variable=String.raw`\$ ${root}`;
+    const assignment=new RegExp(variable+String.raw` = `,'g');
+    if ([...statements.matchAll(assignment)].length!==1) return false;
+    const validated=new RegExp(variable+String.raw` = validateFixture \( (?:\( string \) )?(?:getenv \( '|\( \$ argv)`);
+    const guard=new RegExp(String.raw`\bvalidateFixture \( `+variable+String.raw` , \$ token \) ;`);
+    const fromEnvironment=new RegExp(variable+String.raw` = \( string \) getenv \( 'GALLERY_WORKFLOW_FIXTURE' \) ;`);
+    if (!validated.test(statements) && !(fromEnvironment.test(statements) && guard.test(statements))) return false;
+    return active.every((token,index)=>{
+        if (token!=='$' || active[index+1]!==root) return true;
+        if (active[index+2]==='=') return true;
+        if (active[index-1]==='(' && ['validateFixture','fixtureDatabase'].includes(active[index-2])
+            && active[index+2]===',') return true;
+        return active[index+2]==='.' && active[index+3]==='DIRECTORY_SEPARATOR';
+    });
+}
+
 /** Prove one source has only named declarations and no inline output or executable top-level statements.
  * @param {string} source Complete standalone PHP source.
  * @returns {boolean} Whether loading the file cannot execute unreviewed effects.
