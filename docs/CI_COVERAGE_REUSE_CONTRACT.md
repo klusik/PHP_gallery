@@ -99,6 +99,15 @@ blocks. Evaluate a new shared root by tracing its actual consumers.
 
 For loaded PHP, bind top-level effects and the reachable declarations. Keep
 complete source whenever a callable target or load boundary cannot be proved.
+The workload graph distinguishes a literal, unused-result `require_once` from
+the behavior of its target. A complete owner graph may omit that load and its
+file identity when the target contains only unobservable project declarations
+and similarly proved loads. The same projection determines the owner's order
+and source edges in valid generated runtime metadata. Selected module roots,
+observed callable names, top-level effects, observable file loads and
+unsupported or unresolved inputs retain their identities. The impact report
+keeps the original Git object identities and the reason each owner excluded
+the declaration files.
 Catalog input identities include the effective owner lookup values, fallback
 readers and the supported parser and resource shape. Named probes for dynamic
 lookups report their source sites. Compare actual mode and object identity as

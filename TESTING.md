@@ -5415,9 +5415,12 @@ attestations. The archive manifest stores `CMS_VERSION` as producer metadata.
 Capacity fixtures assert measured rows and verified output independently of
 that version label.
 
-The manual `tests/log_capacity_incident_replay.mjs` harness checks the frozen
-#510 and #513 authorities and their registry-only counterfactual. Run it with
-`--issue-490-evidence-dir` pointing to an authenticated archive directory.
+The manual `tests/log_capacity_incident_replay.mjs` harness checks the original
+UI incidents, the frozen #510, #513 and #519 decisions, and the registry-only
+counterfactual. The #519 replay requires its complete prepared commit and
+verifies both owner fingerprints, including the shared view loader and
+generated runtime plan. Supply `--issue-490-evidence-dir` to validate the
+original provider ZIPs and retained receipts alongside the Git replay.
 `--issue-490-original-only` verifies original receipts, provider digests and
 original applicability without evaluating the working classifier. Omitting
 that flag also checks corrected applicability against the same immutable Git

@@ -233,10 +233,13 @@ assert.throws(()=>deriveRuntimeCapacityImpact(beforePlan,afterPlan,['../escape.p
  * @param {string} workloadBytes PHP source stored in the registered test child.
  * @param {string} sourcePath Canonical source path, including a view path when selected.
  * @param {Map<string,string>} extraSources Additional loaded PHP owner files.
+ * @param {Map<string,string>} presentationSources Separately registered files reached only through literal loading.
+ * @param {boolean} isolatedStartup Whether the fixture starts in a closed disposable PHP environment.
  * @returns {{archive:{unresolvedReasons:string[],projections:Map<string,{source:string,evidence:string[]}>,reachableSymbols:Map<string,Set<string>>}}} Archive closure and reachable declarations.
  */
 function phpRuntimeFixture(sourceBytes,workloadBytes="<?php owner_entry();\n",
-    sourcePath='app/services/owner_projection_fixture.php',extraSources=new Map()) {
+    sourcePath='app/services/owner_projection_fixture.php',extraSources=new Map(),
+    presentationSources=new Map(),isolatedStartup=true) {
     const workloadPath='tests/owner_projection_capacity_test.php';
     const fixturePlan={...synthetic,modules:{...synthetic.modules,
         'archive-maintenance-work':{...synthetic.modules['archive-maintenance-work'],
@@ -246,6 +249,7 @@ function phpRuntimeFixture(sourceBytes,workloadBytes="<?php owner_entry();\n",
     fixturePlan.route_modules={'admin_log_archive_maintenance':'archive-maintenance-work',
         'admin_log_export':'admin-log-export'};
     fixturePlan.modules['admin-log-export']=fixturePlan.modules['export-only'];
+    fixturePlan.modules['domain-presentation']={depends:[],files:[...presentationSources.keys()]};
     const runtimeSharedPaths=['app/bootstrap.php','app/early_runtime.php',
         'app/runtime/autoload.php','app/runtime/bridge.php','app/runtime/Kernel.php',
         'app/runtime/ModuleLoader.php','app/runtime/Request.php',
@@ -256,9 +260,60 @@ function phpRuntimeFixture(sourceBytes,workloadBytes="<?php owner_entry();\n",
         ...extraSources.keys(),workloadPath]);
     fixturePlan.file_order=[...paths];
     const planBytes=planSource(fixturePlan);
-    const blobs=new Map([[sourcePath,sourceBytes],...extraSources,[workloadPath,workloadBytes]]);
+    const blobs=new Map([[sourcePath,sourceBytes],...extraSources,...presentationSources,[workloadPath,workloadBytes]]);
     return runtimeOwnerInventory(planBytes,(_side,path)=>blobs.get(path)??'<?php\n',
-        'before',()=>paths,new Map([['capacity:archive',[workloadPath]]]));
+        'before',()=>paths,new Map([['capacity:archive',[workloadPath]]]),undefined,undefined,
+        {mode:()=> '100644',isolatedStartup});
+}
+
+const viewLoader='app/views.php';
+const rendererFile='app/views/independent_panel.php';
+const renderer="<?php declare(strict_types=1); namespace Gallery\\Views;\n"
+    +"function independent_panel(): string { return '<p>Panel</p>'; }\n";
+const requireRenderer="require_once __DIR__ . '/views/independent_panel.php';\n";
+const unloadedViews=phpRuntimeFixture("<?php\n","<?php\n",viewLoader).archive;
+const loadedViews=phpRuntimeFixture("<?php\n"+requireRenderer,"<?php\n",
+    viewLoader,new Map(),new Map([[rendererFile,renderer]])).archive;
+assert.deepEqual(loadedViews.unresolvedReasons,[]);
+assert.deepEqual(loadedViews.omittedLoads.get(rendererFile),[viewLoader]);
+assert.deepEqual(loadedViews.modulePlan,unloadedViews.modulePlan);
+assert.equal(loadedViews.projections.get(viewLoader).identity,
+    unloadedViews.projections.get(viewLoader).identity);
+const splitViews=phpRuntimeFixture("<?php\nrequire_once __DIR__ . '/views/panel_loader.php';\n","<?php\n",
+    viewLoader,new Map(),new Map([[rendererFile,renderer],
+        ['app/views/panel_loader.php',"<?php\nrequire_once __DIR__ . '/independent_panel.php';\n"]])).archive;
+assert.deepEqual(splitViews.modulePlan,unloadedViews.modulePlan,
+    'Splitting or relocating harmless declarations across literal loaders leaves the workload graph equal.');
+for (const [label,loadStatement,viewBytes,workloadBytes] of [
+    ['included file inventory',requireRenderer,renderer,'<?php count(get_included_files());'],
+    ['aliased inventory',requireRenderer,renderer,'<?php use function get_required_files as files; files();'],
+    ['function existence',requireRenderer,renderer,"<?php function_exists('Gallery\\\\Views\\\\independent_panel');"],
+    ['direct call',requireRenderer,renderer,'<?php \\Gallery\\Views\\independent_panel();'],
+    ['literal source read',requireRenderer,renderer,"<?php is_file(__DIR__ . '/../app/views/independent_panel.php');"],
+    ['top-level effect',requireRenderer,renderer+"echo 'observable';\n",'<?php'],
+    ['repeatable include',requireRenderer.replace('require_once','require'),renderer,'<?php'],
+    ['mixed once and repeatable include',requireRenderer+requireRenderer.replace('require_once','require'),renderer,'<?php'],
+    ['syntax outside PHP',requireRenderer,renderer+'?>observable','<?php'],
+    ['unresolved load',requireRenderer+'require_once $additionalDependency;',renderer,'<?php'],
+]) {
+    const protectedViews=phpRuntimeFixture("<?php\n"+loadStatement,workloadBytes,viewLoader,new Map(),
+        new Map([[rendererFile,viewBytes]])).archive;
+    assert.equal(protectedViews.omittedLoads?.has(rendererFile),false,label+' keeps the loaded source binding.');
+    assert.ok(protectedViews.paths.has(rendererFile),label+' remains in the archive input inventory.');
+}
+const guardFixture="<?php namespace Gallery\\Views;\nrequire_once __DIR__ . '/views/independent_panel.php';\n"
+    +"function capture_loads(): void { if (!isset($GLOBALS['traceFixture'])) { return; } get_included_files(); }\n";
+for (const [slot,initialization,isolatedStartup,omitted] of [
+    ['gallery_trace_fixture','',true,true],
+    ['gallery_trace_fixture',"$GLOBALS['gallery_trace_fixture'] = [];\n",true,false],
+    ['gallery_trace_fixture','',false,false],
+    ['_SERVER','',true,false],
+]) {
+    const guardedViews=phpRuntimeFixture(guardFixture.replace('traceFixture',slot),
+        "<?php\n"+initialization+"\\Gallery\\Views\\capture_loads();",
+        viewLoader,new Map(),new Map([[rendererFile,renderer]]),isolatedStartup).archive;
+    assert.equal(guardedViews.omittedLoads?.has(rendererFile),omitted,
+        'A reached include observer can be projected only for absent application state in an isolated startup.');
 }
 
 /** Extract one actual named PHP function while preserving its complete source bytes.

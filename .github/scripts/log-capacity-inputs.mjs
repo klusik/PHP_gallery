@@ -255,6 +255,15 @@ export function ownerCapacityInputs(model) {
             const chain=policy.chains.get(path) ?? [key,
                 ...(workloadPaths.has(path) && root!==path && root ? [root] : []),
                 ...runtimeInputChain(path,origins)];
+            if (path==='app/runtime/modules.php' && runtime[owner].canonicalPlan && !runtimeUnresolved.length
+                && !workloadPaths.has(path) && !policy.paths.has(path)) {
+                return {...input,effective_digest:capacityDigest({
+                    routes:runtime[owner].routeKeys,plan:runtime[owner].modulePlan,
+                }),proof:{state:'projected',chain,details:[
+                    'valid composed runtime plan projected to the owner module order and reachable source edges',
+                    'global route keys and generated plan validity remain binding',
+                ]}};
+            }
             if (policyProof && !workloadPaths.has(path) && !runtime[owner].paths.has(path)) {
                 return {...input,effective_digest:capacityDigest(policyProof.identity),
                     proof:{state:'projected',chain,details:policyProof.evidence}};

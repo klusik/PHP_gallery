@@ -484,7 +484,8 @@ function capacityTreeModel(side,reader,includeOrdinary) {
     ]));
     const test={...registered,pathsByOwner:{...registered.pathsByOwner,...fixtureDependencies}};
     const runtime=runtimeOwnerInventory(plan,readBlob,side,listPaths,test.pathsByOwner,test.rootsByOwner,
-        (tree,path)=>router?.path===path ? router : null);
+        (tree,path)=>router?.path===path ? router : null,
+        {mode:path=>object(side,path).mode,isolatedStartup:router!==null});
     if (fixturePaths.length && !router) for (const owner of logCapacityPolicy().owners) {
         runtime[owner].unresolvedReasons.push('Disposable fixture routing or startup effects could not be bounded.');
     }
@@ -553,6 +554,15 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
                 equivalent.push({owner,proof:proposed.proof});
                 return false;
             }
+            const dormant=after.runtime[owner].omittedLoads?.get(path) ?? before.runtime[owner].omittedLoads?.get(path);
+            if (!prior && !proposed && dormant && !before.inputs[owner].unresolved.length
+                && !after.inputs[owner].unresolved.length) {
+                equivalent.push({owner,proof:{details:[
+                    'standalone literal require_once from '+dormant.join(', '),
+                    'no reachable declarations, file observation, or top-level load effects for this owner',
+                ]}});
+                return false;
+            }
             return Boolean(prior || proposed);
         });
         if (equivalent.length) {
@@ -615,15 +625,22 @@ export function readCapacityImpact(base,candidate,execute=capacityGit,siblings=f
     // The generated plan affects the workload through the resolved per-owner projection.
     const planChange=generated.find(row=>row.path==='app/runtime/modules.php');
     if (planChange) {
-        const affected=logCapacityPolicy().owners.filter(owner=>
-            !before.runtime[owner].modulePlan || !after.runtime[owner].modulePlan
-            || capacityDigest(before.runtime[owner].modulePlan)!==capacityDigest(after.runtime[owner].modulePlan));
+        const affected=logCapacityPolicy().owners.filter(owner=>{
+            const prior=before.inputs[owner].inputs.find(input=>input.path===planChange.path);
+            const proposed=after.inputs[owner].inputs.find(input=>input.path===planChange.path);
+            return (prior?.effective_digest ?? prior?.oid)!==(proposed?.effective_digest ?? proposed?.oid)
+                || !before.runtime[owner].modulePlan || !after.runtime[owner].modulePlan
+                || capacityDigest(before.runtime[owner].modulePlan)!==capacityDigest(after.runtime[owner].modulePlan);
+        });
         if (affected.length) {
             generated.splice(generated.indexOf(planChange),1);
             changedPaths.push(planChange.path);
             runtimeImpact.set(planChange.path,affected);
             proofs.set(planChange.path,{reason:'generated-runtime-plan-impact',
                 evidence:['effective module order, files, routes or dependency edges changed']});
+        } else {
+            planChange.reason='equivalent-owner-runtime-plan';
+            planChange.evidence=['generated plan changes leave both owner module orders and effective source edges unchanged'];
         }
     }
     changedPaths.sort();

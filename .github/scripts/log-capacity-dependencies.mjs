@@ -17,6 +17,7 @@ import {createCapacityMigrationProof} from './log-capacity-migration-inputs.mjs'
 import {createCapacityParameterProof} from './log-capacity-parameter-inputs.mjs';
 import {createCapacityPropertyProof} from './log-capacity-parameter-inputs.mjs';
 import {isInlinePhpCallable,phpDispatchArguments,validateReachablePhpDispatch} from './log-capacity-php-dispatch.mjs';
+import {projectOwnerPhpLoads} from './log-capacity-php-load-inputs.mjs';
 
 /** Bound the size of one generated runtime plan before decoding the literal.
  * Type: number. Units: source characters. Scope: one generated PHP plan.
@@ -282,7 +283,9 @@ function parseClosures(source) {
         }
         for (const path of module.files) registered.add(path);
     }
+    const closuresByModule=new Map();
     const moduleClosure=root=>{
+        if (closuresByModule.has(root)) return closuresByModule.get(root);
         if (!Object.hasOwn(modules,root)) throw new Error('BLOCKED required runtime module is missing: '+root+'.');
         const active=new Set(),visited=new Set(),files=new Set();
         const names=new Set();
@@ -294,8 +297,9 @@ function parseClosures(source) {
             for (const dependency of module.depends) visit(dependency);
             active.delete(name);
         };
-        visit(root);return names;
+        visit(root);closuresByModule.set(root,names);return names;
     };
+    for (const name of Object.keys(modules)) moduleClosure(name);
     const closure=root=>new Set([...moduleClosure(root)].flatMap(name=>modules[name].files));
     const archive=new Set();
     const archiveModules=new Set();
@@ -325,6 +329,26 @@ function parseClosures(source) {
     return {archive,adminLogs,sharedRuntime,exportOwners,registered,archiveModules,exportModules};
 }
 
+/** Check the global composed plan invariants before fingerprinting its owner projection.
+ * @param {Record<string,unknown>} plan Parsed literal runtime plan.
+ * @param {Set<string>} registered Files registered in all validated modules.
+ * @returns {boolean} Whether the metadata is safe to project per runtime owner.
+ */
+function hasCanonicalRuntimePlan(plan,registered) {
+    if (Object.keys(plan).length!==4 || !Object.hasOwn(plan.route_modules,'not_found')
+        || plan.file_order.length!==registered.size) return false;
+    for (const [name,module] of Object.entries(plan.modules)) {
+        if (!/^[a-z][a-z0-9-]*$/.test(name) || Object.keys(module).length!==2
+            || new Set(module.files).size!==module.files.length) return false;
+    }
+    const ranks=['models','services','views','controllers'];
+    const keys=plan.file_order.map(path=>{
+        if (!/^app\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.php$/.test(path) || !registered.has(path)) return null;
+        return (ranks.indexOf(path.split('/')[1])+1)+':'+path;
+    });
+    return keys.every((key,index)=>key!==null && (index===0 || keys[index-1]<key));
+}
+
 /** A deterministic owner-specific subset of the generated module plan.
  * @typedef {{schema_version:number,route_modules:Record<string,string>,file_order:string[],modules:Array<{name:string,depends:string[],files:string[]}>,sharedRuntimeFiles:string[],sourceEdges:Array<{from:string,to:string,kind:string}>}} RuntimeOwnerModulePlan
  */
@@ -342,9 +366,10 @@ function parseClosures(source) {
  * @param {Record<string,readonly string[]>|Map<string,readonly string[]>} [workloadPaths] Optional actual registered capacity test dependency paths keyed by owner or `capacity:owner`.
  * @param {Record<string,readonly string[]>|Map<string,readonly string[]>} [workloadRoots] Optional selected capacity test entrypoints keyed by owner or `capacity:owner`; defaults to all workload paths for compact legacy callers.
  * @param {function('before'|'after',string,string):({source:string,evidence:string[]}|null)} [proofSource] Optional narrowly proved runtime analysis prefix for a loaded source; raw immutable bytes remain available to fingerprint consumers.
+ * @param {{mode?:function(string):(?string),isolatedStartup?:boolean}} [loadProof] Immutable modes and the independently proved disposable fixture startup boundary.
  * @returns {RuntimeOwnerInventoryResult} Owner paths, graph evidence and a non-fingerprinted declaration index.
  */
-export function runtimeOwnerInventory(source,readBlob,side,listPaths,workloadPaths,workloadRoots,proofSource) {
+export function runtimeOwnerInventory(source,readBlob,side,listPaths,workloadPaths,workloadRoots,proofSource,loadProof={}) {
     try {
         const closures=parseClosures(source);
         const plan=new LiteralParser(source).parsePlan();
@@ -764,6 +789,7 @@ export function runtimeOwnerInventory(source,readBlob,side,listPaths,workloadPat
             refreshReachableByPath();
             const noReachableSymbols=new Set();
             const projections=new Map();
+            const declarationProjections=new Map();
             const callbackEvidence=[];
             let callbackProof=createCapacityCallbackProof(declarationsByPath,reachableByPath,
                 content=>phpTokens(content)?.map(token=>token.value)??null);
@@ -1032,36 +1058,53 @@ export function runtimeOwnerInventory(source,readBlob,side,listPaths,workloadPat
                     unresolved[owner].push('PHP projection failed for '+path+': '
                         +(error instanceof Error?error.message:String(error)));
                 }
+                if (projection) declarationProjections.set(path,projection);
                 projections.set(path,projection??{source:entry.content,identity:entry.content,evidence:[
                     'complete immutable PHP bytes retained because declaration projection was unsupported or contained indirect calls',
                 ]});
             }
             if (queue.length>MAX_RUNTIME_SYMBOL_FILES) unresolved[owner].push(
                 'resolved PHP runtime dependency closure exceeds its bounded path count.');
+            if (treePaths instanceof Set) {
+                for (const path of paths) if (!treePaths.has(path)) {
+                    unresolved[owner].push('runtime module path is absent from immutable tree: '+path);
+                }
+            }
+            const roots=new Set([...workload,...SHARED_RUNTIME_PATHS,
+                ...[...ownerModuleNames].flatMap(name=>plan.modules[name].files)]);
+            const canonicalPlan=hasCanonicalRuntimePlan(plan,closures.registered);
+            // The proven literal plan is data, and its actual loading consumers
+            // have their own binding roots, source edges and module order.
+            const loadObservers=new Map(declarationsByPath);
+            if (canonicalPlan) loadObservers.delete('app/runtime/modules.php');
+            const omittedLoads=typeof loadProof.mode==='function' && unresolved[owner].length===0
+                ? projectOwnerPhpLoads({entries:declarationsByPath,paths,edges:sourceEdges[owner],
+                    reachable:reachableByPath,symbols:effectiveSymbols,roots,
+                    projections:declarationProjections,unobservableFunctions,loadObservers,
+                    mode:loadProof.mode,isolatedStartup:loadProof.isolatedStartup===true},
+                    phpTokens,runtimeStaticEdges,phpInnermostUnit)
+                : new Map();
+            const effectivePaths=new Set([...paths].filter(path=>!omittedLoads.has(path)));
             const modules=[...ownerModuleNames]
                 .sort().map(name=>({name,depends:[...plan.modules[name].depends],
                     files:plan.modules[name].files.filter(path=>paths.has(path))}));
             const moduleNames=new Set(modules.map(module=>module.name));
             const routePattern=owner==='export'
                 ? /(?:^|_)export(?:_|$)/i : /(?:archive|maintenance|cron)/i;
-            const uniqueEdges=new Map(sourceEdges[owner].map(edge=>[
-                edge.from+'\0'+edge.to+'\0'+edge.kind,edge,
-            ]));
+            const uniqueEdges=new Map(sourceEdges[owner]
+                .filter(edge=>!omittedLoads.has(edge.from) && !omittedLoads.has(edge.to))
+                .map(edge=>[edge.from+'\0'+edge.to+'\0'+edge.kind,edge]));
             const effectivePlan={schema_version:plan.schema_version,
                 route_modules:Object.fromEntries(Object.entries(plan.route_modules ?? {})
                     .filter(([route,module])=>moduleNames.has(module) && routePattern.test(route))),
-                file_order:(plan.file_order ?? []).filter(path=>paths.has(path)),modules,
+                file_order:plan.file_order.filter(path=>effectivePaths.has(path)),modules,
                 sharedRuntimeFiles:SHARED_RUNTIME_PATHS.filter(path=>paths.has(path)),
                 sourceEdges:[...uniqueEdges.values()].sort((a,b)=>a.from.localeCompare(b.from)
                     || a.to.localeCompare(b.to) || a.kind.localeCompare(b.kind))};
-            if (treePaths instanceof Set) {
-                for (const path of paths) if (!treePaths.has(path)) {
-                    unresolved[owner].push('runtime module path is absent from immutable tree: '+path);
-                }
-            }
-            inventory[owner]={paths,unresolvedReasons:[...new Set(unresolved[owner])].sort(),
+            inventory[owner]={paths:effectivePaths,omittedLoads,unresolvedReasons:[...new Set(unresolved[owner])].sort(),
                 modulePlan:effectivePlan,projections,reachableSymbols,symbolEdges,callbackEvidence,
-                analysisEvidence:analysisEvidence[owner]};
+                analysisEvidence:analysisEvidence[owner],canonicalPlan,
+                routeKeys:Object.keys(plan.route_modules).sort()};
         }
         return {...inventory,symbolIndex:symbolInventory??new Map()};
     } catch (error) {
