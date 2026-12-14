@@ -138,6 +138,8 @@ function setupAdminSettingsWorkspaceRoot(root) {
         let feedback = owner.querySelector('[data-admin-settings-mobile-feedback]');
         if (!feedback) {
             feedback = document.createElement('p');
+            feedback.className = 'ui-feedback';
+            feedback.dataset.uiState = 'error';
             feedback.dataset.adminSettingsMobileFeedback = '';
             feedback.setAttribute('role', 'status');
             owner.append(feedback);

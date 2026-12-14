@@ -273,6 +273,7 @@ namespace {
                 'slot_label' => 'Shortcut ' . ($index + 1),
                 'selected_type' => $type,
                 'picker_html' => \Gallery\Views\view_render_gallery_search_picker([
+                    'canonical_ui' => true,
                     'field_name' => 'theme_favorite_gallery_ids[]',
                     'picker_id' => $id,
                     'list_id' => $id . '-list',

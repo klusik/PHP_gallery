@@ -77,9 +77,6 @@
     margin: 0;
     padding: 12px;
     gap: 10px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 8px;
-    background: var(--admin-surface, #fff);
 }
 
 .theme-language-card > legend {
@@ -121,17 +118,7 @@
     font-weight: 400;
 }
 
-.theme-language-workspace .theme-appearance-help {
-    position: relative;
-    display: inline-block;
-    vertical-align: middle;
-}
 
-.theme-language-workspace .theme-appearance-help > p {
-    width: 240px;
-    max-width: min(240px, calc(100vw - 48px));
-    text-align: left;
-}
 
 .theme-language-card-heading,
 .theme-language-fallback {
@@ -147,9 +134,6 @@
     min-width: 0;
     padding: 12px;
     gap: 10px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 8px;
-    background: var(--admin-surface, #fff);
 }
 
 .theme-language-workspace .admin-language-selector-settings-copy > strong {
@@ -310,9 +294,6 @@
     min-width: 0;
     gap: 8px;
     padding: 12px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 8px;
-    background: var(--admin-surface-muted, #f5f8fb);
 }
 
 .theme-language-design-preview > strong {
@@ -468,7 +449,7 @@
 
 .theme-language-workspace input[type="file"],
 .theme-language-workspace button,
-.theme-language-workspace .button {
+.theme-language-workspace .ui-button {
     box-sizing: border-box;
     max-width: 100%;
     white-space: normal;
@@ -531,7 +512,7 @@
 .admin-page #admin-theme-tab-language {
     --language-surface: color-mix(in srgb, var(--panel) 42%, transparent);
     --language-line: color-mix(in srgb, var(--ink) 12%, transparent);
-    --language-muted: color-mix(in srgb, var(--ink) 62%, var(--panel));
+    --language-muted: var(--ui-text-muted);
     --language-tint: color-mix(in srgb, var(--accent) 8%, transparent);
     color: var(--ink);
     font-size: .82rem;
@@ -552,24 +533,10 @@
     font-weight: 650;
 }
 
-.admin-page #admin-theme-tab-language :is(input:not(.ui-switch):not([type="submit"]):not([type="button"]),
-        select, textarea) {
-    box-sizing: border-box;
-    min-height: 28px;
-    margin: 0;
-    padding: 3px 7px;
-    border: 1px solid var(--language-line);
-    border-radius: min(var(--radius, 8px), 6px);
-    background: transparent;
-    color: var(--ink);
-    box-shadow: none;
-    font: inherit;
-    line-height: 1.4;
-}
 
 .admin-page #admin-theme-tab-language :is(a, button, summary) { text-decoration: none; }
 
-.admin-page #admin-theme-tab-language :is(a, button, input, select, textarea, summary):focus-visible {
+.admin-page #admin-theme-tab-language :is(a, button, input, select, textarea, summary):where(:not(.ui-button, .ui-field__control, .ui-help__trigger)):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
@@ -601,11 +568,6 @@
     break-inside: avoid;
     margin: 0 0 .65rem;
     padding: .2rem .65rem .35rem;
-    border: 1px solid var(--language-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--language-surface);
-    backdrop-filter: blur(12px);
-    box-shadow: none;
     font-size: .82rem;
 }
 
@@ -709,59 +671,7 @@
 .admin-page #admin-theme-tab-language [data-language-save-status] {
     display: block;
     margin-top: .25rem;
-    color: var(--language-muted);
-    font-size: .72rem;
 }
-.admin-page #admin-theme-tab-language :is([data-save-state='error'],
-    [data-save-state='unknown']) [data-language-save-status] { color: var(--admin-danger); }
-
-.admin-page #admin-theme-tab-language :is(.admin-language-help > summary,
-    button.admin-language-help-trigger) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    min-width: 28px;
-    min-height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--language-muted);
-    font-size: .82rem;
-    font-weight: 500;
-    cursor: pointer;
-    list-style: none;
-}
-.admin-language-help > summary::-webkit-details-marker { display: none; }
-.admin-page #admin-theme-tab-language .admin-language-help { position: relative; }
-.admin-page #admin-theme-tab-language .admin-language-help-panel {
-    position: absolute;
-    z-index: 30;
-    left: 0;
-    top: 100%;
-    box-sizing: border-box;
-    width: 300px;
-    max-width: calc(100vw - 16px);
-    max-height: calc(100dvh - 16px);
-    margin: 0;
-    padding: .65rem;
-    overflow: auto;
-    border: 1px solid var(--language-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--language-surface);
-    backdrop-filter: blur(12px);
-    color: var(--ink);
-    font-size: .8rem;
-    font-weight: 400;
-    line-height: 1.5;
-}
-.admin-page #admin-theme-tab-language .admin-language-help-panel[popover] {
-    position: fixed;
-    inset: auto;
-}
-.admin-language-help-panel::backdrop { background: transparent; }
-.admin-language-help-panel > p { margin: .35rem 0 0; }
 
 /* Global Theme Save belongs to staged design/pack workflows here. Scoped live
  * preferences never use that whole-form path while their settings tab is open. */
@@ -774,19 +684,8 @@
     .admin-page #admin-theme-tab-language :is(button, .button, select,
         .admin-language-selector-enabled, .admin-language-selector-language,
         summary, input[type='file']) { min-height: 44px; }
-    .admin-page #admin-theme-tab-language :is(.admin-language-help > summary,
-        button.admin-language-help-trigger) {
-        width: 44px;
-        min-width: 44px;
-    }
 }
 
-@media (forced-colors: active) {
-    .admin-page #admin-theme-tab-language .theme-language-card {
-        background: Canvas;
-        backdrop-filter: none;
-    }
-}
 
 /* Only complete groups carry surfaces; the Language tab itself stays flat. */
 .admin-page #admin-theme-tab-language {
@@ -861,11 +760,6 @@
 .admin-page #admin-theme-tab-language .admin-language-design-global { gap: .4rem .65rem; }
 .admin-page #admin-theme-tab-language .theme-language-design-preview {
     padding: .2rem .65rem .5rem;
-    border-color: var(--language-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--language-surface);
-    box-shadow: none;
-    backdrop-filter: blur(12px);
 }
 
 /* A native named select remains authoritative; the enhancement adds SVGs. */
@@ -887,8 +781,6 @@
     width: 100%;
     min-width: 0;
     text-align: left;
-    font-size: .8rem;
-    font-weight: 400;
 }
 .admin-page #admin-theme-tab-language .theme-language-flag-button::after {
     content: '⌄';
@@ -911,11 +803,6 @@
     margin: 0;
     padding: .25rem;
     overflow: auto;
-    border: 1px solid var(--language-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--language-surface);
-    backdrop-filter: blur(12px);
-    color: var(--ink);
     font-size: .82rem;
     line-height: 1.4;
 }

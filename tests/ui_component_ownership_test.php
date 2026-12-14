@@ -10,11 +10,43 @@
  *   - Reserve shared visual declarations for their component stylesheets.
  *   - Permit feature layout and unrelated specialized component appearance.
  *   - Reserve shared token definitions for the role stylesheet.
+ *   - Discover production consumers and validate reliable source markers.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/support/ui_component_source_inventory.php';
+
+/**
+ * Identify literal targets in the final selector compound, including positive selector alternatives.
+ * @param string $selectorList CSS selector list after string/comment removal.
+ * @return list<string> Direct class names and bracketed attribute names, without ancestor or negative tests.
+ */
+function ui_component_css_targets(string $selectorList): array
+{
+    $arguments = '(?<arguments>\((?:[^()]++|(?&arguments))*\))';
+    $attribute = '\[[^\]]*\]';
+    $nested = "$arguments(*SKIP)(*F)|$attribute(*SKIP)(*F)|";
+    $targets = [];
+    foreach (preg_split("#$nested,#", $selectorList) ?: [] as $selector) {
+        $compounds = preg_split("#{$nested}[\s>+~]+#", trim($selector)) ?: [];
+        $target = end($compounds) ?: '';
+        $plain = preg_replace("#$arguments#", '', $target) ?? '';
+        preg_match_all('/\.([\w-]+)|\[([\w-]+)/', $plain, $hooks, PREG_SET_ORDER);
+        foreach ($hooks as $hook) {
+            $targets[] = $hook[1] !== '' ? $hook[1] : '[' . $hook[2] . ']';
+        }
+        preg_match_all("#:([\w-]+)$arguments#", $target, $functions, PREG_SET_ORDER);
+        foreach ($functions as [, $pseudo, $content]) {
+            if (in_array($pseudo, ['is', 'where'], true)) {
+                array_push($targets, ...ui_component_css_targets(substr($content, 1, -1)));
+            }
+        }
+    }
+    return array_values(array_unique($targets));
+}
 
 /**
  * Report direct appearance declarations for a component outside its CSS owner.
@@ -31,26 +63,13 @@ function ui_component_appearance_findings(string $css, array $owners, string $fi
     preg_match_all('~([^{}]+)\{([^{}]*)\}~', (string) $source, $rules, PREG_SET_ORDER);
     $findings = [];
     foreach ($rules as [, $selectors, $body]) {
-        // Dynamic selector functions are checked in the browser cascade.
-        // Match direct final compounds here, including explicit data hooks.
-        $literal = preg_replace(
-            '~(?<group>\((?:[^()]++|(?&group))*\))~',
-            '',
-            $selectors,
-        );
-        foreach (explode(',', (string) $literal) as $selector) {
-            preg_match_all('/(?:[^\s>+~\[]|\[[^\]]*\])+/', trim($selector), $compounds);
-            $target = end($compounds[0]) ?: '';
-            preg_match_all('/\.([\w-]+)|\[([\w-]+)/', $target, $hooks, PREG_SET_ORDER);
-            foreach ($hooks as $hook) {
-                $name = $hook[1] !== '' ? $hook[1] : '[' . $hook[2] . ']';
-                if (!isset($owners[$name]) || $owners[$name]['file'] === $file) {
-                    continue;
-                }
-                $property = ui_owned_declaration($body, $owners[$name]['properties']);
-                if ($property !== null) {
-                    $findings[] = "$file: $name uses $property outside {$owners[$name]['file']}";
-                }
+        foreach (ui_component_css_targets($selectors) as $name) {
+            if (!isset($owners[$name]) || $owners[$name]['file'] === $file) {
+                continue;
+            }
+            $property = ui_owned_declaration($body, $owners[$name]['properties']);
+            if ($property !== null) {
+                $findings[] = "$file: $name uses $property outside {$owners[$name]['file']}";
             }
         }
     }
@@ -92,7 +111,33 @@ function ui_markup_hook_matches(string $hook, string $attributes, array $classes
     if (str_starts_with($hook, '#')) {
         $hook = 'id="' . substr($hook, 1) . '"';
     }
+    if (preg_match('/^([\w-]+)="([^"]*)"$/D', $hook, $valued)) {
+        $pattern = '~(?:^|\s)' . preg_quote($valued[1], '~')
+            . '\s*=\s*(["\'])' . preg_quote($valued[2], '~') . '\1~';
+        return preg_match($pattern, $attributes) === 1;
+    }
     return preg_match('/\s' . preg_quote($hook, '/') . '(?![\w-])/', $attributes) === 1;
+}
+
+/**
+ * Detect unregistered parts and modifiers of an existing component family.
+ * @param list<string> $actual Literal class tokens in markup or a JavaScript assignment.
+ * @param list<string> $classes All classes registered for the family.
+ * @param string $family Component family identifier.
+ * @return list<string> Unknown classes in the family's owned namespace.
+ */
+function ui_component_unknown_classes(array $actual, array $classes, string $family): array
+{
+    $prefixes = array_unique(array_map(
+        static fn (string $class): string => preg_split('/--|__/', $class, 2)[0],
+        $classes,
+    ));
+    return array_values(array_filter(
+        array_diff($actual, $classes),
+        // The separate breadcrumb test checks the Theme style picker registry.
+        static fn (string $class): bool => ($family !== 'navigation' || !str_starts_with($class, 'breadcrumbs--'))
+            && in_array(preg_split('/--|__/', $class, 2)[0], $prefixes, true),
+    ));
 }
 
 /**
@@ -122,17 +167,15 @@ function ui_markup_findings(
     preg_match_all('/<([a-z][\w-]*)\b([^<>]*)/i', $source, $tags, PREG_SET_ORDER);
     $findings = [];
     $seen = [];
-    $prefixes = array_unique(array_map(
-        /** Find the base for a class or modifier. @param string $class Registered class. @return string The base class. */
-        static fn (string $class): string => preg_split('/--|__/', $class, 2)[0],
-        $classes,
-    ));
     foreach ($tags as [, $tag, $attributes]) {
         // A PHP string can end after the literal classes and add a selected
         // class before it emits the closing double quote.
-        preg_match('/\bclass="([\w\s-]+)(?=["\']|$)/', $attributes, $classValue);
-        $actual = preg_split('/\s+/', trim($classValue[1] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $nativeClass = match ([$family, strtolower($tag)]) {
+        $actual = ui_component_literal_classes($attributes);
+        if ($actual === [] && preg_match('/\bclass="([\w\s-]+)(?=["\']|$)/', $attributes, $partial)) {
+            $actual = preg_split('/\s+/', trim($partial[1]), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        }
+        $tag = strtolower($tag);
+        $nativeClass = match ([$family, $tag]) {
             ['dialog', 'dialog'] => 'ui-dialog',
             ['progress', 'progress'] => 'ui-progress__bar',
             default => null,
@@ -151,24 +194,23 @@ function ui_markup_findings(
                 $findings[] = "$hook requires $required";
             }
         }
+        foreach (ui_component_unknown_classes($actual, $classes, $family) as $class) {
+            $findings[] = "Unknown $family class $class";
+        }
         foreach ($actual as $class) {
-            $base = preg_split('/--|__/', $class, 2)[0];
-            if ($class !== $base && in_array($base, $prefixes, true)
-                && !in_array($class, $classes, true) && $family !== 'navigation') {
-                // Breadcrumb style classes use the existing Theme picker registry.
-                $findings[] = "Unknown $family class $class";
-            }
             $part = $parts[$class] ?? null;
             if ($part === null) {
                 continue;
             }
-            if (!in_array(strtolower($tag), $part['tags'], true)) {
+            if (!in_array($tag, $part['tags'], true)) {
                 $findings[] = "Unexpected <$tag> for $class";
             }
             foreach ($part['attributes'] ?? [] as $attribute => $value) {
                 $expected = $attribute . '="' . ($value === null ? '' : $value . '"');
-                if (!ui_markup_hook_matches($expected, $attributes, $actual)
-                    && !($value === null && str_contains($attributes, ' ' . $expected))) {
+                $present = $value === null
+                    ? preg_match('~\s' . preg_quote($attribute, '~') . '\s*=\s*["\']~', $attributes) === 1
+                    : ui_markup_hook_matches($expected, $attributes, $actual);
+                if (!$present) {
                     $findings[] = "$class requires $expected";
                 }
             }
@@ -182,13 +224,13 @@ function ui_markup_findings(
         }
         if ($family === 'tabs' && preg_match('/\bdata-admin-(?:sub)?tab-target\b/', $attributes)) {
             if (!in_array($tag, ['a', 'button'], true)
-                || !str_contains($attributes, 'role="tab"')
-                || !str_contains($attributes, 'aria-controls="')
-                || !str_contains($attributes, 'aria-selected="')) {
+                || !ui_markup_hook_matches('role="tab"', $attributes, $actual)
+                || !preg_match('~\saria-controls\s*=\s*["\']~', $attributes)
+                || !preg_match('~\saria-selected\s*=\s*["\']~', $attributes)) {
                 $findings[] = 'Panel tab requires a control, tab role, panel and selected state';
             }
-            if ((in_array('is-active', $actual, true) && str_contains($attributes, 'aria-selected="false"'))
-                || str_contains($attributes, 'aria-selected="mixed"')) {
+            $selected = ui_component_literal_attribute($attributes, 'aria-selected');
+            if ((in_array('is-active', $actual, true) && $selected === 'false') || $selected === 'mixed') {
                 $findings[] = 'Panel tab selected state conflicts with its presentation';
             }
         }
@@ -203,9 +245,9 @@ function ui_markup_findings(
             ? in_array("ui-$family", $actual, true)
             : ($family === 'chip' && in_array('ui-chip-badge', $actual, true));
         if ($requiresState) {
-            if (!str_contains($attributes, 'data-ui-state="')
-                || (preg_match('/\bdata-ui-state="([\w-]*)"/', $attributes, $state)
-                    && !in_array($state[1], $states, true))) {
+            $state = ui_component_literal_attribute($attributes, 'data-ui-state');
+            if (!preg_match('~\sdata-ui-state\s*=\s*["\']~', $attributes)
+                || ($state !== null && !in_array($state, $states, true))) {
                 $findings[] = "$family requires a supported data-ui-state";
             }
         }
@@ -284,18 +326,36 @@ function ui_mounted_upload_findings(string $source): array
     return $findings;
 }
 
-$root = dirname(__DIR__);
+$inventoryOption = $argv[1] ?? '';
+$reportInventory = $inventoryOption === '--inventory' || str_starts_with($inventoryOption, '--inventory=');
+$root = str_starts_with($inventoryOption, '--inventory=') ? substr($inventoryOption, strlen('--inventory=')) : dirname(__DIR__);
+require_once $root . '/app/release_file_policy.php';
 require_once $root . '/app/views/ui_components.php';
 $registry = \Gallery\Views\view_ui_component_registry();
+$sourcePaths = ui_component_source_paths($root);
 $owners = [];
 $findings = [];
-$styleDirectory = "$root/public/assets/styles/";
-$tokenSource = file_get_contents($styleDirectory . 'ui-tokens.css');
+$renderers = [];
+$styleDirectory = 'public/assets/styles/';
+$tokenPath = $styleDirectory . 'ui-tokens.css';
+$tokenSource = file_get_contents("$root/$tokenPath");
 preg_match_all('/(--ui-[\w-]+)\s*:/', $tokenSource, $sharedTokens);
-$tokenOwners = array_fill_keys($sharedTokens[1], ['ui-tokens.css']);
+$tokenOwners = array_fill_keys($sharedTokens[1], [$tokenPath]);
 foreach ($registry as $family => $contract) {
-    $file = $contract['stylesheet'];
+    $file = $styleDirectory . $contract['stylesheet'];
     $owner = ['file' => $file, 'properties' => $contract['owned_declarations']];
+    foreach ($contract['renderers'] as $renderer) {
+        $renderers[$renderer] = $family;
+    }
+    foreach ($contract['passive_specimens'] ?? [] as $path => $specimens) {
+        foreach ($specimens as $hook => $specimen) {
+            if (($sourcePaths[$path]['kind'] ?? '') !== 'php' || trim($specimen['reason']) === ''
+                || !is_file("$root/{$specimen['browser_fixture']}")
+                || !isset($contract['rendered_parts'][$specimen['class']])) {
+                $findings[] = "$path: $hook requires reviewed PHP scope, component and browser evidence reference";
+            }
+        }
+    }
     foreach ([...$contract['classes'], ...$contract['css_aliases']] as $class) {
         $owners[$class] = $owner;
     }
@@ -319,7 +379,7 @@ foreach ($registry as $family => $contract) {
             $findings[] = "$path: $finding";
         }
     }
-    $css = file_get_contents("$root/public/assets/styles/$file");
+    $css = file_get_contents("$root/$file");
     preg_match_all('/var\((--ui-[\w-]+)/', $css, $usedTokens);
     if (array_diff($usedTokens[1], $contract['tokens']) || array_diff($contract['tokens'], $usedTokens[1])) {
         $findings[] = "$file: semantic token usage differs from the registry";
@@ -328,7 +388,10 @@ foreach ($registry as $family => $contract) {
         if (array_key_exists($token, $tokenOwners)) {
             continue;
         }
-        $sources = $contract['token_sources'][$token] ?? [];
+        $sources = array_map(
+            static fn (string $path): string => str_contains($path, '/') ? $path : $styleDirectory . $path,
+            $contract['token_sources'][$token] ?? [],
+        );
         if ($sources === [] && str_starts_with($token, "--ui-$family-")
             && preg_match('/' . preg_quote($token, '/') . '\s*:/', $css)) {
             $sources = [$file];
@@ -367,12 +430,31 @@ foreach (['feedback', 'progress', 'dialog'] as $family) {
 }
 
 $cssSources = [];
-foreach (glob($styleDirectory . '*.css') ?: [] as $path) {
-    $cssSources[basename($path)] = file_get_contents($path);
+$consumers = [];
+$discoveryFindings = [];
+foreach ($sourcePaths as $path => $metadata) {
+    if ($metadata['scope'] !== 'Web Gallery') {
+        continue;
+    }
+    $source = file_get_contents("$root/$path");
+    if ($source === false) {
+        throw new RuntimeException("Could not read Web UI source $path");
+    }
+    if ($metadata['kind'] === 'stylesheet') {
+        $cssSources[$path] = $source;
+        continue;
+    }
+    $markers = ui_component_source_markers($source, $metadata['kind'], $renderers);
+    $usage = ui_component_inventory_rows($path, $markers, $registry, $source);
+    array_push($discoveryFindings, ...$usage['findings']);
+    if ($reportInventory) {
+        array_push($consumers, ...$usage['consumers']);
+    }
 }
 // Inspect complete CSS blocks in Theme source strings. Dynamic values and
 // selectors assembled across fragments are covered by browser cascade tests.
-foreach (['app/controllers/theme_assets.php', 'app/services/theme.php'] as $path) {
+$themeSources = ['app/controllers/theme_assets.php', 'app/services/theme.php'];
+foreach ($themeSources as $path) {
     $cssSources[$path] = '';
     foreach (token_get_all(file_get_contents("$root/$path")) as $token) {
         if (!is_array($token)) {
@@ -392,10 +474,30 @@ foreach ($cssSources as $file => $source) {
 // Keep the historic public notice rule at its owner while other legacy
 // notice consumers retain their scoped presentation until migration.
 array_push($findings, ...ui_component_appearance_findings(
-    $cssSources['public.css'],
-    ['notice' => ['file' => 'ui-feedback.css', 'properties' => $registry['feedback']['owned_declarations']]],
-    'public.css',
+    $cssSources[$styleDirectory . 'public.css'],
+    ['notice' => ['file' => $styleDirectory . 'ui-feedback.css', 'properties' => $registry['feedback']['owned_declarations']]],
+    $styleDirectory . 'public.css',
 ));
+array_push($findings, ...$discoveryFindings);
+if ($reportInventory) {
+    $classificationCounts = array_count_values(array_map(
+        static fn (array $row): string => $row['classification'] ?? 'Needs review',
+        $consumers,
+    ));
+    ksort($classificationCounts, SORT_STRING);
+    echo json_encode([
+        'sources' => $sourcePaths,
+        'theme_stylesheet_generators' => $themeSources,
+        'family_verification' => array_map(
+            static fn (array $contract): array => $contract['verification'],
+            $registry,
+        ),
+        'counts' => $classificationCounts,
+        'consumers' => $consumers,
+        'findings' => $findings,
+    ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
+    exit(0);
+}
 $assets = "$root/public/assets/gallery-modules";
 $upload = file_get_contents("$assets/admin-browser-upload.js");
 array_push($findings, ...ui_mounted_upload_findings($upload));
@@ -435,10 +537,12 @@ foreach ([
     }
 }
 $competingCss = '[data-admin-settings-feedback] { color: red; }'
-    . '@media (forced-colors: active) { .gallery-download-dialog::backdrop { background: red; } }';
+    . '@media (forced-colors: active) { .gallery-download-dialog::backdrop { background: red; } }'
+    . '.screen :where(a, :is(.ui-button, .screen .ui-field__control)) { background: red; }';
 $composedCss = '.ui-field .specialized-meter { border: thin solid; }'
     . '.ui-field { grid-column: 2; }'
-    . 'input:where(:not(.ui-field__control)) { background: white; }';
+    . 'input:where(:not(.ui-field__control)) { background: white; }'
+    . '.specialized-meter:has(.ui-button) { border: thin solid; }';
 $invalidUpload = str_replace("wrapper.className = 'ui-progress'", "wrapper.className = 'custom-progress'", $upload);
 $progress = $registry['progress'];
 $unregisteredProgress = ui_markup_findings(
@@ -450,7 +554,7 @@ $unregisteredProgress = ui_markup_findings(
     $progress['owned_declarations'],
     true,
 );
-if (count(ui_component_appearance_findings($competingCss, $owners, 'feature.css')) !== 2
+if (count(ui_component_appearance_findings($competingCss, $owners, 'feature.css')) !== 4
     || ui_component_appearance_findings($composedCss, $owners, 'feature.css') !== []
     || ui_mounted_upload_findings($invalidUpload) === []
     || $unregisteredProgress === []) {
@@ -509,6 +613,71 @@ if (ui_builder_findings($invalidChipBuilder, $registry['chip']['js_scope'][$chip
     || ui_token_findings('.ui-chip { --ui-chip-public-text: red; }', $tokenOwners, 'feature.css') === []
     || ui_component_appearance_findings('.admin-tag-row { background: white; }', $owners, 'feature.css') === []) {
     $findings[] = 'Navigation and content ownership must reject competing tokens, appearance and dynamic markup';
+}
+
+$newPhp = <<<'PHP'
+    <?php
+    echo '<button class="ui-button">Canonical action</button>';
+    echo '<button data-admin-settings-reset>Reset without canonical action</button>';
+    echo '<span class="ui-button">Incorrect native element</span>';
+    echo '<p data-ui-state="saving">Unowned component state</p>';
+    echo '<button>Check native media action separately</button>';
+    echo '<nav class="ui-navigation" aria-labelledby="sidebar-group"><a class="ui-navigation__link" href="/">Home</a></nav>';
+    echo '<span class="ui-navigation__link">Incorrect native destination</span>';
+    echo '<th class="ui-table__row-heading" scope="row">Gallery</th>';
+    echo '<th class="ui-table__row-heading" scope="col">Wrong table heading scope</th>';
+    PHP;
+$newJs = <<<'JS'
+    const action = document.createElement('button');
+    action.className = 'ui-button--invented';
+    JS;
+$newPhpUsage = ui_component_inventory_rows(
+    'app/views/new_workspace.php',
+    ui_component_source_markers($newPhp, 'php', $renderers),
+    $registry,
+);
+$newJsUsage = ui_component_inventory_rows(
+    'public/assets/new_workspace.js',
+    ui_component_source_markers($newJs, 'javascript', $renderers),
+    $registry,
+);
+if ($newPhpUsage['findings'] !== [
+    'app/views/new_workspace.php:3: data-admin-settings-reset requires ui-button ui-button--quiet',
+    'app/views/new_workspace.php:4: Unexpected <span> for ui-button',
+    'app/views/new_workspace.php:5: data-ui-state requires its registered feedback, progress or badge component',
+    'app/views/new_workspace.php:8: Unexpected <span> for ui-navigation__link',
+    'app/views/new_workspace.php:8: ui-navigation__link requires href="',
+    'app/views/new_workspace.php:10: ui-table__row-heading requires scope="row"',
+] || $newJsUsage['findings'] !== ['public/assets/new_workspace.js:2: Unknown button class ui-button--invented']
+    || !in_array('Canonical', array_column($newPhpUsage['consumers'], 'classification'), true)
+    || !in_array(null, array_column($newJsUsage['consumers'], 'classification'), true)) {
+    $findings[] = 'Discovery failed to distinguish registered usage and native candidates outside explicit source scopes';
+}
+
+$previewSpecimenPath = 'app/views/admin_theme.php';
+$previewSpecimenProbe = <<<'PHP'
+    <?php
+    function view_render_admin_theme_live_preview(): void
+    {
+        echo '<span class="theme-preview-link ui-button">Read-only preview</span>';
+    }
+    function copy_preview_link_as_action(): void
+    {
+        echo '<span class="theme-preview-link ui-button" tabindex="0">Wrong renderer and focusable</span>';
+    }
+    PHP;
+$previewSpecimenUsage = ui_component_inventory_rows(
+    $previewSpecimenPath,
+    ui_component_source_markers($previewSpecimenProbe, 'php', $renderers),
+    $registry,
+    $previewSpecimenProbe,
+);
+if (array_column($previewSpecimenUsage['consumers'], 'classification') !== ['Specialized', 'Canonical']
+    || $previewSpecimenUsage['findings'] !== [
+        'app/views/admin_theme.php:8: .theme-preview-link requires its reviewed passive span within view_render_admin_theme_live_preview',
+        'app/views/admin_theme.php:8: Unexpected <span> for ui-button',
+    ]) {
+    $findings[] = 'The scope of a passive preview specimen must exclude interactive markup and other renderers';
 }
 if ($findings !== []) {
     throw new RuntimeException(implode("\n", $findings));

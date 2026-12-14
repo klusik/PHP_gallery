@@ -40,7 +40,7 @@ use function Gallery\Services\t;
 function view_render_admin_support(array $model): void
 {
     render_header(t('admin.support.title', 'Temporary admin access'));
-    echo '<section class="panel admin-support-workspace">';
+    echo '<section class="panel admin-support-workspace ui-surface ui-surface--translucent">';
     echo '<h1>' . e(t(
         'admin.support.title',
         'Temporary admin access',
@@ -53,31 +53,33 @@ function view_render_admin_support(array $model): void
     foreach (['notice', 'error'] as $messageType) {
         $message = (string) ($model[$messageType] ?? '');
         if ($message !== '') {
-            echo '<div class="notice" role="status">'
-                . e($message) . '</div>';
+            $state = $messageType === 'error' ? 'error' : 'success';
+            $role = $messageType === 'error' ? 'alert' : 'status';
+            echo '<p class="ui-feedback" data-ui-state="'
+                . $state . '" role="' . $role . '">'
+                . e($message) . '</p>';
         }
     }
 
     $link = (string) ($model['new_link'] ?? '');
     if ($link !== '') {
-        echo '<div class="panel" style="padding:1rem">';
+        echo '<div class="ui-surface ui-surface--subtle">';
         echo '<h2>' . e(t(
             'admin.support.new_link',
             'One-time invitation link',
         )) . '</h2>';
-        echo '<p class="muted">' . e(t(
+        echo '<p class="ui-feedback" data-ui-state="warning">' . e(t(
             'admin.support.secret_warning',
             'Anyone holding this unused link can accept temporary Admin access. Send it privately. It cannot be shown again.',
         )) . '</p>';
-        echo '<label for="admin-support-link">'
+        echo '<div class="admin-support-link-row"><div class="ui-field">'
+            . '<label class="ui-field__label" for="admin-support-link">'
             . e(t('admin.support.copy_label', 'Invitation URL'))
             . '</label>';
-        echo '<div class="nav">';
-        echo '<input id="admin-support-link" type="text" readonly '
+        echo '<input id="admin-support-link" class="ui-field__control" type="text" readonly '
             . 'spellcheck="false" autocomplete="off" '
-            . 'style="width:min(100%,42rem)" value="'
-            . e($link) . '">';
-        echo '<button type="button" class="button secondary" '
+            . 'value="' . e($link) . '"></div>';
+        echo '<button type="button" class="ui-button ui-button--secondary" '
             . 'id="admin-support-copy">'
             . e(t('admin.support.copy', 'Copy link'))
             . '</button></div>';
@@ -101,7 +103,7 @@ function view_render_admin_support(array $model): void
         . '" class="admin-support-issue-form">';
     echo (string) $model['csrf_html'];
     echo '<input type="hidden" name="action" value="issue">';
-    echo '<button type="submit" class="button">'
+    echo '<button type="submit" class="ui-button">'
         . e(t('admin.support.issue', 'Generate support link'))
         . '</button></form>';
 
@@ -111,12 +113,12 @@ function view_render_admin_support(array $model): void
     )) . '</h2>';
     $grants = (array) ($model['grants'] ?? []);
     if ($grants === []) {
-        echo '<p class="muted">' . e(t(
+        echo '<p class="ui-feedback" data-ui-state="info">' . e(t(
             'admin.support.empty',
             'No support invitations have been issued.',
         )) . '</p>';
     } else {
-        echo '<div style="overflow-x:auto"><table class="data-table">'
+        echo '<div class="admin-support-grants"><table class="ui-table">'
             . '<thead><tr>';
         foreach ([
             t('admin.support.id', 'Grant'),
@@ -126,7 +128,7 @@ function view_render_admin_support(array $model): void
             t('admin.support.expires_at', 'Expires (UTC)'),
             t('admin.support.actions', 'Actions'),
         ] as $heading) {
-            echo '<th scope="col">' . e($heading) . '</th>';
+            echo '<th scope="col" class="ui-table__heading">' . e($heading) . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($grants as $row) {
@@ -138,12 +140,13 @@ function view_render_admin_support(array $model): void
                 'expired' => t('admin.support.state_expired', 'Expired'),
                 'revoked' => t('admin.support.state_revoked', 'Revoked'),
             ];
-            echo '<tr><td>' . $id . '</td><td>'
+            echo '<tr class="ui-table__row"><td class="ui-table__cell">' . $id
+                . '</td><td class="ui-table__cell">'
                 . e($stateLabels[$state] ?? $state)
-                . '</td><td>' . e((string) ($row['created_at'] ?? ''))
-                . '</td><td>' . e((string) ($row['redeemed_at'] ?? ''))
-                . '</td><td>' . e((string) ($row['expires_at'] ?? ''))
-                . '</td><td>';
+                . '</td><td class="ui-table__cell">' . e((string) ($row['created_at'] ?? ''))
+                . '</td><td class="ui-table__cell">' . e((string) ($row['redeemed_at'] ?? ''))
+                . '</td><td class="ui-table__cell">' . e((string) ($row['expires_at'] ?? ''))
+                . '</td><td class="ui-table__cell">';
             if (in_array($state, ['unused', 'active'], true)) {
                 echo '<form method="post" action="'
                     . e((string) $model['form_url']) . '">';
@@ -151,7 +154,7 @@ function view_render_admin_support(array $model): void
                 echo '<input type="hidden" name="action" value="revoke">';
                 echo '<input type="hidden" name="grant_id" value="'
                     . $id . '">';
-                echo '<button class="button secondary" type="submit">'
+                echo '<button class="ui-button ui-button--danger" type="submit">'
                     . e(t('admin.support.revoke', 'Revoke now'))
                     . '</button></form>';
             } else {
@@ -179,7 +182,7 @@ function view_render_admin_support(array $model): void
 function view_render_admin_support_redeem(array $model): void
 {
     render_header(t('admin.support.accept_title', 'Accept temporary access'));
-    echo '<section class="panel" style="max-width:42rem;margin:auto">';
+    echo '<section class="panel admin-auth-surface ui-surface ui-surface--subtle">';
     echo '<h1>' . e(t(
         'admin.support.accept_title',
         'Accept temporary access',
@@ -190,23 +193,24 @@ function view_render_admin_support_redeem(array $model): void
     )) . '</p>';
     $error = (string) ($model['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice" role="alert">' . e($error) . '</div>';
+        echo '<p class="ui-feedback" data-ui-state="error" role="alert">'
+            . e($error) . '</p>';
     }
-    echo '<form id="admin-support-accept" method="post" action="'
+    echo '<form id="admin-support-accept" method="post" class="form-grid" action="'
         . e((string) $model['submit_url']) . '">';
     echo (string) $model['csrf_html'];
-    echo '<label for="support-invitation">'
+    echo '<div class="ui-field"><label class="ui-field__label" for="support-invitation">'
         . e(t('admin.support.paste_token', 'Invitation token'))
         . '</label>';
-    echo '<input type="password" id="support-invitation" name="support_access_token" '
+    echo '<input class="ui-field__control" type="password" id="support-invitation" name="support_access_token" '
         . 'required minlength="64" maxlength="64" '
         . 'pattern="[a-f0-9]{64}" autocomplete="off" '
-        . 'spellcheck="false" style="width:100%">';
-    echo '<p class="muted">' . e(t(
+        . 'spellcheck="false" aria-describedby="support-invitation-description">';
+    echo '<p class="ui-field__description" id="support-invitation-description">' . e(t(
         'admin.support.fallback',
         'The token is normally filled from the invitation link. Without JavaScript, paste the 64-character value after #support=.',
-    )) . '</p>';
-    echo '<button type="submit" class="button">'
+    )) . '</p></div>';
+    echo '<button type="submit" class="ui-button">'
         . e(t('admin.support.accept', 'Accept support access'))
         . '</button></form>';
     echo '</section>';

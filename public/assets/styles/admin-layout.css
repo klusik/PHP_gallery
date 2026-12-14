@@ -35,27 +35,24 @@
     text-decoration: none;
 }
 
-.site-footer-link:hover,
-.site-footer-link:focus {
+.site-footer-link:is(:hover, :focus) {
     color: var(--accent);
     text-decoration: underline;
 }
 
+.admin-page .site-footer-link:is(:hover, :focus) {
+    text-decoration: none;
+}
+
 /* Compact admin treatment */
 
-.admin-page {
-    background: var(--paper);
-    font-family: var(--font-family, Arial, Helvetica, sans-serif);
-    font-size: 14px;
-}
 .admin-page .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
     width: 100%;
-    padding: 0.55rem 1rem;
-    background: #1d2327;
-    color: #f0f0f1;
 }
 .admin-page .brand {
-    color: #f0f0f1;
     font-size: 1rem;
     font-weight: 700;
     letter-spacing: 0;
@@ -77,13 +74,9 @@
     width: min(1280px, calc(100% - 2rem));
 }
 
-.admin-page .hero,
+.admin-page .hero:where(:not(.ui-surface)),
 .admin-page .panel:where(:not(.ui-surface)) {
     padding: 1rem;
-    border-color: #c3c4c7;
-    background: #fff;
-    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
-    border-radius: 4px;
 }
 
 .admin-page .hero h1,
@@ -142,13 +135,13 @@
 .admin-devmode-panel--secondary h2 {
     font-size: 1.05rem;
 }
-.admin-page table {
+.admin-page table:where(:not(.ui-table)) {
     border: 1px solid var(--line);
     border-radius: 4px;
     font-size: 12px;
     line-height: 1.25;
 }
-.admin-page th {
+.admin-page th:where(:not(.ui-table__heading, .ui-table__row-heading)) {
     background: var(--admin-mist, var(--panel));
     color: var(--ink);
     font-weight: 600;
@@ -1396,116 +1389,6 @@ body.has-map-overlay {
     background: #050505 !important;
 }
 /* Optional lightbox diagnostics are owned by lightbox.css. */
-
-
-/* Reworked admin workspace layout */
-.admin-page {
-    --admin-bg: #f4f6f8;
-    --admin-sidebar: #17202a;
-    --admin-sidebar-soft: #202b36;
-    --admin-sidebar-text: #dce3ea;
-    --admin-sidebar-muted: #8fa0ae;
-    --admin-accent: #2271b1;
-    --admin-accent-soft: #e6f2fb;
-    --admin-border: #d7dde3;
-    --admin-card: #ffffff;
-    --admin-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
-    background: var(--admin-bg);
-}
-
-.admin-page .site-header {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    min-height: 3.25rem;
-    padding: 0.65rem 1.25rem;
-    background: #101820;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 16px rgba(0, 0, 0, 0.2);
-}
-
-.admin-page .site-header .nav a:where(:not(.button):not(.ui-button):not(.public-language-button)) {
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.06);
-    color: #f4f7fa;
-}
-
-.admin-page .site-header .nav a:hover,
-.admin-page .site-header .nav a:focus {
-    background: rgba(255, 255, 255, 0.14);
-}
-
-.admin-shell {
-    display: grid;
-    grid-template-columns: 16.5rem minmax(0, 1fr);
-    gap: 1.25rem;
-    width: min(1560px, calc(100% - 2rem));
-    margin: 1.25rem auto 0;
-    align-items: start;
-}
-
-.admin-sidebar {
-    position: sticky;
-    top: 4.5rem;
-    max-height: calc(100vh - 5.5rem);
-    overflow: auto;
-    padding: 1rem;
-    border-radius: 14px;
-    background: linear-gradient(180deg, var(--admin-sidebar), #111820);
-    color: var(--admin-sidebar-text);
-    box-shadow: var(--admin-shadow);
-}
-
-.admin-sidebar-title {
-    padding: 0.35rem 0.5rem 0.9rem;
-    font-size: 1.35rem;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-}
-
-.admin-menu-group {
-    margin: 0 0 0.7rem;
-    padding: 0.65rem;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.035);
-}
-
-.admin-menu-group h2 {
-    margin: 0 0 0.45rem;
-    color: var(--admin-sidebar-muted);
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-}
-
-.admin-menu-links {
-    display: grid;
-    gap: 0.2rem;
-}
-
-.admin-menu-link {
-    display: flex;
-    align-items: center;
-    min-height: 2rem;
-    padding: 0.35rem 0.55rem;
-    border-radius: 8px;
-    color: var(--admin-sidebar-text);
-    font-size: 0.92rem;
-    font-weight: 650;
-    text-decoration: none;
-}
-
-.admin-menu-link:hover,
-.admin-menu-link:focus,
-.admin-menu-link.is-active {
-    background: var(--admin-sidebar-soft);
-    color: #ffffff;
-}
-
-.admin-menu-link.is-active {
-    box-shadow: inset 3px 0 0 var(--admin-accent);
-}
 
 
 /* Keeps the metadata organizer workflow readable while AJAX batches are running. */

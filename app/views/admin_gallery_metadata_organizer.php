@@ -162,7 +162,7 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
                 'admin.metadata_organizer.min_date_help',
                 'Photos before this date are ignored, useful for unset camera clocks.',
             ))
-            . '</div></details></div><input id="metadata-organizer-min-date" type="date" name="min_date" value="'
+            . '</div></details></div><input class="ui-field__control" id="metadata-organizer-min-date" type="date" name="min_date" value="'
             . e(
                 (string) (
                     $options['min_date']
@@ -183,7 +183,7 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
                 'admin.metadata_organizer.max_date_help',
                 'Photos after this date are ignored.',
             ))
-            . '</div></details></div><input id="metadata-organizer-max-date" type="date" name="max_date" value="'
+            . '</div></details></div><input class="ui-field__control" id="metadata-organizer-max-date" type="date" name="max_date" value="'
             . e(
                 (string) (
                     $options['max_date']

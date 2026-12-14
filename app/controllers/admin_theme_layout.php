@@ -289,6 +289,7 @@ function render_admin_theme_layout_tab(
                 0,
                 [
                     'id' => 'theme-favorite-gallery-' . ($favoriteIndex + 1),
+                    'canonical_ui' => true,
                     'placeholder' => t(
                         'admin.theme.layout.favorite_gallery_placeholder',
                         'Search gallery by name or path',

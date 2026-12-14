@@ -74,7 +74,7 @@ namespace Gallery\Core {
         ]);
         echo '</main><script type="module">
             import {setupGalleryLightbox} from "/public/assets/gallery-modules/lightbox.js?v=20261214-ui-dialog-v2";
-            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261214-ui-progress-v3";
+            import {setupAdminGallerySidePanel} from "/public/assets/gallery-modules/admin-side-panel.js?v=20261214-ui-stage5a-v4";
             window.adminI18n = {};
             window.__photoDescriptionErrors = [];
             window.addEventListener("error", event => window.__photoDescriptionErrors.push(String(event.message || "unknown").slice(0, 180)));

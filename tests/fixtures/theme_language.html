@@ -195,6 +195,22 @@ try {
                 + JSON.stringify({name:input.name,classes:input.className,
                     width:style.width,height:style.height,labelHeight:label.getBoundingClientRect().height}));
     }
+    const rootStyle = document.documentElement.getAttribute('style');
+    document.documentElement.style.setProperty('--ink', '#eef4fa');
+    document.documentElement.style.setProperty('--panel', '#1c2834');
+    document.documentElement.style.setProperty('--radius', '20px');
+    const canonicalSurface = document.createElement('div');
+    canonicalSurface.className = 'ui-surface ui-surface--translucent';
+    form.append(canonicalSurface);
+    check(getComputedStyle(choices).backgroundColor === getComputedStyle(canonicalSurface).backgroundColor,
+        'dark viewer-language choices retain the canonical surface through the complete Admin cascade');
+    tab('design');
+    check(getComputedStyle(find('.theme-language-designer')).backgroundColor
+        === getComputedStyle(canonicalSurface).backgroundColor,
+        'dark switcher designer chrome keeps the canonical Theme surface');
+    canonicalSurface.remove();
+    if (rootStyle === null) document.documentElement.removeAttribute('style');
+    else document.documentElement.setAttribute('style', rootStyle);
     window.fetch=nativeFetch;
     document.getElementById('results').textContent='BROWSER PASS '+assertions+' Language assertions';
 } catch(error) { document.getElementById('results').textContent='BROWSER FAIL '+error.message+'\n'+error.stack; }

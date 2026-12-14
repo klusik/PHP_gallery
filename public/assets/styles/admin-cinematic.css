@@ -69,90 +69,16 @@
     color: var(--admin-ink);
 }
 
-.admin-page .site-header .nav a {
+.admin-page .site-header .nav-favorite-gallery {
     border: 1px solid var(--admin-border);
     background: var(--admin-surface);
     color: var(--admin-ink);
 }
 
-.admin-page .site-header .nav a:hover,
-.admin-page .site-header .nav a:focus {
+.admin-page .site-header .nav-favorite-gallery:is(:hover, :focus) {
     border-color: var(--admin-brand-border);
     background: var(--admin-brand-soft);
     color: var(--admin-ink);
-}
-
-.admin-shell {
-    grid-template-columns: 208px minmax(0, 1fr);
-    gap: 12px;
-    width: calc(100% - 16px);
-    margin: 12px auto 0;
-}
-
-.admin-sidebar {
-    top: 56px;
-    max-height: calc(100vh - 68px);
-    padding: 8px;
-    border: 1px solid var(--admin-border);
-    border-radius: 10px;
-    background: var(--admin-sidebar);
-    color: var(--admin-sidebar-text);
-    box-shadow: var(--admin-shadow);
-}
-
-.admin-sidebar-title {
-    padding: 4px 8px 8px;
-    color: var(--admin-ink);
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-}
-
-.admin-menu-group {
-    margin: 0 0 6px;
-    padding: 6px;
-    border: 1px solid var(--admin-border);
-    border-radius: 8px;
-    background: var(--admin-mist);
-}
-
-.admin-menu-group h2,
-.admin-page .admin-menu-group h2 {
-    margin: 0 0 4px;
-    color: var(--admin-sidebar-muted);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    line-height: 1.2;
-    text-transform: uppercase;
-}
-
-.admin-menu-links {
-    gap: 2px;
-}
-
-.admin-menu-link {
-    min-height: 28px;
-    padding: 4px 8px;
-    border-radius: 6px;
-    color: var(--admin-sidebar-text);
-    font-size: 13px;
-    font-weight: 650;
-}
-
-.admin-menu-link:hover,
-.admin-menu-link:focus,
-.admin-menu-link.is-active {
-    background: var(--admin-sidebar-soft);
-    color: var(--admin-sidebar-text);
-}
-
-.admin-menu-link.is-active {
-    box-shadow: inset 3px 0 0 var(--admin-brand);
-}
-
-.admin-menu-link.is-update-pending {
-    color: var(--admin-care);
 }
 
 .admin-page h1,
@@ -179,7 +105,7 @@
 }
 
 .admin-page .muted,
-.admin-page small {
+.admin-page small:where(:not(.ui-chip-badge)) {
     color: var(--admin-muted-text);
 }
 
@@ -233,7 +159,7 @@
 }
 
 .admin-page .panel:where(:not(.ui-surface)),
-.admin-page .hero,
+.admin-page .hero:where(:not(.ui-surface)),
 .admin-gallery-command-panel,
 .admin-edit-card:where(:not(.ui-surface)),
 .admin-side-panel-card,
@@ -244,7 +170,7 @@
 }
 
 .admin-dashboard-hero.admin-cinematic-hero,
-.admin-theme-hero.admin-cinematic-hero {
+.admin-theme-hero.admin-cinematic-hero:where(:not(.ui-surface)) {
     gap: 12px;
     padding: 12px 16px;
     border-color: var(--admin-border);
@@ -326,7 +252,7 @@
     margin-bottom: 8px;
 }
 
-.admin-metric-card.admin-cinematic-card {
+.admin-metric-card.admin-cinematic-card:where(:not(.ui-surface)) {
     gap: 4px;
     padding: 10px;
     border-radius: 8px;
@@ -335,8 +261,8 @@
     transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
 }
 
-.admin-metric-card.admin-cinematic-card:hover,
-.admin-metric-card.admin-cinematic-card:focus-within {
+.admin-metric-card.admin-cinematic-card:where(:not(.ui-surface)):hover,
+.admin-metric-card.admin-cinematic-card:where(:not(.ui-surface)):focus-within {
     border-color: var(--admin-brand-border);
     box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
     transform: translateY(-1px);
@@ -639,18 +565,6 @@
     }
 }
 
-@media (max-width: 1000px) {
-    .admin-shell {
-        grid-template-columns: 1fr;
-    }
-
-    .admin-sidebar {
-        position: relative;
-        top: auto;
-        max-height: none;
-    }
-}
-
 @media (max-width: 900px) {
     .admin-dashboard-hero.admin-cinematic-hero,
     .admin-theme-hero.admin-cinematic-hero,
@@ -689,7 +603,7 @@
     }
 
     .admin-dashboard-hero.admin-cinematic-hero,
-    .admin-theme-hero.admin-cinematic-hero,
+    .admin-theme-hero.admin-cinematic-hero:where(:not(.ui-surface)),
     .admin-design-spec-panel {
         padding: 10px;
         border-radius: 10px;

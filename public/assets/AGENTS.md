@@ -67,6 +67,12 @@ contracts in `view_ui_component_registry()`. Preserve the source ownership and
 rendered contract checks. Record any verified specialized consumer in the
 catalog and scope its owner and reason in the registry.
 
+When adopting or retiring an appearance variant, update the existing consumer
+inventory, catalog and negative probes alongside the production markup.
+Use `php tests/ui_component_ownership_test.php --inventory` to reproduce its
+source markers. Confirm dynamically constructed consumers and the actual
+cascade through production browser fixtures.
+
 The implementer and an independent reviewer must name the reused component
 owners, confirm that no duplicate visual implementation was added, and compare
 the production computed styles and rendered appearance against the existing

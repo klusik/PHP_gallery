@@ -443,16 +443,18 @@ function view_render_admin_tabs(
  * @param string $id Identifier value.
  * @param string $contentHtml Content html HTML markup.
  * @param bool $active Active value.
+ * @param string $surfaceClass Presentation classes selected by the workspace; defaults to the legacy panel class.
  * @return void Emits the panel section and its prepared HTML.
  */
 function view_render_admin_tab_panel(
     string $id,
     string $contentHtml,
     bool $active = false,
+    string $surfaceClass = 'panel',
 ): void {
     $controlId = $id . '-control';
     echo
-        '<section class="panel admin-tab-panel'
+        '<section class="' . e($surfaceClass) . ' admin-tab-panel'
             . ($active ? ' is-active' : '')
             . '" id="'
             . e($id)
@@ -708,11 +710,11 @@ function view_render_admin_sidebar(string $currentPage, array $model = []): void
             . e(t('admin.menu.aria_navigation', 'Admin navigation'))
             . '">';
     echo
-        '<div class="admin-sidebar-header">'
+        '<div class="admin-sidebar-header ui-surface ui-surface--subtle">'
             . '<span class="admin-sidebar-title">'
             . e(t('admin.menu.title', 'Admin'))
             . '</span>';
-    echo '<button type="button" class="admin-navigation-toggle" '
+    echo '<button type="button" class="admin-navigation-toggle ui-button ui-button--quiet" '
         . 'data-admin-navigation-toggle hidden '
         . 'aria-controls="admin-navigation-links" '
         . 'data-collapse-label="'
@@ -736,12 +738,13 @@ function view_render_admin_sidebar(string $currentPage, array $model = []): void
     echo '<span class="admin-navigation-mobile-label">'
         . e(t('admin.menu.mobile', 'Admin menu'))
         . '</span></button></div>';
-    echo '<div class="admin-navigation-links" id="admin-navigation-links">';
+    echo '<div class="admin-navigation-links ui-surface ui-surface--translucent ui-surface--elevated"'
+        . ' id="admin-navigation-links">';
     foreach (view_admin_menu_structure($model) as $groupIndex => $group) {
         echo '<section class="admin-menu-group">';
         echo '<h2 id="admin-menu-group-' . e((string) $groupIndex) . '">'
             . e((string) $group['label']) . '</h2>';
-        echo '<nav class="admin-menu-links" aria-labelledby="admin-menu-group-'
+        echo '<nav class="admin-menu-links ui-navigation" aria-labelledby="admin-menu-group-'
             . e((string) $groupIndex) . '">';
         foreach ((array) $group['items'] as $item) {
             if (
@@ -766,7 +769,7 @@ function view_render_admin_sidebar(string $currentPage, array $model = []): void
                 ? ' is-update-pending'
                 : '';
             echo
-                '<a class="admin-menu-link'
+                '<a class="admin-menu-link ui-navigation__link'
                     . e($activeClass . $highlightClass)
                     . '" href="'
                     . e((string) $item['url'])

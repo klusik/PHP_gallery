@@ -63,9 +63,6 @@ function view_render_admin_dashboard(array $model): void
         ? $model['galleries']
         : [];
     $updatePending = !empty($model['update_pending']);
-    $updateButtonClass = (string) (
-        $model['update_button_class'] ?? 'button secondary'
-    );
     $updateLabel = (string) (
         $model['update_label'] ?? t('admin.menu.updates', 'Updates')
     );
@@ -92,19 +89,19 @@ function view_render_admin_dashboard(array $model): void
         [
             'label' => t('admin.dashboard.create_gallery', 'Create gallery'),
             'url' => url_for('admin_new_gallery'),
-            'class' => 'button',
+            'class' => 'ui-button',
         ],
         [
             'label' => t('admin.dashboard.open_galleries', 'Open galleries'),
             'url' => url_for('home'),
-            'class' => 'button secondary',
+            'class' => 'ui-button ui-button--secondary',
         ],
     ];
     if ($updatePending) {
         $heroActions[] = [
             'label' => $updateLabel,
             'url' => url_for('admin_update'),
-            'class' => $updateButtonClass,
+            'class' => 'ui-button ui-button--secondary',
         ];
     }
     echo '<div class="admin-dashboard-page" data-admin-dashboard-workspace'
@@ -113,7 +110,7 @@ function view_render_admin_dashboard(array $model): void
     echo
         '<header class="admin-dashboard-toolbar"><h1>'
             . e(t('admin.dashboard.tab_overview', 'Overview'))
-            . '</h1><div class="nav" aria-label="'
+            . '</h1><div class="nav" role="group" aria-label="'
             . e(t('admin.dashboard.hero_actions_label', 'Dashboard actions'))
             . '">';
     foreach ($heroActions as $action) {
@@ -156,10 +153,11 @@ function view_render_admin_dashboard(array $model): void
     ob_start();
     view_render_admin_dashboard_overview_panel($model);
     $overviewHtml = (string) ob_get_clean();
-    render_admin_tab_panel(
+    view_render_admin_tab_panel(
         'admin-tab-overview',
         $overviewHtml,
         $activeTab === 'admin-tab-overview',
+        'ui-surface ui-surface--flat',
     );
 
     ob_start();
@@ -877,6 +875,7 @@ function view_render_admin_dashboard_deferred_read(
                     'Loading summary…',
                 ),
                 'state' => 'neutral',
+                'class' => 'ui-surface ui-surface--subtle',
             ];
         }
         view_render_admin_metric_grid($cards);
@@ -889,7 +888,7 @@ function view_render_admin_dashboard_deferred_read(
                 ))
                 . '</p>';
     }
-    echo '<noscript><a class="button secondary" href="' . e(url_for('admin', [
+    echo '<noscript><a class="ui-button ui-button--secondary" href="' . e(url_for('admin', [
         'dashboard_tab' => $surface,
     ])
         . '#admin-tab-'

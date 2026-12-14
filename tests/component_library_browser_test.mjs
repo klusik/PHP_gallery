@@ -360,7 +360,8 @@ try {
                             const control = doc.querySelector(selector);
                             const before = control.getBoundingClientRect().height;
                             const style = doc.createElement('style');
-                            style.textContent = ':root { --ui-control-height: ${overrideControlHeight}px; --ui-surface-subtle: #182028; }';
+                            style.textContent = ':root { --ui-control-height: ${overrideControlHeight}px;'
+                                + ' --ui-surface-subtle: #182028; --ui-surface-translucent: rgb(24 32 40 / .42); }';
                             doc.head.append(style);
                             const after = control.getBoundingClientRect().height;
                             const assets = [...doc.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
@@ -385,10 +386,24 @@ try {
                                 const workspace = doc.querySelector('.admin-settings-page').getBoundingClientRect();
                                 settingsHelp = bounds.left >= workspace.left && bounds.right <= workspace.right;
                             }
-                            const surface = control.closest('.ui-surface');
-                            const surfaceColor = surface && frame.contentWindow.getComputedStyle(surface).backgroundColor;
+                            const surfaceSelector = mode === 'settings' ? 'fieldset.form-grid'
+                                : mode.endsWith('-login') ? '.viewer-login' : null;
+                            let surfaceMatch = null;
+                            if (surfaceSelector) {
+                                const variant = mode === 'settings' ? 'ui-surface--translucent' : 'ui-surface--subtle';
+                                const surface = control.closest(surfaceSelector);
+                                const reference = doc.body.appendChild(doc.createElement('div'));
+                                reference.className = 'ui-surface ' + variant;
+                                const actual = surface && frame.contentWindow.getComputedStyle(surface);
+                                const canonical = frame.contentWindow.getComputedStyle(reference);
+                                surfaceMatch = Boolean(surface?.classList.contains('ui-surface')
+                                    && surface.classList.contains(variant)
+                                    && actual.backgroundColor === canonical.backgroundColor
+                                    && actual.borderRadius === canonical.borderRadius
+                                    && actual.color === canonical.color);
+                            }
                             frame.remove();
-                            return {before, after, assets, validation, settingsHelp, settingsStage3, surfaceColor};
+                            return {before, after, assets, validation, settingsHelp, settingsStage3, surfaceMatch};
                         };
                         return Promise.all([
                             read('settings', '#admin-setting-site_name'),
@@ -403,8 +418,9 @@ try {
                         assert.ok(pilot.validation, 'viewer form keeps its native validation, label and CSRF');
                     }
                     assert.deepEqual(pilotStyles[2].assets, pilotStyles[4].assets, 'anonymous preview uses public assets');
-                    assert.equal(pilotStyles[0].surfaceColor, 'rgb(24, 32, 40)', 'Settings section selects the canonical surface');
-                    assert.equal(pilotStyles[2].surfaceColor, pilotStyles[0].surfaceColor, 'public login uses the same surface role');
+                    assert.equal(pilotStyles[0].surfaceMatch, true, 'Settings group uses the canonical translucent surface');
+                    assert.ok(pilotStyles.slice(2).every(pilot => pilot.surfaceMatch),
+                        'public login uses the canonical subtle surface in each public context');
                     assert.deepEqual(pilotStyles[0].settingsStage3, [], 'rendered Settings feedback');
                     assert.equal(pilotStyles[0].settingsHelp, true, 'Settings help fits in its usable workspace');
                     assert.ok(pilotStyles[3].assets.includes('/public/assets/styles/side-panel.css'), 'authenticated public carries mounted Admin assets');

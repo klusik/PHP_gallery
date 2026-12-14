@@ -16,6 +16,7 @@ import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
+import {componentContrast} from './support/stage3_rendered_contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = process.argv[2];
@@ -34,9 +35,10 @@ const RENDER_TIMEOUT_MS = 10000;
  * Cover the expanded desktop and a narrow touch viewport.
  * Type: {width:number,height:number}[]. Units: CSS pixels. Scope: this fixture.
  * Consumers: initial browser viewport and responsive transitions.
- * Rationale: 1280x800 exposes the icon rail; 390x844 reproduces phone stacking.
+ * Rationale: 1280x600 gives both desktop menus a reason to scroll;
+ * 390x844 reproduces phone stacking.
  */
-const VIEWPORTS = [{width: 1280, height: 800}, {width: 390, height: 844}];
+const VIEWPORTS = [{width: 1280, height: 600}, {width: 390, height: 844}];
 /**
  * Enforce the shared mobile interaction minimum.
  * Type: number. Units: CSS pixels. Scope: mobile button and navigation links.
@@ -58,9 +60,11 @@ const RELOAD_TIMEOUT_MS = 3000;
  * Rationale: 20ms avoids a busy protocol loop while observing real completion.
  */
 const RELOAD_POLL_MS = 20;
-const rendered = execFileSync(process.env.PHP_BINARY || 'php',
-    [path.join(root, 'tests/fixtures/admin_navigation_view.php')],
-    {encoding: 'utf8', windowsHide: true, timeout: RENDER_TIMEOUT_MS});
+const pages = Object.fromEntries(['light', 'dark'].map(palette => [palette,
+    execFileSync(process.env.PHP_BINARY || 'php',
+        [path.join(root, 'tests/fixtures/admin_navigation_view.php'), palette],
+        {encoding: 'utf8', windowsHide: true, timeout: RENDER_TIMEOUT_MS}),
+]));
 const server = createServer(async (request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (pathname === '/') {
@@ -70,7 +74,7 @@ const server = createServer(async (request, response) => {
             + '{configurable:true,value:()=>{throw new Error("denied")}});</script>';
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
         response.end(request.url.includes('denied=1')
-            ? rendered.replace('<head>', '<head>' + denial) : rendered);
+            ? pages.dark.replace('<head>', '<head>' + denial) : pages.light);
         return;
     }
     const file = path.resolve(root, '.' + pathname);
@@ -88,11 +92,11 @@ const server = createServer(async (request, response) => {
     }
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const url = 'http://127.0.0.1:' + server.address().port + '/';
+const url = 'http://127.0.0.1:' + server.address().port + '/?page=admin';
 try {
     for (const denied of [false, true]) {
         const {result, exitCode} = await runHeadlessBrowserFixture(
-            executable, url + (denied ? '?denied=1' : ''), 'admin-navigation-', {
+            executable, url + (denied ? '&denied=1' : ''), 'admin-navigation-', {
                 viewport: VIEWPORTS[0],
                 interact: async ({evaluate, setViewport, key}) => {
                     const ready = () => evaluate(`new Promise(resolve => {
@@ -124,6 +128,8 @@ try {
                             viewportHeight: innerHeight,
                             overflow: document.documentElement.scrollWidth > innerWidth,
                             background: getComputedStyle(button).backgroundColor,
+                            active: [...panel.querySelectorAll('.admin-menu-link.is-active')]
+                                .map(link => link.textContent.trim()),
                             current: [...panel.querySelectorAll('[aria-current="page"]')]
                                 .map(link => link.textContent.trim()),
                         };
@@ -174,8 +180,22 @@ try {
                     assert.equal(before.hidden, false);
                     assert.equal(before.groups, 5, 'All five production groups remain');
                     assert.deepEqual(before.current, ['Overview']);
+                    assert.deepEqual(before.active, before.current, 'Server current link matches its visual state');
                     assert.notEqual(before.background, 'rgb(37, 99, 168)',
                         'Legacy blue button rule must not win');
+                    const overviewText = await evaluate(`(() => {
+                        const contrast = ${componentContrast};
+                        return [...document.querySelectorAll(
+                            '#admin-tab-overview :is(.admin-action-card > strong, '
+                            + '.admin-action-card > span, .admin-metric-card > strong, '
+                            + '.admin-metric-card > small, .admin-metric-inline-link)'
+                        )].map(element => ({text: element.textContent.trim(),
+                            ...contrast(element, 'text')}));
+                    })()`);
+                    assert.ok(overviewText.some(entry => entry.text === 'Settings'),
+                        'The production Primary work rows must be rendered');
+                    assert.deepEqual(overviewText.filter(entry => !entry.pass), [],
+                        'Overview summaries and work actions meet text contrast');
                     await reachLastDesktopLink('Expanded menu');
                     await toggle();
                     let after = await state();
@@ -250,18 +270,20 @@ try {
                         link.click();
                     })()`);
                     await settle();
-                    assert.equal((await state()).hidden, true, 'Hash navigation closes');
+                    after = await state();
+                    assert.equal(after.hidden, true, 'Hash navigation closes');
+                    assert.deepEqual(after.current, ['All galleries'],
+                        'Real tab navigation updates the accessible current destination');
+                    assert.deepEqual(after.active, after.current,
+                        'Hash-selected styling and current destination must agree');
+                    assert.equal(await evaluate(`document.getElementById(
+                        'admin-tab-galleries-control').getAttribute('aria-selected')`), 'true');
                     await setViewport(VIEWPORTS[0]);
                     await settle();
                     assert.equal((await state()).collapsed, true,
                         'Mobile use preserves the desktop preference');
-                    await evaluate(`(() => {
-                        document.querySelectorAll('.admin-menu-link').forEach(link =>
-                            link.classList.toggle('is-active', link.hash !== ''));
-                    })()`);
-                    await settle();
                     assert.deepEqual((await state()).current, ['All galleries'],
-                        'Hash-selected styling updates accessible current destination');
+                        'Reflow preserves the accessible current destination');
                     await toggle();
                     assert.equal((await state()).collapsed, false,
                         'Replacement sidebar still accepts delegated actions');

@@ -315,7 +315,7 @@ function installVisualEditorStylesheet() {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
     link.dataset.themeVisualEditorStyles = '1';
-    link.href = new URL('../styles/admin-theme-visual-editor.css?v=20261009-visual-editor-anonymous-fallback', import.meta.url).href;
+    link.href = new URL('../styles/admin-theme-visual-editor.css?v=20261214-ui-theme-controls-v1', import.meta.url).href;
     link.addEventListener('error', () => { link.dataset.loadFailed = '1'; }, {once: true});
     document.head.append(link);
     return link;
@@ -330,13 +330,21 @@ function installVisualEditorStylesheet() {
  * @returns {void} Applies a small transparent-backdrop layout fallback to Admin-owned elements.
  */
 function applyVisualEditorStyleFallback(dialog, hud, previewShell, frame) {
-    dialog.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;background:#e7e9ed;border:0';
+    dialog.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;background:var(--panel,Canvas);border:0';
     previewShell.style.cssText = 'position:absolute;inset:0;display:flex;justify-content:center;overflow:auto';
     frame.style.cssText = 'display:block;flex:0 0 auto;width:100%;max-width:100%;height:100%;min-height:100%;border:0;background:#fff';
-    hud.style.cssText = 'position:fixed;z-index:2;top:.5rem;left:50%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35rem;max-width:calc(100vw - 1rem);max-height:calc(100vh - 1rem);padding:.45rem;overflow:auto;color:#17202a;background:#fff;border:1px solid #cbd5e1;border-radius:.7rem;box-shadow:0 3px 16px rgb(15 23 42 / 18%);transform:translateX(-50%)';
+    hud.style.cssText = 'position:fixed;z-index:2;top:.5rem;left:50%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35rem;max-width:calc(100vw - 1rem);max-height:calc(100vh - 1rem);padding:.45rem;overflow:auto;transform:translateX(-50%)';
     const fallback = document.createElement('style');
     fallback.dataset.themeVisualEditorBackdropFallback = '1';
-    fallback.textContent = '.theme-visual-editor-workspace::backdrop{background:transparent}.theme-visual-editor-button{min-height:2.15rem;padding:.35rem .6rem;color:#17202a;background:#f8fafc;border:1px solid #cbd5e1;border-radius:.45rem}.theme-visual-editor-button:focus-visible{outline:3px solid #2563eb;outline-offset:2px}.theme-visual-editor-inspector{position:fixed;z-index:3;max-width:min(22rem,calc(100vw - 1rem));max-height:50vh;padding:.7rem;overflow:auto;color:#17202a;background:#fff;border:1px solid #cbd5e1;border-radius:.6rem;box-shadow:0 4px 18px rgb(15 23 42 / 20%)}.theme-visual-editor-inspector[hidden]{display:none}.theme-visual-editor-inspector code{display:block;overflow-wrap:anywhere}.theme-visual-editor-ancestors{display:flex;flex-wrap:wrap;gap:.25rem}.theme-visual-editor-inspector dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .5rem}.theme-visual-editor-hover-tip{position:fixed;z-index:4;max-width:min(22rem,calc(100vw - 1rem));padding:.3rem .5rem;color:#fff;background:#17202a;border-radius:.35rem;font:12px sans-serif;overflow-wrap:anywhere}.theme-visual-editor-hover-tip[hidden]{display:none}';
+    fallback.textContent = [
+        '.theme-visual-editor-workspace::backdrop{background:transparent}',
+        '.theme-visual-editor-inspector{position:fixed;z-index:3;max-width:min(22rem,calc(100vw - 1rem));max-height:50vh;padding:.7rem;overflow:auto}',
+        '.theme-visual-editor-inspector[hidden],.theme-visual-editor-hover-tip[hidden]{display:none}',
+        '.theme-visual-editor-inspector code{display:block;overflow-wrap:anywhere}',
+        '.theme-visual-editor-ancestors{display:flex;flex-wrap:wrap;gap:.25rem}',
+        '.theme-visual-editor-inspector dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .5rem}',
+        '.theme-visual-editor-hover-tip{position:fixed;z-index:4;max-width:min(22rem,calc(100vw - 1rem));padding:.3rem .5rem;overflow-wrap:anywhere}',
+    ].join('');
     document.head.append(fallback);
 }
 
@@ -344,12 +352,14 @@ function applyVisualEditorStyleFallback(dialog, hud, previewShell, frame) {
  * Create a labeled workspace control without interpreting translated text as markup.
  * @param {string} label Visible and accessible button label.
  * @param {function(): void} activate Zero-argument action invoked by pointer or keyboard activation.
+ * @param {boolean} [mode=false] Whether the button presents an existing pressed preview mode.
  * @returns {HTMLButtonElement} A native button configured for the floating HUD.
  */
-function visualEditorButton(label, activate) {
+function visualEditorButton(label, activate, mode = false) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'theme-visual-editor-button';
+    button.className = mode ? 'theme-visual-editor-button ui-tabs__item'
+        : 'theme-visual-editor-button ui-button ui-button--secondary';
     button.textContent = label;
     button.addEventListener('click', activate);
     return button;
@@ -741,7 +751,7 @@ export function setupThemeVisualEditor(root, text) {
         document.head.append(backdropProtection);
 
         const hud = document.createElement('nav');
-        hud.className = 'theme-visual-editor-hud';
+        hud.className = 'theme-visual-editor-hud ui-surface ui-surface--media ui-tabs ui-tabs--segments';
         hud.dataset.collapsed = '0';
         hud.style.cssText = 'position:fixed;z-index:2;top:.5rem;left:50%;transform:translateX(-50%)';
         hud.setAttribute('aria-label', label('visualEditorTitle'));
@@ -760,7 +770,8 @@ export function setupThemeVisualEditor(root, text) {
         pageTitle.className = 'theme-visual-editor-page-title';
         pageTitle.setAttribute('aria-live', 'polite');
         const status = document.createElement('span');
-        status.className = 'theme-visual-editor-draft-status';
+        status.className = 'theme-visual-editor-draft-status ui-feedback';
+        status.dataset.uiState = 'info';
         status.setAttribute('role', 'status');
         status.textContent = label('visualEditorStatusLabel');
         const exitPrompt = document.createElement('div');
@@ -783,7 +794,7 @@ export function setupThemeVisualEditor(root, text) {
         exitPrompt.dataset.visualEditorExitPrompt = '1';
         exitPrompt.append(exitPromptMessage, exitPromptApply, exitPromptDiscard, exitPromptContinue);
         const inspector = document.createElement('section');
-        inspector.className = 'theme-visual-editor-inspector';
+        inspector.className = 'theme-visual-editor-inspector ui-surface ui-surface--media ui-tabs ui-tabs--segments';
         inspector.style.zIndex = '5';
         inspector.hidden = true;
         inspector.setAttribute('aria-label', label('visualEditorTitle'));
@@ -800,6 +811,7 @@ export function setupThemeVisualEditor(root, text) {
         const propertyScopeLabel = document.createElement('label');
         propertyScopeLabel.textContent = label('visualEditorScopeLabel');
         const propertyScope = document.createElement('select');
+        propertyScope.className = 'ui-field__control';
         propertyScope.setAttribute('aria-label', label('visualEditorScopeLabel'));
         for (const [value, key] of [
             ['site', 'visualEditorScopeSiteLabel'],
@@ -815,15 +827,18 @@ export function setupThemeVisualEditor(root, text) {
         const targetScopeLabel = document.createElement('label');
         targetScopeLabel.textContent = label('visualEditorTargetScopeLabel');
         const targetScope = document.createElement('select');
+        targetScope.className = 'ui-field__control';
         targetScope.setAttribute('aria-label', label('visualEditorTargetScopeLabel'));
         targetScopeLabel.append(targetScope);
         const propertyControls = document.createElement('div');
         propertyControls.className = 'theme-visual-editor-property-controls';
         const cssWarning = document.createElement('p');
-        cssWarning.className = 'theme-visual-editor-warning';
+        cssWarning.className = 'theme-visual-editor-warning ui-feedback';
+        cssWarning.dataset.uiState = 'warning';
         cssWarning.setAttribute('role', 'status');
         const draftWarning = document.createElement('p');
-        draftWarning.className = 'theme-visual-editor-warning';
+        draftWarning.className = 'theme-visual-editor-warning ui-feedback';
+        draftWarning.dataset.uiState = 'warning';
         draftWarning.setAttribute('role', 'alert');
         propertiesPanel.append(profileTitle, propertyScopeLabel, targetScopeLabel, cssWarning, propertyControls);
         const undoButton = visualEditorButton(label('visualEditorUndoLabel'), () => {
@@ -876,7 +891,7 @@ export function setupThemeVisualEditor(root, text) {
             styleButton.setAttribute('aria-pressed', showing ? 'true' : 'false');
             computedSummary.hidden = showing;
             if (showing) renderPropertyControls();
-        });
+        }, true);
         styleButton.disabled = !cssDraft.valid;
         const followButton = visualEditorButton(label('visualEditorFollowLinkLabel'), () => {
             if (followButton.dataset.destination) navigate(new URL(followButton.dataset.destination), true);
@@ -923,9 +938,9 @@ export function setupThemeVisualEditor(root, text) {
             updateControls();
         });
         backButton.dataset.visualEditorBack = '1';
-        const signedInButton = visualEditorButton(label('visualEditorSignedInLabel'), () => setAudience(false));
+        const signedInButton = visualEditorButton(label('visualEditorSignedInLabel'), () => setAudience(false), true);
         signedInButton.dataset.visualEditorAudience = 'signed-in';
-        const anonymousButton = visualEditorButton(label('visualEditorAnonymousLabel'), () => setAudience(true));
+        const anonymousButton = visualEditorButton(label('visualEditorAnonymousLabel'), () => setAudience(true), true);
         anonymousButton.dataset.visualEditorAudience = 'anonymous';
         const presetButtons = VISUAL_PREVIEW_PRESETS.map(preset => {
             const button = visualEditorButton(label(`visualEditor${preset.key[0].toUpperCase()}${preset.key.slice(1)}Label`), () => {
@@ -933,7 +948,7 @@ export function setupThemeVisualEditor(root, text) {
                 frame.style.width = preset.width;
                 updateEffectivePageWidthOutput();
                 presetButtons.forEach(candidate => candidate.setAttribute('aria-pressed', candidate === button ? 'true' : 'false'));
-            });
+            }, true);
             button.dataset.visualEditorViewport = preset.key;
             button.setAttribute('aria-pressed', preset.key === 'desktop' ? 'true' : 'false');
             return button;
@@ -945,6 +960,7 @@ export function setupThemeVisualEditor(root, text) {
         const widthLabel = document.createElement('label');
         widthLabel.textContent = label('visualEditorWidthModeLabel');
         const widthMode = document.createElement('select');
+        widthMode.className = 'ui-field__control';
         widthMode.dataset.visualEditorPageWidthMode = '1';
         widthMode.setAttribute('aria-label', label('visualEditorWidthModeLabel'));
         for (const [value, key] of [['default', 'visualEditorWidthDefaultLabel'], ['wide', 'visualEditorWidthWideLabel'],
@@ -977,6 +993,7 @@ export function setupThemeVisualEditor(root, text) {
         const customWidthNumberLabel = document.createElement('label');
         customWidthNumberLabel.textContent = numericWidthLabel;
         const customWidthNumber = document.createElement('input');
+        customWidthNumber.className = 'ui-field__control';
         customWidthNumber.type = 'number';
         customWidthNumber.dataset.visualEditorPageWidthNumber = '1';
         /** Keep the editable pixel field identical to the Theme service's accepted integer range.
@@ -1073,6 +1090,7 @@ export function setupThemeVisualEditor(root, text) {
         const backgroundFitLabel = document.createElement('label');
         backgroundFitLabel.textContent = label('visualEditorBackgroundFitLabel');
         const backgroundFit = document.createElement('select');
+        backgroundFit.className = 'ui-field__control';
         backgroundFit.dataset.visualEditorBackgroundFit = '1';
         backgroundFit.setAttribute('aria-label', label('visualEditorBackgroundFitLabel'));
         const unsupportedFitOption = document.createElement('option');
@@ -1178,13 +1196,15 @@ export function setupThemeVisualEditor(root, text) {
             backgroundPositionXNumber, backgroundPositionYLabel, backgroundPositionYOutput, backgroundPositionYNumber,
             resetBackgroundPositionButton);
         const unsupportedBackgroundValue = document.createElement('span');
-        unsupportedBackgroundValue.className = 'theme-visual-editor-background-value-warning';
+        unsupportedBackgroundValue.className = 'theme-visual-editor-background-value-warning ui-feedback';
+        unsupportedBackgroundValue.dataset.uiState = 'warning';
         unsupportedBackgroundValue.dataset.visualEditorBackgroundValueUnsupported = '1';
         unsupportedBackgroundValue.setAttribute('role', 'status');
         unsupportedBackgroundValue.textContent = label('visualEditorBackgroundValueUnsupportedLabel');
         unsupportedBackgroundValue.hidden = true;
         const backgroundOverrideConflict = document.createElement('span');
-        backgroundOverrideConflict.className = 'theme-visual-editor-background-value-warning';
+        backgroundOverrideConflict.className = 'theme-visual-editor-background-value-warning ui-feedback';
+        backgroundOverrideConflict.dataset.uiState = 'warning';
         backgroundOverrideConflict.dataset.visualEditorBackgroundOverrideConflict = '1';
         backgroundOverrideConflict.setAttribute('role', 'status');
         backgroundOverrideConflict.textContent = label('visualEditorBackgroundOverrideConflictLabel');
@@ -1866,7 +1886,7 @@ export function setupThemeVisualEditor(root, text) {
             const computed = frame.contentWindow?.getComputedStyle(selectedTarget.element);
             for (const property of selectedTarget.profile.properties) {
                 const fieldset = document.createElement('fieldset');
-                fieldset.className = 'theme-visual-editor-property';
+                fieldset.className = 'theme-visual-editor-property ui-surface ui-surface--flat';
                 const legend = document.createElement('legend');
                 legend.textContent = property === 'text-decoration'
                     ? label('visualEditorTextDecorationLabel')
@@ -1888,6 +1908,7 @@ export function setupThemeVisualEditor(root, text) {
                 authoredValue.textContent = currentRule?.value || label('visualEditorNoManagedOverrideLabel');
                 authoredLabel.append(authoredValue);
                 const valueInput = property === 'text-decoration' ? document.createElement('select') : document.createElement('input');
+                valueInput.className = 'ui-field__control';
                 if (property === 'text-decoration') {
                     const noOverride = document.createElement('option');
                     noOverride.value = '';

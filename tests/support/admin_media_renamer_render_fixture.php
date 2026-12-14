@@ -31,6 +31,14 @@ namespace Gallery\Services {
 namespace {
     require_once dirname(__DIR__, 2) . '/app/views/admin_media_renamer.php';
     $mode = $argv[1] ?? 'preview';
+    if ($mode === 'styles') {
+        require_once dirname(__DIR__, 2) . '/app/controllers/shared_layout.php';
+        echo json_encode(
+            \Gallery\Controllers\shared_layout_admin_stylesheet_files(),
+            JSON_THROW_ON_ERROR,
+        );
+        exit;
+    }
     $token = str_repeat('a', 32);
     $galleries = [7 => ['Journeys · mountains and coast', 'collections/journeys', 61],
         8 => ['Evening departures', 'collections/evening-departures', 2]];

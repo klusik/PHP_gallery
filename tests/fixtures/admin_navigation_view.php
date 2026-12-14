@@ -4,7 +4,7 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: tests/fixtures/admin_navigation_view.php
  * Module Type: Browser Render Fixture
- * Purpose: Render the production Admin sidebar and stylesheet cascade in isolation.
+ * Purpose: Render the production Admin sidebar and Overview cascade in isolation.
  * Responsibilities: Exercise navigation without live credentials or database writes.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
@@ -13,45 +13,32 @@ declare(strict_types=1);
 
 namespace Gallery\Core {
     /**
-     * Escape fixture labels using the production HTML convention.
-     * @param string $value Prepared text or attribute value.
-     * @return string Escaped HTML text.
+     * Supply the disposable Overview form credential.
+     * @return string Fixture token with no installation authority.
      */
-    function e(string $value): string
+    function csrf_token(): string
     {
-        return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
-    }
-
-    /**
-     * Keep fixture destinations on the same isolated page.
-     * @param string $page Prepared Admin route identifier.
-     * @param array<string,string> $query Optional route query parameters.
-     * @return string Fixture URL retaining production query and hash behavior.
-     */
-    function url_for(string $page, array $query = []): string
-    {
-        return '?page=' . $page
-            . ($query === [] ? '' : '&' . http_build_query($query));
-    }
-}
-
-namespace Gallery\Services {
-    /**
-     * Return deterministic English labels without installation language state.
-     * @param string $key Translation identity, unused by this English fixture.
-     * @param string $fallback English display text.
-     * @return string English display text.
-     */
-    function t(string $key, string $fallback = ''): string
-    {
-        return $fallback;
+        return 'admin-navigation-fixture';
     }
 }
 
 namespace {
+    require_once __DIR__ . '/../support/theme_css_fixture.php';
     require_once __DIR__ . '/../../app/views/admin_ui.php';
     require_once __DIR__ . '/../../app/views/admin_chrome.php';
+    require_once __DIR__ . '/../../app/views/admin_dashboard_sections.php';
     require_once __DIR__ . '/../../app/controllers/shared_layout.php';
+    $dark = ($argv[1] ?? '') === 'dark';
+    $themeCss = theme_fixture_css($dark ? [
+        'theme_paper' => '#131b23',
+        'theme_panel' => '#1c2834',
+        'theme_accent' => '#8cc8f4',
+        'theme_accent_dark' => '#a8d7f6',
+        'theme_radius' => '20',
+    ] : ['theme_radius' => '3']);
+    $palette = $dark
+        ? ':root{color-scheme:dark;--ink:#eef4fa;--muted:#a9bacc;--line:#495c6d;--field:#222e3b;}'
+        : '';
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<title>Admin navigation preview</title>';
@@ -61,7 +48,7 @@ namespace {
         echo '<link rel="stylesheet" href="/public/'
             . \Gallery\Core\e($stylesheet) . '">';
     }
-    echo '</head><body class="admin-page">'
+    echo '<style>' . $themeCss . $palette . '</style></head><body class="admin-page">'
         . '<header class="site-header"><a class="brand" href="#overview">'
         . 'Gallery</a><nav class="nav"><a href="#overview">Open galleries</a>'
         . '</nav></header><div class="admin-shell">';
@@ -77,13 +64,34 @@ namespace {
             'viewer_accounts' => true,
         ],
     ]);
-    echo '<main class="site-main admin-content" id="overview">'
-        . '<section class="panel"><h1>Overview</h1>'
-        . '<p>Manage galleries, appearance and maintenance.</p>'
-        . '<button type="button" id="content-action">Content action</button>'
-        . '</section></main></div><pre id="results" hidden></pre>'
+    echo '<main class="site-main admin-content" id="overview">';
+    \Gallery\Views\view_render_admin_tabs([
+        ['id' => 'admin-tab-overview', 'label' => 'Overview'],
+        ['id' => 'admin-tab-galleries', 'label' => 'Galleries'],
+    ], 'admin-tab-overview');
+    ob_start();
+    \Gallery\Views\view_render_admin_dashboard_overview_panel([
+        'overview_loaded' => true,
+        'total_galleries' => 28,
+        'total_images' => 429,
+        'thumbnail_summary' => ['deferred' => true],
+        'maintenance_center_status' => ['available' => true],
+    ]);
+    $overview = (string) ob_get_clean();
+    \Gallery\Views\view_render_admin_tab_panel(
+        'admin-tab-overview',
+        $overview . '<button type="button" id="content-action">Content action</button>',
+        true,
+        'ui-surface ui-surface--flat',
+    );
+    \Gallery\Views\view_render_admin_tab_panel(
+        'admin-tab-galleries',
+        '<h1>Galleries</h1>',
+    );
+    echo '</main></div><pre id="results" hidden></pre>'
         . '<script type="module">'
         . 'import {setupAdminNavigation} from '
         . '"/public/assets/gallery-modules/admin-navigation.js";'
-        . 'setupAdminNavigation();</script></body></html>';
+        . 'import {setupAdminTabs} from "/public/assets/gallery-modules/admin-tabs.js";'
+        . 'setupAdminNavigation();setupAdminTabs();</script></body></html>';
 }

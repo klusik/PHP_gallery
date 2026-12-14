@@ -721,33 +721,39 @@ function view_render_admin_gallery_date_range_fields(
     $startValue = (string) ($dateModel['start_value'] ?? '');
     // $endValue stores the current range end for the native date input when the migration is available.
     $endValue = (string) ($dateModel['end_value'] ?? '');
+    $startId = $panelMode ? 'admin-panel-gallery-date' : 'admin-gallery-date';
+    $endId = $startId . '-end';
 
     if (empty($dateModel['range_schema_ready'])) {
         if ($panelMode) {
             echo
-                '<label class="admin-side-panel-field"><span>'
+                '<div class="admin-side-panel-field ui-field"><label class="ui-field__label" for="'
+                    . $startId . '">'
                     . e(t('admin.gallery_editor.gallery_date', 'Date'))
-                    . '</span><input name="gallery_date" type="date" value="'
+                    . '</label><input class="ui-field__control" id="' . $startId
+                    . '" aria-describedby="' . $startId . '-description" name="gallery_date" type="date" value="'
                     . e($startValue)
-                    . '"><small>'
+                    . '"><small class="ui-field__description" id="' . $startId . '-description">'
                     . e(t(
                         'admin.gallery_editor.gallery_date_help',
                         'Optional manual gallery date, for example an event, trip, or shooting date.',
                     ))
-                    . '</small></label>';
+                    . '</small></div>';
             return;
         }
         echo
-            '<label class="admin-date-picker-field">'
+            '<div class="admin-date-picker-field ui-field"><label class="ui-field__label" for="'
+                . $startId . '">'
                 . e(t('admin.gallery_editor.gallery_date', 'Date'))
-                . '<input name="gallery_date" type="date" value="'
+                . '</label><input class="ui-field__control" id="' . $startId
+                . '" aria-describedby="' . $startId . '-description" name="gallery_date" type="date" value="'
                 . e($startValue)
-                . '"><span class="muted">'
+                . '"><span class="ui-field__description" id="' . $startId . '-description">'
                 . e(t(
                     'admin.gallery_editor.gallery_date_help',
                     'Optional manual gallery date, for example an event, trip, or shooting date.',
                 ))
-                . '</span></label>';
+                . '</span></div>';
         return;
     }
 
@@ -757,19 +763,21 @@ function view_render_admin_gallery_date_range_fields(
                 . e(t('admin.gallery_editor.gallery_date_range', 'Date range'))
                 . '</span><div class="admin-date-range-inputs">';
         echo
-            '<label><small>'
+            '<div class="ui-field"><label class="ui-field__label" for="' . $startId . '">'
                 . e(t('admin.gallery_editor.gallery_date_from', 'From'))
-                . '</small><input name="gallery_date" type="date" value="'
+                . '</label><input class="ui-field__control" id="' . $startId
+                . '" aria-describedby="' . $startId . '-description" name="gallery_date" type="date" value="'
                 . e($startValue)
-                . '"></label>';
+                . '"></div>';
         echo
-            '<label><small>'
+            '<div class="ui-field"><label class="ui-field__label" for="' . $endId . '">'
                 . e(t('admin.gallery_editor.gallery_date_to', 'To'))
-                . '</small><input name="gallery_date_end" type="date" value="'
+                . '</label><input class="ui-field__control" id="' . $endId
+                . '" aria-describedby="' . $startId . '-description" name="gallery_date_end" type="date" value="'
                 . e($endValue)
-                . '"></label>';
+                . '"></div>';
         echo
-            '</div><small>'
+            '</div><small class="ui-field__description" id="' . $startId . '-description">'
                 . e(t(
                     'admin.gallery_editor.gallery_date_range_help',
                     'Optional manual date range for an event, trip, or photo series. Leave To empty for a single date.',
@@ -782,28 +790,32 @@ function view_render_admin_gallery_date_range_fields(
     echo
         '<fieldset class="admin-date-range-field"><legend>'
             . e($rangeLabel)
-            . '</legend><details class="admin-inline-help admin-date-range-help"><summary aria-label="'
+            . '</legend><details class="ui-help admin-date-range-help"><summary class="ui-help__trigger" aria-controls="'
+            . $startId . '-help" aria-label="'
             . e($rangeLabel)
             . '" title="'
             . e($rangeLabel)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" id="'
+            . $startId . '-help">'
             . e(t(
                 'admin.gallery_editor.gallery_date_range_help',
                 'Optional manual date range for an event, trip, or photo series. Leave To empty for a single date.',
             ))
             . '</div></details><div class="admin-date-range-inputs">';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $startId . '">'
             . e(t('admin.gallery_editor.gallery_date_from', 'From'))
-            . '<input name="gallery_date" type="date" value="'
+            . '</label><input class="ui-field__control" id="' . $startId
+            . '" name="gallery_date" type="date" value="'
             . e($startValue)
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $endId . '">'
             . e(t('admin.gallery_editor.gallery_date_to', 'To'))
-            . '<input name="gallery_date_end" type="date" value="'
+            . '</label><input class="ui-field__control" id="' . $endId
+            . '" name="gallery_date_end" type="date" value="'
             . e($endValue)
-            . '"></label>';
+            . '"></div>';
     echo '</div>';
     view_render_admin_gallery_date_exif_suggestion($gallery, $formModel);
     echo '</fieldset>';

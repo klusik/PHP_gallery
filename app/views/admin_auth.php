@@ -64,20 +64,23 @@ function view_render_admin_release_email_settings(array $model): void
         . '" data-failed="' . e(t('admin.features.save_unknown')) . '">'
         . $model['csrf_html']
         . '<input type="hidden" name="account_action" value="release_email_preference">';
-    echo '<div class="account-release-email-row"><label title="' . e($factory)
+    echo '<div class="account-release-email-row"><label class="account-settings-toggle" title="' . e($factory)
         . '"><input type="checkbox" class="ui-switch" name="release_email_enabled"'
         . ' value="1" aria-description="' . e($factory) . '"'
         . ($model['enabled'] ? ' checked' : '') . '><span>' . e($label)
         . '</span></label>';
-    echo '<details class="gallery-media-widget account-release-help" data-gallery-media-widget>'
-        . '<summary aria-label="' . e($label) . '">?</summary>'
-        . '<div class="gallery-media-panel" data-gallery-media-panel>'
+    echo '<details class="account-release-help ui-help" data-gallery-media-widget>'
+        . '<summary class="ui-help__trigger" aria-label="' . e($label)
+        . '" aria-controls="account-release-email-help">?</summary>'
+        . '<div id="account-release-email-help" class="ui-help__panel" data-gallery-media-panel>'
         . '<p>' . e(t('admin.features.release_email_notifications.description')) . '</p>'
         . '</div></details></div>';
-    echo '<span role="status" aria-live="polite" data-release-email-status></span>'
-        . '<a hidden data-release-email-reload href="' . e($model['endpoint'])
+    echo '<span class="ui-feedback" data-ui-state="info" role="status"'
+        . ' aria-live="polite" data-release-email-status></span>'
+        . '<a class="ui-button ui-button--quiet" hidden data-release-email-reload href="'
+        . e($model['endpoint'])
         . '#account-release-email">' . e(t('admin.features.reload_state')) . '</a>'
-        . '<button type="submit" data-release-email-save>'
+        . '<button type="submit" class="ui-button" data-release-email-save>'
         . e(t('admin.features.save')) . '</button></form></section>';
 }
 
@@ -92,16 +95,18 @@ function view_render_admin_login(array $viewModel): void
     render_header(t('admin.auth.login_title'));
     foreach ((array) ($viewModel['notices'] ?? []) as $notice) {
         if ((string) $notice !== '') {
-            echo '<div class="notice">' . e((string) $notice) . '</div>';
+            echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
+                . e((string) $notice) . '</div>';
         }
     }
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</div>';
     }
 
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel admin-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('admin.auth.login_title'))
             . '</h1><form method="post" class="form-grid">';
     echo (string) ($viewModel['csrf_html'] ?? '');
@@ -110,24 +115,31 @@ function view_render_admin_login(array $viewModel): void
             . e((string) ($viewModel['return_target'] ?? ''))
             . '">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="admin-login-identifier">'
             . e(t('admin.auth.username_or_email'))
-            . '<input name="identifier" required autocomplete="username"></label>';
+            . '</label><input class="ui-field__control" id="admin-login-identifier"'
+            . ' name="identifier" required autocomplete="username"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="admin-login-password">'
             . e(t('admin.auth.password'))
-            . '<input name="password" type="password" required autocomplete="current-password"></label>';
+            . '</label><input class="ui-field__control" id="admin-login-password"'
+            . ' name="password" type="password" required autocomplete="current-password"></div>';
     if (!empty($viewModel['remember_ready'])) {
         echo
-            '<label class="account-settings-toggle account-settings-compact-toggle"><input type="checkbox" name="remember_login" value="1"'
+            '<label class="account-settings-toggle">'
+                . '<input type="checkbox" class="ui-switch" name="remember_login" value="1"'
                 . (
                     !empty($viewModel['remember_default_checked'])
                         ? ' checked'
                         : ''
                 )
-                . '> <span><strong>'
+                . ' aria-labelledby="admin-login-remember-label"'
+                . ' aria-describedby="admin-login-remember-description">'
+                . ' <span><strong id="admin-login-remember-label">'
                 . e(t('admin.auth.keep_signed_in', 'Keep me signed in'))
-                . '</strong><small>'
+                . '</strong><small id="admin-login-remember-description">'
                 . e(t(
                     'admin.auth.keep_signed_in_help',
                     'Uses a hashed browser token so the admin session can survive normal shared-host PHP session cleanup.',
@@ -143,14 +155,14 @@ function view_render_admin_login(array $viewModel): void
                 . '</p>';
     }
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('admin.auth.login_button'))
             . '</button></form>';
     if (!empty($viewModel['google_ready'])) {
         echo
             '<div class="admin-google-login-choice"><span>'
                 . e(t('admin.auth.or', 'or'))
-                . '</span><a class="button secondary" href="'
+                . '</span><a class="ui-button ui-button--secondary" href="'
                 . e((string) ($viewModel['google_login_url'] ?? ''))
                 . '">'
                 . e(t(
@@ -168,7 +180,7 @@ function view_render_admin_login(array $viewModel): void
                 . '</p>';
     }
     echo
-        '<p class="muted"><a href="'
+        '<p><a class="ui-button ui-button--quiet" href="'
             . e((string) ($viewModel['forgot_password_url'] ?? ''))
             . '">'
             . e(t('admin.auth.forgot_password_link'))
@@ -187,10 +199,11 @@ function view_render_admin_forgot_password(array $viewModel): void
     render_header(t('admin.auth.forgot_password_title'));
     $notice = (string) ($viewModel['notice'] ?? '');
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
+            . e($notice) . '</div>';
     }
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel admin-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('admin.auth.forgot_password_title'))
             . '</h1>';
     echo '<p class="muted">' . e(t('admin.auth.forgot_password_help')) . '</p>';
@@ -198,15 +211,17 @@ function view_render_admin_forgot_password(array $viewModel): void
         '<form method="post" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="admin-recovery-identifier">'
             . e(t('admin.auth.username_or_recovery_email'))
-            . '<input name="identifier" required autocomplete="username"></label>';
+            . '</label><input class="ui-field__control" id="admin-recovery-identifier"'
+            . ' name="identifier" required autocomplete="username"></div>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('admin.auth.request_reset_link'))
             . '</button></form>';
     echo
-        '<p class="muted"><a href="'
+        '<p><a class="ui-button ui-button--quiet" href="'
             . e((string) ($viewModel['login_url'] ?? ''))
             . '">'
             . e(t('admin.auth.back_to_login'))
@@ -227,9 +242,9 @@ function view_render_admin_reset_password(array $viewModel): void
 
     if ($state === 'schema_unavailable') {
         echo
-            '<section class="panel"><h1>'
+            '<section class="panel admin-auth-surface ui-surface ui-surface--subtle"><h1>'
                 . e(t('admin.auth.reset_password_title'))
-                . '</h1><div class="notice">'
+                . '</h1><div class="ui-feedback" data-ui-state="warning">'
                 . e(t(
                     'admin.auth.schema_temporarily_unavailable',
                     'Authentication storage is temporarily unavailable. Try again after the database/schema inspection issue is resolved.',
@@ -241,13 +256,13 @@ function view_render_admin_reset_password(array $viewModel): void
 
     if ($state === 'invalid') {
         echo
-            '<section class="panel"><h1>'
+            '<section class="panel admin-auth-surface ui-surface ui-surface--subtle"><h1>'
                 . e(t('admin.auth.reset_password_title'))
-                . '</h1><div class="notice">'
+                . '</h1><div class="ui-feedback" data-ui-state="warning">'
                 . e(t('admin.auth.reset_link_invalid'))
                 . '</div>';
         echo
-            '<p><a class="button secondary" href="'
+            '<p><a class="ui-button ui-button--secondary" href="'
                 . e((string) ($viewModel['forgot_password_url'] ?? ''))
                 . '">'
                 . e(t('admin.auth.request_new_reset_link'))
@@ -258,10 +273,11 @@ function view_render_admin_reset_password(array $viewModel): void
 
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</div>';
     }
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel admin-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('admin.auth.reset_password_title'))
             . '</h1>';
     echo
@@ -282,15 +298,19 @@ function view_render_admin_reset_password(array $viewModel): void
             . e((string) ($viewModel['token'] ?? ''))
             . '">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="admin-reset-password">'
             . e(t('admin.auth.new_password'))
-            . '<input name="new_password" type="password" required minlength="8" autocomplete="new-password"></label>';
+            . '</label><input class="ui-field__control" id="admin-reset-password"'
+            . ' name="new_password" type="password" required minlength="8" autocomplete="new-password"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="admin-reset-password-confirmation">'
             . e(t('admin.auth.confirm_new_password'))
-            . '<input name="confirm_password" type="password" required minlength="8" autocomplete="new-password"></label>';
+            . '</label><input class="ui-field__control" id="admin-reset-password-confirmation"'
+            . ' name="confirm_password" type="password" required minlength="8" autocomplete="new-password"></div>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('admin.auth.save_new_password'))
             . '</button></form></section>';
     render_footer();
@@ -334,16 +354,18 @@ function view_render_admin_account(array $viewModel): void
     render_header(t('admin.account.title'));
     foreach ((array) ($viewModel['notices'] ?? []) as $notice) {
         if ((string) $notice !== '') {
-            echo '<div class="notice">' . e((string) $notice) . '</div>';
+            echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
+                . e((string) $notice) . '</div>';
         }
     }
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</div>';
     }
 
-    echo '<section class="panel account-settings-page">';
-    echo '<div class="account-settings-hero">';
+    echo '<section class="panel account-settings-page ui-surface ui-surface--flat">';
+    echo '<header class="account-settings-hero">';
     echo
         '<div><p class="account-settings-kicker">'
             . e(t('admin.account.kicker'))
@@ -353,14 +375,14 @@ function view_render_admin_account(array $viewModel): void
             . e(t('admin.account.description'))
             . '</p></div>';
     echo
-        '<div class="nav"><a class="button secondary" href="'
+        '<div class="nav"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['central_settings_url'] ?? ''))
             . '">'
             . e(t(
                 'admin.settings.open_centralized',
                 'Open centralized settings',
             ))
-            . '</a><a class="button secondary" href="'
+            . '</a><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['support_access_url'] ?? ''))
             . '">'
             . e(t(
@@ -370,13 +392,13 @@ function view_render_admin_account(array $viewModel): void
             . '</a>';
     $appLinkDevicesUrl = (string) ($viewModel['app_link_devices_url'] ?? '');
     if ($appLinkDevicesUrl !== '') {
-        echo '<a class="button secondary" href="' . e($appLinkDevicesUrl) . '">'
+        echo '<a class="ui-button ui-button--secondary" href="' . e($appLinkDevicesUrl) . '">'
             . e(t('app_linking.devices.title', 'Connected applications')) . '</a>';
     }
     echo '</div>';
     echo
-        '<div class="account-settings-status '
-            . ($resetReady ? 'is-ready' : 'is-incomplete')
+        '<div class="account-settings-status ui-feedback" data-ui-state="'
+            . ($resetReady ? 'info' : 'warning')
             . '">';
     echo
         '<span class="account-settings-status-label">'
@@ -398,10 +420,10 @@ function view_render_admin_account(array $viewModel): void
                     : t('admin.account.status_needs_setup_help'),
             )
             . '</small>';
-    echo '</div></div>';
+    echo '</div></header>';
     echo '<div class="account-settings-grid">';
 
-    echo '<article class="account-settings-card account-profile-settings">';
+    echo '<article class="ui-surface ui-surface--translucent account-settings-card account-profile-settings">';
     echo
         '<div class="account-settings-card-header"><div><h2>'
             . e(t('admin.account.profile_title'))
@@ -413,71 +435,73 @@ function view_render_admin_account(array $viewModel): void
             . $csrfHtml;
     echo '<input type="hidden" name="account_action" value="profile">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-username">'
             . e(t('admin.account.username'))
-            . '<input name="username" required autocomplete="username" value="'
+            . '</label><input class="ui-field__control" id="account-username"'
+            . ' name="username" required autocomplete="username" value="'
             . e((string) ($user['username'] ?? ''))
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-email">'
             . e(t('admin.account.recovery_email'))
-            . '<input id="account-email" name="email" type="email" autocomplete="email" value="'
+            . '</label><input class="ui-field__control" id="account-email"'
+            . ' name="email" type="email" autocomplete="email" value="'
             . e((string) ($viewModel['account_email'] ?? ''))
-            . '" placeholder="admin@example.com"'
+            . '" placeholder="admin@example.com" aria-describedby="account-email-description"'
             . (!empty($viewModel['email_schema_available']) ? '' : ' disabled')
-            . '></label>';
+            . '><p class="ui-field__description" id="account-email-description">';
     if (!empty($viewModel['email_schema_available'])) {
-        echo
-            '<p class="account-settings-help">'
-                . e(t('admin.account.recovery_email_help'))
-                . '</p>';
+        echo e(t('admin.account.recovery_email_help'));
     } elseif (!empty($viewModel['email_schema_unknown'])) {
-        echo
-            '<p class="account-settings-help">'
-                . e(t(
-                    'admin.auth.schema_temporarily_unavailable',
-                    'Authentication storage is temporarily unavailable. Try again after the database/schema inspection issue is resolved.',
-                ))
-                . '</p>';
+        echo e(t(
+            'admin.auth.schema_temporarily_unavailable',
+            'Authentication storage is temporarily unavailable. Try again after the database/schema inspection issue is resolved.',
+        ));
     } else {
-        echo
-            '<p class="account-settings-help">'
-                . e(t(
-                    'admin.auth.password_reset_migration_required',
-                    'Password reset storage is not installed yet. Apply the pending database migration before using password reset.',
-                ))
-                . '</p>';
+        echo e(t(
+            'admin.auth.password_reset_migration_required',
+            'Password reset storage is not installed yet. Apply the pending database migration before using password reset.',
+        ));
     }
+    echo '</p></div>';
     echo
-        '<div class="account-settings-callout"><strong>'
+        '<div class="account-settings-callout ui-feedback" data-ui-state="info"><strong>'
             . e(t('admin.account.before_save'))
             . '</strong> '
             . e(t('admin.account.before_save_help'))
             . '</div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-current-password">'
             . e(t('admin.account.current_password'))
-            . '<input name="current_password" type="password" required autocomplete="current-password"></label>';
+            . '</label><input class="ui-field__control" id="account-current-password"'
+            . ' name="current_password" type="password" required autocomplete="current-password"></div>';
     echo '<div class="account-settings-two-column">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-new-password">'
             . e(t('admin.account.new_password'))
-            . '<input name="new_password" type="password" autocomplete="new-password" placeholder="'
+            . '</label><input class="ui-field__control" id="account-new-password"'
+            . ' name="new_password" type="password" autocomplete="new-password" placeholder="'
             . e(t('admin.account.new_password_placeholder'))
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-password-confirmation">'
             . e(t('admin.account.confirm_new_password'))
-            . '<input name="confirm_password" type="password" autocomplete="new-password" placeholder="'
+            . '</label><input class="ui-field__control" id="account-password-confirmation"'
+            . ' name="confirm_password" type="password" autocomplete="new-password" placeholder="'
             . e(t('admin.account.confirm_new_password_placeholder'))
-            . '"></label>';
+            . '"></div>';
     echo '</div>';
     echo
-        '<p class="account-settings-help">'
+        '<p class="ui-field__description">'
             . e(t('admin.account.password_optional_help'))
             . '</p>';
     echo
-        '<div class="account-settings-actions"><button type="submit">'
+        '<div class="account-settings-actions"><button type="submit" class="ui-button">'
             . e(t('admin.account.save_account'))
             . '</button></div></form>';
     view_render_admin_release_email_settings([
@@ -488,14 +512,15 @@ function view_render_admin_account(array $viewModel): void
     ]);
     echo '</article>';
 
-    echo '<article class="account-settings-card">';
+    echo '<article class="ui-surface ui-surface--translucent account-settings-card">';
     echo
         '<div class="account-settings-card-header"><div><h2>'
             . e(t('admin.account.reset_email_title'))
             . '</h2><p class="muted">'
             . e(t('admin.account.reset_email_description'))
             . '</p></div></div>';
-    echo '<div class="account-settings-readiness">';
+    echo '<div class="account-settings-readiness ui-feedback" data-ui-state="'
+        . ($resetReady ? 'info' : 'warning') . '">';
     echo
         '<strong>'
             . e(t('admin.account.recovery_status'))
@@ -512,18 +537,23 @@ function view_render_admin_account(array $viewModel): void
     echo
         '<input type="hidden" name="account_action" value="password_reset_settings">';
     echo
-        '<label class="account-settings-toggle"><input type="checkbox" name="password_reset_enabled" value="1"'
+        '<label class="account-settings-toggle">'
+            . '<input type="checkbox" class="ui-switch" name="password_reset_enabled" value="1"'
             . (!empty($resetSettings['enabled']) ? ' checked' : '')
-            . '> <span><strong>'
+            . ' aria-labelledby="account-reset-enabled-label"'
+            . ' aria-describedby="account-reset-enabled-description">'
+            . ' <span><strong id="account-reset-enabled-label">'
             . e(t('admin.account.enable_reset_emails'))
-            . '</strong><small>'
+            . '</strong><small id="account-reset-enabled-description">'
             . e(t('admin.account.enable_reset_emails_help'))
             . '</small></span></label>';
     echo '<div class="account-settings-two-column">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-reset-transport">'
             . e(t('admin.account.mail_transport'))
-            . '<select name="password_reset_transport"><option value="php_mail"'
+            . '</label><select class="ui-field__control" id="account-reset-transport"'
+            . ' name="password_reset_transport"><option value="php_mail"'
             . (
                 ($resetSettings['transport'] ?? '') === 'php_mail'
                     ? ' selected'
@@ -539,56 +569,68 @@ function view_render_admin_account(array $viewModel): void
             )
             . '>'
             . e(t('admin.account.transport_smtp'))
-            . '</option></select></label>';
+            . '</option></select></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-reset-lifetime">'
             . e(t('admin.account.reset_link_lifetime'))
-            . '<input name="password_reset_token_lifetime_minutes" type="number" min="15" max="1440" step="1" value="'
+            . '</label><input class="ui-field__control" id="account-reset-lifetime"'
+            . ' name="password_reset_token_lifetime_minutes" type="number" min="15" max="1440" step="1" value="'
             . e((string) ($resetSettings['token_lifetime_minutes'] ?? ''))
-            . '"></label>';
+            . '"></div>';
     echo '</div>';
     echo '<div class="account-settings-two-column">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-reset-sender-email">'
             . e(t('admin.account.sender_email'))
-            . '<input name="password_reset_from_email" type="email" autocomplete="email" value="'
+            . '</label><input class="ui-field__control" id="account-reset-sender-email"'
+            . ' name="password_reset_from_email" type="email" autocomplete="email" value="'
             . e((string) ($resetSettings['from_email'] ?? ''))
-            . '" placeholder="no-reply@example.com"></label>';
+            . '" placeholder="no-reply@example.com"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-reset-sender-name">'
             . e(t('admin.account.sender_name'))
-            . '<input name="password_reset_from_name" value="'
+            . '</label><input class="ui-field__control" id="account-reset-sender-name"'
+            . ' name="password_reset_from_name" value="'
             . e((string) ($resetSettings['from_name'] ?? ''))
             . '" placeholder="'
             . e((string) ($viewModel['site_name'] ?? ''))
-            . '"></label>';
+            . '"></div>';
     echo '</div>';
     echo
-        '<details class="account-settings-details" open><summary>'
+        '<details class="account-settings-details ui-disclosure" open><summary class="ui-disclosure__summary">'
             . e(t('admin.account.smtp_settings'))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
-        '<p class="account-settings-help">'
+        '<p class="ui-field__description">'
             . e(t('admin.account.smtp_help'))
             . '</p>';
     echo '<div class="account-settings-two-column">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-smtp-host">'
             . e(t('admin.account.smtp_host'))
-            . '<input name="password_reset_smtp_host" value="'
+            . '</label><input class="ui-field__control" id="account-smtp-host"'
+            . ' name="password_reset_smtp_host" value="'
             . e((string) ($resetSettings['smtp_host'] ?? ''))
-            . '" placeholder="smtp.example.com"></label>';
+            . '" placeholder="smtp.example.com"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-smtp-port">'
             . e(t('admin.account.smtp_port'))
-            . '<input name="password_reset_smtp_port" type="number" min="1" max="65535" step="1" value="'
+            . '</label><input class="ui-field__control" id="account-smtp-port"'
+            . ' name="password_reset_smtp_port" type="number" min="1" max="65535" step="1" value="'
             . e((string) ($resetSettings['smtp_port'] ?? ''))
-            . '"></label>';
+            . '"></div>';
     echo '</div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-smtp-encryption">'
             . e(t('admin.account.smtp_encryption'))
-            . '<select name="password_reset_smtp_encryption"><option value="tls"'
+            . '</label><select class="ui-field__control" id="account-smtp-encryption"'
+            . ' name="password_reset_smtp_encryption"><option value="tls"'
             . (
                 ($resetSettings['smtp_encryption'] ?? '') === 'tls'
                     ? ' selected'
@@ -610,33 +652,37 @@ function view_render_admin_account(array $viewModel): void
             )
             . '>'
             . e(t('admin.common.none'))
-            . '</option></select></label>';
+            . '</option></select></div>';
     echo '<div class="account-settings-two-column">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-smtp-username">'
             . e(t('admin.account.smtp_username'))
-            . '<input name="password_reset_smtp_username" autocomplete="username" value="'
+            . '</label><input class="ui-field__control" id="account-smtp-username"'
+            . ' name="password_reset_smtp_username" autocomplete="username" value="'
             . e((string) ($resetSettings['smtp_username'] ?? ''))
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="account-smtp-password">'
             . e(t('admin.account.smtp_password'))
-            . '<input name="password_reset_smtp_password" type="password" autocomplete="new-password" placeholder="'
+            . '</label><input class="ui-field__control" id="account-smtp-password"'
+            . ' name="password_reset_smtp_password" type="password" autocomplete="new-password" placeholder="'
             . e(
                 !empty($resetSettings['smtp_password'])
                     ? t('admin.account.smtp_password_placeholder_keep')
                     : '',
             )
-            . '"></label>';
+            . '"></div>';
     echo '</div>';
     echo '<input type="hidden" name="keep_existing_smtp_password" value="1">';
     echo
-        '<p class="account-settings-help">'
+        '<p class="ui-field__description">'
             . e(t('admin.account.smtp_password_help'))
             . '</p>';
-    echo '</details>';
+    echo '</div></details>';
     echo
-        '<div class="account-settings-actions"><button type="submit">'
+        '<div class="account-settings-actions"><button type="submit" class="ui-button">'
             . e(t('admin.account.save_reset_settings'))
             . '</button></div></form>';
     echo '<form method="post" class="account-settings-test-form">' . $csrfHtml;
@@ -649,11 +695,11 @@ function view_render_admin_account(array $viewModel): void
             . e(t('admin.account.delivery_test_help'))
             . '</p></div>';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t('admin.account.send_test_email'))
             . '</button></form></article>';
 
-    echo '<article class="account-settings-card account-google-settings-card">';
+    echo '<article class="ui-surface ui-surface--translucent account-settings-card account-google-settings-card">';
     echo
         '<div class="account-settings-card-header"><div><h2>'
             . e(t('admin.google.profile_title', 'Google login'))
@@ -664,8 +710,8 @@ function view_render_admin_account(array $viewModel): void
             ))
             . '</p></div></div>';
     echo
-        '<div class="account-settings-readiness '
-            . ($googleReady ? 'is-ready' : 'is-incomplete')
+        '<div class="account-settings-readiness ui-feedback" data-ui-state="'
+            . ($googleReady ? 'info' : 'warning')
             . '">';
     echo '<strong>' . e(t('admin.google.status', 'Status')) . '</strong> ';
     $googleStatus = (string) ($viewModel['google_status'] ?? 'ready_to_link');
@@ -694,14 +740,14 @@ function view_render_admin_account(array $viewModel): void
     }
     echo '</div>';
     echo
-        '<p class="account-settings-help"><strong>'
+        '<p class="ui-field__description"><strong>'
             . e(t('admin.google.callback_url', 'Authorized redirect URI'))
             . ':</strong> <code>'
             . e((string) ($viewModel['google_redirect_uri'] ?? ''))
             . '</code></p>';
     if ($googleLinkedAccount) {
         echo
-            '<div class="account-settings-callout"><strong>'
+            '<div class="account-settings-callout ui-feedback" data-ui-state="info"><strong>'
                 . e(t('admin.google.linked_account', 'Linked Google account'))
                 . '</strong> '
                 . e(
@@ -715,7 +761,7 @@ function view_render_admin_account(array $viewModel): void
                 . '</div>';
         if (!empty($googleLinkedAccount['name'])) {
             echo
-                '<p class="account-settings-help">'
+                '<p class="ui-field__description">'
                     . e(t('admin.google.linked_name', 'Google display name'))
                     . ': '
                     . e((string) $googleLinkedAccount['name'])
@@ -727,23 +773,25 @@ function view_render_admin_account(array $viewModel): void
         echo
             '<input type="hidden" name="account_action" value="google_disconnect">';
         echo
-            '<label>'
+            '<div class="ui-field">'
+                . '<label class="ui-field__label" for="account-google-password">'
                 . e(t('admin.account.current_password'))
-                . '<input name="current_password" type="password" required autocomplete="current-password"></label>';
+                . '</label><input class="ui-field__control" id="account-google-password"'
+                . ' name="current_password" type="password" required autocomplete="current-password"></div>';
         echo
-            '<div class="account-settings-actions"><button type="submit" class="button secondary">'
+            '<div class="account-settings-actions"><button type="submit" class="ui-button ui-button--secondary">'
                 . e(t('admin.google.disconnect', 'Disconnect Google account'))
                 . '</button></div></form>';
     } elseif ($googleReady) {
         echo
-            '<p class="account-settings-help">'
+            '<p class="ui-field__description">'
                 . e(t(
                     'admin.google.link_help',
                     'Linking must be started while you are logged in with your normal admin password. After that, Google login will accept only this linked Google account.',
                 ))
                 . '</p>';
         echo
-            '<div class="account-settings-actions"><a class="button" href="'
+            '<div class="account-settings-actions"><a class="ui-button" href="'
                 . e((string) ($viewModel['google_link_url'] ?? ''))
                 . '">'
                 . e(t('admin.google.link_button', 'Link Google account'))
@@ -753,7 +801,7 @@ function view_render_admin_account(array $viewModel): void
 
     if (!empty($viewModel['openai_feature_enabled'])) {
         echo
-            '<article class="account-settings-card account-openai-settings-card">';
+            '<article class="ui-surface ui-surface--translucent account-settings-card account-openai-settings-card">';
         echo
             '<div class="account-settings-card-header"><div><h2>'
                 . e(t('admin.openai.profile_title', 'OpenAI text assistance'))
@@ -764,8 +812,8 @@ function view_render_admin_account(array $viewModel): void
                 ))
                 . '</p></div></div>';
         echo
-            '<div class="account-settings-readiness '
-                . ($openaiReady ? 'is-ready' : 'is-incomplete')
+            '<div class="account-settings-readiness ui-feedback" data-ui-state="'
+                . ($openaiReady ? 'info' : 'warning')
                 . '">';
         echo '<strong>' . e(t('admin.openai.status', 'Status')) . '</strong> ';
         if (!$openaiSchemaReady) {
@@ -794,14 +842,17 @@ function view_render_admin_account(array $viewModel): void
             echo
                 '<input type="hidden" name="account_action" value="openai_text_settings">';
             echo
-                '<label class="account-settings-toggle"><input type="checkbox" name="openai_text_enabled" value="1"'
+                '<label class="account-settings-toggle">'
+                    . '<input type="checkbox" class="ui-switch" name="openai_text_enabled" value="1"'
                     . (!empty($viewModel['openai_enabled']) ? ' checked' : '')
-                    . '> <span><strong>'
+                    . ' aria-labelledby="account-openai-enabled-label"'
+                    . ' aria-describedby="account-openai-enabled-description">'
+                    . ' <span><strong id="account-openai-enabled-label">'
                     . e(t(
                         'admin.openai.enable',
                         'Enable OpenAI text assistance',
                     ))
-                    . '</strong><small>'
+                    . '</strong><small id="account-openai-enabled-description">'
                     . e(t(
                         'admin.openai.enable_help',
                         'When enabled and a key is saved, selected editors can request reviewable AI text suggestions.',
@@ -809,7 +860,7 @@ function view_render_admin_account(array $viewModel): void
                     . '</small></span></label>';
             if ($openaiKeyHint !== '') {
                 echo
-                    '<p class="account-settings-key-status"><strong>'
+                    '<p class="account-settings-key-status ui-feedback" data-ui-state="info"><strong>'
                         . e(t('admin.openai.saved_key', 'Saved key'))
                         . ':</strong> '
                         . e($openaiKeyHint)
@@ -817,9 +868,11 @@ function view_render_admin_account(array $viewModel): void
             }
             echo '<div class="account-settings-two-column">';
             echo
-                '<label>'
+                '<div class="ui-field">'
+                    . '<label class="ui-field__label" for="account-openai-key">'
                     . e(t('admin.openai.api_key', 'OpenAI API key'))
-                    . '<input name="openai_text_api_key" type="password" autocomplete="new-password" placeholder="'
+                    . '</label><input class="ui-field__control" id="account-openai-key"'
+                    . ' name="openai_text_api_key" type="password" autocomplete="new-password" placeholder="'
                     . e(
                         $openaiKeyHint !== ''
                             ? t(
@@ -831,11 +884,13 @@ function view_render_admin_account(array $viewModel): void
                                 'sk-...',
                             ),
                     )
-                    . '"></label>';
+                    . '"></div>';
             echo
-                '<label>'
+                '<div class="ui-field">'
+                    . '<label class="ui-field__label" for="account-openai-model">'
                     . e(t('admin.openai.model', 'Model'))
-                    . '<select name="openai_text_model">';
+                    . '</label><select class="ui-field__control" id="account-openai-model"'
+                    . ' name="openai_text_model">';
             foreach ($openaiModels as $modelId => $modelInfo) {
                 echo
                     '<option value="'
@@ -850,17 +905,17 @@ function view_render_admin_account(array $viewModel): void
                         . e((string) ($modelInfo['label'] ?? $modelId))
                         . '</option>';
             }
-            echo '</select></label>';
+            echo '</select></div>';
             echo '</div>';
             echo
-                '<p class="account-settings-help">'
+                '<p class="ui-field__description">'
                     . e(t(
                         'admin.openai.api_key_help',
                         'The key is encrypted before database storage. It is never shown again and is never written to admin logs.',
                     ))
                     . '</p>';
             echo
-                '<div class="account-openai-model-list" aria-label="'
+                '<ul class="account-openai-model-list ui-list" aria-label="'
                     . e(t(
                         'admin.openai.model_choices',
                         'Available OpenAI models',
@@ -869,9 +924,10 @@ function view_render_admin_account(array $viewModel): void
             foreach ($openaiModels as $modelId => $modelInfo) {
                 $isSelected = $openaiModel === (string) $modelId;
                 echo
-                    '<div class="account-openai-model-card'
-                        . ($isSelected ? ' is-selected' : '')
-                        . '">';
+                    '<li class="account-openai-model-card ui-surface'
+                        . ($isSelected ? ' ui-surface--subtle' : ' ui-surface--flat') . '"'
+                        . ($isSelected ? ' aria-current="true"' : '')
+                        . '>';
                 echo
                     '<div><strong>'
                         . e((string) ($modelInfo['label'] ?? $modelId))
@@ -879,25 +935,28 @@ function view_render_admin_account(array $viewModel): void
                         . e((string) $modelId)
                         . '</code></div>';
                 echo
-                    '<span>'
+                    '<span class="ui-chip-badge" data-ui-state="neutral">'
                         . e((string) ($modelInfo['badge'] ?? ''))
                         . '</span>';
                 echo
                     '<p>'
                         . e((string) ($modelInfo['description'] ?? ''))
                         . '</p>';
-                echo '</div>';
+                echo '</li>';
             }
-            echo '</div>';
+            echo '</ul>';
             echo
-                '<p class="account-settings-help">'
+                '<p class="ui-field__description">'
                     . e(t(
                         'admin.openai.model_help',
                         'Default: GPT-5.4 mini. You can change this later without changing gallery data.',
                     ))
                     . '</p>';
             echo
-                '<label class="account-settings-toggle"><input type="checkbox" name="openai_text_allow_image_input" value="1"'
+                '<label class="account-settings-toggle">'
+                    . '<input type="checkbox" class="ui-switch" name="openai_text_allow_image_input"'
+                    . ' value="1" aria-labelledby="account-openai-thumbnail-label"'
+                    . ' aria-describedby="account-openai-thumbnail-description"'
                     . (
                         !empty($viewModel['openai_allow_image_input'])
                             ? ' checked'
@@ -908,12 +967,12 @@ function view_render_admin_account(array $viewModel): void
                             ? ''
                             : ' disabled'
                     )
-                    . '> <span><strong>'
+                    . '> <span><strong id="account-openai-thumbnail-label">'
                     . e(t(
                         'admin.openai.enable_image_input',
                         'Allow AI tools to send small image thumbnails to OpenAI',
                     ))
-                    . '</strong><small>'
+                    . '</strong><small id="account-openai-thumbnail-description">'
                     . e(
                         !empty($viewModel['openai_image_input_column_ready'])
                             ? t(
@@ -928,7 +987,7 @@ function view_render_admin_account(array $viewModel): void
                     . '</small></span></label>';
             if ($openaiKeyHint !== '') {
                 echo
-                    '<label class="account-settings-toggle account-settings-compact-toggle"><input type="checkbox" name="openai_text_clear_key" value="1"> <span><strong>'
+                    '<label class="account-settings-toggle"><input type="checkbox" name="openai_text_clear_key" value="1"> <span><strong>'
                         . e(t('admin.openai.clear_key', 'Clear saved API key'))
                         . '</strong><small>'
                         . e(t(
@@ -938,17 +997,19 @@ function view_render_admin_account(array $viewModel): void
                         . '</small></span></label>';
             }
             echo
-                '<div class="account-settings-callout"><strong>'
+                '<div class="account-settings-callout ui-feedback" data-ui-state="info"><strong>'
                     . e(t('admin.account.before_save'))
                     . '</strong> '
                     . e(t('admin.account.before_save_help'))
                     . '</div>';
             echo
-                '<label>'
+                '<div class="ui-field">'
+                    . '<label class="ui-field__label" for="account-openai-password">'
                     . e(t('admin.openai.current_password', 'Current password'))
-                    . '<input name="current_password" type="password" required autocomplete="current-password"></label>';
+                    . '</label><input class="ui-field__control" id="account-openai-password"'
+                    . ' name="current_password" type="password" required autocomplete="current-password"></div>';
             echo
-                '<div class="account-settings-actions"><button type="submit">'
+                '<div class="account-settings-actions"><button type="submit" class="ui-button">'
                     . e(t('admin.openai.save_settings', 'Save OpenAI settings'))
                     . '</button></div></form>';
         }

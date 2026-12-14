@@ -44,17 +44,17 @@ function view_render_admin_mobile_uploads(array $viewModel): void
 {
     render_header(t('mobile_webdav.title', 'Mobile uploads'));
     echo
-        '<section class="hero"><h1>'
+        '<div class="mobile-webdav-workspace"><header class="mobile-webdav-heading"><h1>'
             . e(t('mobile_webdav.title', 'Mobile uploads'))
             . '</h1><p>'
             . e(t(
                 'mobile_webdav.intro',
                 'Create WebDAV-compatible upload connections for mobile photo-transfer apps such as PhotoSync.',
             ))
-            . '</p></section>';
+            . '</p></header>';
     if ((string) ($viewModel['notice'] ?? '') !== '') {
         echo
-            '<div class="notice">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
                 . e((string) $viewModel['notice'])
                 . '</div>';
     }
@@ -65,11 +65,11 @@ function view_render_admin_mobile_uploads(array $viewModel): void
     }
     if (empty($viewModel['ready'])) {
         echo
-            '<section class="panel"><h2>'
+            '<section class="ui-surface ui-surface--subtle"><h2>'
                 . e((string) ($viewModel['unavailable_title'] ?? ''))
                 . '</h2><p class="muted">'
                 . e((string) ($viewModel['unavailable_help'] ?? ''))
-                . '</p></section>';
+                . '</p></section></div>';
         render_footer();
         return;
     }
@@ -80,6 +80,7 @@ function view_render_admin_mobile_uploads(array $viewModel): void
         (array) ($viewModel['tokens'] ?? []),
         (array) ($viewModel['token_list'] ?? []),
     );
+    echo '</div>';
     render_footer();
 }
 
@@ -108,10 +109,10 @@ function view_render_admin_mobile_uploads_settings(array $viewModel): void
             ))
             . '</p>';
     echo
-        '<p class="notice is-error" data-admin-settings-mobile-feedback role="status" hidden></p>';
+        '<p class="ui-feedback" data-ui-state="error" data-admin-settings-mobile-feedback role="status" hidden></p>';
     if ((string) ($viewModel['notice'] ?? '') !== '') {
         echo
-            '<div class="notice" role="status">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
                 . e((string) $viewModel['notice'])
                 . '</div>';
     }
@@ -137,24 +138,18 @@ function view_render_admin_mobile_uploads_settings(array $viewModel): void
             . (string) ($createForm['csrf_html'] ?? '');
     echo
         '<input type="hidden" name="return_context" value="settings_uploads"><input type="hidden" name="action" value="create">';
+    view_render_mobile_webdav_connection_fields(
+        'settings-mobile-connection',
+        (string) ($createForm['gallery_options_html'] ?? ''),
+    );
     echo
-        '<label>'
-            . e(t('mobile_webdav.label', 'Label'))
-            . '<input type="text" name="label" value="PhotoSync iPhone" maxlength="190"></label>';
-    echo
-        '<label>'
-            . e(t('admin.upload.gallery', 'Gallery'))
-            . '<select name="gallery_id" required>'
-            . (string) ($createForm['gallery_options_html'] ?? '')
-            . '</select></label>';
-    echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('mobile_webdav.create_button', 'Create connection'))
             . '</button></form>';
     echo
-        '<details class="admin-settings-mobile-help"><summary>'
+        '<details class="admin-settings-mobile-help ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t('mobile_webdav.connection_help', 'Connection help'))
-            . '</summary><p class="muted">'
+            . '</summary><div class="ui-disclosure__body"><p class="muted">'
             . e(t(
                 'mobile_webdav.photosync_hint',
                 'In the mobile app, use WebDAV as the target and enable HEIC to JPEG conversion before transfer when available.',
@@ -164,11 +159,11 @@ function view_render_admin_mobile_uploads_settings(array $viewModel): void
                 'mobile_webdav.password_once',
                 'Copy this password now. It is stored hashed and cannot be shown again.',
             ))
-            . '</p></details>';
+            . '</p></div></details>';
     $tokens = (array) ($viewModel['tokens'] ?? []);
     if (!$tokens) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'mobile_webdav.none',
                     'No mobile upload connections exist yet.',
@@ -177,10 +172,10 @@ function view_render_admin_mobile_uploads_settings(array $viewModel): void
         return;
     }
     $tokenForm = (array) ($viewModel['token_list'] ?? []);
-    echo '<div class="admin-settings-mobile-connections">';
+    echo '<ul class="admin-settings-mobile-connections ui-list">';
     foreach ($tokens as $token) {
         echo
-            '<div class="admin-settings-mobile-connection"><div><strong>'
+            '<li class="admin-settings-mobile-connection"><div><strong>'
                 . e((string) ($token['label'] ?? ''))
                 . '</strong><span class="muted">'
                 . e((string) ($token['gallery_title'] ?? ''))
@@ -203,11 +198,11 @@ function view_render_admin_mobile_uploads_settings(array $viewModel): void
         echo
             '<input type="hidden" name="return_context" value="settings_uploads"><input type="hidden" name="action" value="delete"><input type="hidden" name="token_id" value="'
                 . (int) ($token['id'] ?? 0)
-                . '"><button type="submit" class="secondary danger">'
+                . '"><button type="submit" class="ui-button ui-button--danger">'
                 . e(t('admin.common.delete', 'Delete'))
-                . '</button></form></div>';
+                . '</button></form></li>';
     }
-    echo '</div></section>';
+    echo '</ul></section>';
 }
 
 /**
@@ -220,9 +215,9 @@ function view_render_admin_mobile_uploads_settings(array $viewModel): void
 function view_render_mobile_webdav_created_credentials(array $created): void
 {
     echo
-        '<section class="panel"><h2>'
+        '<section class="mobile-webdav-credentials ui-surface ui-surface--subtle"><h2>'
             . e(t('mobile_webdav.created_title', 'New connection details'))
-            . '</h2><p class="notice">'
+            . '</h2><p class="ui-feedback" data-ui-state="warning">'
             . e(t(
                 'mobile_webdav.password_once',
                 'Copy this password now. It is stored hashed and cannot be shown again.',
@@ -258,7 +253,7 @@ function view_render_mobile_webdav_created_credentials(array $created): void
 function view_render_mobile_webdav_create_form(array $viewModel): void
 {
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--translucent"><h2>'
             . e(t(
                 'mobile_webdav.create_title',
                 'Create mobile upload connection',
@@ -267,16 +262,13 @@ function view_render_mobile_webdav_create_form(array $viewModel): void
             . e((string) ($viewModel['action_url'] ?? ''))
             . '" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
+    echo '<input type="hidden" name="action" value="create">';
+    view_render_mobile_webdav_connection_fields(
+        'mobile-connection',
+        (string) ($viewModel['gallery_options_html'] ?? ''),
+    );
     echo
-        '<input type="hidden" name="action" value="create"><label>'
-            . e(t('mobile_webdav.label', 'Label'))
-            . '<input type="text" name="label" value="PhotoSync iPhone" maxlength="190"></label>';
-    echo
-        '<label>'
-            . e(t('admin.upload.gallery', 'Gallery'))
-            . '<select name="gallery_id" required>'
-            . (string) ($viewModel['gallery_options_html'] ?? '')
-            . '</select></label><button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('mobile_webdav.create_button', 'Create connection'))
             . '</button></form>';
     echo
@@ -286,6 +278,31 @@ function view_render_mobile_webdav_create_form(array $viewModel): void
                 'In the mobile app, use WebDAV as the target and enable HEIC to JPEG conversion before transfer when available.',
             ))
             . '</p></section>';
+}
+
+/**
+ * Render the same native label and destination fields in both upload managers.
+ *
+ * @param string $idPrefix Stable context-specific identifier prefix.
+ * @param string $galleryOptionsHtml Prepared gallery options from the controller.
+ * @return void Emits labelled controls using the existing form field names.
+ */
+function view_render_mobile_webdav_connection_fields(
+    string $idPrefix,
+    string $galleryOptionsHtml,
+): void {
+    $labelId = e($idPrefix . '-label');
+    $galleryId = e($idPrefix . '-gallery');
+    echo
+        '<div class="ui-field"><label class="ui-field__label" for="' . $labelId . '">'
+            . e(t('mobile_webdav.label', 'Label'))
+            . '</label><input id="' . $labelId . '" class="ui-field__control"'
+            . ' type="text" name="label" value="PhotoSync iPhone" maxlength="190"></div>';
+    echo
+        '<div class="ui-field"><label class="ui-field__label" for="' . $galleryId . '">'
+            . e(t('admin.upload.gallery', 'Gallery'))
+            . '</label><select id="' . $galleryId . '" class="ui-field__control" name="gallery_id" required>'
+            . $galleryOptionsHtml . '</select></div>';
 }
 
 /**
@@ -300,12 +317,12 @@ function view_render_mobile_webdav_token_list(
     array $viewModel,
 ): void {
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--translucent"><h2>'
             . e(t('mobile_webdav.existing_title', 'Existing connections'))
             . '</h2>';
     if (!$tokens) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'mobile_webdav.none',
                     'No mobile upload connections exist yet.',
@@ -314,28 +331,29 @@ function view_render_mobile_webdav_token_list(
         return;
     }
     echo
-        '<table><thead><tr><th>'
+        '<div class="mobile-webdav-token-table"><table class="ui-table"><thead><tr>'
+            . '<th scope="col" class="ui-table__heading">'
             . e(t('mobile_webdav.label', 'Label'))
-            . '</th><th>'
+            . '</th><th scope="col" class="ui-table__heading">'
             . e(t('admin.upload.gallery', 'Gallery'))
-            . '</th><th>'
+            . '</th><th scope="col" class="ui-table__heading">'
             . e(t('mobile_webdav.server_url', 'Server URL'))
-            . '</th><th>'
+            . '</th><th scope="col" class="ui-table__heading">'
             . e(t('mobile_webdav.last_used', 'Last used'))
-            . '</th><th>'
+            . '</th><th scope="col" class="ui-table__heading">'
             . e(t('admin.common.actions', 'Actions'))
             . '</th></tr></thead><tbody>';
     foreach ($tokens as $token) {
         echo
-            '<tr><td>'
+            '<tr class="ui-table__row"><td class="ui-table__cell">'
                 . e((string) ($token['label'] ?? ''))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell">'
                 . e((string) ($token['gallery_title'] ?? ''))
-                . '</td><td><code>'
+                . '</td><td class="ui-table__cell"><code>'
                 . e((string) ($token['absolute_url'] ?? ''))
-                . '</code></td><td>'
+                . '</code></td><td class="ui-table__cell">'
                 . e((string) ($token['last_used_at'] ?? ''))
-                . '</td><td>';
+                . '</td><td class="ui-table__cell">';
         echo
             '<form method="post" action="'
                 . e((string) ($viewModel['action_url'] ?? ''))
@@ -346,11 +364,11 @@ function view_render_mobile_webdav_token_list(
         echo
             '<input type="hidden" name="action" value="delete"><input type="hidden" name="token_id" value="'
                 . (int) ($token['id'] ?? 0)
-                . '"><button type="submit" class="secondary danger">'
+                . '"><button type="submit" class="ui-button ui-button--danger">'
                 . e(t('admin.common.delete', 'Delete'))
                 . '</button></form></td></tr>';
     }
-    echo '</tbody></table></section>';
+    echo '</tbody></table></div></section>';
 }
 
 /**

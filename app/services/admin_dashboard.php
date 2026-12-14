@@ -417,10 +417,6 @@ function admin_dashboard_view_model(
 
     // $updatePending stores an intermediate value used by the surrounding gallery workflow.
     $updatePending = admin_render_profile_span('application_update_pending', static fn(): bool => application_update_pending());
-    // $updateButtonClass stores an intermediate value used by the surrounding gallery workflow.
-    $updateButtonClass = $updatePending
-        ? 'button secondary is-update-pending'
-        : 'button secondary';
     // $updateLabel stores an intermediate value used by the surrounding gallery workflow.
     $updateLabel = application_update_nav_label($updatePending);
     // $siteMaintenanceStatus stores the persisted cron-safe maintenance state for the media maintenance card.
@@ -673,7 +669,6 @@ function admin_dashboard_view_model(
         'collapsed_ids' => $collapsedIds,
         'children_by_parent' => $childrenByParent,
         'update_pending' => $updatePending,
-        'update_button_class' => $updateButtonClass,
         'update_label' => $updateLabel,
         'thumbnail_summary' => $thumbnailSummary,
         'site_maintenance_status' => $siteMaintenanceStatus,

@@ -636,20 +636,34 @@ async function checkMountedContent(evaluate, browser, options) {
  * Check read-only catalog variants and exercise hidden and mixed negative controls.
  * @param {Record<string, RenderedFamilyContract>} registry PHP component contracts by family.
  * @param {Evaluate} evaluate Shared catalog document evaluator.
- * @return {Promise<void>} Asserts canonical native controls and badge contrast.
+ * @return {Promise<void>} Asserts native controls, navigation, row headings and contrast.
  */
 async function checkContentCatalog(registry, evaluate) {
     const actions = '[data-catalog-section=actions]';
     const switches = '[data-catalog-section=switches]';
     const hidden = actions + ' button[hidden]';
     const disabled = actions + ' button[disabled]';
+    const danger = actions + ' [data-catalog-component=danger]';
     const preference = switches + ' input[checked]';
     const badge = '[data-catalog-component=badge]';
+    const currentDestination = '[data-catalog-section=navigation] a[href="#catalog-heading-navigation"]';
+    const rowHeading = '[data-catalog-section=table] tbody tr:first-child > :first-child';
     const hiddenPart = {part: 'ui-button', tag: 'button', attrs: {type: 'button'}, hidden: true};
 
     await expectPart(registry, evaluate, hidden, 'button', hiddenPart);
     await expectPart(registry, evaluate, disabled, 'button', {
         part: 'ui-button', tag: 'button', attrs: {type: 'button'}, named: true, disabled: true,
+    });
+    await expectPart(registry, evaluate, danger, 'button', {
+        part: 'ui-button', tag: 'button', variants: ['ui-button--danger'], named: true,
+        attrs: {type: 'button'}, contrast: 'text',
+    });
+    await expectPart(registry, evaluate, currentDestination, 'navigation', {
+        part: 'ui-navigation__link', tag: 'a', named: true, contrast: 'text',
+        attrs: {href: true, 'aria-current': 'page', role: null},
+    });
+    await expectPart(registry, evaluate, rowHeading, 'table', {
+        part: 'ui-table__row-heading', tag: 'th', attrs: {scope: 'row'}, contrast: 'text',
     });
     await expectPart(registry, evaluate, preference, 'switch', {
         part: 'ui-switch', tag: 'input', attrs: {type: 'checkbox'}, checked: true, named: true,

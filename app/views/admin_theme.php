@@ -60,7 +60,7 @@ function view_render_admin_theme_page(array $viewModel): void
 
     if (is_string($gridResetNotice) && $gridResetNotice !== '') {
         echo
-            '<section class="panel notice"><p>'
+            '<section class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status"><p>'
                 . e($gridResetNotice)
                 . '</p></section>';
     }
@@ -68,9 +68,9 @@ function view_render_admin_theme_page(array $viewModel): void
     view_render_admin_hero([
         'title' => (string) ($labels['title'] ?? 'Theme'),
         'description' => (string) ($labels['description'] ?? ''),
-        'class' => 'admin-theme-hero',
+        'class' => 'admin-theme-hero ui-surface ui-surface--translucent',
         'actions_html' =>
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e((string) ($viewModel['settings_url'] ?? ''))
                 . '">'
                 . e(
@@ -109,15 +109,15 @@ function view_render_admin_theme_page(array $viewModel): void
 
     // One viewport-anchored action remains available while editing any Theme tab.
     echo
-        '<div class="panel admin-theme-save-panel"><span class="admin-theme-save-hint" title="'
+        '<div class="admin-theme-save-panel ui-surface ui-surface--elevated" data-theme-save-panel><span class="admin-theme-save-hint" title="'
             . e((string) ($labels['save_panel_hint'] ?? ''))
             . '">'
             . e((string) ($labels['save_panel_title'] ?? 'Save changes'))
-            . '</span><button type="submit" class="secondary" name="reset_theme_overrides" value="1" formnovalidate title="'
+            . '</span><button type="submit" class="ui-button ui-button--secondary" name="reset_theme_overrides" value="1" formnovalidate title="'
             . e((string) ($labels['reset_to_css'] ?? 'Reset to CSS'))
             . '">'
             . e((string) ($labels['reset_to_css'] ?? 'Reset to CSS'))
-            . '</button><button type="submit" title="'
+            . '</button><button type="submit" class="ui-button" title="'
             . e((string) ($labels['save_panel_hint'] ?? ''))
             . '">'
             . e((string) ($labels['save_theme'] ?? 'Save theme'))
@@ -414,7 +414,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
                 . '</p>';
     }
     echo
-        '<section class="theme-custom-css-status" id="admin-custom-css"><div><h3>'
+        '<section class="theme-custom-css-status ui-surface ui-surface--translucent" id="admin-custom-css"><div><h3>'
             . e(t(
                 'admin.theme.custom_css.current_legend',
                 'Current stylesheet',
@@ -439,7 +439,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
     $publicUrl = trim((string) ($currentCss['public_url'] ?? ''));
     if ($publicUrl !== '') {
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e($publicUrl)
                 . '" target="_blank" rel="noopener">'
                 . e(t(
@@ -450,11 +450,11 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
     }
     echo '</section><div class="theme-custom-css-sources">';
     echo
-        '<fieldset class="theme-custom-css-card"><legend>'
+        '<fieldset class="theme-custom-css-card ui-surface ui-surface--translucent"><legend>'
             . e(t('admin.theme.custom_css.preset_legend', 'Preset'))
             . '</legend><label class="admin-visually-hidden" for="theme-custom-css-preset">'
             . e((string) ($labels['skin_label'] ?? 'Custom CSS skin'))
-            . '</label><select id="theme-custom-css-preset" name="custom_css_preset"><option value="" selected>'
+            . '</label><select class="ui-field__control" id="theme-custom-css-preset" name="custom_css_preset"><option value="" selected>'
             . e((string) ($labels['keep_current'] ?? 'Keep current custom CSS'))
             . '</option>';
     foreach ($presets as $preset) {
@@ -480,7 +480,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
             ))
             . '</p></fieldset>';
     echo
-        '<fieldset class="theme-custom-css-card"><legend>'
+        '<fieldset class="theme-custom-css-card ui-surface ui-surface--translucent"><legend>'
             . e((string) ($labels['file_label'] ?? 'Custom CSS file'))
             . '</legend><label class="admin-visually-hidden" for="theme-custom-css-file">'
             . e((string) ($labels['file_label'] ?? 'Custom CSS file'))
@@ -498,12 +498,12 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
             ))
             . '</p>';
     echo
-        '<details class="theme-custom-css-details"><summary>'
+        '<details class="theme-custom-css-details ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.theme.custom_css.load_order_title',
                 'How styles are applied',
             ))
-            . '</summary><p>'
+            . '</summary><p class="ui-disclosure__body">'
             . e(t(
                 'admin.theme.overrides.precedence',
                 'Built-in styles, installed preset/upload CSS, Theme settings, then manual overrides. Overrides apply only to public pages. CSS specificity and !important still apply.',
@@ -527,7 +527,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<div class="theme-custom-css-resets"><section class="theme-custom-css-reset-row"><div><h3>'
+        '<div class="theme-custom-css-resets"><section class="theme-custom-css-reset-row ui-surface ui-surface--translucent"><div><h3>'
             . e(t(
                 'admin.theme.custom_css.reset_appearance_title',
                 'Clear saved appearance overrides',
@@ -537,11 +537,11 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
                 'admin.theme.custom_css.reset_appearance_hint',
                 'Clears saved color, font, radius, background and map-pin overrides. Keeps the stylesheet and page width.',
             ))
-            . '</p></div><button type="submit" class="secondary" name="reset_theme_overrides" value="1" formnovalidate>'
+            . '</p></div><button type="submit" class="ui-button ui-button--secondary" name="reset_theme_overrides" value="1" formnovalidate>'
             . e((string) ($labels['reset_to_css'] ?? 'Reset to CSS'))
             . '</button></section>';
     echo
-        '<section class="theme-custom-css-reset-row"><div><h3>'
+        '<section class="theme-custom-css-reset-row ui-surface ui-surface--translucent"><div><h3>'
             . e(t(
                 'admin.theme.custom_css.reset_stylesheet_title',
                 'Remove custom stylesheet',
@@ -551,7 +551,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
                 'admin.theme.custom_css.reset_stylesheet_hint',
                 'Removes the active CSS file and preset selection. Keeps saved Theme preferences.',
             ))
-            . '</p></div><button type="submit" class="secondary" name="reset_custom_css" value="1" formnovalidate>'
+            . '</p></div><button type="submit" class="ui-button ui-button--secondary" name="reset_custom_css" value="1" formnovalidate>'
             . e((string) ($labels['reset_custom_css'] ?? 'Reset custom CSS'))
             . '</button></section></div>';
     $customCssResetHtml = (string) ob_get_clean();
@@ -1228,9 +1228,9 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
             ))
             . '</p>';
     echo
-        '<label for="theme-css-override-text">'
+        '<label class="ui-field__label" for="theme-css-override-text">'
             . e(t('admin.theme.overrides.code', 'Manual CSS'))
-            . '</label><textarea id="theme-css-override-text" name="css_override_text" form="admin-theme-css-overrides-form" rows="20" maxlength="262144" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" data-css-override-text data-initial-dirty="'
+            . '</label><textarea class="ui-field__control" id="theme-css-override-text" name="css_override_text" form="admin-theme-css-overrides-form" rows="20" maxlength="262144" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" data-css-override-text data-initial-dirty="'
             . ($dirty ? '1' : '0')
             . '">'
             . e((string) ($draft['text'] ?? ''))
@@ -1257,7 +1257,7 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
             ))
             . '</label><input id="theme-visual-editor-background-file" type="file" name="theme_background_file" form="admin-theme-css-overrides-form" accept="image/jpeg,image/png,image/gif,image/webp" data-visual-editor-background-file'
             . ($backgroundReady ? '' : ' disabled')
-            . '><section class="theme-visual-editor-background-review" aria-label="'
+            . '><section class="theme-visual-editor-background-review ui-surface ui-surface--subtle" aria-label="'
             . e(t(
                 'admin.theme.overrides.visual_editor_background_current',
                 'Current global Theme image',
@@ -1308,19 +1308,19 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
                 'admin.theme.overrides.visual_editor_background_review_hint',
                 'This background change is a draft. Save explicitly to apply it.',
             ))
-            . '</p><div class="theme-visual-editor-background-actions"><button type="button" class="secondary" data-visual-editor-background-keep>'
+            . '</p><div class="theme-visual-editor-background-actions"><button type="button" class="ui-button ui-button--secondary" data-visual-editor-background-keep>'
             . e(t(
                 'admin.theme.overrides.visual_editor_background_keep_current',
                 'Keep current',
             ))
-            . '</button><button type="button" class="secondary" data-visual-editor-background-remove'
+            . '</button><button type="button" class="ui-button ui-button--secondary" data-visual-editor-background-remove'
             . ($backgroundReady ? '' : ' disabled')
             . '>'
             . e(t(
                 'admin.theme.overrides.visual_editor_background_remove',
                 'Remove background',
             ))
-            . '</button></div></section><p role="status" aria-live="polite" data-visual-editor-background-status>'
+            . '</button></div></section><p class="ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-visual-editor-background-status>'
             . (
                 $backgroundReady
                     ? ''
@@ -1352,7 +1352,7 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
                         ? ' disabled'
                         : ''
                 )
-                . ($action === 'save' ? '' : ' class="secondary"')
+                . ($action === 'save' ? ' class="ui-button"' : ' class="ui-button ui-button--secondary"')
                 . (
                     $action === 'clear'
                         ? ' onclick="if(!this.form.dataset.cssOverrideReady){return confirm(this.closest(\'[data-css-override-editor]\').dataset.clearMessage);}"'
@@ -1363,24 +1363,24 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
                 . '</button>';
     }
     echo
-        '<button type="button" class="secondary" data-css-override-restore-saved>'
+        '<button type="button" class="ui-button ui-button--secondary" data-css-override-restore-saved>'
             . e(t(
                 'admin.theme.overrides.visual_editor_restore_saved_css',
                 'Restore saved CSS',
             ))
-            . '</button><button type="button" class="secondary" data-css-override-clear-draft>'
+            . '</button><button type="button" class="ui-button ui-button--secondary" data-css-override-clear-draft>'
             . e(t(
                 'admin.theme.overrides.visual_editor_clear_draft',
                 'Clear draft',
             ))
-            . '</button><button type="button" class="secondary" data-css-override-undo-clear-draft hidden disabled>'
+            . '</button><button type="button" class="ui-button ui-button--secondary" data-css-override-undo-clear-draft hidden disabled>'
             . e(t(
                 'admin.theme.overrides.visual_editor_undo_clear_draft',
                 'Undo clear draft',
             ))
-            . '</button><button type="button" class="secondary" data-css-override-preview hidden>'
+            . '</button><button type="button" class="ui-button ui-button--secondary" data-css-override-preview hidden>'
             . e(t('admin.theme.overrides.preview', 'Preview draft'))
-            . '</button><button type="button" class="secondary" data-visual-editor-launch disabled aria-describedby="theme-visual-editor-availability" title="'
+            . '</button><button type="button" class="ui-button ui-button--secondary" data-visual-editor-launch disabled aria-describedby="theme-visual-editor-availability" title="'
             . e(t(
                 'admin.theme.overrides.visual_editor_launch_hint',
                 'Select and style elements on your gallery, then review the generated CSS before saving.',
@@ -1462,7 +1462,7 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
                 'admin.theme.overrides.precedence',
                 'Built-in styles, installed preset/upload CSS, Theme settings, then manual overrides. Overrides apply only to public pages. CSS specificity and !important still apply.',
             ))
-            . '</p><details class="theme-custom-css-details"><summary>'
+            . '</p><details class="theme-custom-css-details ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.theme.overrides.example',
                 'Illustrative example (selector may not exist)',
@@ -1495,7 +1495,7 @@ function view_render_admin_theme_advanced_appearance(array $model): void
     $values = $model['values'] ?? [];
     $switchDefaults = (array) ($model['switch_defaults'] ?? []);
     echo
-        '<fieldset class="theme-appearance-group theme-advanced-appearance"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-advanced-appearance"><legend>'
             . e(t('admin.theme.advanced.title', 'Advanced appearance'))
             . '</legend><input type="hidden" name="theme_advanced_present" value="1">';
     echo
@@ -1542,7 +1542,7 @@ function view_render_admin_theme_advanced_appearance(array $model): void
                 . '</label>';
         if ($key === 'card_shadow') {
             echo
-                '<select id="'
+                '<select class="ui-field__control" id="'
                     . e($id)
                     . '" name="theme_card_shadow" data-theme-advanced-value>';
             foreach ([
@@ -1590,7 +1590,7 @@ function view_render_admin_theme_advanced_appearance(array $model): void
             echo
                 '<input id="'
                     . e($id)
-                    . '" type="number" name="theme_'
+                    . '" class="ui-field__control" type="number" name="theme_'
                     . e($key)
                     . '" min="'
                     . $definition['min']
@@ -1609,7 +1609,7 @@ function view_render_admin_theme_advanced_appearance(array $model): void
         echo
             '<button type="submit" name="reset_theme_advanced" value="'
                 . e($key)
-                . '" class="secondary" formnovalidate data-theme-advanced-reset aria-label="'
+                . '" class="ui-button ui-button--secondary" formnovalidate data-theme-advanced-reset aria-label="'
                 . e(t('admin.theme.advanced.reset_label', 'Reset {label}', [
                     'label' => $label,
                 ]))
@@ -1675,7 +1675,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     ob_start();
     echo '<div class="theme-layout-grid">';
     echo
-        '<fieldset class="theme-layout-card theme-layout-shortcuts-card admin-theme-favorite-galleries" id="admin-theme-favorite-galleries"><legend>'
+        '<fieldset class="theme-layout-card ui-surface ui-surface--translucent theme-layout-shortcuts-card admin-theme-favorite-galleries" id="admin-theme-favorite-galleries"><legend>'
             . e(
                 (string) (
                     $labels['favorite_galleries_legend']
@@ -1693,7 +1693,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
             )
             . '</p>';
     echo
-        view_admin_theme_appearance_help(
+        view_admin_theme_appearance_context_help(
             (string) (
                 $labels['favorite_galleries_legend']
                 ?? 'Favorite gallery shortcuts'
@@ -1726,7 +1726,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
                         $labels['favorite_gallery_type'] ?? 'Shortcut target'
                     ),
                 )
-                . '</span><select name="theme_favorite_gallery_types[]" aria-label="'
+                . '</span><select class="ui-field__control" name="theme_favorite_gallery_types[]" aria-label="'
                 . e(
                     (string) ($shortcut['slot_label'] ?? '')
                         . ': '
@@ -1778,7 +1778,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
             echo $pickerHtml;
         } else {
             echo
-                '<select id="'
+                '<select class="ui-field__control" id="'
                     . e($pickerId)
                     . '" name="theme_favorite_gallery_ids[]"><option value="">'
                     . e(
@@ -1805,7 +1805,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     ob_start();
     echo '<div class="theme-layout-grid">';
     echo
-        '<fieldset class="theme-layout-card" id="admin-gallery-count-badge"><legend>'
+        '<fieldset class="theme-layout-card ui-surface ui-surface--translucent" id="admin-gallery-count-badge"><legend>'
             . e(
                 (string) (
                     $labels['count_badge_legend'] ?? 'Contained-picture badge'
@@ -1816,7 +1816,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     echo
         '<div class="theme-count-badge-controls"><label class="theme-count-badge-mode"><span>'
             . e((string) ($labels['count_badge_mode_label'] ?? 'Display'))
-            . '</span><select name="theme_gallery_count_badge_mode" data-theme-preview-count-badge-mode>';
+            . '</span><select class="ui-field__control" name="theme_gallery_count_badge_mode" data-theme-preview-count-badge-mode>';
     foreach ((array) (
         $viewModel['gallery_count_badge_modes'] ?? []
     ) as $option) {
@@ -1832,7 +1832,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     }
     echo '</select></label>';
     echo
-        '<label class="checkbox-label theme-count-badge-icons"><input type="checkbox" name="theme_gallery_count_badge_icons_enabled" value="1"'
+        '<label class="checkbox-label theme-count-badge-icons"><input class="ui-switch" type="checkbox" name="theme_gallery_count_badge_icons_enabled" value="1"'
             . (
                 !empty($viewModel['gallery_count_badge_icons_enabled'])
                     ? ' checked'
@@ -1846,7 +1846,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
             . e((string) ($labels['count_badge_hint'] ?? ''))
             . '</p>';
     echo '</fieldset>';
-    echo '<div class="theme-layout-card" id="admin-theme-breadcrumb-style">';
+    echo '<div class="theme-layout-card ui-surface ui-surface--translucent" id="admin-theme-breadcrumb-style">';
     view_render_breadcrumb_style_picker(
         (array) ($viewModel['breadcrumb_style_picker'] ?? []),
     );
@@ -1861,7 +1861,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
             . '</p>';
     echo '</div>';
     echo
-        '<fieldset class="theme-layout-card" id="admin-public-thumbnail-rendering"><legend>'
+        '<fieldset class="theme-layout-card ui-surface ui-surface--translucent" id="admin-public-thumbnail-rendering"><legend>'
             . e(
                 (string) (
                     $labels['thumbnail_rendering_legend']
@@ -1877,7 +1877,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
                     ?? 'Selected-gallery photo cards'
                 ),
             )
-            . '<select name="public_thumbnail_rendering_mode" aria-describedby="admin-public-thumbnail-rendering-help admin-public-thumbnail-rendering-transfer">';
+            . '<select class="ui-field__control" name="public_thumbnail_rendering_mode" aria-describedby="admin-public-thumbnail-rendering-help admin-public-thumbnail-rendering-transfer">';
     foreach ($thumbnailModes as $mode) {
         if (!is_array($mode)) {
             continue;
@@ -1939,11 +1939,11 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     ob_start();
     echo '<div class="theme-layout-grid">';
     echo
-        '<fieldset class="theme-layout-card" id="admin-pagination"><legend>'
+        '<fieldset class="theme-layout-card ui-surface ui-surface--translucent" id="admin-pagination"><legend>'
             . e((string) ($labels['pagination_legend'] ?? 'Pagination'))
             . '</legend>';
     echo
-        '<label class="checkbox-label"><input type="checkbox" name="pagination_enabled" value="1"'
+        '<label class="checkbox-label"><input class="ui-switch" type="checkbox" name="pagination_enabled" value="1"'
             . (!empty($pagination['enabled']) ? ' checked' : '')
             . '> '
             . e((string) ($labels['enable_pagination'] ?? 'Enable pagination'))
@@ -1986,7 +1986,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     echo '</fieldset>';
 
     echo
-        '<fieldset class="theme-layout-card" id="admin-home-grid"><legend>'
+        '<fieldset class="theme-layout-card ui-surface ui-surface--translucent" id="admin-home-grid"><legend>'
             . e(
                 (string) (
                     $labels['main_page_grid_legend'] ?? 'Main page gallery grid'
@@ -2002,7 +2002,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
                 ),
             )
             . '</p>'
-            . view_admin_theme_appearance_help(
+            . view_admin_theme_appearance_context_help(
                 (string) (
                     $labels['main_page_grid_legend'] ?? 'Main page gallery grid'
                 ),
@@ -2046,7 +2046,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     echo '</fieldset>';
     if (!empty($viewModel['lightbox_modes_enabled'])) {
         echo
-            '<fieldset class="theme-layout-card theme-layout-lightbox" id="admin-lightbox-mode"><legend>'
+            '<fieldset class="theme-layout-card ui-surface ui-surface--translucent theme-layout-lightbox" id="admin-lightbox-mode"><legend>'
                 . e(
                     (string) (
                         $labels['lightbox_mode_legend']
@@ -2063,14 +2063,14 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
                     ),
                 )
                 . '</label>'
-                . view_admin_theme_appearance_help(
+                . view_admin_theme_appearance_context_help(
                     (string) (
                         $labels['lightbox_mode_legend']
                         ?? 'Public lightbox browsing mode'
                     ),
                     (string) ($labels['lightbox_mode_hint'] ?? ''),
                 )
-                . '</div><select id="theme-layout-lightbox-mode" name="theme_lightbox_browsing_mode">';
+                . '</div><select class="ui-field__control" id="theme-layout-lightbox-mode" name="theme_lightbox_browsing_mode">';
         foreach ($lightboxOptions as $option) {
             if (!is_array($option)) {
                 continue;
@@ -2107,7 +2107,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
             )
             . '</summary>';
     echo
-        '<div class="bulk-row"><button type="submit" class="secondary" name="reset_all_gallery_grid_overrides" value="1" formnovalidate onclick="return confirm(&quot;'
+        '<div class="bulk-row"><button type="submit" class="ui-button ui-button--secondary" name="reset_all_gallery_grid_overrides" value="1" formnovalidate onclick="return confirm(&quot;'
             . e((string) ($labels['reset_gallery_grids_confirm'] ?? ''))
             . '&quot;);">'
             . e(
@@ -2201,7 +2201,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
         $assetUrl = (string) ($asset['asset_url'] ?? '');
         $uploadId = 'theme-media-upload-' . $kind;
         echo
-            '<fieldset class="theme-media-card admin-theme-branding-assets" id="admin-theme-branding-'
+            '<fieldset class="theme-media-card ui-surface ui-surface--translucent admin-theme-branding-assets" id="admin-theme-branding-'
                 . e($kind)
                 . '"><legend>'
                 . e($title)
@@ -2236,7 +2236,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                     ),
                 )
                 . '</p>';
-        echo view_admin_theme_appearance_help(
+        echo view_admin_theme_appearance_context_help(
             $title,
             trim(
                 (string) ($labels['public_header_' . $kind . '_hint'] ?? '')
@@ -2262,7 +2262,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                 . '</p>';
         if ($assetUrl !== '') {
             echo
-                '<div class="theme-media-actions"><button type="submit" class="secondary" name="reset_theme_branding_'
+                '<div class="theme-media-actions"><button type="submit" class="ui-button ui-button--secondary" name="reset_theme_branding_'
                     . e($kind)
                     . '" value="1" formnovalidate aria-label="'
                     . e((string) ($asset['remove_label'] ?? ''))
@@ -2281,10 +2281,10 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                             $labels['separator_width'] ?? 'Separator width'
                         ),
                     )
-                    . '</label><input id="theme-media-separator-width" type="number" name="theme_branding_separator_width" min="0" max="3840" step="1" value="'
+                    . '</label><input id="theme-media-separator-width" class="ui-field__control" type="number" name="theme_branding_separator_width" min="0" max="3840" step="1" value="'
                     . (int) ($asset['width'] ?? 0)
                     . '"><span>px</span>'
-                    . view_admin_theme_appearance_help(
+                    . view_admin_theme_appearance_context_help(
                         (string) (
                             $labels['separator_width'] ?? 'Separator width'
                         ),
@@ -2298,10 +2298,10 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                             $labels['separator_height'] ?? 'Separator height'
                         ),
                     )
-                    . '</label><input id="theme-media-separator-height" type="number" name="theme_branding_separator_height" min="8" max="512" step="1" value="'
+                    . '</label><input id="theme-media-separator-height" class="ui-field__control" type="number" name="theme_branding_separator_height" min="8" max="512" step="1" value="'
                     . (int) ($asset['height'] ?? 0)
                     . '"><span>px</span>'
-                    . view_admin_theme_appearance_help(
+                    . view_admin_theme_appearance_context_help(
                         (string) (
                             $labels['separator_height'] ?? 'Separator height'
                         ),
@@ -2309,7 +2309,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                     )
                     . '</div>';
             echo
-                '<div class="theme-media-control-row"><label class="checkbox-label"><input type="checkbox" name="theme_branding_separator_stretch" value="1"'
+                '<div class="theme-media-control-row"><label class="checkbox-label"><input class="ui-switch" type="checkbox" name="theme_branding_separator_stretch" value="1"'
                     . (!empty($asset['stretch']) ? ' checked' : '')
                     . '> '
                     . e(
@@ -2319,7 +2319,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                         ),
                     )
                     . '</label>'
-                    . view_admin_theme_appearance_help(
+                    . view_admin_theme_appearance_context_help(
                         (string) (
                             $labels['separator_stretch']
                             ?? 'Stretch to exact width and height'
@@ -2340,7 +2340,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-media-card" id="admin-favicon"><legend>'
+        '<fieldset class="theme-media-card ui-surface ui-surface--translucent" id="admin-favicon"><legend>'
             . e((string) ($labels['favicon_legend'] ?? 'Favicon'))
             . '</legend><div class="theme-media-asset"><div class="theme-media-asset-preview">';
     $faviconUrl = (string) ($viewModel['favicon_url'] ?? '');
@@ -2371,7 +2371,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                 ),
             )
             . '</label><input id="theme-media-favicon-source" type="file" name="favicon_source" accept="image/png,image/jpeg,image/gif,image/webp" data-favicon-input>';
-    echo view_admin_theme_appearance_help(
+    echo view_admin_theme_appearance_context_help(
         (string) ($labels['favicon_legend'] ?? 'Favicon'),
         trim(
             (string) ($labels['favicon_source_hint'] ?? '')
@@ -2380,7 +2380,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
         ),
     );
     echo
-        '<div class="theme-media-actions"><button type="submit" class="secondary" name="reset_favicon" value="1" formnovalidate>'
+        '<div class="theme-media-actions"><button type="submit" class="ui-button ui-button--secondary" name="reset_favicon" value="1" formnovalidate>'
             . e((string) ($labels['remove_favicon'] ?? 'Remove favicon'))
             . '</button></div></div></div>';
     echo
@@ -2404,7 +2404,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
     $themeOptimizedActive = !empty($background['optimized_active']);
     $themeHasBackground = !empty($background['has_background']);
     echo
-        '<div class="theme-media-background-grid"><fieldset class="theme-media-card admin-theme-background-card" id="admin-backgrounds"><legend>'
+        '<div class="theme-media-background-grid"><fieldset class="theme-media-card ui-surface ui-surface--translucent admin-theme-background-card" id="admin-backgrounds"><legend>'
             . e((string) ($labels['background_legend'] ?? 'Background'))
             . '</legend><div class="theme-media-asset"><div class="theme-media-asset-preview theme-media-background-preview">';
     if ($themeHasBackground) {
@@ -2473,12 +2473,12 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                 ),
             )
             . '</label><input id="theme-media-background-file" type="file" name="theme_background" accept="image/png,image/jpeg,image/gif,image/webp">';
-    echo view_admin_theme_appearance_help(
+    echo view_admin_theme_appearance_context_help(
         (string) ($labels['background_legend'] ?? 'Background'),
         (string) ($labels['theme_background_image_hint'] ?? ''),
     );
     echo
-        '<div class="theme-media-actions"><button type="submit" class="secondary" name="reset_theme_background" value="1" formnovalidate>'
+        '<div class="theme-media-actions"><button type="submit" class="ui-button ui-button--secondary" name="reset_theme_background" value="1" formnovalidate>'
             . e(
                 (string) (
                     $labels['remove_theme_background']
@@ -2502,7 +2502,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
             . e((string) ($labels['background_transparency_hint'] ?? ''))
             . '</p></fieldset>';
     echo
-        '<fieldset class="theme-media-card theme-media-optimization"><legend>'
+        '<fieldset class="theme-media-card ui-surface ui-surface--translucent theme-media-optimization"><legend>'
             . e(
                 (string) (
                     $labels['optimization_legend'] ?? 'Background optimization'
@@ -2516,7 +2516,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                 ),
             )
             . '</label>'
-            . view_admin_theme_appearance_help(
+            . view_admin_theme_appearance_context_help(
                 (string) (
                     $labels['background_optimized_size']
                     ?? 'Optimized display size'
@@ -2544,7 +2544,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                     ?? 'Save a new image before regenerating its optimized copy.'
                 ),
             )
-            . '</p><div class="theme-media-actions admin-theme-background-actions"><button type="submit" class="secondary" name="generate_theme_background_optimized" value="1" formnovalidate'
+            . '</p><div class="theme-media-actions admin-theme-background-actions"><button type="submit" class="ui-button ui-button--secondary" name="generate_theme_background_optimized" value="1" formnovalidate'
             . (!$themeHasBackground ? ' disabled' : '')
             . '>'
             . e(
@@ -2558,7 +2558,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                         ?? 'Generate optimized background'
                     ),
             )
-            . '</button><button type="submit" class="secondary" name="delete_theme_background_optimized" value="1" formnovalidate'
+            . '</button><button type="submit" class="ui-button ui-button--secondary" name="delete_theme_background_optimized" value="1" formnovalidate'
             . (!$themeOptimizedActive ? ' disabled' : '')
             . '>'
             . e(
@@ -2570,7 +2570,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
             . '</button></div><div class="theme-media-actions">';
     if ($themeHasBackground) {
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e($themeBackgroundUrl)
                 . '" target="_blank" rel="noopener">'
                 . e(
@@ -2582,7 +2582,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
     }
     if ($themeOriginalUrl !== '') {
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e($themeOriginalUrl)
                 . '" target="_blank" rel="noopener">'
                 . e(
@@ -2593,7 +2593,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                 . '</a>';
     }
     echo
-        '</div></fieldset></div><fieldset class="theme-media-card theme-media-fallback"><legend>'
+        '</div></fieldset></div><fieldset class="theme-media-card ui-surface ui-surface--translucent theme-media-fallback"><legend>'
             . e(
                 (string) (
                     $labels['gallery_background_fallback']
@@ -2606,7 +2606,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                     $labels['background_default_source'] ?? 'Default source'
                 ),
             )
-            . '</label><select id="theme-media-background-source" name="theme_background_source" data-theme-override-control><option value=""'
+            . '</label><select class="ui-field__control" id="theme-media-background-source" name="theme_background_source" data-theme-override-control><option value=""'
             . ($backgroundSource === null ? ' selected' : '')
             . '>'
             . e(
@@ -2654,7 +2654,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                     ?? 'Clear individual background choices for every gallery so they follow the Theme fallback.'
                 ),
             )
-            . '</p><button type="submit" class="secondary" name="reset_all_gallery_backgrounds" value="1" formnovalidate>'
+            . '</p><button type="submit" class="ui-button ui-button--secondary" name="reset_all_gallery_backgrounds" value="1" formnovalidate>'
             . e(
                 (string) (
                     $labels['reset_all_gallery_backgrounds']
@@ -2674,26 +2674,6 @@ function view_render_admin_theme_media_tab(array $viewModel): void
 }
 
 /**
- * Render keyboard-accessible supporting copy without expanding every appearance row.
- *
- * @param string $label Specific preference name used to identify its help affordance.
- * @param string $hint Translated explanatory text without trusted markup.
- * @return string Escaped native disclosure markup.
- */
-function view_admin_theme_appearance_help(string $label, string $hint): string
-{
-    return (
-        '<details class="theme-appearance-help"><summary aria-label="'
-            . e(t('admin.theme.appearance.control_help', 'About {label}', [
-                'label' => $label,
-            ]))
-            . '"><span aria-hidden="true">?</span></summary><p>'
-            . e($hint)
-            . '</p></details>'
-    );
-}
-
-/**
  * Render native Appearance help for progressive anchored popovers.
  *
  * @param string $label Specific preference name used to identify its help affordance.
@@ -2705,10 +2685,10 @@ function view_admin_theme_appearance_context_help(string $label, string $hint): 
     // Sequential IDs prevent duplicate help targets within one rendered response.
     static $nextId = 0;
     $id = 'theme-appearance-help-' . ++$nextId;
-    return '<details class="theme-appearance-help" data-theme-appearance-help>'
-        . '<summary aria-label="'
+    return '<details class="theme-appearance-help ui-help" data-theme-appearance-help>'
+        . '<summary class="ui-help__trigger" aria-controls="' . e($id) . '" aria-label="'
         . e(t('admin.theme.appearance.control_help', 'About {label}', ['label' => $label]))
-        . '">?</summary><div class="theme-appearance-help-panel" id="'
+        . '">?</summary><div class="theme-appearance-help-panel ui-help__panel" id="'
         . e($id) . '"><strong>' . e($label) . '</strong><p>'
         . e($hint) . '</p></div></details>';
 }
@@ -2774,7 +2754,7 @@ function view_render_admin_theme_appearance_color_row(
     echo
         '<input id="'
             . e($id . '-hex')
-            . '" type="text" value="'
+            . '" class="ui-field__control" type="text" value="'
             . e($value)
             . '" data-theme-color-hex hidden aria-label="'
             . e($label . ' HEX')
@@ -2813,7 +2793,7 @@ function view_render_admin_theme_appearance_card_layout_row(
             . e($label)
             . '</label>'
             . view_admin_theme_appearance_context_help($label, $hint)
-            . '</div><select id="'
+            . '</div><select class="ui-field__control" id="'
             . e($id)
             . '" name="'
             . e($name)
@@ -2947,19 +2927,19 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
     );
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group theme-appearance-identity"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-identity"><legend>'
             . e(t('admin.theme.appearance.identity_legend', 'Site identity'))
             . '</legend>';
     echo
         '<label class="theme-appearance-site-name">'
             . e(t('admin.theme.appearance.site_name', 'Site name'))
-            . '<input name="site_name" value="'
+            . '<input class="ui-field__control" name="site_name" value="'
             . e($siteName)
             . '" maxlength="120" required data-theme-preview-site-name></label>';
     echo
         '<label>'
             . e(t('admin.theme.appearance.font_style', 'Font style'))
-            . '<select name="theme_font" data-theme-override-control data-theme-preview-font><option value="serif"'
+            . '<select class="ui-field__control" name="theme_font" data-theme-override-control data-theme-preview-font><option value="serif"'
             . ($theme['font'] === 'serif' ? ' selected' : '')
             . '>'
             . e(t('admin.theme.appearance.font_serif', 'Classic serif'))
@@ -3077,7 +3057,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
     echo '<div class="theme-appearance-palettes">';
     foreach ($palettes as $palette) {
         echo
-            '<fieldset class="theme-appearance-group theme-appearance-palette"><legend>'
+            '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-palette"><legend>'
                 . e($palette['label'])
                 . '</legend>';
         foreach ($palette['colors'] as $color) {
@@ -3101,7 +3081,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group theme-appearance-width-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-width-settings"><legend>'
             . e(t('admin.theme.appearance.page_width', 'Page width'))
             . '</legend>';
     $pageWidthLabel = t('admin.theme.appearance.page_width', 'Page width');
@@ -3113,7 +3093,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
                 'admin.theme.appearance.page_width_hint',
                 'Controls the public page container. Full width follows the available screen width dynamically.',
             ))
-            . '<select id="theme-appearance-page-width" name="theme_page_width" data-theme-preview-width data-theme-page-width-select>';
+            . '<select class="ui-field__control" id="theme-appearance-page-width" name="theme_page_width" data-theme-preview-width data-theme-page-width-select>';
     foreach ([
         'default' => t('admin.theme.appearance.page_width_default', 'Default'),
         'wide' => t('admin.theme.appearance.page_width_wide', 'Wider'),
@@ -3139,7 +3119,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             ))
             . '</label><input id="theme-appearance-width-slider" type="range" name="theme_page_width_custom_slider" min="1024" max="2048" step="1" value="'
             . $customPageWidth
-            . '" data-theme-custom-width-slider><input type="number" name="theme_page_width_custom" min="1024" max="2048" step="1" value="'
+            . '" data-theme-custom-width-slider><input class="ui-field__control" type="number" name="theme_page_width_custom" min="1024" max="2048" step="1" value="'
             . $customPageWidth
             . '" inputmode="numeric" aria-label="'
             . e(t(
@@ -3151,7 +3131,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             . 'px</output></div></fieldset>';
     if ($gpsMapsFeatureEnabled) {
         echo
-            '<fieldset class="theme-appearance-group theme-gps-pin-settings"><legend>'
+            '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-gps-pin-settings"><legend>'
                 . e(t('admin.theme.appearance.gps_pin_legend', 'GPS pin'))
                 . '</legend>';
         echo
@@ -3199,7 +3179,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
                     'admin.theme.appearance.gps_pin_preview_label',
                     'GPS pin preview',
                 ))
-                . '"><span class="photo-map-pin" data-theme-gps-pin-sample aria-hidden="true">&#128205;</span></div><button type="submit" class="secondary" name="reset_gps_pin_size" value="1" formnovalidate>'
+                . '"><span class="photo-map-pin" data-theme-gps-pin-sample aria-hidden="true">&#128205;</span></div><button type="submit" class="ui-button ui-button--secondary" name="reset_gps_pin_size" value="1" formnovalidate>'
                 . e(t(
                     'admin.theme.appearance.reset_pin_size',
                     'Reset pin size',
@@ -3215,7 +3195,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group theme-appearance-card-layout-settings" id="admin-gallery-description-layout"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-card-layout-settings" id="admin-gallery-description-layout"><legend>'
             . e(t(
                 'admin.theme.appearance.preview_scope_galleries',
                 'Gallery cards',
@@ -3248,7 +3228,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
     );
     echo '</fieldset>';
     echo
-        '<fieldset class="theme-appearance-group admin-theme-tag-page-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent admin-theme-tag-page-settings"><legend>'
             . e(t(
                 'admin.theme.appearance.tag_page_compact_legend',
                 'Tag-page layout',
@@ -3298,7 +3278,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             . '</span>';
     echo '</fieldset>';
     echo
-        '<fieldset class="theme-appearance-group admin-theme-hero-tag-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent admin-theme-hero-tag-settings"><legend>'
             . e(t(
                 'admin.theme.appearance.hero_tags_compact_legend',
                 'Gallery tags',
@@ -3317,7 +3297,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
                 'admin.theme.appearance.hero_tag_sort_hint',
                 'Usage counts direct gallery and photo assignments across the installation; equal counts are ordered alphabetically.',
             ))
-            . '<select id="theme-appearance-hero-tag-sort" name="theme_hero_tag_sort_mode"><option value="usage"'
+            . '<select class="ui-field__control" id="theme-appearance-hero-tag-sort" name="theme_hero_tag_sort_mode"><option value="usage"'
             . ($heroTagSortMode === 'usage' ? ' selected' : '')
             . '>'
             . e(t(
@@ -3352,7 +3332,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             ))
             . '</label><input id="theme-appearance-hero-tag-limit" type="range" name="theme_hero_tag_visible_limit_slider" min="1" max="200" step="1" value="'
             . $heroTagVisibleLimit
-            . '" data-theme-hero-tag-limit-slider><input type="number" name="theme_hero_tag_visible_limit" min="1" max="200" step="1" value="'
+            . '" data-theme-hero-tag-limit-slider><input class="ui-field__control" type="number" name="theme_hero_tag_visible_limit" min="1" max="200" step="1" value="'
             . $heroTagVisibleLimit
             . '" inputmode="numeric" aria-label="'
             . e(t(
@@ -3393,7 +3373,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             ))
             . '</label><input id="theme-appearance-hero-tag-rows" type="range" name="theme_hero_tag_scrollbar_rows_slider" min="1" max="12" step="1" value="'
             . $heroTagScrollbarRows
-            . '" data-theme-hero-tag-scrollbar-rows-slider><input type="number" name="theme_hero_tag_scrollbar_rows" min="1" max="12" step="1" value="'
+            . '" data-theme-hero-tag-scrollbar-rows-slider><input class="ui-field__control" type="number" name="theme_hero_tag_scrollbar_rows" min="1" max="12" step="1" value="'
             . $heroTagScrollbarRows
             . '" inputmode="numeric" aria-label="'
             . e(t(
@@ -3415,7 +3395,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             )
             . '</div>';
     echo
-        '<div class="theme-appearance-inline-actions"><a class="button secondary" href="'
+        '<div class="theme-appearance-inline-actions"><a class="ui-button ui-button--secondary" href="'
             . e($adminTagsUrl)
             . '">'
             . e(t(
@@ -3432,7 +3412,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group theme-appearance-motion-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-motion-settings"><legend>'
             . e(t(
                 'admin.theme.appearance.motion_legend',
                 'Interface animations',
@@ -3453,14 +3433,14 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
                 t('admin.theme.appearance.gallery_info_motion_hint', 'Opening and closing speed for the public information panel on gallery cards.'),
             ) . '</div><input id="theme-gallery-info-motion-slider" type="range" min="0" max="800" step="10" value="'
             . $galleryInfoMotionMs
-            . '" data-theme-override-control data-theme-gallery-info-motion-slider><div class="theme-motion-control-value"><input type="number" name="theme_gallery_info_motion_ms" min="0" max="800" step="10" value="'
+            . '" data-theme-override-control data-theme-gallery-info-motion-slider><div class="theme-motion-control-value"><input class="ui-field__control" type="number" name="theme_gallery_info_motion_ms" min="0" max="800" step="10" value="'
             . $galleryInfoMotionMs
             . '" inputmode="numeric" aria-label="'
             . e(t(
                 'admin.theme.appearance.gallery_info_motion_duration',
                 'Gallery tag panel',
             ))
-            . '" data-theme-override-control data-theme-gallery-info-motion-number><span class="theme-motion-control-unit">ms</span><button type="button" class="button secondary small" data-theme-gallery-info-motion-reset data-theme-motion-default="320">'
+            . '" data-theme-override-control data-theme-gallery-info-motion-number><span class="theme-motion-control-unit">ms</span><button type="button" class="ui-button ui-button--secondary small" data-theme-gallery-info-motion-reset data-theme-motion-default="320">'
             . e(t(
                 'admin.theme.appearance.motion_reset_default',
                 'Default (320 ms)',
@@ -3478,14 +3458,14 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
                 t('admin.theme.appearance.admin_panel_motion_hint', 'Opening and closing speed for the Edit gallery and Add gallery side panel.'),
             ) . '</div><input id="theme-admin-side-panel-motion-slider" type="range" min="0" max="800" step="10" value="'
             . $adminSidePanelMotionMs
-            . '" data-theme-override-control data-theme-admin-side-panel-motion-slider><div class="theme-motion-control-value"><input type="number" name="theme_admin_side_panel_motion_ms" min="0" max="800" step="10" value="'
+            . '" data-theme-override-control data-theme-admin-side-panel-motion-slider><div class="theme-motion-control-value"><input class="ui-field__control" type="number" name="theme_admin_side_panel_motion_ms" min="0" max="800" step="10" value="'
             . $adminSidePanelMotionMs
             . '" inputmode="numeric" aria-label="'
             . e(t(
                 'admin.theme.appearance.admin_panel_motion_duration',
                 'Admin side panel',
             ))
-            . '" data-theme-override-control data-theme-admin-side-panel-motion-number><span class="theme-motion-control-unit">ms</span><button type="button" class="button secondary small" data-theme-admin-side-panel-motion-reset data-theme-motion-default="260">'
+            . '" data-theme-override-control data-theme-admin-side-panel-motion-number><span class="theme-motion-control-unit">ms</span><button type="button" class="ui-button ui-button--secondary small" data-theme-admin-side-panel-motion-reset data-theme-motion-default="260">'
             . e(t(
                 'admin.theme.appearance.motion_reset_default',
                 'Default (260 ms)',
@@ -3559,9 +3539,9 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
         ? $previewTagLabel
         : $previewHomeLabel;
     echo
-        '<aside class="theme-appearance-preview" id="admin-theme-appearance-subtab-preview"><div class="theme-appearance-preview-heading"><h3>'
+        '<aside class="theme-appearance-preview ui-surface ui-surface--translucent" id="admin-theme-appearance-subtab-preview"><div class="theme-appearance-preview-heading"><h3>'
             . e(t('admin.theme.subtab_preview', 'Live preview'))
-            . '</h3><select data-theme-preview-context-select aria-label="'
+            . '</h3><select class="ui-field__control" data-theme-preview-context-select aria-label="'
             . e(t('admin.theme.appearance.preview_target', 'Preview target'))
             . '"><option value="home"'
             . (
@@ -3671,7 +3651,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             ) . '</header>';
     if (!empty($viewModel['saved_notice'])) {
         echo
-            '<section class="panel notice"><p>'
+            '<section class="ui-feedback ui-feedback--notice" data-ui-state="saved" role="status"><p>'
                 . e(t(
                     'admin.theme.language.saved_notice',
                     'Language pack saved.',
@@ -3680,7 +3660,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
     }
     if (!empty($viewModel['imported_notice'])) {
         echo
-            '<section class="panel notice"><p>'
+            '<section class="ui-feedback ui-feedback--notice" data-ui-state="saved" role="status"><p>'
                 . e(t(
                     'admin.theme.language.imported_notice',
                     'Language pack imported.',
@@ -3689,7 +3669,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
     }
     if (!empty($languageEditorErrors)) {
         echo
-            '<section class="panel warning"><strong>'
+            '<section class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert"><strong>'
                 . e(t(
                     'admin.theme.language.validation_failed',
                     'Language pack validation failed.',
@@ -3737,7 +3717,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
     );
     ob_start();
     echo '<div class="theme-language-defaults">'
-        . '<section class="theme-language-card theme-language-defaults-group"><h3>'
+        . '<section class="theme-language-card ui-surface ui-surface--translucent theme-language-defaults-group"><h3>'
         . e(t('admin.theme.language.interface_group', 'Interface languages')) . '</h3>';
     echo
         '<fieldset class="theme-language-scope-row admin-language-settings" data-theme-language-preference-group="admin"><legend>'
@@ -3752,7 +3732,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
                 'admin.theme.language.admin_label',
                 'Admin interface language',
             ))
-            . '</span><select id="theme-language-admin" name="cms_language" data-language-flag-select aria-describedby="theme-language-admin-scope">';
+            . '</span><select class="ui-field__control" id="theme-language-admin" name="cms_language" data-language-flag-select aria-describedby="theme-language-admin-scope">';
     foreach ($languagePacks as $languagePack) {
         // $languageCode stores one selectable language code.
         $languageCode = (string) ($languagePack['code'] ?? '');
@@ -3791,7 +3771,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
                 'admin.theme.language.public_default_label',
                 'Public site default',
             ))
-            . '</span><select id="theme-language-public" name="public_language" data-language-flag-select aria-describedby="theme-language-public-scope">';
+            . '</span><select class="ui-field__control" id="theme-language-public" name="public_language" data-language-flag-select aria-describedby="theme-language-public-scope">';
     foreach ($languagePacks as $languagePack) {
         // $languageCode stores one public language option value.
         $languageCode = (string) ($languagePack['code'] ?? '');
@@ -3854,7 +3834,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-language-card admin-language-packs"><legend>'
+        '<fieldset class="theme-language-card ui-surface ui-surface--translucent admin-language-packs"><legend>'
             . e(t(
                 'admin.theme.language.detected_legend',
                 'Supported language packs',
@@ -3911,7 +3891,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
     }
     echo '</tbody></table></div></fieldset>';
     echo
-        '<fieldset class="theme-language-card admin-language-editor"><legend>'
+        '<fieldset class="theme-language-card ui-surface ui-surface--translucent admin-language-editor"><legend>'
             . e(t('admin.theme.language.editor_legend', 'Language pack editor'))
             . '</legend>';
     echo
@@ -3927,7 +3907,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
                 'admin.theme.language.editor_select',
                 'Language pack to edit',
             ))
-            . '<select id="theme-language-pack" name="language_pack_code" data-language-flag-select onchange="if (this.selectedOptions[0].dataset.editUrl) window.location.href=this.selectedOptions[0].dataset.editUrl;">';
+            . '<select class="ui-field__control" id="theme-language-pack" name="language_pack_code" data-language-flag-select onchange="if (this.selectedOptions[0].dataset.editUrl) window.location.href=this.selectedOptions[0].dataset.editUrl;">';
     foreach ($languagePacks as $languagePack) {
         // $languageCode stores one editor-select option value.
         $languageCode = (string) ($languagePack['code'] ?? '');
@@ -3984,9 +3964,9 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             ]))
             . '</span>';
     echo
-        '</div><button type="submit" name="save_language_pack" value="1" formnovalidate>'
+        '</div><button type="submit" class="ui-button" name="save_language_pack" value="1" formnovalidate>'
             . e(t('admin.theme.language.save_pack', 'Save language pack'))
-            . '</button><a class="button secondary" href="'
+            . '</button><a class="ui-button ui-button--secondary" href="'
             . e($exportUrl)
             . '">'
             . e(t('admin.theme.language.export_pack', 'Export JSON'))
@@ -4031,7 +4011,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
     echo
         '<label>'
             . e(t('admin.theme.language.json_label', 'JSON language data'))
-            . '<textarea name="language_pack_json" class="admin-language-json-editor" spellcheck="false" rows="12">'
+            . '<textarea name="language_pack_json" class="admin-language-json-editor ui-field__control" spellcheck="false" rows="12">'
             . e($languagePackJson)
             . '</textarea></label>';
     echo
@@ -4056,7 +4036,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             ))
             . '<input type="file" name="language_pack_file" accept="application/json,.json"></label>';
     echo
-        '<div class="bulk-row"><button type="submit" class="secondary" name="import_language_pack" value="1" formnovalidate onclick="return confirm(&quot;'
+        '<div class="bulk-row"><button type="submit" class="ui-button ui-button--secondary" name="import_language_pack" value="1" formnovalidate onclick="return confirm(&quot;'
             . e(t(
                 'admin.theme.language.import_confirm',
                 'Replace this language pack with the uploaded JSON file?',
@@ -4132,7 +4112,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-language-card admin-language-diagnostics"><legend>'
+        '<fieldset class="theme-language-card ui-surface ui-surface--translucent admin-language-diagnostics"><legend>'
             . e(t(
                 'admin.theme.language.diagnostics_legend',
                 'Missing translation diagnostics',
@@ -4184,7 +4164,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
         }
         echo '</tbody></table></div>';
         echo
-            '<div class="bulk-row"><button type="submit" class="secondary" name="clear_translation_diagnostics" value="1" formnovalidate>'
+            '<div class="bulk-row"><button type="submit" class="ui-button ui-button--secondary" name="clear_translation_diagnostics" value="1" formnovalidate>'
                 . e(t(
                     'admin.theme.language.clear_diagnostics',
                     'Clear diagnostics',

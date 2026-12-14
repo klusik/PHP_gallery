@@ -30,6 +30,8 @@ use function Gallery\Core\e;
  *     legacy_exceptions:list<string>, css_aliases:list<string>, owned_declarations:list<string>,
  *     rendered_parts?:array<string,array{tags:list<string>,properties:list<string>,attributes?:array<string,?string>}>,
  *     js_scope?:array<string,list<string>>, token_sources?:array<string,list<string>>,
+ *     passive_specimens?:array<string,array<string,array{renderer:string,tag:string,class:string,
+ *         reason:string,browser_fixture:string}>>,
  *     theme_tokens?:list<string>
  * }> Contracts indexed by family. Source scopes map files to stable markup hooks
  *     and their required classes. Declaration names also match longhands.
@@ -346,6 +348,17 @@ function view_ui_component_registry(): array
                     'properties' => ['color', 'background-color', 'border-top-style', 'font-size', 'min-height'],
                 ],
             ],
+            'passive_specimens' => [
+                'app/views/admin_theme.php' => [
+                    '.theme-preview-link' => [
+                        'renderer' => 'view_render_admin_theme_live_preview',
+                        'tag' => 'span',
+                        'class' => 'ui-button',
+                        'reason' => 'Read-only specimens display the staged Theme colors and shared button appearance without adding destinations or actions.',
+                        'browser_fixture' => 'tests/theme_appearance_browser_test.mjs',
+                    ],
+                ],
+            ],
             'legacy_consumers' => ['Legacy buttons in dashboard maintenance, Admin logs, Theme editors and gallery image bulk operations.'],
             'legacy_exceptions' => ['Map, PDF, music, fullscreen and media-player commands keep their specialist geometry.'],
             'verification' => ['Scoped native markup and CSS ownership', 'Row actions, catalog icon names, contrast and focus'],
@@ -440,37 +453,56 @@ function view_ui_component_registry(): array
         'navigation' => [
             'stylesheet' => 'breadcrumbs.css',
             'classes' => [
+                'ui-navigation', 'ui-navigation__link',
                 'breadcrumbs', 'breadcrumbs__list', 'breadcrumbs__item',
                 'breadcrumbs__link', 'breadcrumbs__current', 'breadcrumbs__label',
             ],
-            'variants' => ['Public and Admin trails', 'Theme and gallery styles from breadcrumb_style_registry()'],
-            'tokens' => [],
+            'variants' => ['Destination links', 'Public and Admin trails', 'Theme and gallery breadcrumb presets'],
+            'tokens' => [
+                '--ui-control-height', '--ui-control-radius', '--ui-feedback-caution',
+                '--ui-focus-ring', '--ui-surface-subtle', '--ui-text', '--ui-touch-height',
+            ],
             'theme_tokens' => ['--accent', '--accent-dark', '--ink', '--line', '--muted', '--panel', '--radius'],
-            'states' => ['current', 'hover', 'focus-visible'],
-            'semantic_markup' => 'Labelled nav with an ordered list, native destination anchors and aria-current="page" on the current label.',
+            'states' => ['current', 'hover', 'focus-visible', 'update-pending', 'hidden'],
+            'semantic_markup' => 'Use a labelled navigation landmark and native links. Use an ordered list for a trail and indicate the current page with aria-current="page".',
             'renderers' => ['view_render_breadcrumbs', 'view_render_breadcrumb_style_picker'],
-            'js_responsibilities' => ['Breadcrumb links use native navigation. The Theme workspace owns its local style preview.'],
-            'properties' => ['Theme-selected trail surface', 'separator', 'current marker', 'focus appearance'],
+            'js_responsibilities' => [
+                'The Admin sidebar owns disclosure, storage and focus.',
+                'Admin dashboard tabs synchronize the sidebar current-page state with the selected hash.',
+                'The Theme workspace owns its local breadcrumb preview.',
+            ],
+            'properties' => ['Theme-selected trail surface', 'separator', 'destination target', 'current marker', 'focus appearance'],
             'source_scope' => [
                 'app/views/breadcrumbs.php' => [
                     '.breadcrumbs__link' => 'breadcrumbs__link',
                     'aria-current="page"' => 'breadcrumbs__current',
                 ],
+                'app/views/admin_chrome.php' => [
+                    '.admin-menu-links' => 'ui-navigation',
+                    '.admin-menu-link' => 'ui-navigation__link',
+                ],
             ],
             'rendered_parts' => [
+                'ui-navigation' => ['tags' => ['nav'], 'properties' => []],
+                'ui-navigation__link' => [
+                    'tags' => ['a'],
+                    'properties' => ['color', 'background-color', 'min-height'],
+                    'attributes' => ['href' => null],
+                ],
                 'breadcrumbs__link' => ['tags' => ['a'], 'properties' => ['color', 'background-color'], 'attributes' => ['href' => null]],
                 'breadcrumbs__current' => ['tags' => ['span'], 'properties' => ['color', 'font-weight']],
             ],
-            'legacy_consumers' => ['Public header menu and standalone/mounted Admin sidebar links.'],
+            'legacy_consumers' => ['Public header menu outside the breadcrumb trail.'],
             'legacy_exceptions' => ['Admin sidebar collapse, preview and navigation focus are owned by admin-navigation.js and admin-navigation.css.'],
-            'verification' => ['Literal breadcrumb semantics', 'Public production trails and the existing breadcrumb browser suite'],
-            'css_aliases' => [],
+            'verification' => ['Native breadcrumb and Admin sidebar hooks', 'Production trail and responsive Admin navigation fixtures'],
+            'css_aliases' => ['admin-menu-link'],
             'owned_declarations' => $standardAppearance,
         ],
         'table' => [
             'stylesheet' => 'ui-table.css',
             'classes' => [
                 'ui-table', 'ui-table__heading', 'ui-table__row', 'ui-table__cell',
+                'ui-table__row-heading',
                 'ui-table__numeric', 'ui-table__actions', 'ui-list', 'ui-list__row', 'ui-list__numeric',
             ],
             'variants' => ['Data table', 'Navigable list', 'Numeric alignment', 'Row action group'],
@@ -479,7 +511,7 @@ function view_ui_component_registry(): array
                 '--ui-surface-subtle', '--ui-text', '--ui-touch-height',
             ],
             'states' => ['default', 'hover', 'checked', 'current', 'focus-visible', 'hidden'],
-            'semantic_markup' => 'Use table headers and cells for tabular data, lists for linked records and native checkboxes for bulk selection. Row buttons and links use the button family.',
+            'semantic_markup' => 'Use native column and row headers with the appropriate scope. Use lists for linked records and native checkboxes for bulk selection. Row actions use the button family.',
             'renderers' => ['view_render_admin_dashboard_galleries_panel', 'view_render_admin_tags'],
             'js_responsibilities' => ['Admin gallery list owns drag, filter, selection and refresh.', 'Admin Tags owns filtering and the edit destination.'],
             'properties' => ['shared row surface', 'header and divider', 'numeric alignment', 'hover and selection', 'action group'],
@@ -498,6 +530,11 @@ function view_ui_component_registry(): array
             'rendered_parts' => [
                 'ui-table' => ['tags' => ['table'], 'properties' => ['color', 'background-color']],
                 'ui-table__heading' => ['tags' => ['th'], 'properties' => ['color', 'background-color', 'font-weight'], 'attributes' => ['scope' => 'col']],
+                'ui-table__row-heading' => [
+                    'tags' => ['th'],
+                    'properties' => ['color', 'background-color', 'border-bottom-color'],
+                    'attributes' => ['scope' => 'row'],
+                ],
                 'ui-table__row' => ['tags' => ['tr'], 'properties' => ['color']],
                 'ui-table__cell' => ['tags' => ['td'], 'properties' => ['color', 'background-color', 'border-bottom-color']],
                 'ui-list' => ['tags' => ['ul', 'ol'], 'properties' => ['list-style-type']],

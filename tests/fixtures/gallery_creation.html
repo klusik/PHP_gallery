@@ -12,6 +12,7 @@ License: MIT License (see LICENSE file in repository)
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gallery creation regression</title></head><body class="admin-page"><main class="site-main"><!-- PRODUCTION_CREATION_MARKUP --><div id="panel-launcher"><a href="/fixture-create-panel?parent_id=7" data-gallery-side-panel-link data-admin-side-panel-workflow="create" data-admin-side-panel-title="Create gallery" data-gallery-side-panel-url="/fixture-create-panel?parent_id=7&amp;panel=1">Create child gallery</a></div></main><pre id="results"></pre>
 <script type="module">
 import {setupAdminGallerySidePanel} from '/public/assets/gallery-modules/admin-side-panel.js';
+import {setupAdminDatePickers} from '/public/assets/gallery-modules/admin-date-picker.js';
 import {setupAdminGalleryTitleCompletion} from '/public/assets/gallery-modules/admin-gallery-title-completion.js';
 import {setupGallerySearchPickers} from '/public/assets/gallery-modules/searchable-gallery-picker.js';
 import {setupTagSuggestions} from '/public/assets/gallery-modules/tag-suggestions.js';
@@ -79,6 +80,41 @@ try {
     setupGallerySearchPickers(); setupTagSuggestions(); setupAdminGalleryTitleCompletion(); setupSimbriefDescriptionGenerator(); setupAdminGallerySidePanel();
     const form=find('.gallery-create-form'), advanced=find('.admin-gallery-advanced-settings',form), simbrief=find('.gallery-create-simbrief',form);
     form.addEventListener('submit',/** Capture complete native full-page intent and cancel fixture navigation. @param {SubmitEvent} event Native POST intent. @return {void} Stores all successful controls without transport. */ event=>{fullSubmissions.push(new FormData(form,event.submitter)); event.preventDefault();});
+    const startDate = find('[name="gallery_date"]', form);
+    check(startDate.type === 'date' && startDate.labels.length === 1
+        && startDate.classList.contains('ui-field__control')
+        && !startDate.closest('.admin-date-picker-control'),
+        'CSS-only creation keeps a labelled and submitted native date field');
+    setupAdminDatePickers();
+    const picker = find('.admin-date-picker-control', form);
+    const [setToday, clearDate] = picker.querySelectorAll('.admin-date-picker-action');
+    check(setToday instanceof HTMLButtonElement && clearDate instanceof HTMLButtonElement
+        && [setToday, clearDate].every(button => button.type === 'button'
+            && button.classList.contains('ui-button--secondary'))
+        && startDate.labels.length === 1 && startDate.form === form,
+        'enhancement leaves the labelled native field in charge and gives shortcuts canonical buttons');
+    if (typeof startDate.showPicker === 'function') {
+        const calendar = find('.admin-date-picker-trigger', picker);
+        check(calendar.classList.contains('ui-button--icon')
+            && Boolean(calendar.getAttribute('aria-label')?.trim()),
+            'the separate native calendar action has a named icon target');
+    }
+    setToday.focus();
+    check((await fetch('/__key?key=Enter')).ok, 'native Enter reaches the focused Today action');
+    check(/^\d{4}-\d{2}-\d{2}$/.test(startDate.value)
+        && new FormData(form).get(startDate.name) === startDate.value
+        && fullSubmissions.length === 0,
+        'Today updates only the successful date input');
+    clearDate.click();
+    check(startDate.value === '' && document.activeElement === startDate
+        && fullSubmissions.length === 0, 'clearing returns focus to the native input without submission');
+    startDate.disabled = true;
+    await settle();
+    check(setToday.disabled && clearDate.disabled && !new FormData(form).has(startDate.name),
+        'disabling the date disables its adjacent shortcuts and excludes it from FormData');
+    startDate.disabled = false;
+    await settle();
+    check(!setToday.disabled && !clearDate.disabled, 'reenabling the date restores its shortcuts');
     check(!advanced.open && !simbrief.open,'new full-page optional groups begin collapsed');
     check(find('[name="content_language"]',form).value==='cs' && find('[name="simbrief_identifier"]',form).value==='12345','actual full-page defaults retain source language and remembered pilot');
     edit(find('[name="visibility"]',form),'public'); check(new FormData(form).get('visibility')==='public','native public choice posts canonical visibility without a published alias');
@@ -118,6 +154,12 @@ try {
     for(const width of [1280,390]) { await fetch('/__viewport?width='+width); advanced.open=true; simbrief.open=true; await settle(); const workspace=find('.gallery-create-page'), bounds=workspace.getBoundingClientRect(); check(workspace.scrollWidth<=workspace.clientWidth+1 && bounds.right<=innerWidth+1,width+' full-page editable groups do not overflow'); const contentBounds=find('.gallery-create-content',form).getBoundingClientRect(), settingsBounds=find('.gallery-create-settings',form).getBoundingClientRect(); check(width===1280?settingsBounds.left>=contentBounds.right-1 && Math.abs(settingsBounds.top-contentBounds.top)<=1:settingsBounds.top>=contentBounds.bottom-1,width+' content/destination cards retain intended responsive alignment'); for(const selector of ['[name="visibility"]','[name="content_language"]','[name="description"]','[data-gallery-search-picker-input]']) { const rect=find(selector,form).getBoundingClientRect(); check(rect.width>=120 && rect.left>=-1 && rect.right<=innerWidth+1,width+' real create control remains readable '+selector); } for(const name of ['gallery_date','gallery_date_end']) check(find(`[name="${name}"]`,form).getBoundingClientRect().width>=100,width+' native date input remains usable '+name); }
     find('#full-create').innerHTML=find('#production-create-retry').innerHTML; setupGallerySearchPickers(); setupTagSuggestions();
     const retry=find('.gallery-create-form'); check(find('.admin-gallery-advanced-settings',retry).open && find('[name="title"]',retry).value==='Retry <safe>' && find('[name="description"]',retry).value==='Keep <text> & description' && retry.textContent.includes('Validation <safe> failed')===false,'actual retry preserves editable values and reopens optional fields');
+    await until(/** Observe both date inputs in the replacement production form. @return {boolean} Whether the mounted fields have their shortcuts. */
+        () => retry.querySelectorAll('.admin-date-picker-control').length === 2);
+    setupAdminDatePickers(retry);
+    check(retry.querySelectorAll('.admin-date-picker-control').length === 2
+        && retry.querySelectorAll('.admin-date-picker-action').length === 4,
+        'dynamically rendered form dates enhance once after mounting');
     check(find('#full-create').textContent.includes('Validation <safe> failed') && !find('#full-create').querySelector('safe'),'prepared validation error stays escaped outside form');
     check(find('[name="simbrief_identifier"]',retry).value==='Retry pilot' && find('[name="remember_simbrief_identifier"]',retry).checked,'normalized pilot-name retry retains combined input and remembered preference');
     find('[data-gallery-side-panel-link]').click(); await until(/** Observe production dynamic create mounting. @return {boolean} Whether the actual panel form is present. */ ()=>Boolean(document.querySelector('[data-gallery-panel-create-form]')));

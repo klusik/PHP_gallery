@@ -1304,7 +1304,7 @@ async function prepareAdminSidePanelLoadedContent(body, workflow, sourceUrl) {
     setupAdminPanelThumbnailBoundControls(body);
     setupTagSuggestions(body);
     if (workspace instanceof HTMLElement) {
-        const {setupAdminDatePickers} = await import('./admin-date-picker.js?v=20261023-publication-local-time-v2-20261203-r1');
+        const {setupAdminDatePickers} = await import('./admin-date-picker.js?v=20261214-ui-date-controls-v1');
         if (!contentIsCurrent()) return;
         setupAdminDatePickers(body);
     }

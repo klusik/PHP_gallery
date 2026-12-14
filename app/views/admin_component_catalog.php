@@ -66,7 +66,8 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
         . ' popovertarget="catalog-action-result" aria-label="'
         . e(t('admin.components.save_example', 'Sample save action')) . '">'
         . view_admin_menu_icon('save') . '</button>'
-        . '<button class="ui-button ui-button--danger" type="button" popovertarget="catalog-action-result">'
+        . '<button class="ui-button ui-button--danger" type="button"'
+        . ' data-catalog-component="danger" popovertarget="catalog-action-result">'
         . e(t('admin.components.danger', 'Remove sample')) . '</button>'
         . '<button class="ui-button" type="button" disabled>'
         . e(t('admin.components.disabled', 'Disabled')) . '</button>'
@@ -367,16 +368,22 @@ function view_render_admin_component_catalog_content_examples(): void
 
     ob_start();
     view_render_breadcrumbs([
-        'aria_label' => t('admin.components.navigation', 'Breadcrumb navigation'),
+        'aria_label' => t('admin.components.breadcrumbs', 'Breadcrumb navigation'),
         'items' => [
             ['label' => t('admin.menu.galleries', 'Galleries'), 'url' => '#catalog-heading-tabs', 'current' => false],
             ['label' => $longLabel, 'url' => '#catalog-heading-table', 'current' => false],
             ['label' => $gallery, 'url' => null, 'current' => true],
         ],
     ]);
+    echo '<nav class="ui-navigation" aria-label="'
+        . e(t('admin.menu.galleries', 'Galleries')) . '">'
+        . '<a class="ui-navigation__link" href="#catalog-heading-navigation" aria-current="page">'
+        . view_admin_menu_icon('overview') . e($gallery) . '</a>'
+        . '<a class="ui-navigation__link" href="#catalog-heading-chip">'
+        . view_admin_menu_icon('tags') . e(t('admin.menu.edit_tags', 'Edit tags')) . '</a></nav>';
     view_admin_component_catalog_example('navigation', [
-        'title' => t('admin.components.navigation', 'Breadcrumb navigation'),
-        'usage' => t('admin.components.navigation_use', 'Link to ancestors and identify the current page with aria-current.'),
+        'title' => t('admin.components.navigation', 'Navigation and breadcrumbs'),
+        'usage' => t('admin.components.navigation_use', 'Use native links for destinations and identify the current page with aria-current.'),
         'avoid' => t('admin.components.navigation_avoid', 'Using a breadcrumb as a mode control.'),
         'example' => (string) ob_get_clean(),
     ]);
@@ -390,8 +397,8 @@ function view_render_admin_component_catalog_content_examples(): void
             . '<th class="ui-table__heading ui-table__numeric" scope="col">' . e(t('admin.dashboard.column_images', 'Images')) . '</th>'
             . '<th class="ui-table__heading" scope="col">' . e(t('admin.dashboard.column_actions', 'Actions')) . '</th>'
             . '</tr></thead><tbody><tr class="ui-table__row">'
-            . '<td class="ui-table__cell"><input type="checkbox" aria-label="'
-            . e(t('admin.dashboard.column_select', 'Select') . ' ' . $gallery) . '"> ' . e($gallery) . '</td>'
+            . '<th class="ui-table__row-heading" scope="row"><input type="checkbox" aria-label="'
+            . e(t('admin.dashboard.column_select', 'Select') . ' ' . $gallery) . '"> ' . e($gallery) . '</th>'
             . '<td class="ui-table__cell ui-table__numeric">12</td><td class="ui-table__cell">'
             . '<div class="ui-table__actions" role="group" aria-label="' . e(t('admin.dashboard.column_actions', 'Actions')) . '">'
             . '<button type="button" class="ui-button ui-button--quiet ui-button--icon" popovertarget="catalog-action-result" aria-label="'

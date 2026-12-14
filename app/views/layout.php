@@ -473,7 +473,7 @@ function view_render_header(
                     . '</span></a>';
         } else {
             echo
-                '<a href="'
+                '<a class="ui-button ui-button--secondary" href="'
                     . e(url_for('admin_logout'))
                     . '">'
                     . e(t('nav.logout', 'Logout'))
@@ -498,7 +498,7 @@ function view_render_header(
                     . '</span></a>';
         } else {
             echo
-                '<a href="'
+                '<a class="ui-button ui-button--secondary" href="'
                     . e(url_for('admin_login', $adminLoginParams))
                     . '">'
                     . e($adminLoginLabel)

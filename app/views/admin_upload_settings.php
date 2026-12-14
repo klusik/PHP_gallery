@@ -150,6 +150,7 @@ function view_render_admin_upload_settings_page(array $model): void
             'admin.upload_settings.description',
             'Configure upload preferences separately from the upload workflow. Browser-side preparation is the default when enabled, and the upload form can still be unchecked to use the normal server fallback.',
         ),
+        'class' => 'ui-surface ui-surface--translucent',
         'actions' => [
             [
                 'label' => t(
@@ -159,7 +160,7 @@ function view_render_admin_upload_settings_page(array $model): void
                 'url' => (string) (
                     $model['central_settings_url'] ?? url_for('admin_settings')
                 ),
-                'class' => 'button secondary',
+                'class' => 'ui-button ui-button--secondary',
             ],
             [
                 'label' => t(
@@ -167,7 +168,7 @@ function view_render_admin_upload_settings_page(array $model): void
                     'Upload photos',
                 ),
                 'url' => url_for('admin_upload'),
-                'class' => 'button secondary',
+                'class' => 'ui-button ui-button--secondary',
             ],
             [
                 'label' => t(
@@ -175,7 +176,7 @@ function view_render_admin_upload_settings_page(array $model): void
                     'Back to dashboard',
                 ),
                 'url' => url_for('admin'),
-                'class' => 'button secondary',
+                'class' => 'ui-button ui-button--secondary',
             ],
         ],
         'actions_aria_label' => t(
@@ -194,7 +195,7 @@ function view_render_admin_upload_settings_page(array $model): void
     }
 
     echo
-        '<section class="panel compact-support"><h2>'
+        '<section class="compact-support ui-surface ui-surface--subtle"><h2>'
             . e(t('admin.upload.support_title', 'Upload support'))
             . '</h2>';
     view_render_admin_upload_support_matrix($support);
@@ -290,10 +291,12 @@ function view_render_admin_upload_general_settings_form(array $model): void
             . csrf_field();
     echo
         '<input type="hidden" name="update_upload_general_settings" value="1">';
+    $fieldId = 'upload-settings-admin-upload-client-format-mode';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t('admin.upload.client_format_mode', 'Phone upload format'))
-            . '<select name="admin_upload_client_format_mode"><option value="server_supported"'
+            . '</label><select class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" name="admin_upload_client_format_mode"><option value="server_supported"'
             . ($clientFormatMode === 'server_supported' ? ' selected' : '')
             . '>'
             . e(t(
@@ -307,21 +310,21 @@ function view_render_admin_upload_general_settings_form(array $model): void
                 'admin.upload.client_format_phone_jpeg',
                 'Prefer phone-rendered JPG/PNG/WebP, no RAW/DNG',
             ))
-            . '</option></select><span class="muted">'
+            . '</option></select><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.client_format_help',
                 'Use the phone-rendered mode when iPhone ProRAW/DNG uploads produce poor color. Browsers treat this as a picker request, not an absolute conversion guarantee.',
             ))
-            . '</span></label>';
+            . '</span></div>';
     echo
-        '<label class="checkbox-label"><input type="checkbox" name="admin_upload_auto_rename_enabled" value="1"'
+        '<div class="ui-field"><label class="checkbox-label"><input class="ui-switch" type="checkbox" aria-describedby="upload-settings-admin-upload-auto-rename-enabled-description" name="admin_upload_auto_rename_enabled" value="1"'
             . ($autoRenameEnabled ? ' checked' : '')
             . '> <span>'
             . e(t(
                 'admin.upload.auto_rename_enabled',
                 'Rename uploaded photos automatically',
             ))
-            . '</span><span class="muted">'
+            . '</span></label><span class="ui-field__description" id="upload-settings-admin-upload-auto-rename-enabled-description">'
             . e(t(
                 'admin.upload.auto_rename_help',
                 'When enabled, browser, API, and WebDAV uploads are renamed after scan with the same default media-renamer template: {pattern}.',
@@ -332,11 +335,13 @@ function view_render_admin_upload_general_settings_form(array $model): void
                     ),
                 ],
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-gallery-pdf-render-dpi';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t('pdf.dpi', 'PDF page rendering resolution (DPI)'))
-            . '<select name="gallery_pdf_render_dpi">';
+            . '</label><select class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" name="gallery_pdf_render_dpi">';
     foreach ([96, 150, 200, 300, 600, 1200, 2400] as $dpi) {
         echo
             '<option value="'
@@ -352,14 +357,14 @@ function view_render_admin_upload_general_settings_form(array $model): void
                 . ' DPI</option>';
     }
     echo
-        '</select><span class="muted">'
+        '</select><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'pdf.dpi_help',
                 'Higher DPI increases dimensions, memory, upload size and processing time. PNG pages are lossless.',
             ))
-            . '</span></label>';
+            . '</span></div>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="ui-button">'
             . e(t(
                 'admin.upload_settings.save_general',
                 'Save general upload settings',
@@ -455,87 +460,97 @@ function view_render_admin_upload_browser_settings_form(array $settings): void
         '<input type="hidden" name="update_browser_upload_settings" value="1">';
     echo '<div class="browser-upload-settings-grid">';
     echo
-        '<label class="checkbox-label"><input type="checkbox" name="browser_upload_enabled" value="1"'
+        '<div class="ui-field"><label class="checkbox-label"><input class="ui-switch" type="checkbox" aria-describedby="upload-settings-browser-upload-enabled-description" name="browser_upload_enabled" value="1"'
             . (!empty($settings['enabled']) ? ' checked' : '')
             . '> <span>'
             . e(t(
                 'admin.upload.browser_enabled',
                 'Enable browser-side upload preparation',
             ))
-            . '</span><span class="muted">'
+            . '</span></label><span class="ui-field__description" id="upload-settings-browser-upload-enabled-description">'
             . e(t(
                 'admin.upload.browser_enabled_help',
                 'When enabled, upload forms use browser-side preparation by default. Unchecking the upload-form option uses the normal server-side fallback.',
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-upload-default-worker-count';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t(
                 'admin.upload.browser_default_workers',
                 'Default worker count',
             ))
-            . '<input type="number" name="browser_upload_default_worker_count" min="'
+            . '</label><input class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" type="number" name="browser_upload_default_worker_count" min="'
             . $workerMinimum
             . '" max="'
             . $workerHardCap
             . '" value="'
             . (int) ($settings['default_worker_count'] ?? $workerDefault)
-            . '"><span class="muted">'
+            . '"><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_default_workers_help',
                 'Configured default is {default}. The browser will also respect the maximum worker count and hard cap.',
                 ['default' => $workerDefault],
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-upload-max-worker-count';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t('admin.upload.browser_max_workers', 'Maximum worker count'))
-            . '<input type="number" name="browser_upload_max_worker_count" min="'
+            . '</label><input class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" type="number" name="browser_upload_max_worker_count" min="'
             . $workerMinimum
             . '" max="'
             . $workerHardCap
             . '" value="'
             . (int) ($settings['max_worker_count'] ?? $workerHardCap)
-            . '"><span class="muted">'
+            . '"><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_max_workers_help',
                 'Upper bound for worker pool parallelism.',
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-upload-hard-worker-cap';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t('admin.upload.browser_hard_cap', 'Worker hard cap'))
-            . '<input type="number" name="browser_upload_hard_worker_cap" min="'
+            . '</label><input class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" type="number" name="browser_upload_hard_worker_cap" min="'
             . $workerMinimum
             . '" max="'
             . $workerHardCap
             . '" value="'
             . (int) ($settings['hard_worker_cap'] ?? $workerHardCap)
-            . '"><span class="muted">'
+            . '"><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_hard_cap_help',
                 'Configured absolute maximum is {max}, even if the submitted value is higher.',
                 ['max' => $workerHardCap],
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-upload-batch-size-policy';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t('admin.upload.browser_batch_policy', 'Batch size policy'))
-            . '<select name="browser_upload_batch_size_policy"><option value="upload_limit_ratio" selected>'
+            . '</label><select class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" name="browser_upload_batch_size_policy"><option value="upload_limit_ratio" selected>'
             . e(t(
                 'admin.upload.browser_batch_policy_ratio',
                 'Use PHP upload limit ratio',
             ))
-            . '</option></select><span class="muted">'
+            . '</option></select><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_batch_policy_help',
                 'ZIP packages are split below the detected upload_max_filesize and post_max_size limits.',
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-upload-zip-size-threshold-ratio';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t('admin.upload.browser_zip_ratio', 'ZIP size threshold ratio'))
-            . '<input type="number" name="browser_upload_zip_size_threshold_ratio" min="'
+            . '</label><input class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" type="number" name="browser_upload_zip_size_threshold_ratio" min="'
             . e(number_format($zipRatioMinimum, 2, '.', ''))
             . '" max="'
             . e(number_format($zipRatioMaximum, 2, '.', ''))
@@ -548,7 +563,7 @@ function view_render_admin_upload_browser_settings_form(array $settings): void
                 '.',
                 '',
             ))
-            . '"><span class="muted">'
+            . '"><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_zip_ratio_help',
                 'Configured default {default} targets about {percent}% of the server upload limit for each store-only ZIP batch.',
@@ -562,39 +577,43 @@ function view_render_admin_upload_browser_settings_form(array $settings): void
                     ),
                 ],
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-upload-max-items-per-batch';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t(
                 'admin.upload.browser_max_items_per_batch',
                 'Maximum images per ZIP batch',
             ))
-            . '<input type="number" name="browser_upload_max_items_per_batch" min="'
+            . '</label><input class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" type="number" name="browser_upload_max_items_per_batch" min="'
             . $itemsMinimum
             . '" max="'
             . $itemsMaximum
             . '" value="'
             . (int) ($settings['max_items_per_batch'] ?? $itemsDefault)
-            . '"><span class="muted">'
+            . '"><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_max_items_per_batch_help',
                 'Configured default is {default}. This keeps many small uploads from becoming one huge server-side unpacking job.',
                 ['default' => $itemsDefault],
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-upload-max-zip-batch-megabytes';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t(
                 'admin.upload.browser_max_zip_batch_mb',
                 'Preferred ZIP batch target, MB',
             ))
-            . '<input type="number" name="browser_upload_max_zip_batch_megabytes" min="'
+            . '</label><input class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" type="number" name="browser_upload_max_zip_batch_megabytes" min="'
             . (int) ceil($zipBytesMinimum / 1048576)
             . '" max="'
             . (int) floor($zipBytesMaximum / 1048576)
             . '" step="1" value="'
             . e($maxZipMegabytes)
-            . '"><span class="muted">'
+            . '"><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_max_zip_batch_mb_help',
                 'Configured default is {default} MB. Normal multi-image ZIP batches stay below this target. If one image plus its browser-prepared thumbnails is larger, it is sent alone and may exceed this target up to the detected PHP upload limit.',
@@ -605,20 +624,22 @@ function view_render_admin_upload_browser_settings_form(array $settings): void
                     '',
                 )],
             ))
-            . '</span></label>';
+            . '</span></div>';
+    $fieldId = 'upload-settings-browser-thumbnail-rebuild-source-chunk-megabytes';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $fieldId . '">'
             . e(t(
                 'admin.upload.browser_thumbnail_source_chunk_mb',
                 'Thumbnail rebuild source chunk, MB',
             ))
-            . '<input type="number" name="browser_thumbnail_rebuild_source_chunk_megabytes" min="'
+            . '</label><input class="ui-field__control" id="' . $fieldId
+            . '" aria-describedby="' . $fieldId . '-description" type="number" name="browser_thumbnail_rebuild_source_chunk_megabytes" min="'
             . (int) ceil($sourceChunkBytesMinimum / 1048576)
             . '" max="'
             . (int) floor($sourceChunkBytesMaximum / 1048576)
             . '" step="16" value="'
             . e($sourceChunkMegabytes)
-            . '"><span class="muted">'
+            . '"><span class="ui-field__description" id="' . $fieldId . '-description">'
             . e(t(
                 'admin.upload.browser_thumbnail_source_chunk_mb_help',
                 'Configured default is {default} MB. This controls how many original source files the browser downloads per browser thumbnail rebuild chunk. Large values are fast on strong browsers but use more RAM and bandwidth.',
@@ -629,10 +650,10 @@ function view_render_admin_upload_browser_settings_form(array $settings): void
                     '',
                 )],
             ))
-            . '</span></label>';
+            . '</span></div>';
     echo '</div>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="ui-button">'
             . e(t(
                 'admin.upload_settings.save_browser',
                 'Save browser upload settings',

@@ -74,11 +74,16 @@
      */
     function showFallback(form, status) {
         var fallback = form.querySelector('[data-viewer-aa-fallback]');
+        var progress = form.querySelector('[data-viewer-aa-progress]');
         if (fallback) {
             fallback.hidden = false;
         }
+        if (progress && progress.parentElement) {
+            progress.parentElement.dataset.uiState = 'failed';
+        }
         if (status) {
             status.textContent = form.dataset.viewerAaFailed || status.textContent;
+            status.dataset.uiState = 'warning';
         }
     }
 
@@ -116,9 +121,13 @@
                 continueButton.disabled = false;
                 if (progress) {
                     progress.value = 100;
+                    if (progress.parentElement) {
+                        progress.parentElement.dataset.uiState = 'complete';
+                    }
                 }
                 if (status) {
                     status.textContent = form.dataset.viewerAaReady || status.textContent;
+                    status.dataset.uiState = 'success';
                 }
                 return;
             }

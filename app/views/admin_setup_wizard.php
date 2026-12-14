@@ -42,13 +42,14 @@ function view_render_admin_setup_wizard_page(array $model): void
     $revision = (string) ($draft['revision'] ?? $model['revision'] ?? '');
     render_header(t('admin.setup_wizard.title', 'Setup wizard'));
     echo
-        '<main class="admin-setup-wizard" data-admin-setup-wizard data-step="'
+        '<section class="admin-setup-wizard" aria-labelledby="admin-setup-wizard-title"'
+            . ' data-admin-setup-wizard data-step="'
             . e($active)
             . '">';
     echo
         '<header class="admin-setup-wizard-header"><p class="kicker">'
             . e(t('admin.setup_wizard.kicker', 'Administration'))
-            . '</p><h1>'
+            . '</p><h1 id="admin-setup-wizard-title">'
             . e(t('admin.setup_wizard.title', 'Setup wizard'))
             . '</h1><p>'
             . e(t(
@@ -73,7 +74,7 @@ function view_render_admin_setup_wizard_page(array $model): void
             $revision,
         );
     }
-    echo '</main>';
+    echo '</section>';
     render_footer();
 }
 
@@ -94,7 +95,9 @@ function view_render_admin_setup_wizard_errors(array $errors): void
     if ($pageErrors === [])
         return;
     echo
-        '<section class="notice error admin-setup-wizard-errors" role="alert" aria-labelledby="wizard-errors-title" tabindex="-1" data-wizard-error-summary><h2 id="wizard-errors-title">'
+        '<section class="ui-feedback ui-feedback--notice admin-setup-wizard-errors"'
+            . ' data-ui-state="error" role="alert" aria-labelledby="wizard-errors-title"'
+            . ' tabindex="-1" data-wizard-error-summary><h2 id="wizard-errors-title">'
             . e(t(
                 'admin.setup_wizard.errors_title',
                 'Please review the highlighted settings',
@@ -148,7 +151,7 @@ function view_render_admin_setup_wizard_progress(
         echo
             '<li'
                 . $state
-                . '><a href="'
+                . '><a class="ui-button ui-button--quiet" href="'
                 . e($href)
                 . '" data-wizard-progress-target="'
                 . e((string) $id)
@@ -217,7 +220,7 @@ function view_render_admin_setup_wizard_step(
             . '">';
     view_render_admin_setup_wizard_actions(false, 'top');
     echo
-        '<section class="admin-setup-wizard-step"><h2>'
+        '<section class="admin-setup-wizard-step ui-surface ui-surface--translucent"><h2>'
             . e(t(
                 (string) ($definition['label_key'] ?? ''),
                 (string) ($definition['label'] ?? 'Configure settings'),
@@ -240,7 +243,8 @@ function view_render_admin_setup_wizard_step(
             . '</p>';
     if (count($subsections) > 1) {
         echo
-            '<nav class="wizard-subsection-nav" aria-label="'
+            '<div class="wizard-subsection-nav ui-tabs ui-tabs--nested" role="tablist"'
+                . ' data-wizard-subsection-tabs hidden aria-label="'
                 . e(t(
                     'admin.setup_wizard.subsection_navigation',
                     'Settings in this step',
@@ -254,20 +258,20 @@ function view_render_admin_setup_wizard_step(
                 (string) ($subsection['label'] ?? 'Settings'),
             );
             echo
-                '<button type="button" class="wizard-subsection-button'
-                    . ($index === 0 ? ' is-active' : '')
+                '<button type="button" class="wizard-subsection-button ui-tabs__item" role="tab"'
+                    . ' id="wizard-subsection-tab-' . e($id)
                     . '" data-wizard-subsection-target="'
                     . e($id)
                     . '" aria-controls="wizard-subsection-'
                     . e($id)
                     . '" aria-selected="'
                     . ($index === 0 ? 'true' : 'false')
-                    . '">'
+                    . '" tabindex="' . ($index === 0 ? '0' : '-1') . '">'
                     . e($label)
                     . '</button>';
             $index++;
         }
-        echo '</nav>';
+        echo '</div>';
     }
     if ($themePreviewStep)
         echo
@@ -389,14 +393,14 @@ function view_render_admin_setup_wizard_subsection_entries(
         view_render_admin_setup_wizard_field($id, $field, $draft, $errors);
     if ($tiers['advanced'] !== []) {
         echo
-            '<details class="wizard-disclosure"><summary>'
+            '<details class="wizard-disclosure ui-disclosure"><summary class="ui-disclosure__summary">'
                 . e(t(
                     'admin.setup_wizard.advanced_settings',
                     'Advanced settings',
                 ))
                 . ' <span class="wizard-disclosure-count">('
                 . count($tiers['advanced'])
-                . ')</span></summary><div class="wizard-disclosure-body">';
+                . ')</span></summary><div class="wizard-disclosure-body ui-disclosure__body">';
         foreach ($tiers['advanced'] as $id => $field)
             view_render_admin_setup_wizard_field($id, $field, $draft, $errors);
         echo '</div></details>';
@@ -404,14 +408,16 @@ function view_render_admin_setup_wizard_subsection_entries(
     $expert = $tiers['expert'] + $tiers['status'];
     if ($expert !== []) {
         echo
-            '<details class="wizard-disclosure wizard-expert-disclosure"><summary>'
+            '<details class="wizard-disclosure wizard-expert-disclosure ui-disclosure">'
+                . '<summary class="ui-disclosure__summary">'
                 . e(t(
                     'admin.setup_wizard.expert_settings',
                     'Expert and specialist settings',
                 ))
                 . ' <span class="wizard-disclosure-count">('
                 . count($expert)
-                . ')</span></summary><div class="wizard-disclosure-body"><p class="wizard-disclosure-intro">'
+                . ')</span></summary><div class="wizard-disclosure-body ui-disclosure__body">'
+                . '<p class="wizard-disclosure-intro">'
                 . e(t(
                     'admin.setup_wizard.expert_intro',
                     'These settings are uncommon, operational, sensitive, or action-oriented. Review them only when you need their specific behavior.',
@@ -476,9 +482,13 @@ function view_render_admin_setup_wizard_field(
                 . e($id)
                 . ']" value="1" data-wizard-include'
                 . ($included ? ' checked' : '')
-                . '> <span>'
+                . '> <span id="' . e($controlId . '-name') . '">'
                 . e($label)
-                . '</span></label><div class="wizard-field-control">';
+                . '</span></label><div class="wizard-field-control ui-field">';
+        if (($field['input_type'] ?? '') !== 'checkbox') {
+            echo '<label class="ui-field__label visually-hidden" for="' . e($controlId) . '">'
+                . e($label) . '</label>';
+        }
         view_render_admin_setup_wizard_control(
             $controlId,
             $id,
@@ -500,7 +510,8 @@ function view_render_admin_setup_wizard_field(
                 . '</strong></p>';
     }
     echo
-        '<p class="wizard-field-description">'
+        '<p class="wizard-field-description ui-field__description" id="'
+            . e($controlId . '-description') . '">'
             . e(t(
                 (string) ($field['description_key'] ?? ''),
                 (string) ($field['description'] ?? ''),
@@ -531,7 +542,7 @@ function view_render_admin_setup_wizard_field(
     }
     if ($error !== '')
         echo
-            '<p class="error" id="'
+            '<p class="ui-field__feedback" id="'
                 . e($controlId . '-error')
                 . '">'
                 . e($error)
@@ -567,13 +578,9 @@ function view_render_admin_setup_wizard_control(
         . e($currentString)
         . '"'
         . (!$included ? ' disabled' : '')
-        . (
-            $error !== ''
-                ? ' aria-invalid="true" aria-describedby="'
-                . e($controlId . '-error')
-                . '"'
-                : ''
-        );
+        . ($error !== '' ? ' aria-invalid="true"' : '')
+        . ' aria-describedby="' . e($controlId . '-description'
+            . ($error !== '' ? ' ' . $controlId . '-error' : '')) . '"';
     $hooks = [
         'site_name' => ' data-theme-preview-site-name',
         'theme_accent' => ' data-theme-preview-color="accent"',
@@ -612,9 +619,11 @@ function view_render_admin_setup_wizard_control(
                 . e($id)
                 . ']" value="0" data-wizard-value-fallback'
                 . (!$included ? ' disabled' : '')
-                . '><label class="checkbox-label"><input id="'
+                . '><label class="checkbox-label wizard-setting-toggle"><input id="'
                 . e($controlId)
-                . '" type="checkbox" name="settings['
+                . '" type="checkbox" class="ui-switch" aria-labelledby="'
+                . e($controlId . '-name')
+                . '" name="settings['
                 . e($id)
                 . ']" value="1"'
                 . (!empty($value) && (string) $value !== '0' ? ' checked' : '')
@@ -626,7 +635,7 @@ function view_render_admin_setup_wizard_control(
     }
     if ($type === 'select') {
         echo
-            '<select id="'
+            '<select class="ui-field__control" id="'
                 . e($controlId)
                 . '" name="settings['
                 . e($id)
@@ -659,7 +668,7 @@ function view_render_admin_setup_wizard_control(
     }
     if ($type === 'textarea') {
         echo
-            '<textarea id="'
+            '<textarea class="ui-field__control" id="'
                 . e($controlId)
                 . '" name="settings['
                 . e($id)
@@ -687,7 +696,11 @@ function view_render_admin_setup_wizard_control(
                 . e((string) $field['validation'][$bound])
                 . '"';
     echo
-        '<input id="'
+        '<input'
+            . (in_array($htmlType, ['text', 'number', 'url'], true)
+                ? ' class="ui-field__control"'
+                : '')
+            . ' id="'
             . e($controlId)
             . '" type="'
             . e($htmlType)
@@ -999,7 +1012,8 @@ function view_render_admin_setup_wizard_summary(
     }
 
     echo
-        '<section class="admin-setup-wizard-summary"><form method="post" action="'
+        '<section class="admin-setup-wizard-summary ui-surface ui-surface--translucent">'
+            . '<form method="post" action="'
             . e($actionUrl)
             . '" class="admin-setup-wizard-approval">'
             . csrf_field()
@@ -1018,7 +1032,8 @@ function view_render_admin_setup_wizard_summary(
             . '</p>';
     if ($hiddenCount > 0) {
         echo
-            '<label class="wizard-summary-show-all"><input type="checkbox" data-wizard-summary-show-all> <span>'
+            '<label class="wizard-summary-show-all">'
+                . '<input type="checkbox" class="ui-switch" data-wizard-summary-show-all> <span>'
                 . e(t(
                     'admin.setup_wizard.show_unchanged',
                     'Show unchanged and informational settings',
@@ -1116,14 +1131,15 @@ function view_render_admin_setup_wizard_summary(
         }
         if ($unchangedCount > 0) {
             echo
-                '<details class="wizard-summary-unchanged" data-wizard-summary-unchanged><summary>'
+                '<details class="wizard-summary-unchanged ui-disclosure" data-wizard-summary-unchanged>'
+                    . '<summary class="ui-disclosure__summary">'
                     . e(t(
                         'admin.setup_wizard.unchanged_details',
                         'Unchanged and informational settings',
                     ))
                     . ' <span>('
                     . $unchangedCount
-                    . ')</span></summary><dl>';
+                    . ')</span></summary><dl class="ui-disclosure__body">';
             foreach ($reviewed as $item) {
                 if (!is_array($item))
                     continue;
@@ -1196,12 +1212,13 @@ function view_render_admin_setup_wizard_summary(
     }
     view_render_admin_setup_wizard_language_summary($model);
     echo
-        '<label><input type="checkbox" name="approval" value="1" required> '
+        '<label class="wizard-approval-confirmation ui-feedback" data-ui-state="decision">'
+            . '<input type="checkbox" name="approval" value="1" required> <span>'
             . e(t(
                 'admin.setup_wizard.approve',
                 'I reviewed these proposed changes and approve applying them.',
             ))
-            . '</label>';
+            . '</span></label>';
     view_render_admin_setup_wizard_actions(true, 'bottom');
     echo '</form></section>';
 }
@@ -1234,14 +1251,14 @@ function view_render_admin_setup_wizard_language_summary(array $model): void
     $selector['id_prefix'] = 'wizard-summary-public-language-selector';
     $selector['detailed_design'] = true;
     echo
-        '<details class="wizard-language-summary"><summary>'
+        '<details class="wizard-language-summary ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.setup_wizard.language_summary_details',
                 'Review viewer language selector details',
             ))
-            . '</summary><fieldset disabled>';
+            . '</summary><div class="ui-disclosure__body"><fieldset disabled>';
     view_render_public_language_selector_settings_panel($selector);
-    echo '</fieldset></details>';
+    echo '</fieldset></div></details>';
 }
 
 /** Render server-owned navigation actions for a step or the summary.
@@ -1259,27 +1276,31 @@ function view_render_admin_setup_wizard_actions(
             . e($position)
             . '" aria-label="'
             . e(t('admin.setup_wizard.actions', 'Wizard actions'))
-            . '"><button type="submit" name="wizard_action" value="back" class="secondary" formnovalidate>'
+            . '"><button type="submit" name="wizard_action" value="back"'
+            . ' class="ui-button ui-button--secondary" formnovalidate>'
             . e(t('admin.setup_wizard.back', 'Back'))
             . '</button>';
     if ($summary) {
         if ($position === 'bottom')
             echo
-                '<button type="submit" name="wizard_action" value="apply">'
+                '<button type="submit" name="wizard_action" value="apply" class="ui-button">'
                     . e(t('admin.setup_wizard.apply', 'Apply setup'))
                     . '</button>';
     } else {
         echo
-            '<button type="submit" name="wizard_action" value="skip" class="secondary" formnovalidate>'
+            '<button type="submit" name="wizard_action" value="skip"'
+                . ' class="ui-button ui-button--secondary" formnovalidate>'
                 . e(t('admin.setup_wizard.skip', 'Skip step'))
-                . '</button><button type="submit" name="wizard_action" value="next">'
+                . '</button><button type="submit" name="wizard_action" value="next" class="ui-button">'
                 . e(t('admin.setup_wizard.next', 'Save draft and continue'))
                 . '</button>';
     }
     echo
-        '<button type="submit" name="wizard_action" value="restart" class="link-button" formnovalidate>'
+        '<button type="submit" name="wizard_action" value="restart"'
+            . ' class="ui-button ui-button--quiet" formnovalidate>'
             . e(t('admin.setup_wizard.restart', 'Restart'))
-            . '</button><button type="submit" name="wizard_action" value="cancel" class="link-button" formnovalidate>'
+            . '</button><button type="submit" name="wizard_action" value="cancel"'
+            . ' class="ui-button ui-button--quiet" formnovalidate>'
             . e(t('admin.setup_wizard.cancel', 'Cancel'))
             . '</button></nav>';
 }

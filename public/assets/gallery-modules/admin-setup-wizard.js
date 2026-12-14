@@ -89,7 +89,7 @@ function activateWizardSubsection(wizard, target) {
         (panel) => {
             const active = panel.dataset.wizardSubsectionPanel === target;
             panel.classList.toggle('is-active', active);
-            panel.setAttribute?.('aria-hidden', active ? 'false' : 'true');
+            panel.hidden = !active;
         },
     );
     wizard.querySelectorAll('[data-wizard-subsection-target]').forEach(
@@ -98,8 +98,53 @@ function activateWizardSubsection(wizard, target) {
             const active = button.dataset.wizardSubsectionTarget === target;
             button.classList.toggle('is-active', active);
             button.setAttribute?.('aria-selected', active ? 'true' : 'false');
+            button.tabIndex = active ? 0 : -1;
         },
     );
+}
+
+/**
+ * Enhance the in-form subsection choices as tabs when JavaScript is available.
+ * @param {HTMLElement} wizard Wizard root element.
+ * @returns {void} Switches panels without changing the route or submitting the draft.
+ */
+function setupWizardSubsectionTabs(wizard) {
+    const tabs = Array.from(wizard.querySelectorAll('[data-wizard-subsection-target]'));
+    const tabList = wizard.querySelector('[data-wizard-subsection-tabs]');
+    const panels = wizard.querySelectorAll('[data-wizard-subsection-panel]');
+    if (tabList) {
+        for (const panel of panels) {
+            panel.setAttribute('role', 'tabpanel');
+            panel.setAttribute('aria-labelledby', 'wizard-subsection-tab-' + panel.dataset.wizardSubsectionPanel);
+        }
+        tabList.hidden = false;
+    }
+
+    for (const [index, tab] of tabs.entries()) {
+        tab.addEventListener('click', () => activateWizardSubsection(wizard, tab.dataset.wizardSubsectionTarget));
+        tab.addEventListener('keydown', (event) => {
+            let target;
+            switch (event.key) {
+            case 'ArrowRight':
+                target = tabs[(index + 1) % tabs.length];
+                break;
+            case 'ArrowLeft':
+                target = tabs[(index + tabs.length - 1) % tabs.length];
+                break;
+            case 'Home':
+                target = tabs[0];
+                break;
+            case 'End':
+                target = tabs[tabs.length - 1];
+                break;
+            default:
+                return;
+            }
+            event.preventDefault();
+            activateWizardSubsection(wizard, target.dataset.wizardSubsectionTarget);
+            target.focus();
+        });
+    }
 }
 
 /** Synchronize the final review's global unchanged-settings control with native details elements.
@@ -142,16 +187,7 @@ export function setupAdminSetupWizard(root = document) {
     if (themeForm) setupThemeLivePreview(themeForm);
     const initialSubsection = wizard.querySelector('[data-wizard-subsection-panel]');
     if (initialSubsection) activateWizardSubsection(wizard, initialSubsection.dataset.wizardSubsectionPanel || '');
-    wizard.querySelectorAll('[data-wizard-subsection-target]').forEach(
-        /**
-         * Switch one visual subsection while preserving the entire staged form.
-         * @param {HTMLButtonElement} button Subsection navigation button.
-         * @returns {void}
-         */
-        (button) => {
-            button.addEventListener('click', () => activateWizardSubsection(wizard, button.dataset.wizardSubsectionTarget || ''));
-        },
-    );
+    setupWizardSubsectionTabs(wizard);
     setupWizardSummaryDisclosure(wizard);
     wizard.querySelectorAll('[data-wizard-progress-target]').forEach(
         /**

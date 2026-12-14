@@ -106,6 +106,7 @@ namespace {
         'smart_galleries' => true,
         'upload_api' => true,
     ];
+    $musicIcon = \Gallery\Views\view_admin_menu_icon('music');
     foreach ([
         [],
         ['admin_legacy_upload_navigation_enabled' => false],
@@ -133,8 +134,12 @@ namespace {
             );
         }
         legacy_navigation_expect(
-            preg_match(
-                '~<a class="admin-menu-link" href="/\?page=admin_music" title="Music Manager"><svg class="admin-menu-icon"[^>]*>.*?</svg><span class="admin-menu-label">Music Manager</span></a>~s',
+            str_starts_with($musicIcon, '<svg class="admin-menu-icon"')
+                && preg_match(
+                '~<a class="admin-menu-link ui-navigation__link"'
+                    . ' href="/\?page=admin_music" title="Music Manager">'
+                    . preg_quote($musicIcon, '~')
+                    . '<span class="admin-menu-label">Music Manager</span></a>~s',
                 $html,
             ) === 1,
             'Music Manager uses its compact music icon in the capability-enabled sidebar.',
@@ -163,8 +168,12 @@ namespace {
         );
     }
     legacy_navigation_expect(
-        str_contains($html, 'admin-menu-link is-active'),
-        'Legacy route preserves active-menu styling',
+        preg_match(
+            '~<a class="admin-menu-link ui-navigation__link is-active"'
+                . ' href="/\?page=admin_upload"[^>]* aria-current="page">~',
+            $html,
+        ) === 1,
+        'Legacy upload remains the current canonical navigation destination',
     );
     $enabled['feature_enabled']['mobile_webdav'] = false;
     $html = legacy_navigation_sidebar($enabled);
@@ -242,7 +251,8 @@ namespace {
         ]);
         $themeSidebar = (string) ob_get_clean();
         preg_match_all(
-            '/<a class="admin-menu-link is-active" href="([^"]+)"/',
+            '/<a class="admin-menu-link ui-navigation__link is-active"'
+                . ' href="([^"]+)"([^>]*)>/',
             $themeSidebar,
             $activeLinks,
         );
@@ -251,7 +261,9 @@ namespace {
             $widgetsActive ? ['widgets' => '1'] : [],
         ));
         legacy_navigation_expect(
-            $activeLinks[1] === [$expectedUrl],
+            $activeLinks[1] === [$expectedUrl]
+                && str_contains($activeLinks[2][0], 'aria-current="page"')
+                && substr_count($themeSidebar, 'aria-current="page"') === 1,
             'Theme and Widgets must have exactly one correctly selected sidebar link',
         );
     }

@@ -419,8 +419,6 @@
     box-sizing: border-box;
     margin: 0;
     padding: 8px;
-    border-radius: 10px;
-    box-shadow: 0 4px 20px rgb(24 34 48 / 15%);
 }
 
 .admin-theme-save-hint {
@@ -637,55 +635,6 @@
     text-align: center;
 }
 
-.theme-color-row [data-theme-color-hex][aria-invalid="true"] {
-    border-color: var(--admin-danger, #a33a2f);
-}
-
-.theme-appearance-help {
-    position: static;
-    flex-shrink: 0;
-    font-size: 0.82rem;
-    font-weight: 400;
-}
-
-.theme-appearance-help > summary {
-    display: grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 50%;
-    color: var(--admin-muted-text, #52616f);
-    cursor: pointer;
-    list-style: none;
-}
-
-.theme-appearance-help > summary::-webkit-details-marker {
-    display: none;
-}
-
-.theme-appearance-help > p {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 30;
-    width: min(260px, 100%);
-    box-sizing: border-box;
-    margin: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 7px;
-    background: var(--admin-surface, #fff);
-    color: var(--admin-muted-text, #52616f);
-    box-shadow: 0 4px 14px rgb(24 34 48 / 12%);
-    line-height: 1.45;
-}
-
-.theme-appearance-help summary:focus-visible {
-    outline: 2px solid var(--admin-brand, #315d9f);
-    outline-offset: 2px;
-}
-
 /* Sliders and precise inputs keep the existing bounded values in compact rows. */
 .admin-page .theme-appearance-workspace .theme-appearance-slider-row {
     position: relative;
@@ -776,7 +725,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.theme-motion-control-value .button {
+.theme-motion-control-value .ui-button {
     flex: 0 0 auto;
 }
 
@@ -1164,9 +1113,6 @@
         grid-column: auto;
     }
 
-    .theme-appearance-help > p {
-        width: min(220px, 100%);
-    }
 }
 
 @media (max-width: 460px) {

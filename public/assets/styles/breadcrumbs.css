@@ -3,11 +3,60 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: public/assets/styles/breadcrumbs.css
  * Module Type: Stylesheet
- * Purpose: Present all breadcrumb presets through one accessible hierarchy.
- * Responsibilities: Preserve readable ancestors, focus states and narrow-screen wrapping.
+ * Purpose: Present native destination links and breadcrumb trails.
+ * Responsibilities: Preserve current-page, focus and narrow-screen presentation.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+
+.ui-navigation__link {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    min-height: var(--ui-control-height);
+    padding: 4px 8px;
+    border-radius: var(--ui-control-radius);
+    color: var(--ui-text);
+    font-size: .8125rem;
+    font-weight: 650;
+    line-height: 1.25;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.ui-navigation__link:is(:hover, :focus-visible, [aria-current="page"]) {
+    background: var(--ui-surface-subtle);
+}
+
+.ui-navigation__link:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: -2px;
+}
+
+.ui-navigation__link[aria-current="page"] {
+    box-shadow: inset 3px 0 0 var(--ui-focus-ring);
+}
+
+.ui-navigation__link.is-update-pending {
+    color: var(--ui-feedback-caution);
+}
+
+.ui-navigation[hidden],
+.ui-navigation__link[hidden] { display: none; }
+
+@media (max-width: 700px), (pointer: coarse) {
+    .ui-navigation__link { min-height: var(--ui-touch-height); }
+}
+
+@media (forced-colors: active) {
+    .ui-navigation__link[aria-current="page"] {
+        outline: 1px solid Highlight;
+        outline-offset: -1px;
+    }
+
+    .ui-navigation__link:focus-visible { outline: 2px solid Highlight; }
+}
 
 .breadcrumbs {
     min-width: 0;

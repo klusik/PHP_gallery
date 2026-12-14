@@ -53,10 +53,11 @@ function view_render_viewer_reauthentication(array $viewModel): void
     render_header(t('viewer.reauth.title', 'Confirm viewer password'));
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</div>';
     }
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('viewer.reauth.title', 'Confirm viewer password'))
             . '</h1>';
     echo
@@ -76,11 +77,13 @@ function view_render_viewer_reauthentication(array $viewModel): void
             . e((string) ($viewModel['destination'] ?? ''))
             . '">';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="viewer-reauth-password">'
             . e(t('viewer.common.password', 'Password'))
-            . '<input type="password" name="password" required autocomplete="current-password"></label>';
+            . '</label><input class="ui-field__control" id="viewer-reauth-password"'
+            . ' type="password" name="password" required autocomplete="current-password"></div>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('viewer.reauth.button', 'Confirm password'))
             . '</button></form>';
     echo
@@ -103,10 +106,11 @@ function view_render_viewer_password_change(array $viewModel): void
     render_header(t('viewer.password_change.title', 'Change viewer password'));
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</div>';
     }
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('viewer.password_change.title', 'Change viewer password'))
             . '</h1>';
     echo
@@ -120,16 +124,20 @@ function view_render_viewer_password_change(array $viewModel): void
         '<form method="post" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="viewer-change-password">'
             . e(t('viewer.password_change.new_password', 'New password'))
-            . '<input type="password" name="password" required autocomplete="new-password"></label>';
+            . '</label><input class="ui-field__control" id="viewer-change-password"'
+            . ' type="password" name="password" required autocomplete="new-password"></div>';
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="viewer-change-password-confirmation">'
             . e(t('viewer.common.confirm_password', 'Confirm password'))
-            . '<input type="password" name="password_confirmation" required autocomplete="new-password"></label>';
+            . '</label><input class="ui-field__control" id="viewer-change-password-confirmation"'
+            . ' type="password" name="password_confirmation" required autocomplete="new-password"></div>';
     echo (string) ($viewModel['password_policy_html'] ?? '');
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('viewer.password_change.button', 'Change password'))
             . '</button></form>';
     echo
@@ -153,11 +161,14 @@ function view_render_viewer_email_change(array $viewModel): void
     foreach (['notice', 'error'] as $messageKey) {
         $message = (string) ($viewModel[$messageKey] ?? '');
         if ($message !== '') {
-            echo '<div class="notice">' . e($message) . '</div>';
+            $state = $messageKey === 'error' ? 'error' : 'info';
+            $role = $messageKey === 'error' ? 'alert' : 'status';
+            echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="'
+                . $state . '" role="' . $role . '">' . e($message) . '</div>';
         }
     }
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('viewer.email_change.title', 'Change viewer email'))
             . '</h1>';
     echo
@@ -179,11 +190,13 @@ function view_render_viewer_email_change(array $viewModel): void
         '<form method="post" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
-        '<label>'
+        '<div class="ui-field">'
+            . '<label class="ui-field__label" for="viewer-change-email">'
             . e(t('viewer.email_change.new_email', 'New email'))
-            . '<input type="email" name="email" required autocomplete="email"></label>';
+            . '</label><input class="ui-field__control" id="viewer-change-email"'
+            . ' type="email" name="email" required autocomplete="email"></div>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('viewer.email_change.button', 'Send verification email'))
             . '</button></form>';
     echo
@@ -208,7 +221,7 @@ function view_render_viewer_email_verify_login_required(array $viewModel): void
         'Verify new viewer email',
     ));
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t(
                 'viewer.email_change.verify_title',
                 'Verify new viewer email',
@@ -222,7 +235,7 @@ function view_render_viewer_email_verify_login_required(array $viewModel): void
             ))
             . '</p>';
     echo
-        '<p><a class="button" href="'
+        '<p><a class="ui-button" href="'
             . e((string) ($viewModel['login_url'] ?? ''))
             . '">'
             . e(t('viewer.login.button', 'Sign in'))
@@ -243,7 +256,7 @@ function view_render_viewer_email_verify(array $viewModel): void
         'Verify new viewer email',
     ));
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t(
                 'viewer.email_change.verify_title',
                 'Verify new viewer email',
@@ -266,7 +279,7 @@ function view_render_viewer_email_verify(array $viewModel): void
             . '" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('viewer.email_change.confirm_button', 'Confirm email change'))
             . '</button></form>';
     echo
@@ -291,7 +304,7 @@ function view_render_viewer_email_confirm(array $viewModel): void
         'Verify new viewer email',
     ));
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t(
                 'viewer.email_change.verify_title',
                 'Verify new viewer email',
@@ -310,7 +323,7 @@ function view_render_viewer_email_confirm(array $viewModel): void
             . '" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('viewer.email_change.confirm_button', 'Confirm email change'))
             . '</button></form></section>';
     render_footer();
@@ -330,21 +343,21 @@ function view_render_viewer_email_confirm_failed(array $viewModel): void
         'Verify new viewer email',
     ));
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t(
                 'viewer.email_change.verify_title',
                 'Verify new viewer email',
             ))
             . '</h1>';
     echo
-        '<div class="notice">'
+        '<div class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
             . e(t(
                 'viewer.email_change.confirm_failed',
                 'The email change could not be confirmed. Request a new email change and try again.',
             ))
             . '</div>';
     echo
-        '<p><a class="button secondary" href="'
+        '<p><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['restart_url'] ?? ''))
             . '">'
             . e(t(
@@ -366,7 +379,7 @@ function view_render_viewer_account_deleted(array $viewModel): void
 {
     render_header(t('viewer.delete.completed_title', 'Viewer account deleted'));
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('viewer.delete.completed_title', 'Viewer account deleted'))
             . '</h1>';
     echo
@@ -377,7 +390,7 @@ function view_render_viewer_account_deleted(array $viewModel): void
             ))
             . '</p>';
     echo
-        '<p><a class="button" href="'
+        '<p><a class="ui-button" href="'
             . e((string) ($viewModel['home_url'] ?? ''))
             . '">'
             . e(t('viewer.delete.back_home', 'Back to gallery'))
@@ -397,10 +410,11 @@ function view_render_viewer_account_delete(array $viewModel): void
     render_header(t('viewer.delete.title', 'Delete viewer account'));
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</div>';
     }
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e(t('viewer.delete.title', 'Delete viewer account'))
             . '</h1>';
     echo
@@ -414,14 +428,15 @@ function view_render_viewer_account_delete(array $viewModel): void
         '<form method="post" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
-        '<label class="account-settings-toggle"><input type="checkbox" name="confirm_delete" value="1" required> <span><strong>'
+        '<label class="viewer-confirm-delete">'
+            . '<input type="checkbox" name="confirm_delete" value="1" required> <strong>'
             . e(t(
                 'viewer.delete.confirm_label',
                 'I understand that this permanently deletes my viewer account.',
             ))
-            . '</strong></span></label>';
+            . '</strong></label>';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="ui-button ui-button--danger">'
             . e(t('viewer.delete.button', 'Delete viewer account'))
             . '</button></form>';
     echo

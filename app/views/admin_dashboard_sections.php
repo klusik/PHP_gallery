@@ -204,7 +204,7 @@ function view_render_admin_dashboard_metric_grid(array $model): void
             'admin.dashboard.thumbnail_scan_hint',
             'Checked only on request.',
         ))
-        . '<br><a class="admin-metric-inline-link" href="'
+        . '<br><a class="admin-metric-inline-link ui-button ui-button--quiet" href="'
         . e(url_for('admin_maintenance_center', [
             'tab' => 'tools', 'maintenance_tab' => 'media',
         ]))
@@ -255,7 +255,7 @@ function view_render_admin_dashboard_metric_grid(array $model): void
             ));
     }
     $galleryStorageHelp .=
-        '<br><a class="admin-metric-inline-link" href="'
+        '<br><a class="admin-metric-inline-link ui-button ui-button--quiet" href="'
         . e(url_for('admin_storage_statistics'))
         . '">'
         . e(t('admin.storage.open_details', 'Storage details'))
@@ -265,6 +265,7 @@ function view_render_admin_dashboard_metric_grid(array $model): void
             [
                 'label' => t('admin.dashboard.metric_galleries', 'Galleries'),
                 'value' => (string) $totalGalleries,
+                'class' => 'ui-surface ui-surface--subtle',
                 'help_html' => $galleryStorageHelp,
                 'state' =>
                     $privateGalleries > 0 || $unpublishedGalleries > 0
@@ -277,6 +278,7 @@ function view_render_admin_dashboard_metric_grid(array $model): void
                     'Top-level images',
                 ),
                 'value' => (string) $totalImages,
+                'class' => 'ui-surface ui-surface--subtle',
                 'help' => t(
                     'admin.dashboard.metric_imported_images_hint',
                     'Imported images shown in gallery lists',
@@ -289,6 +291,7 @@ function view_render_admin_dashboard_metric_grid(array $model): void
                     'Thumbnail gaps',
                 ),
                 'value' => $thumbnailValue,
+                'class' => 'ui-surface ui-surface--subtle',
                 'help_html' => $thumbnailHelp,
                 'state' => !empty($thumbnailSummary['deferred'])
                     ? 'neutral'
@@ -299,11 +302,12 @@ function view_render_admin_dashboard_metric_grid(array $model): void
                     'admin.dashboard.metric_system_state',
                     'System state',
                 ),
+                'class' => 'ui-surface ui-surface--subtle',
                 'value' => $systemActionRequired
                     ? t('admin.dashboard.badge_action', 'Action')
                     : t('admin.dashboard.state_ready', 'Ready'),
                 'help_html' => $systemActionRequired
-                    ? '<a href="' . e(url_for('admin', [
+                    ? '<a class="admin-metric-inline-link ui-button ui-button--quiet" href="' . e(url_for('admin', [
                         'maintenance_tab' => 'system',
                     ])
                         . '#admin-tab-maintenance') . '">' . e(t('admin.dashboard.review_system_health', 'Review system health')) . '</a>'
@@ -333,7 +337,7 @@ function view_render_admin_dashboard_manage_galleries_card(): void
                 'admin.dashboard.compact_galleries_hint',
                 'Visibility, ordering and bulk actions.',
             ))
-            . '</span><div class="nav"><a class="button secondary" href="'
+            . '</span><div class="nav"><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin', ['dashboard_tab' => 'galleries'])
                 . '#admin-tab-galleries')
             . '">'
@@ -356,7 +360,7 @@ function view_render_admin_dashboard_settings_card(array $model = []): void
                 'admin.dashboard.compact_settings_hint',
                 'Languages, appearance and global preferences.',
             ))
-            . '</span><div class="nav"><a class="button secondary" href="'
+            . '</span><div class="nav"><a class="ui-button ui-button--secondary" href="'
             . e(
                 (string) (
                     $model['admin_settings_urls']['default'] ?? url_for(
@@ -421,7 +425,7 @@ function view_render_admin_dashboard_discover_card(): void
                 'admin.dashboard.discover_folders_hint',
                 'Scan the galleries directory for new folders.',
             ))
-            . '</span><button type="submit">'
+            . '</span><button class="ui-button ui-button--secondary" type="submit">'
             . e(t('admin.dashboard.check_folders', 'Check folders'))
             . '</button>';
     echo
@@ -464,7 +468,7 @@ function view_render_admin_dashboard_open_maintenance_card(array $model): void
         '<article class="admin-action-card admin-maintenance-center-card"><strong>'
             . e(t('admin.maintenance_center.title', 'Maintenance Center'));
     if (view_admin_dashboard_bool($model, 'system_action_required')) {
-        echo ' <a class="button secondary admin-maintenance-health-warning" href="'
+        echo ' <a class="ui-button ui-button--secondary admin-maintenance-health-warning" href="'
             . e(url_for('admin_maintenance_center', [
                 'tab' => 'tools', 'maintenance_tab' => 'system',
             ])) . '">'
@@ -516,11 +520,11 @@ function view_render_admin_dashboard_open_maintenance_card(array $model): void
                 . '</span>';
     }
     echo
-        '<div class="nav"><a class="button secondary" href="'
+        '<div class="nav"><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_maintenance_center'))
             . '">'
             . e($actionLabel)
-            . '</a><a class="button secondary" href="'
+            . '</a><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_maintenance_center', ['tab' => 'tools']))
             . '">'
             . e(t('admin.dashboard.open_maintenance', 'Open maintenance'))

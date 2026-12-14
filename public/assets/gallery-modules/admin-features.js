@@ -23,31 +23,6 @@ import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-s
 const FEATURE_REQUEST_TIMEOUT_MS = 15000;
 
 /**
- * Keep contextual help inside the viewport beside its question-mark trigger.
- * Type: number. Units: CSS pixels. Scope: Admin Features help positioning.
- * Consumers: positionFeatureHelp(). Value: 8.
- * Rationale: Match the shared compact panel edge gap on narrow screens.
- */
-const FEATURE_HELP_GAP_PX = 8;
-
-/**
- * Position an open native popover using its rendered size and trigger geometry.
- * @param {HTMLElement} panel Open contextual help panel.
- * @param {HTMLButtonElement} trigger Question-mark control owning the panel.
- * @return {void} Updates only the panel's viewport position.
- */
-function positionFeatureHelp(panel, trigger) {
-    const rect = trigger.getBoundingClientRect();
-    const gap = FEATURE_HELP_GAP_PX;
-    panel.style.left = `${Math.max(gap, Math.min(
-        rect.left, window.innerWidth - panel.offsetWidth - gap,
-    ))}px`;
-    panel.style.top = `${Math.max(gap, Math.min(
-        rect.bottom + gap, window.innerHeight - panel.offsetHeight - gap,
-    ))}px`;
-}
-
-/**
  * Send one scoped write or passive read without repeating a mutation on failure.
  * @param {string} endpoint Controller-prepared same-origin feature route.
  * @param {FormData|null} body Explicit changes and CSRF, or null for a passive GET.
@@ -76,7 +51,7 @@ async function requestFeatureState(endpoint, body) {
 
 /**
  * Enhance Features and its account release-mail control with scoped save pipelines.
- * @return {void} Installs autosave, group/reset actions and accessible context help once.
+ * @return {void} Installs autosave, group/reset actions and recovery once.
  */
 export function setupAdminFeatures() {
     setupAccountReleaseEmail();
@@ -130,6 +105,7 @@ export function setupAdminFeatures() {
         if (busy) return;
         lockControls(true);
         feedback.textContent = root.dataset.saving;
+        feedback.dataset.uiState = 'saving';
         root.dataset.saveState = 'saving';
         try {
             const result = await requestFeatureState(endpoint, body);
@@ -157,6 +133,7 @@ export function setupAdminFeatures() {
             reload.hidden = true;
             prepareControls();
             feedback.textContent = result.ok ? root.dataset.saved : result.message;
+            feedback.dataset.uiState = result.ok ? 'saved' : 'error';
             root.dataset.saveState = result.ok ? 'saved' : 'error';
         } catch {
             // A lost response can follow a successful write. Never replay it or
@@ -164,6 +141,7 @@ export function setupAdminFeatures() {
             uncertain = true;
             reload.hidden = false;
             feedback.textContent = root.dataset.failed;
+            feedback.dataset.uiState = 'uncertain';
             root.dataset.saveState = 'error';
         } finally {
             lockControls(false);
@@ -200,13 +178,6 @@ export function setupAdminFeatures() {
         void synchronize(body, reset.id);
     });
     reload.addEventListener('click', () => void synchronize(null, reload.id));
-    root.addEventListener('toggle', event => {
-        const panel = event.target;
-        if (!(panel instanceof HTMLElement)
-            || !panel.matches('.admin-feature-help-panel:popover-open')) return;
-        const trigger = root.querySelector(`[popovertarget="${CSS.escape(panel.id)}"]`);
-        if (trigger) positionFeatureHelp(panel, trigger);
-    }, true);
     prepareControls();
 }
 

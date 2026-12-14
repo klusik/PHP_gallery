@@ -404,7 +404,7 @@ export function setupOptionalThemeVisualEditor(root, text) {
     const loading = (async () => {
         let workspace;
         try {
-            workspace = await import('./theme-visual-editor.js?v=20261010-visual-editor-draft-availability');
+            workspace = await import('./theme-visual-editor.js?v=20261214-ui-theme-controls-v1');
         } catch {
             root.dataset.visualEditorLoadState = 'failed';
             setThemeVisualEditorAvailability(root, 'preview_module_unavailable');

@@ -202,23 +202,6 @@
     gap: 10px;
 }
 
-.gallery-create-page .admin-date-picker-control {
-    min-width: 0;
-    width: 100%;
-    flex-wrap: wrap;
-}
-
-.gallery-create-page .admin-date-picker-control input[type="date"] {
-    width: auto;
-    min-width: 6.5rem;
-    flex: 1 1 6.5rem;
-}
-
-.gallery-create-page .admin-date-picker-action.button {
-    padding-inline: 8px;
-    font-size: 0.8rem;
-}
-
 .gallery-create-simbrief,
 .gallery-create-page .admin-gallery-advanced-settings {
     padding-top: 10px;

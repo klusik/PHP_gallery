@@ -38,16 +38,19 @@ function appearanceSwitchStatus(row, state, message) {
     let feedback = row.querySelector('[data-appearance-save-status]');
     if (!feedback) {
         feedback = document.createElement('span');
+        feedback.className = 'ui-feedback';
         feedback.dataset.appearanceSaveStatus = '';
         feedback.setAttribute('role', 'status');
         feedback.setAttribute('aria-live', 'polite');
         feedback.tabIndex = -1;
         row.append(feedback);
     }
+    feedback.dataset.uiState = state === 'unknown' ? 'uncertain' : state;
     feedback.textContent = message;
     if (state === 'error' || state === 'unknown') {
         const reload = document.createElement('button');
         reload.type = 'button';
+        reload.className = 'ui-button ui-button--secondary';
         reload.textContent = row.closest('.theme-appearance-workspace').dataset.reloadLabel;
         reload.addEventListener('click', () => window.location.reload());
         feedback.append(' ', reload);
@@ -170,7 +173,7 @@ export function setupThemeAppearanceWorkspace() {
             locked.querySelector('[data-appearance-save-status]')?.focus();
         }, true);
     }
-    setupAppearanceHelp(root);
+    setupAppearanceHelp(form);
 }
 
 /**
@@ -204,13 +207,15 @@ function setupAppearanceHelp(root) {
     if (!('showPopover' in HTMLElement.prototype) || root.hasAttribute('data-appearance-help-bound')) return;
     root.setAttribute('data-appearance-help-bound', '');
     const panelSelector = '.theme-appearance-help-panel, .ui-help__panel';
-    for (const details of root.querySelectorAll('[data-theme-appearance-help], details.ui-help')) {
+    for (const details of root.querySelectorAll('details.ui-help:not([data-theme-language-help])')) {
         const summary = details.querySelector('summary');
         const panel = details.querySelector(panelSelector);
         const trigger = document.createElement('button');
         trigger.type = 'button';
-        trigger.className = summary.classList.contains('ui-help__trigger')
-            ? 'ui-help__trigger' : 'theme-appearance-help-trigger';
+        trigger.className = 'ui-help__trigger';
+        if (details.hasAttribute('data-theme-appearance-help')) {
+            trigger.classList.add('theme-appearance-help-trigger');
+        }
         trigger.textContent = '?';
         trigger.setAttribute('aria-label', summary.getAttribute('aria-label'));
         trigger.setAttribute('popovertarget', panel.id);

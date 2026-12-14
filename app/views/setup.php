@@ -54,7 +54,7 @@ function view_render_setup_locked(array $viewModel): void
 
     render_header($title);
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel admin-auth-surface ui-surface ui-surface--subtle"><h1>'
             . e($title)
             . '</h1><p>'
             . e($message)
@@ -76,13 +76,16 @@ function view_render_setup_form(array $viewModel): void
     $title = t('setup.title');
 
     render_header($title);
+    echo
+        '<section class="panel admin-auth-surface ui-surface ui-surface--subtle"><h1>'
+            . e($title)
+            . '</h1>';
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<p class="ui-feedback" data-ui-state="error" role="alert">'
+            . e($error) . '</p>';
     }
     echo
-        '<section class="panel"><h1>'
-            . e($title)
-            . '</h1><p>'
+        '<p>'
             . e(t(
                 'setup.applied_migrations',
                 'Applied migrations: {migrations}',
@@ -95,20 +98,25 @@ function view_render_setup_form(array $viewModel): void
             . '</p>';
     echo '<form method="post" class="form-grid">' . $csrfHtml;
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="setup-username">'
             . e(t('setup.admin_username'))
-            . '<input name="username" required autocomplete="username"></label>';
+            . '</label><input id="setup-username" class="ui-field__control"'
+            . ' name="username" required autocomplete="username"></div>';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="setup-email">'
             . e(t('setup.admin_recovery_email'))
-            . '<input name="email" type="email" autocomplete="email"></label>';
-    echo '<p class="muted">' . e(t('setup.recovery_email_help')) . '</p>';
+            . '</label><input id="setup-email" class="ui-field__control"'
+            . ' name="email" type="email" autocomplete="email"'
+            . ' aria-describedby="setup-email-description">'
+            . '<p class="ui-field__description" id="setup-email-description">'
+            . e(t('setup.recovery_email_help')) . '</p></div>';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="setup-password">'
             . e(t('setup.admin_password'))
-            . '<input name="password" type="password" required autocomplete="new-password"></label>';
+            . '</label><input id="setup-password" class="ui-field__control"'
+            . ' name="password" type="password" required autocomplete="new-password"></div>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('setup.create_or_update_admin'))
             . '</button></form></section>';
     render_footer();

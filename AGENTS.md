@@ -34,6 +34,7 @@ and narrow verification.
 For reusable Web controls, use the owner in the [component catalog](docs/UI_COMPONENT_CATALOG.md).
 Review rendered production examples independently and keep the shared CSS
 ownership check passing when extending a component.
+Use the catalog's maintenance contract to record consumer coverage and variant changes.
 
 Write declarations and permanent docs together. Preserve comments, address
 recurring faults and keep types, checks, limits and baselines strict.

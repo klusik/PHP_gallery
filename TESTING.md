@@ -9991,6 +9991,25 @@ The fixtures cover Chromium input, reduced motion, forced colors and translated
 catalogs in English, Czech, German and Swedish. Physical Safari and assistive
 technology behavior require separate evidence. See [the catalog](docs/UI_COMPONENT_CATALOG.md).
 
+## Stage 5 Web component migration (#519)
+
+The source contract discovers first-party production PHP and browser assets
+using the application file policy. Its `--inventory` option emits stable JSON
+for review. Pass `--inventory=/path/to/extracted/tree` to reproduce the census
+for an immutable candidate or baseline. Counts describe source markers and
+producers. Candidate markers without independently established semantics are
+review findings. The source guard fails on verified ownership or markup
+violations, including literal constructions in newly discovered files.
+
+The existing catalog browser checks compare the native Settings and Viewer
+surfaces with canonical references in their loaded documents. The Admin
+navigation and Features fixtures check the real PHP renderers, responsive
+links, local preference, current-page state, focus, help and native form
+behavior. Compare the same Theme, locale, viewport and data across the source
+checkpoint and the baseline. Use the existing exact-candidate BASIC and FULL
+owners for qualification. Read-only log capacity applicability uses the frozen
+develop policy and the exact hosted prepared candidate before FULL.
+
 ## Cache lifecycle (#212)
 
 The existing chain fixture also verifies stage/source attribution, safe nested

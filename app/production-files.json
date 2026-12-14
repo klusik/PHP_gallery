@@ -3215,6 +3215,7 @@
         "tests/support/theme_appearance_fixture.php",
         "tests/support/theme_css_fixture.php",
         "tests/support/thumbnail_compatibility_shims.php",
+        "tests/support/ui_component_source_inventory.php",
         "tests/support/viewer_anti_automation_context_fixture.php",
         "tests/support/viewer_token_fixture_policy.php",
         "tests/tag_metadata_mysql_compatibility_test.php",

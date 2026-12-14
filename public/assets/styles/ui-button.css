@@ -118,14 +118,23 @@ input[type="button"].danger,
 .admin-side-panel input[type="button"].danger,
 .admin-side-panel .button.danger,
 .admin-side-panel .ui-button--danger {
-    border-color: color-mix(in srgb, var(--admin-danger, #b42318) 40%, transparent);
-    color: var(--admin-danger, #b42318);
+    border-color: color-mix(in srgb, var(--ui-danger) 40%, transparent);
+    color: var(--ui-danger);
 }
 
-:where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])),
-.admin-page :where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])),
-.admin-side-panel :where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])) {
+:where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(.danger, .ui-button--danger, :disabled, [aria-disabled="true"])),
+.admin-page :where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(.danger, .ui-button--danger, :disabled, [aria-disabled="true"])),
+.admin-side-panel :where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(.danger, .ui-button--danger, :disabled, [aria-disabled="true"])) {
     background: color-mix(in srgb, var(--accent) 8%, var(--admin-surface, var(--panel)));
+}
+
+/* A border cue preserves the danger text's contrast against its Theme fill. */
+:is(button.danger, input[type="submit"].danger, input[type="button"].danger,
+    .button.danger, .ui-button--danger):hover:where(:not(:disabled, [aria-disabled="true"])),
+:is(.admin-page, .admin-side-panel)
+    :is(button.danger, input[type="submit"].danger, input[type="button"].danger,
+        .button.danger, .ui-button--danger):hover:where(:not(:disabled, [aria-disabled="true"])) {
+    border-color: var(--ui-danger);
 }
 
 /* Table sorting and compact contextual actions should read as part of the row,

@@ -61,17 +61,21 @@ function view_render_admin_features_page(array $viewModel): void
     echo '<div class="admin-features-toolbar"><span data-feature-summary>'
         . e($viewModel['summary']) . '</span>'
         . '<button type="submit" name="feature_action" value="factory_defaults"'
-        . ' class="admin-features-reset" id="admin-features-reset" data-feature-reset title="'
+        . ' class="admin-features-reset ui-button ui-button--secondary"'
+        . ' id="admin-features-reset" data-feature-reset title="'
         . e($viewModel['factory_help']) . '"><span aria-hidden="true">↺</span> '
         . e($viewModel['factory_label']) . '</button></div>';
-    echo '<div class="admin-features-feedback"><span role="status"'
+    echo '<div class="admin-features-feedback ui-surface ui-surface--translucent">'
+        . '<span class="ui-feedback" data-ui-state="'
+        . ($viewModel['save_error'] !== '' ? 'error' : 'info') . '" role="status"'
         . ' aria-live="polite" data-feature-feedback>'
         . e($viewModel['save_error'] ?: $viewModel['notice']) . '</span>'
-        . '<button type="button" id="admin-features-reload" data-feature-reload hidden>'
+        . '<button type="button" class="ui-button ui-button--secondary"'
+        . ' id="admin-features-reload" data-feature-reload hidden>'
         . e($viewModel['reload_label']) . '</button></div>';
     echo '<div data-feature-groups>';
     view_render_admin_feature_groups($viewModel['groups']);
-    echo '</div><noscript><button type="submit">'
+    echo '</div><noscript><button type="submit" class="ui-button">'
         . e($viewModel['save_label']) . '</button></noscript></form></section>';
 }
 
@@ -98,7 +102,8 @@ function view_render_admin_feature_groups(array $groups): void
 function view_render_admin_feature_group(array $group): void
 {
     $id = 'admin-feature-group-' . $group['key'];
-    echo '<section class="admin-feature-group" id="' . e($id) . '">'
+    echo '<section class="admin-feature-group ui-surface ui-surface--translucent"'
+        . ' id="' . e($id) . '">'
         . '<header class="admin-feature-group-heading">'
         . '<label class="admin-feature-switch admin-feature-group-switch">'
         . '<input class="ui-switch" type="checkbox" data-feature-group="' . e($group['key'])
@@ -120,9 +125,12 @@ function view_render_admin_feature_group(array $group): void
     );
     echo '<span class="admin-feature-group-count">'
         . $group['configured_count'] . '/' . $group['editable_count']
-        . '</span></header><table aria-labelledby="' . e($id) . '-title">'
-        . '<thead><tr><th scope="col">' . e($group['columns']['feature'])
-        . '</th><th scope="col">' . e($group['columns']['factory'])
+        . '</span></header><table class="ui-table" aria-labelledby="'
+        . e($id) . '-title">'
+        . '<thead><tr><th class="ui-table__heading" scope="col">'
+        . e($group['columns']['feature'])
+        . '</th><th class="ui-table__heading" scope="col">'
+        . e($group['columns']['factory'])
         . '</th></tr></thead><tbody>';
     foreach ($group['features'] as $feature) {
         view_render_admin_feature_card($feature);
@@ -135,13 +143,14 @@ function view_render_admin_feature_group(array $group): void
  *
  * @phpstan-type FeatureRow array{key:string,label:string,description:string,factory:bool,factory_label:string,changed:bool,comparison_label:string,help_label:string,blocked_state:string,configured:bool,effective:bool,editable:bool,card_class:string,badges:list<string>,configured_state_label:string,effective_state_label:string,storage_source_label:string,schema_state_label:string,blocker_label:string,context_hint:string,settings_url:string,settings_panel:bool,settings_label:string,effective_state:string}
  * @param FeatureRow $feature Complete localized feature row supplied by the controller.
- * @return void Emit a single table row and an anchored native help popover.
+ * @return void Emit a single table row and an anchored help disclosure.
  */
 function view_render_admin_feature_card(array $feature): void
 {
     $id = 'admin-feature-' . $feature['key'];
-    echo '<tr class="admin-feature-row' . e($feature['card_class'])
-        . '" data-feature-row="' . e($feature['key']) . '"><th scope="row">'
+    echo '<tr class="admin-feature-row ui-table__row' . e($feature['card_class'])
+        . '" data-feature-row="' . e($feature['key'])
+        . '"><th class="ui-table__row-heading" scope="row">'
         . '<div class="admin-feature-name">';
     echo '<label class="admin-feature-switch"><input class="ui-switch" type="checkbox"'
         . ' name="enabled_features[]" value="' . e($feature['key'])
@@ -167,7 +176,8 @@ function view_render_admin_feature_card(array $feature): void
         echo '<label for="' . e($id) . '">' . e($feature['label']) . '</label>';
     }
     if ($feature['configured'] && !$feature['effective']) {
-        echo '<span class="admin-feature-blocked" title="'
+        echo '<span class="admin-feature-blocked ui-chip-badge"'
+            . ' data-ui-state="caution" title="'
             . e($feature['blocker_label']) . '">'
             . e($feature['blocked_state']) . '</span>';
     }
@@ -182,36 +192,38 @@ function view_render_admin_feature_card(array $feature): void
         implode(' · ', $feature['badges']),
         $feature['key'],
     ]);
-    echo '</div></th><td class="admin-feature-factory">'
+    echo '</div></th><td class="admin-feature-factory ui-table__cell">'
         . '<span>' . e($feature['factory_label']) . '</span>'
         . '<small class="admin-feature-comparison'
-        . ($feature['changed'] ? ' is-changed' : '') . '">'
+        . ($feature['changed'] ? ' is-changed ui-chip-badge' : '') . '"'
+        . ($feature['changed'] ? ' data-ui-state="neutral"' : '') . '>'
         . e($feature['comparison_label']) . '</small></td>';
     echo '</tr>';
 }
 
 /**
- * Render accessible context help using the browser's light-dismiss popover.
+ * Render contextual help through the shared disclosure and popover lifecycle.
  *
  * @param string $id Unique popover identifier paired with its trigger.
  * @param string $label Accessible trigger name and compact panel heading.
  * @param list<string> $details Prepared description, health and registry metadata; empty entries are omitted.
- * @return void Emit the plain question-mark trigger and translucent help content.
+ * @return void Emit a native disclosure and the canonical help panel.
  */
 function view_render_admin_feature_help(
     string $id,
     string $label,
     array $details,
 ): void {
-    echo '<button type="button" class="admin-feature-help" popovertarget="'
-        . e($id) . '" aria-controls="' . e($id) . '" aria-label="'
-        . e($label) . '">?</button><div popover id="' . e($id)
-        . '" class="admin-feature-help-panel"><strong>' . e($label)
+    echo '<details class="ui-help" data-gallery-media-widget>'
+        . '<summary class="admin-feature-help ui-help__trigger" aria-controls="'
+        . e($id) . '" aria-label="' . e($label) . '">?</summary><div id="'
+        . e($id) . '" class="admin-feature-help-panel ui-help__panel"'
+        . ' data-gallery-media-panel><strong>' . e($label)
         . '</strong>';
     foreach ($details as $detail) {
         if ($detail !== '') {
             echo '<p>' . e($detail) . '</p>';
         }
     }
-    echo '</div>';
+    echo '</div></details>';
 }
