@@ -11,6 +11,10 @@ License: MIT License (see LICENSE file in repository)
 -->
 <html lang="en"><meta charset="utf-8"><title>Disposable clipboard upload fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-progress.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-dialog.css">
 <link rel="stylesheet" href="/public/assets/styles/public.css">
 <link rel="stylesheet" href="/public/assets/styles/admin.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-layout.css">
@@ -424,7 +428,7 @@ try {
     const compactBarHeight = Number.parseFloat(getComputedStyle(metric('prepared').querySelector('[data-upload-metric-bar]')).height);
     check(compactBarHeight >= 3 && compactBarHeight <= 4,
         'Prepared-upload native bars use the shared 3–4 CSS-pixel compact variant: ' + compactBarHeight);
-    const mainBar = preparedForm.closest('.admin-side-panel-dialog')?.querySelector('.thumbnail-progress-bar:not(.thumbnail-progress-bar--compact)');
+    const mainBar = preparedForm.closest('.admin-side-panel-dialog')?.querySelector('[data-thumbnail-progress-fill]');
     check(mainBar && Number.parseFloat(getComputedStyle(mainBar).height) > compactBarHeight,
         'Existing main progressbar remains visually dominant over secondary native bars');
     check(metric('uploaded').querySelector('[data-upload-metric-value]').textContent === '0/1'
@@ -439,6 +443,10 @@ try {
     await until(() => Array.from(preparedForm.querySelectorAll('button')).some(button => !button.hasAttribute('data-upload-queue-action') && !button.disabled), 'Prepared transport failure restores retry controls');
     check(metric('uploaded').querySelector('[data-upload-metric-value]').textContent === '0/1',
         'Failed server processing never advances logical uploaded count');
+    const uncertainFeedback = preparedForm.querySelector('.ui-feedback[data-ui-state="uncertain"]');
+    check(uncertainFeedback?.textContent.includes('Keep this form and its original fields/files')
+        && mainBar.parentElement.dataset.uiState === 'waiting' && !mainBar.hasAttribute('value'),
+        'Unconfirmed prepared upload retains exact retry guidance and indeterminate progress');
     check(metrics.getBoundingClientRect().height === metricsHeight,
         'Failure status does not shift the metric panel height: ' + metricsHeight + ' → ' + metrics.getBoundingClientRect().height);
     responseStatus = 200;

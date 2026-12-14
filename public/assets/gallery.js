@@ -64,7 +64,7 @@ import { setupSimbriefDescriptionGenerator } from './gallery-modules/admin-simbr
 import { setupSimbriefOfpViewer } from './gallery-modules/simbrief-ofp-viewer.js?v=20261012-gallery-pdf-documents';
 import {
     setupGalleryPdfDocuments,
-} from './gallery-modules/admin-pdf-documents.js?v=20261213-compact-upload-progress-v3';
+} from './gallery-modules/admin-pdf-documents.js?v=20261214-ui-progress-v3';
 import { setupGalleryMusic } from './gallery-modules/admin-gallery-music.js?v=20261102-repeat-modes-v1-20261203-r1';
 import { setupAdminMusic } from './gallery-modules/admin-music.js?v=20261102-album-song-edit-20261203-r1';
 import {
@@ -80,12 +80,12 @@ import { setupAdminNavigationDataPanel } from './gallery-modules/admin-navdata-p
 import { setupOpenAITextAssist } from './gallery-modules/admin-openai-text-assist.js?v=20261003-admin-scoped-i18n-v1-20261203-r1';
 import { setupPublicHomeSearch } from './gallery-modules/public-home-search.js?v=20261022-search-keyboard-v2-20261203-r1';
 import { setupAdminSettingsSearch } from './gallery-modules/admin-settings-search.js?v=20261002-settings-workspace-v1-20261203-r1';
-import { setupThemeAppearanceWorkspace } from './gallery-modules/admin-theme-appearance-workspace.js?v=20261214-component-library';
+import { setupThemeAppearanceWorkspace } from './gallery-modules/admin-theme-appearance-workspace.js?v=20261214-component-dialogs-v1';
 import { setupThemeLanguageWorkspace } from './gallery-modules/admin-theme-language-workspace.js?v=20261027-compact-language-v3-20261203-r1';
 import { setupAdminTelemetryWorkspace } from './gallery-modules/admin-telemetry-workspace.js?v=20261027-compact-telemetry-v2-20261203-r1';
 import { setupAdminTagsWorkspace } from './gallery-modules/admin-tags-workspace.js?v=20261027-compact-tags-v2';
 import { setupAdminFeatures } from './gallery-modules/admin-features.js?v=20261113-account-release-email-v1-20261203-r1';
-import { setupAdminSettingsWorkspace } from './gallery-modules/admin-settings-workspace.js?v=20261214-settings-help-bounds';
+import { setupAdminSettingsWorkspace } from './gallery-modules/admin-settings-workspace.js?v=20261214-settings-feedback-v2';
 import { setupAdminDashboardWorkspace } from './gallery-modules/admin-dashboard-workspace.js?v=20261212-photo-editor-save-v1';
 import { setupAdminSetupWizard } from './gallery-modules/admin-setup-wizard.js?v=20261009-visual-editor-overlay-routing-20261203-r1';
 import { setupAdminLanguageSelectorDesign } from './gallery-modules/admin-language-selector-design.js?v=20261002-theme-language-v1-20261203-r1';
@@ -106,9 +106,9 @@ import { setupAdminSearchDiagnostics } from './gallery-modules/admin-search-diag
 import { setupPublicThumbnailRenderDiagnostics } from './gallery-modules/public-thumbnail-render-diagnostics.js?v=20260809-thumbnail-render-diagnostics-v3-20261203-r1';
 import { setupVoteForms } from './gallery-modules/votes.js?v=20260512-lightbox-vote-clone-widget-v6-20261203-r1';
 import { setupViewerFavourites } from './gallery-modules/viewer-favourites.js?v=20260818-viewer-favourites-v1-20261203-r1';
-import { setupGalleryDownload } from './gallery-modules/gallery-download.js?v=20261213-download-dialog-lifecycle-v1-r6';
+import { setupGalleryDownload } from './gallery-modules/gallery-download.js?v=20261214-ui-download-v1';
 import { setupAdminBulkSelection, setupGalleryBulkDeleteConfirmation, setupImageBulkDeleteConfirmation, setupImageBulkMoveFields, setupThumbnailCacheDeleteConfirmation } from './gallery-modules/admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261213-fullscreen-presentation-v1';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261214-ui-dialog-v2';
 import { setupQuickPhotoTags } from './gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6-20261203-r1';
 import {
     setupAdminGalleryFilters,
@@ -130,7 +130,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20261213-fullscreen-presentation-v1';
+} from './gallery-modules/admin-operations.js?v=20261214-ui-progress-v3';
 
 /**
  * Runs a setup callback after the DOM is ready.

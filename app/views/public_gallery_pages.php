@@ -840,7 +840,7 @@ function view_render_public_gallery_detail(array $viewModel): void
 
     $notice = (string) ($viewModel['notice'] ?? '');
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">' . e($notice) . '</div>';
     }
 
     view_render_public_widget_region($widgets, 'content_top');
@@ -913,40 +913,40 @@ function view_render_gallery_download_dialog(): void
     $formatLabel = t('admin.diagnostics.format', 'Format');
     $contentsLabel = t('download.progress.contents', 'Show files');
     echo
-        '<dialog class="gallery-download-dialog" data-gallery-download-dialog hidden'
+        '<dialog class="ui-dialog gallery-download-dialog" data-gallery-download-dialog hidden'
             . ' aria-labelledby="gallery-download-title"'
             . ' aria-describedby="gallery-download-status">'
-            . '<section class="gallery-download-panel public-translucent-surface">'
-                . '<header class="gallery-download-header">'
-                    . '<h2 id="gallery-download-title"></h2>'
-                    . '<p class="gallery-presentation-caption"'
+            . '<section class="ui-dialog__body gallery-download-panel">'
+                . '<header class="ui-dialog__header gallery-download-header">'
+                    . '<h2 class="ui-dialog__title" id="gallery-download-title"></h2>'
+                    . '<p class="gallery-presentation-caption ui-dialog__description"'
                         . ' data-download-filename-caption hidden>'
                         . '<strong data-download-filename></strong>'
                     . '</p>'
                 . '</header>'
                 . '<dl class="gallery-media-summary" data-download-summary'
                     . ' data-download-facts hidden>'
-                    . '<div><dt>' . e($filesLabel) . '</dt>'
+                    . '<div><dt class="ui-dialog__description">' . e($filesLabel) . '</dt>'
                         . '<dd data-download-file-count></dd></div>'
-                    . '<div><dt>' . e($sourceSizeLabel) . '</dt>'
+                    . '<div><dt class="ui-dialog__description">' . e($sourceSizeLabel) . '</dt>'
                         . '<dd data-download-source-size></dd></div>'
-                    . '<div><dt>' . e($formatLabel) . '</dt><dd>ZIP</dd></div>'
+                    . '<div><dt class="ui-dialog__description">' . e($formatLabel) . '</dt><dd>ZIP</dd></div>'
                 . '</dl>'
-                . '<p class="gallery-download-warning"'
+                . '<p class="ui-feedback gallery-download-warning" data-ui-state="warning"'
                     . ' data-download-warning hidden></p>'
-                . '<div class="gallery-download-progress-wrap"'
-                    . ' data-download-progress-wrap hidden>'
-                    . '<progress class="thumbnail-progress-bar"'
-                        . ' data-download-progress max="1" value="0" aria-label="'
-                        . e(t('download.progress.downloading', 'Downloading files'))
+                . '<div class="gallery-download-progress-wrap ui-progress"'
+                    . ' data-ui-state="preparing" data-download-progress-wrap hidden>'
+                    . '<progress class="ui-progress__bar"'
+                        . ' data-download-progress aria-label="'
+                        . e(t('gallery.download', 'Download gallery'))
                         . '"></progress>'
-                    . '<p class="gallery-download-progress-text"'
+                    . '<p class="ui-progress__value gallery-download-progress-text"'
                         . ' data-download-progress-text></p>'
-                    . '<p class="gallery-download-current"'
+                    . '<p class="ui-progress__label gallery-download-current"'
                         . ' data-download-current></p>'
                 . '</div>'
-                . '<p class="gallery-download-status" id="gallery-download-status"'
-                    . ' data-download-status role="status" aria-live="polite"'
+                . '<p class="ui-feedback gallery-download-status" data-ui-state="info" id="gallery-download-status"'
+                    . ' data-download-status role="status"'
                     . ' aria-atomic="true" tabindex="-1"></p>'
                 . '<footer class="gallery-download-footer">'
                     . '<details class="gallery-media-widget gallery-download-contents"'
@@ -964,7 +964,7 @@ function view_render_gallery_download_dialog(): void
                                 . ' data-download-files-more hidden></p>'
                         . '</div>'
                     . '</details>'
-                    . '<div class="gallery-download-actions">'
+                    . '<div class="ui-dialog__actions gallery-download-actions">'
                     . '<button type="button" class="ui-button gallery-download-action"'
                         . ' data-download-start hidden aria-label="'
                         . e($startLabel) . '" title="' . e($startLabel) . '">'

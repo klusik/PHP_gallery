@@ -18,6 +18,246 @@ namespace Gallery\Views;
 
 use function Gallery\Core\e;
 
+/** Machine-readable contracts for shared presentation components.
+ * Source scopes and exceptions are intentionally narrow so callers can build
+ * deterministic checks without inferring ownership from every repeated class.
+ *
+ * @return array<string,array{
+ *     stylesheet:string, classes:list<string>, tokens:list<string>, states:list<string>,
+ *     semantic_markup:string, renderers:list<string>, js_responsibilities:list<string>,
+ *     properties:list<string>, source_scope:array<string,array<string,string>>,
+ *     legacy_exceptions:list<string>, css_aliases:list<string>, owned_declarations:list<string>
+ * }> Contracts indexed by family. Source scopes map files to stable markup hooks
+ *     and their required classes. Declaration names also match longhands.
+ */
+function view_ui_component_registry(): array
+{
+    return [
+        'field' => [
+            'stylesheet' => 'ui-field.css',
+            'classes' => ['ui-field', 'ui-field__label', 'ui-field__control', 'ui-field__description', 'ui-field__feedback'],
+            'tokens' => [
+                '--ui-control-height', '--ui-control-radius', '--ui-danger',
+                '--ui-field-bg', '--ui-field-border', '--ui-field-padding-x',
+                '--ui-focus-ring', '--ui-text', '--ui-text-muted',
+                '--ui-touch-height',
+            ],
+            'states' => ['invalid', 'disabled'],
+            'semantic_markup' => 'Label associated with native input, textarea, or select; descriptions and feedback referenced by aria-describedby.',
+            'renderers' => ['view_ui_field'],
+            'js_responsibilities' => [],
+            'properties' => ['native control semantics', 'accessible name', 'description and feedback association'],
+            'source_scope' => [],
+            'legacy_exceptions' => [],
+            'css_aliases' => [],
+            'owned_declarations' => [
+                'background', 'border', 'outline', 'font', 'color',
+                'box-shadow', 'backdrop-filter', 'line-height',
+            ],
+        ],
+        'surface' => [
+            'stylesheet' => 'ui-surface.css',
+            'classes' => ['ui-surface', 'ui-surface--flat', 'ui-surface--subtle', 'ui-surface--translucent', 'ui-surface--elevated', 'ui-surface--media', 'admin-gallery-identity-card'],
+            'tokens' => [
+                '--ui-border', '--ui-surface-bg', '--ui-surface-media',
+                '--ui-surface-padding', '--ui-surface-radius', '--ui-surface-shadow',
+                '--ui-surface-subtle', '--ui-surface-translucent', '--ui-text',
+            ],
+            'states' => [],
+            'semantic_markup' => 'Neutral wrapper; variant changes surface treatment only.',
+            'renderers' => ['view_ui_surface'],
+            'js_responsibilities' => [],
+            'properties' => ['surface', 'border', 'radius'],
+            'source_scope' => [],
+            'legacy_exceptions' => [],
+            'css_aliases' => [],
+            'owned_declarations' => [
+                'background', 'border', 'outline', 'font', 'color',
+                'box-shadow', 'backdrop-filter', 'line-height',
+            ],
+        ],
+        'help' => [
+            'stylesheet' => 'ui-help.css',
+            'classes' => ['ui-help', 'ui-help__trigger', 'ui-help__panel'],
+            'tokens' => [
+                '--ui-accent', '--ui-border', '--ui-control-height',
+                '--ui-control-radius', '--ui-focus-ring', '--ui-surface-bg',
+                '--ui-surface-radius', '--ui-surface-shadow', '--ui-surface-translucent',
+                '--ui-text', '--ui-touch-height',
+            ],
+            'states' => ['open'],
+            'semantic_markup' => 'Native details/summary disclosure with trigger-anchored help panel.',
+            'renderers' => ['view_ui_help'],
+            'js_responsibilities' => [],
+            'properties' => ['trigger', 'panel', 'focus appearance'],
+            'source_scope' => [],
+            'legacy_exceptions' => [],
+            'css_aliases' => [],
+            'owned_declarations' => [
+                'background', 'border', 'outline', 'font', 'color',
+                'box-shadow', 'backdrop-filter', 'line-height',
+            ],
+        ],
+        'disclosure' => [
+            'stylesheet' => 'ui-disclosure.css',
+            'classes' => ['ui-disclosure', 'ui-disclosure__summary', 'ui-disclosure__body', 'admin-content-translations'],
+            'tokens' => [
+                '--ui-border', '--ui-control-height', '--ui-focus-ring',
+                '--ui-surface-bg', '--ui-surface-radius', '--ui-text',
+                '--ui-touch-height',
+            ],
+            'states' => ['open'],
+            'semantic_markup' => 'Native details/summary with a content body.',
+            'renderers' => ['view_ui_disclosure'],
+            'js_responsibilities' => [],
+            'properties' => ['summary', 'body', 'open state'],
+            'source_scope' => [],
+            'legacy_exceptions' => [],
+            'css_aliases' => [],
+            'owned_declarations' => [
+                'background', 'border', 'outline', 'font', 'color',
+                'box-shadow', 'backdrop-filter', 'line-height',
+            ],
+        ],
+        'feedback' => [
+            'stylesheet' => 'ui-feedback.css',
+            'classes' => ['ui-feedback', 'ui-feedback--notice'],
+            'tokens' => [
+                '--ui-border', '--ui-control-radius', '--ui-danger',
+                '--ui-feedback-caution', '--ui-feedback-positive', '--ui-surface-subtle',
+                '--ui-text',
+            ],
+            'states' => ['info', 'working', 'saving', 'saved', 'unsaved', 'recovering', 'waiting', 'uncertain', 'success', 'warning', 'error', 'decision'],
+            'semantic_markup' => 'Status container uses data-ui-state; role/live-region are chosen by feature according to message urgency. Optional notice variant.',
+            'renderers' => [],
+            'js_responsibilities' => [
+                'admin-settings-workspace.js publishes save, retry and recovery states.',
+                'gallery-download.js, lightbox.js and admin-browser-upload.js publish feature feedback.',
+            ],
+            'properties' => ['state accent', 'compact layout', 'notice variant'],
+            'source_scope' => [
+                'app/views/admin_settings.php' => [
+                    'data-admin-settings-changes' => 'ui-feedback',
+                    'data-admin-settings-feedback' => 'ui-feedback',
+                    'data-admin-settings-errors' => 'ui-feedback ui-feedback--notice',
+                ],
+                'app/views/public_gallery_pages.php' => [
+                    'data-download-warning' => 'ui-feedback',
+                    'id="gallery-download-status"' => 'ui-feedback',
+                ],
+                'app/views/public_gallery_lightbox.php' => [
+                    'data-lightbox-description-status' => 'ui-feedback',
+                ],
+                'app/views/admin_gallery_edit_tabs.php' => [
+                    'data-simbrief-dispatch-error' => 'ui-feedback',
+                ],
+            ],
+            'legacy_exceptions' => [
+                'admin_theme.php Theme reset and Custom CSS errors retain the .notice compatibility markup.',
+                'ui-feedback.css owns the shared .notice compatibility treatment.',
+            ],
+            'css_aliases' => [
+                'admin-settings-feedback',
+                'admin-settings-form-errors',
+                'gallery-download-warning',
+                'gallery-download-status',
+                'lightbox-description-status',
+                'admin-simbrief-dispatch-error',
+            ],
+            'owned_declarations' => [
+                'background', 'border', 'outline', 'font', 'color',
+                'box-shadow', 'backdrop-filter', 'line-height', '--feedback-indicator',
+            ],
+        ],
+        'progress' => [
+            'stylesheet' => 'ui-progress.css',
+            'classes' => ['ui-progress', 'ui-progress__bar', 'ui-progress__label', 'ui-progress__value', 'ui-progress__actions'],
+            'tokens' => [
+                '--ui-accent', '--ui-border', '--ui-control-radius',
+                '--ui-surface-subtle', '--ui-text',
+            ],
+            'states' => ['preparing', 'transferring', 'confirming', 'complete', 'retrying', 'failed', 'waiting', 'ready'],
+            'semantic_markup' => 'Wrapper carries data-ui-state; native progress.ui-progress__bar has accessible name and honest max/value when determinate.',
+            'renderers' => [],
+            'js_responsibilities' => [
+                'gallery-download.js owns progress measurement and download phases.',
+                'admin-side-panel.js enables mounted presentation and admin-browser-upload.js supplies upload phases.',
+            ],
+            'properties' => ['label', 'determinate value', 'indeterminate mode', 'optional value and actions'],
+            'source_scope' => [
+                'app/views/public_gallery_pages.php' => [
+                    'data-download-progress-wrap' => 'ui-progress',
+                    'data-download-progress' => 'ui-progress__bar',
+                ],
+            ],
+            'legacy_exceptions' => [
+                'Non-mounted thumbnail and gallery index jobs in admin-side-panel.js keep .thumbnail-progress.',
+                'admin-browser-upload.js retains a legacy branch for non-mounted callers of the shared builder.',
+            ],
+            'css_aliases' => [
+                'gallery-download-progress-wrap',
+                'gallery-download-progress-text',
+                'gallery-download-current',
+            ],
+            'owned_declarations' => [
+                'background', 'border', 'outline', 'font', 'color',
+                'box-shadow', 'backdrop-filter', 'line-height', 'accent-color', 'appearance',
+            ],
+        ],
+        'dialog' => [
+            'stylesheet' => 'ui-dialog.css',
+            'classes' => [
+                'ui-dialog', 'ui-dialog--anchored', 'ui-dialog__title',
+                'ui-dialog__header', 'ui-dialog__body', 'ui-dialog__description',
+                'ui-dialog__actions',
+            ],
+            'tokens' => [
+                '--ui-border', '--ui-focus-ring', '--ui-surface-bg',
+                '--ui-surface-media', '--ui-surface-radius', '--ui-surface-shadow', '--ui-text',
+            ],
+            'states' => ['open', 'closed'],
+            'semantic_markup' => 'Native dialog labelled by an id-bearing .ui-dialog__title, with .ui-dialog__body and .ui-dialog__actions. The anchored variant leaves the edited object visible.',
+            'renderers' => [],
+            'js_responsibilities' => [
+                'gallery-download.js and lightbox.js own their native dialog lifecycle and restore focus.',
+                'admin-simbrief-description.js owns dispatch dialog lifecycle and dismissal.',
+                'admin-theme-appearance-workspace.js drives the catalog dialog examples.',
+            ],
+            'properties' => ['surface', 'scrim', 'responsive geometry', 'content and action layout', 'focus appearance'],
+            'source_scope' => [
+                'app/views/public_gallery_pages.php' => [
+                    'data-gallery-download-dialog' => 'ui-dialog',
+                ],
+                'app/views/public_gallery_lightbox.php' => [
+                    'data-lightbox-description-dialog' => 'ui-dialog',
+                    'data-lightbox-description-form' => 'ui-dialog__body',
+                ],
+                'app/views/admin_gallery_edit_tabs.php' => [
+                    'data-simbrief-dispatch-dialog' => 'ui-dialog',
+                    'data-simbrief-dispatch-form' => 'ui-dialog__body',
+                ],
+            ],
+            'legacy_exceptions' => [
+                'public_gallery_lightbox.php media viewer and help overlay manage media geometry and player controls.',
+                'admin-side-panel.js workspace drawer manages mounted forms, retained upload state and navigation.',
+            ],
+            'css_aliases' => [
+                'gallery-download-dialog',
+                'gallery-download-panel',
+                'gallery-download-header',
+                'gallery-download-actions',
+                'lightbox-description-dialog',
+                'lightbox-description-actions',
+                'admin-simbrief-dispatch-dialog',
+            ],
+            'owned_declarations' => [
+                'background', 'border', 'outline', 'font', 'color',
+                'box-shadow', 'backdrop-filter', 'line-height', '-webkit-backdrop-filter',
+            ],
+        ],
+    ];
+}
+
 /**
  * Render a labelled native form field and its optional supporting messages.
  * The control's tag, value, and attributes are escaped and constrained here.

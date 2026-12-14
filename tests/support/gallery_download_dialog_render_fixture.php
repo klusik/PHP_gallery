@@ -54,5 +54,13 @@ namespace {
     require_once dirname(__DIR__, 2) . '/app/views/admin_ui.php';
     require_once dirname(__DIR__, 2) . '/app/views/public_gallery_lightbox.php';
     require_once dirname(__DIR__, 2) . '/app/views/public_gallery_pages.php';
-    Gallery\Views\view_render_gallery_download_dialog();
+    require_once dirname(__DIR__, 2) . '/app/controllers/shared_layout.php';
+    echo json_encode([
+        'stylesheets' => Gallery\Controllers\shared_layout_public_stylesheet_files(),
+        'dialog' => (static function (): string {
+            ob_start();
+            Gallery\Views\view_render_gallery_download_dialog();
+            return (string) ob_get_clean();
+        })(),
+    ], JSON_THROW_ON_ERROR);
 }

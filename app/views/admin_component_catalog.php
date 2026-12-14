@@ -170,19 +170,134 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
         ),
     ]);
 
-    view_admin_component_catalog_example('status', [
-        'title' => t('admin.components.status', 'Status and progress (legacy)'),
-        'owner' => 'public.css · admin-layout.css',
-        'tokens' => '--paper, --accent',
-        'usage' => t('admin.components.status_use', 'Name progress indicators and use a status region for asynchronous feedback. Notice and progress styles remain feature-owned.'),
-        'avoid' => t('admin.components.status_avoid', 'A permanent alert for successful routine work, or an exact percentage when progress is unknown.'),
-        'example' => '<p class="muted" role="status">'
-            . e(t('admin.components.status_example', 'Sample ready.')) . '</p>'
-            . '<progress class="thumbnail-progress-bar" value="0.5" aria-label="'
-            . e(t('admin.components.progress_example', 'Sample progress')) . '"></progress>',
-    ]);
+    view_render_admin_component_catalog_operation_examples();
     echo '</div></div>';
     render_footer();
+}
+
+/**
+ * Render read-only feedback, transfer and native dialog examples from shared contracts.
+ * @return void Emits each family with localized example content and registry references.
+ */
+function view_render_admin_component_catalog_operation_examples(): void
+{
+    $families = view_ui_component_registry();
+    $feedbackLabels = [
+        'info' => t('admin.components.status_example', 'Sample ready.'),
+        'working' => t('download.progress.preparing', 'Preparing download…'),
+        'saving' => t('admin.settings.workspace.saving', 'Saving…'),
+        'saved' => t('admin.settings.notice.saved', 'Settings saved.'),
+        'unsaved' => t('admin.settings.workspace.unsaved', '{count} unsaved changes', ['count' => 2]),
+        'recovering' => t('admin.components.recovering', 'Reconnecting automatically…'),
+        'waiting' => t('admin.components.confirming', 'Waiting for confirmation…'),
+        'uncertain' => t('admin.features.save_unknown', 'Save could not be verified.'),
+        'success' => t('download.progress.complete', 'Download complete'),
+        'warning' => t('download.progress.memory_warning', 'This browser must temporarily keep the archive in memory.'),
+        'error' => t('download.progress.failed', 'Download failed'),
+        'decision' => t('download.progress.choosing', 'Choose where to save the ZIP archive.'),
+    ];
+    $feedback = '<div class="component-catalog-stack">';
+    foreach ($families['feedback']['states'] as $state) {
+        $notice = in_array($state, ['warning', 'error'], true) ? ' ui-feedback--notice' : '';
+        $feedback .= '<p class="ui-feedback' . $notice . '" data-ui-state="' . e($state) . '">'
+            . e($feedbackLabels[$state]) . '</p>';
+    }
+    view_admin_component_catalog_example('feedback', [
+        'title' => t('admin.components.feedback', 'Feedback and status'),
+        'owner' => $families['feedback']['stylesheet'],
+        'tokens' => implode(', ', $families['feedback']['tokens']),
+        'usage' => t('admin.components.feedback_use', 'Use a polite status for updates. Show uncertainty until there is confirmation, and announce an urgent error once.'),
+        'avoid' => t('admin.components.status_avoid', 'A permanent alert for successful routine work, or an exact percentage when progress is unknown.'),
+        'example' => $feedback . '</div>',
+    ]);
+
+    // The sample transfer contains five files with either two or all five measured.
+    $transferLabels = [
+        'preparing' => t('download.progress.preparing', 'Preparing download…'),
+        'transferring' => t('download.progress.file_count', '{done} / {total} files', ['done' => 2, 'total' => 5]),
+        'confirming' => t('admin.components.confirming', 'Waiting for confirmation…'),
+        'complete' => t('download.progress.complete', 'Download complete'),
+        'retrying' => t('admin.components.recovering', 'Reconnecting automatically…'),
+        'failed' => t('download.progress.failed', 'Download failed'),
+        'waiting' => t('admin.components.waiting', 'Waiting for an available connection…'),
+        'ready' => t('download.progress.ready', 'Ready to create the ZIP archive.'),
+    ];
+    $progress = '<div class="component-catalog-stack">';
+    foreach ($families['progress']['states'] as $state) {
+        $measure = match ($state) {
+            'transferring' => ' max="5" value="2"',
+            'complete' => ' max="5" value="5"',
+            'failed', 'ready' => ' hidden',
+            default => '',
+        };
+        $labelId = 'catalog-progress-' . e($state);
+        $progress .= '<div class="ui-progress" data-ui-state="' . e($state) . '">'
+            . '<p class="ui-progress__label" id="' . $labelId . '">'
+            . e($transferLabels[$state]) . '</p>'
+            . '<progress class="ui-progress__bar" aria-labelledby="' . $labelId . '"'
+            . $measure . '></progress></div>';
+    }
+    view_admin_component_catalog_example('progress', [
+        'title' => t('admin.components.progress', 'Progress'),
+        'owner' => $families['progress']['stylesheet'],
+        'tokens' => implode(', ', $families['progress']['tokens']),
+        'usage' => t('admin.components.progress_use', 'Give the native indicator a name, and show a measured value only when the work has a known total.'),
+        'avoid' => t('admin.components.progress_avoid', 'An estimated transfer percentage during preparation or confirmation.'),
+        'example' => $progress . '</div>',
+    ]);
+
+    $cancel = t('download.progress.cancel', 'Cancel');
+    $review = t('admin.components.dialog_review', 'Review sample');
+    $remove = t('admin.components.danger', 'Remove sample');
+    $body = t('admin.components.dialog_body', 'Use Tab to move between actions, and Escape to return to the catalog.');
+    view_admin_component_catalog_example('dialog', [
+        'title' => t('admin.components.dialog', 'Modal dialogs'),
+        'owner' => $families['dialog']['stylesheet'],
+        'tokens' => implode(', ', $families['dialog']['tokens']),
+        'usage' => t('admin.components.dialog_use', 'Give the dialog a title and a safe initial action. Keep focus inside until it closes.'),
+        'avoid' => t('admin.components.dialog_avoid', 'A blocking dialog for a routine save, help tip or automatic retry.'),
+        'example' => '<div class="component-catalog-row">'
+            . view_admin_component_catalog_dialog('catalog-example-dialog', $review, $body, $cancel,
+                t('admin.components.dialog_done', 'Done'))
+            . view_admin_component_catalog_dialog('catalog-remove-dialog', $remove, $body, $cancel, $remove, true)
+            . '</div>',
+    ]);
+}
+
+/**
+ * Render a native dialog example whose controls only close the sample.
+ * @param string $id Static unique dialog identifier.
+ * @param string $title Localized heading and opener label.
+ * @param string $body Localized keyboard instructions.
+ * @param string $cancel Localized safe dismissal label.
+ * @param string $action Localized sample action label.
+ * @param bool $danger Whether to display the destructive button variant.
+ * @return string Catalog opener and canonical dialog markup with no mutation controls.
+ */
+function view_admin_component_catalog_dialog(
+    string $id,
+    string $title,
+    string $body,
+    string $cancel,
+    string $action,
+    bool $danger = false,
+): string {
+    $safeId = e($id);
+    $variant = $danger ? ' ui-button--danger' : '';
+    return '<button class="ui-button ui-button--secondary" type="button" data-catalog-dialog-open'
+        . ' aria-haspopup="dialog" aria-controls="' . $safeId . '">' . e($title) . '</button>'
+        . '<dialog class="ui-dialog" id="' . $safeId . '" aria-labelledby="' . $safeId . '-title"'
+        . ' aria-describedby="' . $safeId . '-body">'
+        . '<h3 class="ui-dialog__title" id="' . $safeId . '-title">' . e($title) . '</h3>'
+        . '<p class="ui-dialog__body" id="' . $safeId . '-body">' . e($body) . '</p>'
+        . '<div class="ui-dialog__actions">'
+        . '<button class="ui-button ui-button--secondary" type="button" data-catalog-dialog-close autofocus>'
+        . e($cancel) . '</button>'
+        . '<button class="ui-button' . $variant . '" type="button" data-catalog-dialog-close>'
+        . e($action) . '</button>'
+        . '<button class="ui-button" type="button" disabled>' . e(t('admin.components.disabled', 'Disabled')) . '</button>'
+        . '<button class="ui-button" type="button" hidden>' . e(t('admin.components.hidden', 'Hidden')) . '</button>'
+        . '</div></dialog>';
 }
 
 /**

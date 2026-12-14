@@ -1,0 +1,57 @@
+/**
+ * Project: PHP Gallery
+ * Module Type: Stylesheet
+ * Purpose: Canonical presentation for blocking native dialogs.
+ * Responsibilities: Shared dialog surface, scrim, content and action layout.
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-dialog.css
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+dialog.ui-dialog {
+    --dialog-width: 32rem;
+    box-sizing: border-box;
+    width: min(var(--dialog-width), calc(100vw - 1.5rem));
+    max-width: calc(100vw - 1.5rem);
+    max-height: min(90dvh, 56rem);
+    margin: auto;
+    padding: 1rem;
+    overflow: auto;
+    color: var(--ui-text);
+    background: var(--ui-surface-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-surface-radius);
+    box-shadow: var(--ui-surface-shadow);
+    font: inherit;
+}
+dialog.ui-dialog[hidden], dialog.ui-dialog:not([open]) { display: none; }
+dialog.ui-dialog::backdrop { background: rgb(0 0 0 / 64%); }
+.ui-dialog__header { margin: 0 0 .75rem; }
+.ui-dialog__title { margin: 0; }
+.ui-dialog__body { min-width: 0; }
+.ui-dialog__description { color: var(--ui-text); }
+.ui-dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .9rem; }
+dialog.ui-dialog :focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }
+dialog.ui-dialog .ui-dialog__actions > [hidden] { display: none; }
+@media (max-width: 40rem) {
+    dialog.ui-dialog { width: calc(100vw - 1rem); max-width: calc(100vw - 1rem); max-height: 96dvh; padding: .8rem; }
+    .ui-dialog__actions > * { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { dialog.ui-dialog { scroll-behavior: auto; } }
+@media (forced-colors: active) {
+    dialog.ui-dialog { border: 2px solid CanvasText; box-shadow: none; }
+    dialog.ui-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+}
+
+/* Anchored editors keep the object being edited visible behind the top layer. */
+dialog.ui-dialog--anchored::backdrop { background: transparent; }
+
+@media (forced-colors: none) {
+    @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+        dialog.ui-dialog--anchored {
+            background: var(--ui-surface-media);
+            -webkit-backdrop-filter: blur(8px);
+            backdrop-filter: blur(8px);
+        }
+    }
+}

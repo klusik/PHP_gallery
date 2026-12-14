@@ -56,6 +56,11 @@ needed capability is missing, extend the canonical shared owner with a documente
 reusable variant before styling a new consumer; do not make a parallel local
 component. Keep current Theme tokens and light/dark behavior.
 
+For migrated feedback, progress and modal consumers, use the states and HTML
+contracts in `view_ui_component_registry()`. Preserve the source ownership and
+rendered contract checks. Record any verified specialized consumer in the
+catalog and scope its owner and reason in the registry.
+
 The implementer and an independent reviewer must name the reused component
 owners, confirm that no duplicate visual implementation was added, and compare
 the production computed styles and rendered appearance against the existing

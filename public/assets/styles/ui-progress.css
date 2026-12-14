@@ -1,0 +1,76 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-progress.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Present native determinate and indeterminate progress.
+ * Responsibilities:
+ *   - Style the track, measured fill and steady indeterminate indicator.
+ *   - Keep optional labels and actions compact and respect native visibility.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+
+.ui-progress {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    color: var(--ui-text);
+}
+
+.ui-progress__label,
+.ui-progress__value {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.ui-progress__value { font-variant-numeric: tabular-nums; }
+
+.ui-progress__bar {
+    display: block;
+    appearance: none;
+    inline-size: 100%;
+    block-size: 0.5rem;
+    overflow: hidden;
+    color: var(--ui-accent);
+    background: var(--ui-surface-subtle);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-control-radius);
+}
+
+.ui-progress__bar::-webkit-progress-bar { background: transparent; }
+.ui-progress__bar::-webkit-progress-value { background: currentColor; }
+.ui-progress__bar::-moz-progress-bar { background: currentColor; }
+
+/* A steady pattern conveys activity without implying a measured fraction. */
+.ui-progress__bar:indeterminate {
+    background-image: repeating-linear-gradient(
+        135deg, transparent 0 4px, var(--ui-border) 4px 8px
+    );
+}
+.ui-progress__bar:indeterminate::-moz-progress-bar { background: transparent; }
+
+.ui-progress__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.ui-progress[hidden],
+.ui-progress__bar[hidden],
+.ui-progress__actions[hidden] { display: none; }
+
+@media (forced-colors: active) {
+    .ui-progress__bar {
+        forced-color-adjust: none;
+        color: Highlight;
+        background: Canvas;
+        border-color: CanvasText;
+    }
+
+    .ui-progress__bar:indeterminate {
+        background-image: repeating-linear-gradient(
+            135deg, Canvas 0 4px, CanvasText 4px 8px
+        );
+    }
+}

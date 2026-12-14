@@ -1235,6 +1235,7 @@ export function setupGalleryLightbox() {
     const descriptionEditForm = descriptionEditDialog?.querySelector('[data-lightbox-description-form]');
     const descriptionEditField = descriptionEditDialog?.querySelector('[data-lightbox-description-field]');
     const descriptionEditStatus = descriptionEditDialog?.querySelector('[data-lightbox-description-status]');
+    const descriptionReceipt = overlay.querySelector('[data-lightbox-description-receipt]');
     const descriptionEditSave = descriptionEditDialog?.querySelector('[data-lightbox-description-save]');
     const descriptionEditSaveLabel = descriptionEditSave?.querySelector('[data-lightbox-description-save-label]');
     const descriptionEditCancel = descriptionEditDialog?.querySelector('[data-lightbox-description-cancel]');
@@ -5576,14 +5577,19 @@ export function setupGalleryLightbox() {
         if (!endpoint || !identity.imageId || !identity.sourceGalleryId) {
             if (descriptionEditStatus instanceof HTMLElement) {
                 descriptionEditStatus.textContent = i18n('lightbox.description_save_failed', 'The description could not be saved. Try again.');
+                descriptionEditStatus.dataset.uiState = 'error';
                 descriptionEditStatus.hidden = false;
                 positionLightboxDescriptionDialog();
             }
             return;
         }
         if (sourceDescription === identity.sourceDescription) {
-            descriptionEditDialog.close('saved');
+            descriptionEditDialog.close();
             return;
+        }
+        if (descriptionReceipt instanceof HTMLElement) {
+            descriptionReceipt.dataset.uiState = 'info';
+            descriptionReceipt.textContent = '';
         }
         descriptionEditPending = true;
         descriptionEditField.readOnly = true;
@@ -5596,8 +5602,9 @@ export function setupGalleryLightbox() {
             descriptionEditCancel.disabled = true;
         }
         if (descriptionEditStatus instanceof HTMLElement) {
-            descriptionEditStatus.textContent = '';
-            descriptionEditStatus.hidden = true;
+            descriptionEditStatus.textContent = i18n('lightbox.description_saving', 'Saving…');
+            descriptionEditStatus.dataset.uiState = 'saving';
+            descriptionEditStatus.hidden = false;
         }
         positionLightboxDescriptionDialog();
         const body = new FormData();
@@ -5627,8 +5634,22 @@ export function setupGalleryLightbox() {
                 applyConfirmedDescription(identity.sourceGalleryId, identity.imageId,
                     current.source_description, current.description_revision);
                 identity.revision = current.description_revision;
+                identity.sourceDescription = current.source_description;
+                if (descriptionEditField instanceof HTMLTextAreaElement) {
+                    descriptionEditField.dataset.initialValue = current.source_description;
+                }
                 if (descriptionEditStatus instanceof HTMLElement) {
                     descriptionEditStatus.textContent = i18n('lightbox.description_conflict', 'This description changed elsewhere. Your text is preserved. Save again to replace it.');
+                    descriptionEditStatus.dataset.uiState = 'decision';
+                    descriptionEditStatus.hidden = false;
+                    positionLightboxDescriptionDialog();
+                }
+                return;
+            }
+            if (response.status >= 400 && response.status < 500 && payload?.ok === false) {
+                if (generation === descriptionEditGeneration && descriptionEditStatus instanceof HTMLElement) {
+                    descriptionEditStatus.textContent = i18n('lightbox.description_save_failed', 'The description could not be saved. Try again.');
+                    descriptionEditStatus.dataset.uiState = 'error';
                     descriptionEditStatus.hidden = false;
                     positionLightboxDescriptionDialog();
                 }
@@ -5651,11 +5672,16 @@ export function setupGalleryLightbox() {
             }));
             if (generation === descriptionEditGeneration && descriptionEditDialog.open) {
                 descriptionEditDialog.close('saved');
+                if (descriptionReceipt instanceof HTMLElement) {
+                    descriptionReceipt.dataset.uiState = 'saved';
+                    descriptionReceipt.textContent = i18n('lightbox.description_saved', 'Description saved.');
+                }
             }
         } catch {
             if (generation === descriptionEditGeneration
                 && descriptionEditStatus instanceof HTMLElement) {
-                descriptionEditStatus.textContent = i18n('lightbox.description_save_failed', 'The description could not be saved. Try again.');
+                descriptionEditStatus.textContent = i18n('admin.gallery_editor.save_unconfirmed', 'The server did not confirm whether the photo changes were saved. Keep this editor open and verify the photo before retrying.');
+                descriptionEditStatus.dataset.uiState = 'uncertain';
                 descriptionEditStatus.hidden = false;
                 positionLightboxDescriptionDialog();
             }
@@ -5705,11 +5731,17 @@ export function setupGalleryLightbox() {
      */ (event) => {
         const dirty = descriptionEditField instanceof HTMLTextAreaElement
             && descriptionEditField.value !== descriptionEditField.dataset.initialValue;
-        if (dirty || descriptionEditPending) {
+        if (descriptionEditPending) {
+            event.preventDefault();
+        } else if (dirty) {
             event.preventDefault();
             if (descriptionEditStatus instanceof HTMLElement) {
-                descriptionEditStatus.textContent = i18n('lightbox.description_unsaved', 'Unsaved description. Save or choose Cancel to discard it.');
-                descriptionEditStatus.hidden = false;
+                const state = descriptionEditStatus.dataset.uiState;
+                if (!['decision', 'uncertain'].includes(state || '')) {
+                    descriptionEditStatus.textContent = i18n('lightbox.description_unsaved', 'Unsaved description. Save or choose Cancel to discard it.');
+                    descriptionEditStatus.dataset.uiState = 'unsaved';
+                    descriptionEditStatus.hidden = false;
+                }
                 positionLightboxDescriptionDialog();
             }
         }

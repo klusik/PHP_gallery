@@ -2068,12 +2068,12 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
     // JavaScript mounts a cloned native dialog inside the drawer root or body.
     echo '<template data-simbrief-dispatch-template>';
     echo
-        '<dialog class="admin-simbrief-dispatch-dialog" data-simbrief-dispatch-dialog aria-labelledby="admin-simbrief-dispatch-title-'
+        '<dialog class="ui-dialog admin-simbrief-dispatch-dialog" data-simbrief-dispatch-dialog aria-labelledby="admin-simbrief-dispatch-title-'
             . $galleryId
             . '">';
-    echo '<form method="dialog" data-simbrief-dispatch-form>';
+    echo '<form class="ui-dialog__body" method="dialog" data-simbrief-dispatch-form>';
     echo
-        '<header><h2 id="admin-simbrief-dispatch-title-'
+        '<header class="ui-dialog__header"><h2 class="ui-dialog__title" id="admin-simbrief-dispatch-title-'
             . $galleryId
             . '">'
             . e(t(
@@ -2090,7 +2090,7 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             . $galleryId
             . ')</p>';
     echo
-        '<p class="admin-simbrief-legacy-warning">'
+        '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
             . e(t(
                 'admin.legacy_ofp.historical_warning',
                 'This creates a new retrospective flight plan. Historical dates may be unsupported or adjusted by SimBrief. Current weather, AIRAC, routing, NOTAMs and fuel will not match the original flight day.',
@@ -2146,8 +2146,8 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             . ($key === 'date' ? ' admin-simbrief-dispatch-field-date' : '');
         echo
             '<label class="'
-                . $fieldClass
-                . '"><span>'
+            . $fieldClass . ' ui-field'
+                . '"><span class="ui-field__label">'
                 . e($label)
                 . ($required !== '' ? ' *' : '')
                 . '</span>';
@@ -2156,25 +2156,25 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
                 . e($key)
                 . '" type="'
                 . $inputType
-                . '" value="'
+                . '" class="ui-field__control" value="'
                 . e($value)
                 . '" autocomplete="off"'
                 . $attributes
                 . $required
                 . '>';
         echo
-            '<small>'
+            '<small class="ui-field__description">'
                 . e($sourceLabels[$source] ?? $sourceLabels['missing'])
                 . '</small></label>';
     }
     echo
-        '</div><output class="admin-simbrief-dispatch-error" role="alert" data-simbrief-dispatch-error></output>';
+        '</div><output class="ui-feedback admin-simbrief-dispatch-error" data-ui-state="error" role="alert" data-simbrief-dispatch-error></output>';
     echo
-        '<footer><button type="button" class="button secondary" data-simbrief-dispatch-cancel>'
+        '<footer class="ui-dialog__actions"><button type="button" class="ui-button ui-button--secondary" data-simbrief-dispatch-cancel>'
             . e(t('admin.legacy_ofp.cancel', 'Cancel / Back'))
             . '</button>';
     echo
-        '<button type="submit" class="button" data-simbrief-dispatch-confirm>'
+        '<button type="submit" class="ui-button" data-simbrief-dispatch-confirm>'
             . e(t(
                 'admin.legacy_ofp.confirm_dispatch',
                 'Open SimBrief Dispatch',

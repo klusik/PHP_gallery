@@ -9,7 +9,7 @@
  *   Define semantic tokens for shared UI component owners.
  *
  * Responsibilities:
- *   - Map shared field, surface, help, and disclosure roles to the active Theme
+ *   - Map shared component roles to the active Theme
  *   - Provide stable component-level values without changing legacy selectors
  *
  * Author:
@@ -36,6 +36,8 @@
     --ui-field-border: color-mix(in srgb, var(--ink) 49%, var(--field));
     --ui-field-bg: var(--field);
     --ui-danger: color-mix(in srgb, #b42318 58%, var(--ink));
+    --ui-feedback-positive: color-mix(in srgb, #22804a 65%, var(--ink));
+    --ui-feedback-caution: color-mix(in srgb, #976012 65%, var(--ink));
 
     --ui-control-radius: min(var(--radius), 8px);
 

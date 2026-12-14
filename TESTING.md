@@ -9971,6 +9971,26 @@ changed conversion choice is refused on the same retry owner. Conversion remains
 an explicit upload choice inside the initially collapsed Advanced disclosure;
 existing child and append conversion scenarios retain their assertions.
 
+## Stage 3 Web component contracts (#519)
+
+The central PHP regression owner runs `ui_component_ownership_test.php`.
+It uses the shared component registry to check canonical appearance, token
+ownership, generated Theme CSS expressions and bounded literal source patterns
+in the migrated views and upload builder. Its probes must reject known CSS
+competitors, wrong component markup, variants, states and inline appearance.
+Basic source checks cover syntax and changed declarations. FULL runs the
+component contract and the registered browser journeys.
+
+The browser contract verifies the independent workflow selectors in actual
+catalog, Settings, download, viewer and mounted upload fixtures. It checks
+native markup, accessible names, state and visibility, then compares owned
+computed properties against a canonical reference in the same Theme and state.
+Feature layout and installation Custom CSS retain their own authority. Negative
+probes inject bypassed components, broken structure and competing appearance.
+The fixtures cover Chromium input, reduced motion, forced colors and translated
+catalogs in English, Czech, German and Swedish. Physical Safari and assistive
+technology behavior require separate evidence. See [the catalog](docs/UI_COMPONENT_CATALOG.md).
+
 ## Cache lifecycle (#212)
 
 The existing chain fixture also verifies stage/source attribution, safe nested

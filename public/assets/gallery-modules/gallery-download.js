@@ -559,9 +559,10 @@ class GalleryDownloadController {
     /**
      * Set the sole lifecycle phase and derive action availability from it.
      * @param {string} phase Current operation phase from the controller lifecycle.
-     * @returns {void} Updates phase-dependent visibility and cancel safety.
+     * @param {boolean} [handedToBrowser=false] Whether completion was a browser handoff.
+     * @returns {void} Updates phase-dependent presentation, visibility, and cancel safety.
      */
-    setPhase(phase) {
+    setPhase(phase, handedToBrowser = false) {
         const previousPhase = this.phase;
         this.phase = phase;
         const active = this.isRunning();
@@ -577,6 +578,33 @@ class GalleryDownloadController {
         this.contents.hidden = !showManifestSummary || this.manifest.total_files === 0;
         this.filename.hidden = this.manifest === null || phase === 'complete';
         this.filenameCaption.hidden = this.manifest === null || phase === 'complete';
+        const presentation = {
+            preparing: ['working', ['failed', 'cancelled'].includes(previousPhase) ? 'retrying' : 'preparing'],
+            choosing: ['decision', null],
+            transferring: ['working', 'transferring'],
+            finalizing: ['working', 'confirming'],
+            'handing-off': ['saving', 'confirming'],
+            ready: ['decision', null],
+            empty: ['info', null],
+            unsupported: ['warning', null],
+            cancelled: ['info', null],
+            failed: ['error', null],
+            complete: [handedToBrowser ? 'uncertain' : 'saved', null],
+        };
+        const [feedbackState, progressState] = presentation[phase] ?? ['info', null];
+        this.status.dataset.uiState = feedbackState;
+        this.progressWrap.hidden = progressState === null;
+        if (progressState !== null) this.progressWrap.dataset.uiState = progressState;
+        else delete this.progressWrap.dataset.uiState;
+
+        if (phase === 'transferring') {
+            this.updateTransferProgress(0, 0, true);
+        } else {
+            this.progress.removeAttribute('value');
+            this.progress.removeAttribute('max');
+            this.progressText.textContent = '';
+            this.current.textContent = '';
+        }
         this.status.classList.toggle('visually-hidden', phase === 'ready');
         if (phase === 'choosing' || phase === 'finalizing') this.status.focus();
         if (phase === 'transferring' && ['ready', 'choosing'].includes(previousPhase)) {
@@ -600,10 +628,6 @@ class GalleryDownloadController {
         this.contents.hidden = true;
         this.contents.open = false;
         this.warning.hidden = true;
-        this.progressWrap.hidden = true;
-        this.progress.value = 0;
-        this.progressText.textContent = '';
-        this.current.textContent = '';
     }
 
     /**
@@ -687,13 +711,11 @@ class GalleryDownloadController {
         if (!force && now - this.lastProgressRenderAt < PROGRESS_RENDER_INTERVAL_MILLISECONDS) return;
         this.lastProgressRenderAt = now;
         const totalBytes = this.manifest.total_bytes;
-        let fraction = totalBytes > 0
-            ? Math.min(1, downloaded / totalBytes)
-            : (this.manifest.total_files > 0 ? completedFiles / this.manifest.total_files : 1);
-        if (completedFiles < this.manifest.total_files) fraction = Math.min(fraction, 0.99);
-        const percent = Math.floor(fraction * 100);
-        this.progress.max = totalBytes > 0 ? Math.max(1, totalBytes) : Math.max(1, this.manifest.total_files);
-        this.progress.value = (percent / 100) * this.progress.max;
+        const progressMax = totalBytes > 0 ? totalBytes : this.manifest.total_files;
+        const progressValue = totalBytes > 0 ? Math.min(downloaded, totalBytes) : completedFiles;
+        const percent = Math.floor(progressValue / progressMax * 100);
+        this.progress.max = progressMax;
+        this.progress.value = progressValue;
         this.progressText.textContent = tr('download.progress.transfer', '{percent}% · {done} / {total} files · {bytes} / {size}', {
             percent,
             done: formatCount(completedFiles),
@@ -920,18 +942,6 @@ class GalleryDownloadController {
             return;
         }
         const operationId = ++this.operationId;
-        this.progressWrap.hidden = false;
-        this.progress.max = Math.max(1, this.manifest.total_bytes);
-        this.progress.value = 0;
-        this.lastProgressRenderAt = 0;
-        this.progressText.textContent = tr('download.progress.transfer', '{percent}% · {done} / {total} files · {bytes} / {size}', {
-            percent: 0,
-            done: formatCount(0),
-            total: formatCount(this.manifest.total_files),
-            bytes: formatBytes(0),
-            size: formatBytes(this.manifest.total_bytes),
-        });
-        this.current.textContent = '';
         this.abortController = new AbortController();
 
         let output = null;
@@ -974,9 +984,7 @@ class GalleryDownloadController {
             this.summary.hidden = true;
             this.contents.hidden = true;
             this.warning.hidden = true;
-            this.progressWrap.hidden = true;
-            this.updateTransferProgress(downloaded, completedFiles, true);
-            this.setPhase('complete');
+            this.setPhase('complete', output.memory);
             this.closeButton.focus();
         } catch (error) {
             if (output) {

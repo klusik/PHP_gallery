@@ -12,7 +12,7 @@
  */
 import {setupAdminGalleryImages} from '/assets/gallery-modules/admin-gallery-images.js?v=20261020-shift-range-v1';
 import {setupAdminBulkSelection} from '/assets/gallery-modules/admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
-import {setupAdminGallerySidePanel} from '/assets/gallery-modules/admin-side-panel.js?v=20261213-fullscreen-presentation-v1';
+import {setupAdminGallerySidePanel} from '/assets/gallery-modules/admin-side-panel.js?v=20261214-ui-progress-v3';
 import {beginAdminPanelOpen} from '/assets/gallery-modules/admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 // Purpose: Pace fixture-side state polling without delaying successful coordinator updates.

@@ -30,7 +30,7 @@
  *   2026-09-05
  */
 
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261213-fullscreen-presentation-v1';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261214-ui-dialog-v2';
 
 const optionalPublicModules = {
     quickPhotoTags: './gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6-20261203-r1',
@@ -42,7 +42,7 @@ const optionalPublicModules = {
     thumbnailWarmup: './gallery-modules/thumbnail-warmup.js?v=20260608-thumbnail-warmup-v1-20261203-r1',
     heroTags: './gallery-modules/hero-tags.js?v=20261005-hero-info-panel-v2-20261203-r1',
     viewerFavourites: './gallery-modules/viewer-favourites.js?v=20260818-viewer-favourites-v1-20261203-r1',
-    galleryDownload: './gallery-modules/gallery-download.js?v=20261213-download-dialog-lifecycle-v1-r6',
+    galleryDownload: './gallery-modules/gallery-download.js?v=20261214-ui-download-v1',
     ofpViewer: './gallery-modules/simbrief-ofp-viewer.js?v=20261008-ofp-keyboard-repeat',
     publicContentWidgets: './gallery-modules/public-content-widgets.js?v=20261023-discovery-clearance-v1',
     music: './gallery-modules/gallery-music-player.js?v=20261102-repeat-modes-v1',

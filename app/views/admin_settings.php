@@ -56,6 +56,7 @@ function view_render_admin_settings_page(array $model): void
         ? $model['submitted_values']
         : [];
     $notice = trim((string) ($model['notice'] ?? ''));
+    $noticeState = ($model['notice_state'] ?? null) === 'saved' ? 'saved' : 'info';
     $sections = is_array($model['sections'] ?? null) ? $model['sections'] : [];
 
     render_header(t('admin.settings.page_title', 'Settings'));
@@ -171,7 +172,9 @@ function view_render_admin_settings_page(array $model): void
                 ))
                 . '</p></div>';
         echo
-            '<div class="admin-settings-feedback" role="status" aria-live="polite" data-admin-settings-feedback'
+            '<div role="status" aria-atomic="true">'
+                . '<div class="admin-settings-feedback ui-feedback" data-admin-settings-feedback'
+                . ' data-ui-state="' . e($noticeState) . '"'
                 . (
                     $sectionId === $activeSection && $notice !== ''
                         ? ''
@@ -179,9 +182,9 @@ function view_render_admin_settings_page(array $model): void
                 )
                 . '>'
                 . ($sectionId === $activeSection ? e($notice) : '')
-                . '</div>';
+                . '</div></div>';
         if ($sectionId === $activeSection) {
-            view_render_admin_settings_error_summary($errors);
+            view_render_admin_settings_error_summary($errors, !empty($model['save_unconfirmed']));
         }
         echo '<div data-admin-settings-content>';
         view_render_admin_settings_section(
@@ -372,6 +375,16 @@ function view_render_admin_settings_section(
                     'admin.settings.workspace.save_failed',
                     'Settings could not be saved. Your changes are still here; please try again.',
                 ))
+                . '" data-unconfirmed-label="'
+                . e(t(
+                    'admin.settings.workspace.save_unconfirmed',
+                    'The server did not confirm the save. Your changes are still here. Verify the current settings before retrying.',
+                ))
+                . '" data-refresh-failed-label="'
+                . e(t(
+                    'admin.settings.workspace.saved_view_stale',
+                    'Settings were saved. The displayed values could not be refreshed.',
+                ))
                 . '" data-address-label="'
                 . e(t(
                     'admin.settings.workspace.new_address',
@@ -389,7 +402,8 @@ function view_render_admin_settings_section(
                 . e($sectionId)
                 . '">';
         echo
-            '<div class="admin-settings-form-errors" role="alert" data-admin-settings-errors hidden></div>';
+            '<div class="admin-settings-form-errors ui-feedback ui-feedback--notice"'
+            . ' role="alert" data-ui-state="error" data-admin-settings-errors hidden></div>';
         $lastGroup = '';
         $groupDisclosure = false;
         foreach ($editable as $id => $entry) {
@@ -537,11 +551,12 @@ function view_render_admin_settings_section(
         echo
             '</fieldset>'
                 . ($groupDisclosure ? '</details>' : '')
-                . '<div class="admin-settings-savebar" data-admin-settings-savebar><span role="status" aria-live="polite" data-admin-settings-changes>'
+                . '<div class="admin-settings-savebar ui-surface ui-surface--elevated" data-admin-settings-savebar>'
+                . '<span class="ui-feedback" role="status" data-ui-state="info" data-admin-settings-changes>'
                 . e(t('admin.settings.workspace.clean', 'No unsaved changes'))
-                . '</span><div><button type="button" class="secondary" data-admin-settings-reset hidden>'
+                . '</span><div><button type="button" class="ui-button ui-button--quiet" data-admin-settings-reset hidden>'
                 . e(t('admin.settings.workspace.reset', 'Revert changes'))
-                . '</button><button type="submit" data-admin-settings-save>'
+                . '</button><button type="submit" class="ui-button" data-admin-settings-save>'
                 . e(t('admin.settings.workspace.save', 'Save changes'))
                 . '</button></div></div></form>';
     }
@@ -1013,9 +1028,10 @@ function view_admin_settings_option_label(string $id, string $value): string
  * Render the page-level validation error summary.
  *
  * @param array<string,mixed> $errors Validation errors.
+ * @param bool $unconfirmed Whether a write started without a confirmed result.
  * @return void Emit the page-level validation summary when errors exist.
  */
-function view_render_admin_settings_error_summary(array $errors): void
+function view_render_admin_settings_error_summary(array $errors, bool $unconfirmed = false): void
 {
     if ($errors === []) {
         return;
@@ -1036,7 +1052,9 @@ function view_render_admin_settings_error_summary(array $errors): void
         return;
     }
     echo
-        '<section class="panel notice error" role="alert" aria-labelledby="admin-settings-error-summary-title">';
+        '<section class="ui-feedback ui-feedback--notice"'
+        . ($unconfirmed ? ' data-ui-state="uncertain" role="status"' : ' data-ui-state="error" role="alert"')
+        . ' aria-labelledby="admin-settings-error-summary-title">';
     echo
         '<h2 id="admin-settings-error-summary-title">'
             . e(t(

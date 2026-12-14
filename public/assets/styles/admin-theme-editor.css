@@ -1303,6 +1303,8 @@
     margin-block-end: 16px;
 }
 
+.component-catalog-stack { display: grid; gap: 8px; }
+
 .component-catalog-fields {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));

@@ -101,6 +101,7 @@ function cms_admin_settings(): void
     $errors = [];
     $submittedValues = [];
     $saved = false;
+    $unconfirmedSave = '';
     $newAddress = '';
     $languageChanged = false;
     $legacyNavChanged = false;
@@ -269,10 +270,12 @@ function cms_admin_settings(): void
                 $saved = true;
                 $submittedValues = [];
             } catch (Throwable $exception) {
-                $errors['_page'][] = t(
-                    'admin.settings.workspace.save_failed',
-                    'Settings could not be saved. Your changes are still here; please try again.',
+                // Earlier writes may already have committed before a later step failed.
+                $unconfirmedSave = t(
+                    'admin.settings.workspace.save_unconfirmed',
+                    'The server did not confirm the save. Your changes are still here. Verify the current settings before retrying.',
                 );
+                $errors['_page'][] = $unconfirmedSave;
                 admin_log_event(
                     'error',
                     'settings.central_update_failed',
@@ -293,7 +296,7 @@ function cms_admin_settings(): void
     }
 
     if ($saved && !$isJsonPost) {
-        flash_message('admin_notice', t(
+        flash_message('admin_settings_saved', t(
             'admin.settings.notice.saved',
             'Settings saved.',
         ));
@@ -305,9 +308,10 @@ function cms_admin_settings(): void
 
     // Keep the historical site route as a fallback while presenting its field in General.
     $activeSection = $section === 'site' ? 'general' : $section;
-    $notice = $saved
+    $saveReceipt = $saved
         ? t('admin.settings.notice.saved', 'Settings saved.')
-        : (string) flash_message('admin_notice');
+        : (string) flash_message('admin_settings_saved');
+    $notice = $saveReceipt !== '' ? $saveReceipt : (string) flash_message('admin_notice');
     $sections = admin_settings_sections();
     unset($sections['site']);
     $sections['advanced']['label_key'] = 'admin.settings.workspace.operations';
@@ -428,6 +432,8 @@ function cms_admin_settings(): void
         'errors' => $errors,
         'submitted_values' => $submittedValues,
         'notice' => $notice,
+        'notice_state' => $saveReceipt !== '' ? 'saved' : 'info',
+        'save_unconfirmed' => $unconfirmedSave !== '',
         'language_selector' => translation_public_language_selector_view_data(),
         'setup_wizard' => [
             'url' => url_for('admin_setup_wizard'),
@@ -474,11 +480,11 @@ function cms_admin_settings(): void
                 $fallback,
             )
             : admin_mutation_error_envelope(
-                t(
+                $unconfirmedSave !== '' ? $unconfirmedSave : t(
                     'admin.settings.workspace.check_fields',
                     'Check the highlighted settings.',
                 ),
-                'validation_failed',
+                $unconfirmedSave !== '' ? 'save_unconfirmed' : 'validation_failed',
                 $mutation,
                 $fallback,
             );

@@ -53,6 +53,9 @@
     resize: vertical;
 }
 
+/* Preserve segmented date input legibility without triggering focus zoom. */
+.ui-field__control[type="date"] { font-size: max(1rem, 16px); }
+
 .ui-field__description,
 .ui-field__feedback {
     margin: 0;

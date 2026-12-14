@@ -33,7 +33,10 @@ namespace {
         foreach (\Gallery\Controllers\shared_layout_stylesheet_files_for_context($bodyClass, $user, $preview) as $file) {
             echo '<link rel="stylesheet" href="/public/' . \Gallery\Core\e($file) . '">';
         }
-        echo '<style>' . theme_fixture_css([]) . '</style>';
+        $darkNotice = $mode === 'legacy-notice-dark';
+        $theme = $darkNotice ? ['theme_paper' => '#131b23', 'theme_panel' => '#1c2834'] : [];
+        $palette = $darkNotice ? ':root{color-scheme:dark;--ink:#eef4fa;--line:#495c6d;}' : '';
+        echo '<style>' . theme_fixture_css($theme) . $palette . '</style>';
         echo '<link rel="stylesheet" href="/public/assets/styles/mobile-gallery.css">';
     }
 
@@ -50,14 +53,26 @@ namespace {
     }
 
     $mode = (string) ($argv[1] ?? 'catalog-light');
-    if (!in_array($mode, ['catalog-light', 'catalog-dark', 'catalog-active', 'settings', 'mounted', 'standalone', 'anonymous-login', 'authenticated-login', 'preview-login'], true)) {
+    if ($mode === 'stage3-registry') {
+        echo json_encode(\Gallery\Views\view_ui_component_registry(), JSON_THROW_ON_ERROR);
+        return;
+    }
+    if (!in_array($mode, ['catalog-light', 'catalog-dark', 'catalog-active', 'settings', 'mounted', 'standalone', 'anonymous-login', 'authenticated-login', 'preview-login', 'legacy-notice-light', 'legacy-notice-dark'], true)) {
         http_response_code(400);
         exit('unknown component fixture mode');
     }
+    $locale = (string) ($argv[2] ?? 'en');
+    if (!in_array($locale, ['en', 'cs', 'de', 'sv'], true)) {
+        exit('unknown component fixture locale');
+    }
+    if (isset($argv[2])) {
+        $GLOBALS['themeFixtureDictionary'] = require dirname(__DIR__, 2) . '/app/lang/' . $locale . '.php';
+    }
     ob_start();
-    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Component library fixture</title>';
+    echo '<!doctype html><html lang="' . $locale . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Component library fixture</title>';
     component_fixture_styles($mode);
-    echo '</head><body class="' . (str_contains($mode, 'login') ? 'public-page' : 'admin-page')
+    echo '</head><body class="' . ((str_contains($mode, 'login') || str_starts_with($mode, 'legacy-notice-'))
+            ? 'public-page' : 'admin-page')
         . '"><main class="site-main">';
 
     if (str_starts_with($mode, 'catalog-')) {
@@ -92,6 +107,8 @@ namespace {
             echo '</div></div>';
         }
         echo '</div>';
+    } elseif (str_starts_with($mode, 'legacy-notice-')) {
+        \Gallery\Views\view_render_viewer_register(['complete' => true]);
     } else {
         component_fixture_login();
     }

@@ -11,6 +11,8 @@ License: MIT
 -->
 <html lang="en"><meta charset="utf-8"><title>Settings fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
 <link rel="stylesheet" href="/public/assets/styles/admin.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-cinematic.css">
@@ -27,6 +29,8 @@ import {setupAdminLanguageSelectorDesign} from '/public/assets/gallery-modules/a
 let assertions = 0;
 let requests = 0;
 let rejectNext = false;
+let unconfirmNext = false;
+let staleViewNext = false;
 let releaseSave = null;
 const initialUrl = location.href;
 const originalFetch = window.fetch;
@@ -46,14 +50,14 @@ function formMarkup(section, value) {
     const id = section === 'general' ? 'site_name' : 'media_setting';
     const language = section === 'general' ? '<details id="language-details"><summary>Viewer languages</summary><fieldset id="admin-setting-result-public_language_selector_languages"><legend>Available languages</legend><label><input name="settings[languages][]" value="en" type="checkbox" checked>English</label></fieldset>'
         + '<fieldset data-language-design-editor><legend>Design</legend><div class="admin-language-design-control"><input data-language-design-field="show_flags" data-default-value="1" name="settings[design][show_flags]" type="checkbox"><button type="button" data-language-design-reset-field>Reset flags</button></div></fieldset></details>' : '';
-    return `<form method="post" action="/fixture-save" data-admin-settings-form="${section}" data-changes-label="{count} changes" data-clean-label="Clean" data-saving-label="Saving" data-failed-label="Save failed" data-address-label="New address" data-language-label="Reload language">
+    return `<form method="post" action="/fixture-save" data-admin-settings-form="${section}" data-changes-label="{count} changes" data-clean-label="Clean" data-saving-label="Saving" data-failed-label="Save failed" data-unconfirmed-label="Save confirmation unknown" data-refresh-failed-label="Saved; reload to see the latest settings" data-address-label="New address" data-language-label="Reload language">
         <input name="csrf_token" value="fixture-only" type="hidden"><input name="return_section" value="${section}" type="hidden">
         <div role="alert" data-admin-settings-errors hidden></div><div id="admin-setting-result-${id}"><label>${section}<input name="settings[${id}]" value="${value}"></label><span id="error-${id}" data-admin-settings-field-error hidden></span></div>
-        ${language}<div class="admin-settings-savebar" data-admin-settings-savebar><span role="status" aria-live="polite" data-admin-settings-changes></span><div><button type="button" class="secondary" data-admin-settings-reset hidden>Revert changes</button><button type="submit" data-admin-settings-save>Save changes</button></div></div></form>`;
+        ${language}<div class="admin-settings-savebar" data-admin-settings-savebar><span class="ui-feedback" role="status" data-ui-state="info" data-admin-settings-changes></span><div><button type="button" class="secondary" data-admin-settings-reset hidden>Revert changes</button><button type="submit" data-admin-settings-save>Save changes</button></div></div></form>`;
 }
 /** Render one category with stable presentation containers. @param {string} section Category. @return {string} Panel HTML. */
 function panelMarkup(section) {
-    return `<section id="settings-${section}" class="admin-settings-section admin-tab-panel" data-admin-tab-panel><div data-admin-settings-feedback hidden></div><div data-admin-settings-content>${formMarkup(section, section)}</div></section>`;
+    return `<section id="settings-${section}" class="admin-settings-section admin-tab-panel" data-admin-tab-panel><div role="status" aria-atomic="true"><div class="ui-feedback" data-admin-settings-feedback data-ui-state="info" hidden></div></div><div data-admin-settings-content>${formMarkup(section, section)}</div></section>`;
 }
 /** Resolve the current form after production markup replacement. @param {string} section Category. @return {HTMLFormElement} Current form. */
 function form(section) { return document.querySelector(`[data-admin-settings-form="${section}"]`); }
@@ -78,6 +82,21 @@ window.fetch = /** Confine mutations to this fixture. @param {string|URL} url En
     if (rejectNext) {
         rejectNext = false;
         return json({ok:false, section, message:'Check settings', errors:{[id]:'Invalid value'}}, 422);
+    }
+    if (unconfirmNext) {
+        unconfirmNext = false;
+        return json({
+            ok:false, section, error_code:'save_unconfirmed',
+            message:'Save confirmation unknown', errors:{},
+        }, 422);
+    }
+    if (staleViewNext) {
+        staleViewNext = false;
+        return json({
+            ok:true, section, message:'Saved', errors:{},
+            mutation:{type:'settings.update', entity:'settings', action:'update', entity_ids:[]},
+            panel:null, contexts:[], fallback:{redirect_url:initialUrl},
+        });
     }
     const value = options.body.get(`settings[${id}]`);
     return new Promise(/** Hold the save for duplicate-request coverage. @param {function(Response):void} resolve Response consumer. @return {void} Stores an explicit release function. */ resolve => {
@@ -136,11 +155,51 @@ try {
     await until(/** Wait for the returned saved form. @return {boolean} Whether its baseline is clean. */ () => form('general').querySelector('[data-admin-settings-save]').disabled && !form('general').hasAttribute('aria-busy'));
     check(location.href === saveUrl && form('media').elements.namedItem('settings[media_setting]').value === 'other draft', 'Scoped completion preserves URL and other drafts');
     check(document.querySelector('#language-details').open && document.querySelector('[data-admin-settings-feedback] a')?.href === initialUrl, 'Completion preserves disclosures and exposes the language reload link');
-    edit('general', 'second save'); form('general').requestSubmit();
+    const beforeSecondReplacement = form('general');
+    edit('general', 'second save'); beforeSecondReplacement.requestSubmit();
     await until(/** Wait for a save from dynamically rendered controls. @return {boolean} Whether its request is held. */ () => releaseSave !== null);
     releaseSave(); releaseSave = null;
-    await until(/** Wait for the second replacement. @return {boolean} Whether its value is saved. */ () => form('general').elements.namedItem('settings[site_name]').value === 'second save' && form('general').querySelector('[data-admin-settings-save]').disabled);
+    await until(/** Wait for the second replacement. @return {boolean} Whether its value is saved. */ () =>
+        form('general') !== beforeSecondReplacement
+        && form('general').elements.namedItem('settings[site_name]').value === 'second save'
+        && form('general').querySelector('[data-admin-settings-save]').disabled);
     check(requests === 3, 'Newly rendered forms remain intercepted without rebinding other categories');
+    const currentGeneral = form('general');
+    const currentMedia = form('media');
+    const generalInput = currentGeneral.elements.namedItem('settings[site_name]');
+    const generalSaveAction = currentGeneral.querySelector('[data-admin-settings-save]');
+    const feedback = document.querySelector('#settings-general [data-admin-settings-feedback]');
+    edit('general', 'draft awaiting verification');
+    unconfirmNext = true;
+    generalInput.focus();
+    currentGeneral.requestSubmit();
+    await until(/** Observe the unconfirmed response after controls unlock. @return {boolean} Whether the pending save settled as unconfirmed. */ () =>
+        requests === 4 && !currentGeneral.hasAttribute('aria-busy'));
+    check(!feedback.hidden && feedback.dataset.uiState === 'uncertain'
+        && feedback.textContent === 'Save confirmation unknown'
+        && generalInput.value === 'draft awaiting verification' && !generalSaveAction.disabled
+        && !currentGeneral.querySelector('[aria-invalid="true"]'),
+        'Unconfirmed 422 preserves the unsaved draft and announces uncertainty without field validation');
+    check(form('media') === currentMedia && currentMedia.elements.namedItem('settings[media_setting]').value === 'other draft',
+        'An unconfirmed response preserves an unrelated category and its draft');
+
+    staleViewNext = true;
+    const previouslyFocused = document.querySelector('[data-admin-tab-target="settings-general"]');
+    previouslyFocused.focus();
+    currentGeneral.requestSubmit();
+    await until(/** Observe verified persistence with no refreshed form. @return {boolean} Whether the saved response settled. */ () =>
+        requests === 5 && !currentGeneral.hasAttribute('aria-busy'));
+    check(!feedback.hidden && feedback.dataset.uiState === 'saved'
+        && feedback.textContent.includes('Saved; reload to see the latest settings')
+        && form('general') === currentGeneral && generalInput.value === 'draft awaiting verification'
+        && generalSaveAction.disabled && currentGeneral.querySelector('[data-admin-settings-changes]').textContent === 'Clean',
+        'Verified save without a form fragment announces stale view and accepts the current input as the clean baseline');
+    check(document.activeElement === previouslyFocused && location.href === saveUrl,
+        'The verified stale-view receipt preserves focus and the URL');
+    check(requests === 5 && form('media') === currentMedia
+        && currentMedia.elements.namedItem('settings[media_setting]').value === 'other draft',
+        'Both Settings outcomes issue one request each and retain the other category draft');
+
     history.replaceState(null, '', '?section=site'); dispatchEvent(new PopStateEvent('popstate'));
     check(!document.querySelector('#settings-general').hidden, 'Historical Website deep links still select General');
     // Exercise the real tag coordinator through native submit events while

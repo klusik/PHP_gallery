@@ -579,33 +579,34 @@ function view_render_lightbox(array $viewModel): void
     echo $descriptionEditHudHtml;
     echo $slideshowHudHtml;
     if (!empty($viewModel['description_edit_enabled'])) {
-        echo '<dialog class="lightbox-help-panel lightbox-description-dialog"'
+        echo '<dialog class="ui-dialog ui-dialog--anchored lightbox-help-panel lightbox-description-dialog"'
             . ' data-lightbox-description-dialog'
             . ' data-description-edit-csrf="'
             . e((string) ($viewModel['description_edit_csrf'] ?? ''))
-            . '" aria-labelledby="lightbox-description-label"><form method="dialog"'
-            . ' data-lightbox-description-form><label id="lightbox-description-label"'
+            . '" aria-labelledby="lightbox-description-label"><form class="ui-dialog__body" method="dialog"'
+            . ' data-lightbox-description-form><label class="ui-dialog__title" id="lightbox-description-label"'
             . ' for="lightbox-description-field">'
             . e(t('lightbox.photo_description', 'Photo description'))
-            . '</label><textarea id="lightbox-description-field"'
+            . '</label><textarea class="ui-field__control" id="lightbox-description-field"'
             . ' data-lightbox-description-field rows="4"></textarea>'
-            . '<p class="lightbox-description-status" data-lightbox-description-status'
-            . ' role="status" aria-live="polite" hidden></p>'
-            . '<div class="lightbox-description-actions"><button type="button"'
-            . ' class="lightbox-help-button" data-lightbox-description-cancel'
+            . '<div role="status" aria-atomic="true">'
+            . '<p class="ui-feedback lightbox-description-status" data-ui-state="unsaved" data-lightbox-description-status hidden></p></div>'
+            . '<div class="ui-dialog__actions lightbox-description-actions"><button type="button"'
+            . ' class="ui-button ui-button--secondary" data-lightbox-description-cancel'
             . ' aria-label="' . e(t('lightbox.description_cancel', 'Cancel'))
             . '" title="' . e(t('lightbox.description_cancel', 'Cancel')) . '">'
             . view_admin_menu_icon('close')
             . '<span>'
             . e(t('lightbox.description_cancel', 'Cancel'))
-            . '</span></button><button type="submit" class="lightbox-help-button"'
+            . '</span></button><button type="submit" class="ui-button"'
             . ' data-lightbox-description-save aria-label="'
             . e(t('lightbox.description_save', 'Save')) . '" title="'
             . e(t('lightbox.description_save', 'Save')) . '">'
             . view_admin_menu_icon('save')
-            . '<span data-lightbox-description-save-label aria-live="polite">'
+            . '<span data-lightbox-description-save-label>'
             . e(t('lightbox.description_save', 'Save'))
-            . '</span></button></div></form></dialog>';
+            . '</span></button></div></form></dialog>'
+            . '<span class="visually-hidden ui-feedback" role="status" data-ui-state="info" data-lightbox-description-receipt></span>';
     }
     echo $quickTagHudHtml;
     echo $slideshowSpeedHtml;

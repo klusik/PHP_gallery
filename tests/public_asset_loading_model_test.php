@@ -174,6 +174,9 @@ $sharedUiStyles = [
     'assets/styles/ui-surface.css',
     'assets/styles/ui-help.css',
     'assets/styles/ui-disclosure.css',
+    'assets/styles/ui-feedback.css',
+    'assets/styles/ui-progress.css',
+    'assets/styles/ui-dialog.css',
 ];
 foreach ([$anonymousPublicStyles, shared_layout_admin_stylesheet_files()] as $styles) {
     assert_public_asset_same(

@@ -218,7 +218,7 @@
     background: rgba(255, 253, 248, 0.22);
 }
 
-.lightbox-help-panel {
+.lightbox-help-panel:where(:not(.ui-dialog)) {
     gap: 0.15rem;
     max-width: min(32rem, calc(100vw - 2rem));
     max-height: min(42vh, 18rem);
@@ -233,9 +233,9 @@
     text-align: center;
     backdrop-filter: blur(8px);
 }
-.lightbox-help-panel::backdrop { background: transparent; }
+.lightbox-help-panel:where(:not(.ui-dialog))::backdrop { background: transparent; }
 .lightbox-help-panel:not(dialog),
-dialog.lightbox-help-panel[open] {
+dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
     display: grid;
 }
 
@@ -310,12 +310,10 @@ dialog.lightbox-help-panel[open] {
     position: fixed;
     inset: auto;
     box-sizing: border-box;
-    width: min(24rem, calc(100vw - 1.5rem));
-    max-height: calc(100vh - 1rem);
-    max-height: calc(100dvh - 1rem);
+    --dialog-width: 24rem;
     margin: 0;
-    overflow-y: auto;
 }
+.lightbox-description-dialog { padding: .8rem; }
 .lightbox-description-dialog form { display: grid; gap: 0.45rem; text-align: left; }
 .lightbox-description-dialog textarea {
     box-sizing: border-box;
@@ -328,7 +326,7 @@ dialog.lightbox-help-panel[open] {
     justify-content: flex-end;
     gap: 0.35rem;
 }
-.lightbox-description-actions > .lightbox-help-button { gap: 0.35rem; }
+.lightbox-description-actions > .ui-button { gap: 0.35rem; }
 .lightbox-description-status { margin: 0; }
 
 @media (max-width: 640px), (pointer: coarse) {
@@ -2627,7 +2625,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     font-size: 0.85rem;
 }
 .gallery-media-summary > div { flex: 1 1 auto; }
-.gallery-media-summary dt { color: var(--muted); }
+.gallery-media-summary dt:where(:not(.ui-dialog__description)) { color: var(--muted); }
 .gallery-media-summary dd {
     margin: 0.15rem 0 0;
     font-weight: 700;
@@ -2637,9 +2635,9 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
 }
 .gallery-presentation-caption {
     margin: 0 0 0.55rem;
-    color: var(--muted);
     font-size: 0.8rem;
 }
+.gallery-presentation-caption:where(:not(.ui-dialog__description)) { color: var(--muted); }
 .gallery-presentation-actions {
     display: flex;
     align-items: center;
@@ -3434,8 +3432,7 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-slideshow-button,
     .lightbox-map-hud-button,
     .lightbox-quick-photo-tag-button.lightbox-hud,
-    .lightbox-description-edit-button.lightbox-hud,
-    .lightbox-description-actions > .lightbox-help-button
+    .lightbox-description-edit-button.lightbox-hud
 ) {
     box-sizing: border-box;
     display: inline-flex;
@@ -3507,8 +3504,7 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-toolbar > .lightbox-map-button,
     .lightbox-toolbar > .lightbox-help-button,
     .lightbox-toolbar > .lightbox-quick-photo-tag-button,
-    .lightbox-toolbar > .lightbox-description-edit-button,
-    .lightbox-description-actions > .lightbox-help-button
+    .lightbox-toolbar > .lightbox-description-edit-button
 ):hover,
 .lightbox :is(
     .lightbox-close,
@@ -3522,8 +3518,7 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-toolbar > .lightbox-map-button,
     .lightbox-toolbar > .lightbox-help-button,
     .lightbox-toolbar > .lightbox-quick-photo-tag-button,
-    .lightbox-toolbar > .lightbox-description-edit-button,
-    .lightbox-description-actions > .lightbox-help-button
+    .lightbox-toolbar > .lightbox-description-edit-button
 ):focus-visible {
     border-color: rgba(255, 253, 248, 0.48);
     background: var(--lightbox-action-hover);
@@ -3544,8 +3539,7 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-toolbar > .lightbox-map-button,
     .lightbox-toolbar > .lightbox-help-button,
     .lightbox-toolbar > .lightbox-quick-photo-tag-button,
-    .lightbox-toolbar > .lightbox-description-edit-button,
-    .lightbox-description-actions > .lightbox-help-button
+    .lightbox-toolbar > .lightbox-description-edit-button
 ):focus-visible {
     outline: 2px solid rgba(255, 253, 248, 0.92);
     outline-offset: 2px;
@@ -3558,9 +3552,6 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
         width: 44px;
         min-width: 44px;
         height: 44px;
-        min-height: 44px;
-    }
-    .lightbox .lightbox-description-actions > .lightbox-help-button {
         min-height: 44px;
     }
 }

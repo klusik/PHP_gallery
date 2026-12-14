@@ -627,24 +627,6 @@ td {
     object-fit: cover;
     border-radius: var(--radius, 16px);
 }
-.notice {
-    padding: 0.75rem 1rem;
-    background: #fff3cd;
-    border: 1px solid #e3c46d;
-    margin-bottom: 1rem;
-    border-radius: var(--radius, 16px);
-}
-.notice.is-alert {
-    border-color: #b45309;
-    background: #fff4e6;
-    box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.18) inset;
-}
-.notice.is-alert .inline-action-form button {
-    border-color: #9a3412;
-    background: #d97706;
-    color: #fffdf8;
-}
-
 /* Keeps the thumbnail maintenance warning readable while giving the admin a small temporary-dismiss action. */
 .admin-thumbnail-maintenance-notice {
     display: flex;
@@ -2809,39 +2791,6 @@ body.gallery-download-modal-open {
     overflow: hidden;
 }
 
-/* Type: CSS lengths. Units: rem, vw and dvh.
- * Scope: native download dialog geometry and content spacing.
- * Consumers: physical and Smart Gallery download dialog.
- * Rationale: 32rem bounds desktop width, viewport-relative edges retain room
- * on small screens, and the same panel scrolls when translated details grow.
- */
-.gallery-download-dialog {
-    width: min(32rem, calc(100vw - 2rem));
-    max-width: none;
-    max-height: calc(100dvh - 2rem);
-    margin: auto;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-}
-
-.gallery-download-dialog[hidden] {
-    display: none;
-}
-
-.gallery-download-panel {
-    box-sizing: border-box;
-    max-height: calc(100dvh - 2rem);
-    overflow: auto;
-    overscroll-behavior: contain;
-    padding: clamp(0.75rem, 2vw, 1rem);
-}
-
-.gallery-download-panel h2 {
-    margin: 0;
-}
-
 .gallery-download-current,
 .gallery-download-warning,
 .gallery-download-files-more {
@@ -2910,7 +2859,6 @@ body.gallery-download-modal-open {
     flex: 0 1 auto;
     min-width: 0;
     max-width: 45%;
-    color: var(--muted);
     font-size: 0.8rem;
     font-variant-numeric: tabular-nums;
     text-align: end;
@@ -2918,10 +2866,7 @@ body.gallery-download-modal-open {
 }
 
 .gallery-download-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
+    margin-block-start: 0;
     margin-inline-start: auto;
 }
 
@@ -2945,18 +2890,6 @@ body.gallery-download-modal-open {
 .gallery-download-action {
     gap: 0.4rem;
     white-space: normal;
-}
-
-@media (max-width: 640px) {
-    .gallery-download-dialog {
-        width: calc(100vw - 1rem);
-        max-height: calc(100dvh - 1rem);
-    }
-
-    .gallery-download-panel {
-        max-height: calc(100dvh - 1rem);
-        padding: 0.75rem;
-    }
 }
 
 @media (max-width: 640px), (pointer: coarse) {

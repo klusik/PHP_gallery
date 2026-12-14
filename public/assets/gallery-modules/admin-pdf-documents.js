@@ -10,7 +10,7 @@
  */
 import {scanPdfPageCountCells} from './gallery-pdf-metadata.js?v=20261017-media-summary-v1-20261203-r1';
 import {createPdfPngUploadStream} from './admin-pdf-conversion.js?v=20261012-pdf-dpi-warning-v3-20261203-r1';
-import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20261213-compact-upload-progress-v3';
+import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20261214-ui-progress-v3';
 import {beginAdminOperation, finishAdminOperation, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
 import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {i18nForElement, appendUploadProgressLog} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';

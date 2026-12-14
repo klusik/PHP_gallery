@@ -109,17 +109,12 @@ html:has(.admin-settings-page) { scrollbar-gutter: stable; }
 .admin-settings-edit-link:hover, .admin-settings-edit-link:focus-visible { text-decoration: underline; }
 
 /* The visible category owns one floating action at the same viewport position. */
-.admin-settings-savebar { position: fixed; right: 24px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 40; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; max-width: calc(100vw - 48px); box-sizing: border-box; padding: 8px; margin: 0; border: 1px solid var(--admin-border, #ccd7e3); border-radius: 10px; background: var(--admin-surface, #fff); box-shadow: 0 4px 20px rgb(24 34 48 / 15%); }
-.admin-settings-savebar > span { color: var(--admin-muted-text, #52616f); font-size: 0.86rem; }
-.admin-settings-savebar:not(.is-dirty) > span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.admin-settings-group-form[aria-busy="true"] .admin-settings-savebar > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+.admin-settings-savebar { position: fixed; right: 24px; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 40; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; max-width: calc(100vw - 48px); box-sizing: border-box; padding: 8px; margin: 0; }
+.admin-settings-savebar > [data-ui-state="info"] { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .admin-settings-savebar > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.admin-settings-savebar.is-dirty { border-color: var(--admin-brand-border, #9ec3e6); background: var(--admin-brand-soft, #e8f2fb); }
-.admin-settings-savebar button:disabled { opacity: 0.55; cursor: default; }
-.admin-settings-feedback, .admin-settings-form-errors { padding: 10px 12px; margin: 10px 0; border-radius: 7px; background: #eef8f0; color: var(--admin-ready, #237a3b); }
-.admin-settings-feedback.is-error, .admin-settings-form-errors { background: #fff2f0; color: var(--admin-danger, #a33a2f); }
+.admin-settings-feedback, .admin-settings-form-errors { margin-block: 0.5rem; }
 .admin-settings-form-errors ul { margin: 6px 0 0; padding-left: 20px; }
-.admin-settings-feedback a { margin-left: 8px; }
+.admin-settings-feedback a { margin-inline-start: 0.5rem; }
 
 /* Upload settings keep two compact field columns inside their optional disclosures. */
 #settings-uploads .admin-settings-upload-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin: 0 0 10px; }

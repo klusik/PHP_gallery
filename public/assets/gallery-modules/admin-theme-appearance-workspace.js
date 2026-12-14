@@ -135,7 +135,10 @@ function positionAppearanceHelp(panel, trigger) {
  */
 export function setupThemeAppearanceWorkspace() {
     const catalog = document.querySelector('[data-component-catalog]');
-    if (catalog) setupAppearanceHelp(catalog);
+    if (catalog) {
+        setupAppearanceHelp(catalog);
+        setupCatalogDialogs(catalog);
+    }
     const root = document.querySelector('#admin-theme-tab-appearance .theme-appearance-workspace');
     const form = root?.closest('form');
     if (!root || root.dataset.appearanceWorkspaceReady
@@ -168,6 +171,28 @@ export function setupThemeAppearanceWorkspace() {
         }, true);
     }
     setupAppearanceHelp(root);
+}
+
+/**
+ * Connect read-only catalog controls to their native dialogs.
+ * @param {HTMLElement} catalog Component catalog root containing the samples.
+ * @return {void} Binds each opener once. Native dialog owns Escape and focus return.
+ */
+function setupCatalogDialogs(catalog) {
+    for (const opener of catalog.querySelectorAll('[data-catalog-dialog-open]')) {
+        const dialog = document.getElementById(opener.getAttribute('aria-controls'));
+        if (!(dialog instanceof HTMLDialogElement) || !catalog.contains(dialog)
+            || opener.hasAttribute('data-catalog-dialog-bound')) continue;
+        opener.setAttribute('data-catalog-dialog-bound', '');
+        opener.addEventListener('click', () => {
+            if (dialog.open) return;
+            opener.focus({preventScroll: true});
+            dialog.showModal();
+        });
+        for (const button of dialog.querySelectorAll('[data-catalog-dialog-close]')) {
+            button.addEventListener('click', () => dialog.close());
+        }
+    }
 }
 
 /**
