@@ -109,7 +109,7 @@ import { setupViewerFavourites } from './gallery-modules/viewer-favourites.js?v=
 import { setupGalleryDownload } from './gallery-modules/gallery-download.js?v=20261214-ui-download-v1';
 import { setupAdminBulkSelection, setupGalleryBulkDeleteConfirmation, setupImageBulkDeleteConfirmation, setupImageBulkMoveFields, setupThumbnailCacheDeleteConfirmation } from './gallery-modules/admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
 import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261214-ui-dialog-v2';
-import { setupQuickPhotoTags } from './gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6-20261203-r1';
+import { setupQuickPhotoTags } from './gallery-modules/quick-photo-tags.js?v=20261214-ui-chips-v1';
 import {
     setupAdminGalleryFilters,
     setupAdminGalleryTree,

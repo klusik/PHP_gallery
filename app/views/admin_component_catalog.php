@@ -76,8 +76,6 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
         . e(t('admin.components.sample_action', 'Sample action activated.')) . '</div>';
     view_admin_component_catalog_example('actions', [
         'title' => t('admin.components.actions', 'Buttons and icon actions'),
-        'owner' => 'ui-button.css · admin_ui.php',
-        'tokens' => '--ui-accent, --ui-control-height, --ui-touch-height, --ui-danger',
         'usage' => t('admin.components.actions_use', 'Use buttons for actions and links for destinations. Give icon actions a name and keep native disabled and hidden attributes.'),
         'avoid' => t('admin.components.actions_avoid', 'A clickable span or an icon with no accessible name.'),
         'example' => $actions,
@@ -85,8 +83,6 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
 
     view_admin_component_catalog_example('switches', [
         'title' => t('admin.components.switches', 'Switches and selection'),
-        'owner' => 'ui-switch.css · public.css',
-        'tokens' => '--ink, --panel, --accent',
         'usage' => t('admin.components.switches_use', 'Use a switch for a preference and a checkbox for selecting an item. Keep the full label clickable.'),
         'avoid' => t('admin.components.switches_avoid', 'Using a switch to select rows or items in a list.'),
         'example' => '<div class="component-catalog-row">'
@@ -100,8 +96,6 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
 
     view_admin_component_catalog_example('fields', [
         'title' => t('admin.components.fields', 'Fields'),
-        'owner' => 'ui-field.css · ui_components.php',
-        'tokens' => '--ui-field-bg, --ui-field-border, --ui-text, --ui-focus-ring, --ui-control-radius',
         'usage' => t('admin.components.fields_use', 'Associate a visible label with each native control. Use required, readonly and disabled as appropriate, and connect error text with aria-describedby.'),
         'avoid' => t('admin.components.fields_avoid', 'A placeholder used as the label, or a file or color picker painted as a text field.'),
         'example' => '<div class="component-catalog-fields">'
@@ -128,8 +122,6 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
 
     view_admin_component_catalog_example('surfaces', [
         'title' => t('admin.components.surfaces', 'Surfaces'),
-        'owner' => 'ui-surface.css',
-        'tokens' => '--ui-surface-bg, --ui-surface-subtle, --ui-surface-translucent, --ui-surface-media, --ui-surface-radius',
         'usage' => t('admin.components.surfaces_use', 'Choose flat, subtle, translucent or elevated according to the content and its background. Check foreground contrast over photos.'),
         'avoid' => t('admin.components.surfaces_avoid', 'Framing each field or changing a media card’s crop to change its surface.'),
         'example' => '<div class="component-catalog-row">'
@@ -145,8 +137,6 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
 
     view_admin_component_catalog_example('help', [
         'title' => t('admin.components.help', 'Contextual help'),
-        'owner' => 'ui-help.css · ui_components.php',
-        'tokens' => '--ui-text, --ui-focus-ring, --ui-surface-translucent',
         'usage' => t('admin.components.help_use', 'Give the question mark an accessible name and keep the explanation beside its control. Use a light-dismiss popover for transient help.'),
         'avoid' => t('admin.components.help_avoid', 'A hover-only tooltip or a modal that blocks the rest of the page.'),
         'example' => '<div class="component-catalog-row">'
@@ -160,8 +150,6 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
 
     view_admin_component_catalog_example('disclosure', [
         'title' => t('admin.components.disclosure', 'Disclosure'),
-        'owner' => 'ui-disclosure.css · ui_components.php',
-        'tokens' => '--ui-text, --ui-surface-bg, --ui-border, --ui-focus-ring',
         'usage' => t('admin.components.disclosure_use', 'Use details and summary to reveal secondary content in place. Keep the summary short and keyboard focus visible.'),
         'avoid' => t('admin.components.disclosure_avoid', 'Using disclosure as a menu of commands or a blocking confirmation.'),
         'example' => view_ui_disclosure(
@@ -171,6 +159,7 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
     ]);
 
     view_render_admin_component_catalog_operation_examples();
+    view_render_admin_component_catalog_content_examples();
     echo '</div></div>';
     render_footer();
 }
@@ -204,8 +193,6 @@ function view_render_admin_component_catalog_operation_examples(): void
     }
     view_admin_component_catalog_example('feedback', [
         'title' => t('admin.components.feedback', 'Feedback and status'),
-        'owner' => $families['feedback']['stylesheet'],
-        'tokens' => implode(', ', $families['feedback']['tokens']),
         'usage' => t('admin.components.feedback_use', 'Use a polite status for updates. Show uncertainty until there is confirmation, and announce an urgent error once.'),
         'avoid' => t('admin.components.status_avoid', 'A permanent alert for successful routine work, or an exact percentage when progress is unknown.'),
         'example' => $feedback . '</div>',
@@ -239,8 +226,6 @@ function view_render_admin_component_catalog_operation_examples(): void
     }
     view_admin_component_catalog_example('progress', [
         'title' => t('admin.components.progress', 'Progress'),
-        'owner' => $families['progress']['stylesheet'],
-        'tokens' => implode(', ', $families['progress']['tokens']),
         'usage' => t('admin.components.progress_use', 'Give the native indicator a name, and show a measured value only when the work has a known total.'),
         'avoid' => t('admin.components.progress_avoid', 'An estimated transfer percentage during preparation or confirmation.'),
         'example' => $progress . '</div>',
@@ -252,8 +237,6 @@ function view_render_admin_component_catalog_operation_examples(): void
     $body = t('admin.components.dialog_body', 'Use Tab to move between actions, and Escape to return to the catalog.');
     view_admin_component_catalog_example('dialog', [
         'title' => t('admin.components.dialog', 'Modal dialogs'),
-        'owner' => $families['dialog']['stylesheet'],
-        'tokens' => implode(', ', $families['dialog']['tokens']),
         'usage' => t('admin.components.dialog_use', 'Give the dialog a title and a safe initial action. Keep focus inside until it closes.'),
         'avoid' => t('admin.components.dialog_avoid', 'A blocking dialog for a routine save, help tip or automatic retry.'),
         'example' => '<div class="component-catalog-row">'
@@ -303,11 +286,20 @@ function view_admin_component_catalog_dialog(
 /**
  * Render one compact, labelled family and its expandable source and usage notes.
  * @param string $id Static unique fragment identifier for the family.
- * @param array{title:string,owner:string,tokens:string,usage:string,avoid:string,example:string} $entry Translated notes and trusted production example HTML.
+ * @param array{title:string,usage:string,avoid:string,example:string} $entry Translated notes and trusted production example HTML.
  * @return void Emits the live example and its escaped HTML source.
  */
 function view_admin_component_catalog_example(string $id, array $entry): void
 {
+    $family = match ($id) {
+        'actions' => 'button',
+        'switches' => 'switch',
+        'fields' => 'field',
+        'surfaces' => 'surface',
+        default => $id,
+    };
+    $contract = view_ui_component_registry()[$family];
+    $tokens = [...$contract['tokens'], ...($contract['theme_tokens'] ?? [])];
     $safeId = e($id);
     echo '<section class="component-catalog-family" data-catalog-section="' . $safeId
         . '" aria-labelledby="catalog-heading-' . $safeId . '"><h2 id="catalog-heading-'
@@ -315,12 +307,119 @@ function view_admin_component_catalog_example(string $id, array $entry): void
     echo view_ui_disclosure(
         t('admin.components.usage', 'Usage and markup'),
         '<dl class="component-catalog-notes"><dt>' . e(t('admin.components.owner', 'Owner'))
-        . '</dt><dd><code>' . e($entry['owner']) . '</code></dd><dt>'
+        . '</dt><dd><code>' . e(implode(' · ', [$contract['stylesheet'], ...$contract['renderers']])) . '</code></dd><dt>'
         . e(t('admin.components.tokens', 'Tokens')) . '</dt><dd><code>'
-        . e($entry['tokens']) . '</code></dd><dt>' . e(t('admin.components.use', 'Use'))
+        . e(implode(', ', $tokens)) . '</code></dd><dt>'
+        . e(t('admin.components.variants', 'Variants')) . '</dt><dd>'
+        . e(implode(', ', $contract['variants'])) . '</dd><dt>'
+        . e(t('admin.components.states', 'States')) . '</dt><dd>'
+        . e(implode(', ', $contract['states'])) . '</dd><dt>' . e(t('admin.components.use', 'Use'))
         . '</dt><dd>' . e($entry['usage']) . '</dd><dt>' . e(t('admin.components.avoid', 'Avoid'))
         . '</dt><dd>' . e($entry['avoid']) . '</dd></dl><pre><code>'
         . e($entry['example']) . '</code></pre>',
     );
     echo '</section>';
+}
+
+/**
+ * Render read-only navigation, data and tag examples using production markup.
+ * @return void Emits catalog sections and local-only interactive samples.
+ */
+function view_render_admin_component_catalog_content_examples(): void
+{
+    $gallery = t('admin.components.example_title', 'Frozen lake');
+    $longLabel = t('admin.components.long_label', 'Photographs and artwork from the northern shoreline');
+    $layout = t('admin.components.layout', 'Layout');
+    $list = t('admin.components.list', 'List');
+    $grid = t('admin.components.grid', 'Grid');
+    $disabled = t('admin.components.disabled', 'Disabled');
+
+    ob_start();
+    echo '<div data-catalog-component="tabs">';
+    view_render_admin_tabs([
+        ['id' => 'catalog-tab-gallery', 'label' => $gallery],
+        ['id' => 'catalog-tab-layout', 'label' => $longLabel],
+        ['id' => 'catalog-tab-disabled', 'label' => $disabled, 'disabled' => true],
+    ], 'catalog-tab-gallery');
+    view_render_admin_tab_panel('catalog-tab-gallery', '<p>' . e($gallery) . '</p>', true);
+    view_render_admin_tab_panel('catalog-tab-layout', '<p>' . e($longLabel) . '</p>', false);
+    echo '<div class="admin-subtab-scope">';
+    view_render_admin_subtabs([
+        ['id' => 'catalog-subtab-list', 'label' => $list, 'icon' => 'overview'],
+        ['id' => 'catalog-subtab-grid', 'label' => $grid],
+    ], 'catalog-subtab-list', $layout);
+    view_render_admin_subtab_panel('catalog-subtab-list', '<p>' . e($list) . '</p>', true);
+    view_render_admin_subtab_panel('catalog-subtab-grid', '<p>' . e($grid) . '</p>', false);
+    echo '</div><div class="ui-tabs ui-tabs--segments ui-tabs__list" role="radiogroup"'
+        . ' data-catalog-component="segments" aria-label="' . e($layout) . '">';
+    foreach (['list' => $list, 'grid' => $grid] as $choice => $label) {
+        echo '<label><input type="radio" class="ui-tabs__radio" name="catalog-layout" value="'
+            . e($choice) . '"' . ($choice === 'list' ? ' checked' : '')
+            . '><span class="ui-tabs__item">' . e($label) . '</span></label>';
+    }
+    echo '</div></div>';
+    view_admin_component_catalog_example('tabs', [
+        'title' => t('admin.components.tabs', 'Tabs and segmented controls'),
+        'usage' => t('admin.components.tabs_use', 'Link tabs to panels and keep keyboard focus visible. Use native radios for one in-place choice.'),
+        'avoid' => t('admin.components.tabs_avoid', 'Giving a page link the role of a tab.'),
+        'example' => (string) ob_get_clean(),
+    ]);
+
+    ob_start();
+    view_render_breadcrumbs([
+        'aria_label' => t('admin.components.navigation', 'Breadcrumb navigation'),
+        'items' => [
+            ['label' => t('admin.menu.galleries', 'Galleries'), 'url' => '#catalog-heading-tabs', 'current' => false],
+            ['label' => $longLabel, 'url' => '#catalog-heading-table', 'current' => false],
+            ['label' => $gallery, 'url' => null, 'current' => true],
+        ],
+    ]);
+    view_admin_component_catalog_example('navigation', [
+        'title' => t('admin.components.navigation', 'Breadcrumb navigation'),
+        'usage' => t('admin.components.navigation_use', 'Link to ancestors and identify the current page with aria-current.'),
+        'avoid' => t('admin.components.navigation_avoid', 'Using a breadcrumb as a mode control.'),
+        'example' => (string) ob_get_clean(),
+    ]);
+
+    view_admin_component_catalog_example('table', [
+        'title' => t('admin.components.table', 'Tables and row actions'),
+        'usage' => t('admin.components.table_use', 'Keep column headers, numeric alignment and native row selection. Give each action a name.'),
+        'avoid' => t('admin.components.table_avoid', 'Using a table for a list of destinations or a switch for bulk selection.'),
+        'example' => '<table class="ui-table" data-catalog-component="table"><thead><tr>'
+            . '<th class="ui-table__heading" scope="col">' . e(t('admin.dashboard.column_gallery', 'Gallery')) . '</th>'
+            . '<th class="ui-table__heading ui-table__numeric" scope="col">' . e(t('admin.dashboard.column_images', 'Images')) . '</th>'
+            . '<th class="ui-table__heading" scope="col">' . e(t('admin.dashboard.column_actions', 'Actions')) . '</th>'
+            . '</tr></thead><tbody><tr class="ui-table__row">'
+            . '<td class="ui-table__cell"><input type="checkbox" aria-label="'
+            . e(t('admin.dashboard.column_select', 'Select') . ' ' . $gallery) . '"> ' . e($gallery) . '</td>'
+            . '<td class="ui-table__cell ui-table__numeric">12</td><td class="ui-table__cell">'
+            . '<div class="ui-table__actions" role="group" aria-label="' . e(t('admin.dashboard.column_actions', 'Actions')) . '">'
+            . '<button type="button" class="ui-button ui-button--quiet ui-button--icon" popovertarget="catalog-action-result" aria-label="'
+            . e(t('admin.dashboard.edit_gallery', 'Edit gallery')) . '">' . view_admin_menu_icon('rename')
+            . '</button></div></td></tr></tbody></table>',
+    ]);
+
+    ob_start();
+    echo '<div data-catalog-component="tags">';
+    view_render_tag_list([
+        'items' => [
+            ['name' => $gallery, 'href' => '#catalog-heading-navigation'],
+            ['name' => $longLabel, 'href' => null],
+            ['name' => $grid, 'href' => null],
+        ],
+        'inline_disclosure' => true,
+        'visible_limit' => 2,
+    ]);
+    echo '</div><div data-catalog-component="tag-editor">'
+        . view_ui_field('catalog-tags', t('gallery.tags', 'Gallery tags'), 'input', 'shore',
+            attributes: ['data-tag-input' => true, 'list' => 'catalog-tag-options'])
+        . '<datalist id="catalog-tag-options"><option value="marsh"><option value="river"></datalist></div>'
+        . '<span class="ui-chip-badge" data-catalog-component="badge" data-ui-state="positive">'
+        . e(t('admin.features.badge.public', 'Public')) . '</span>';
+    view_admin_component_catalog_example('chip', [
+        'title' => t('admin.components.chips', 'Tags, suggestions and badges'),
+        'usage' => t('admin.components.chips_use', 'Use links for tag destinations, plain metadata for context and named remove buttons for editable tags.'),
+        'avoid' => t('admin.components.chips_avoid', 'Using a badge as a live status message or applying public tag styling to editable pills.'),
+        'example' => (string) ob_get_clean(),
+    ]);
 }

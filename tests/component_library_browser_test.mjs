@@ -17,6 +17,7 @@ import {fileURLToPath} from 'node:url';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
 import {stage3Contrast, stage3Expression, stage3Violations} from './support/stage3_rendered_contract.mjs';
+import {checkNavigationAndContent} from './support/navigation_content_browser_checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = process.argv[2];
@@ -61,20 +62,49 @@ const fixture = path.join(root, 'tests/support/component_library_render_fixture.
 const registry = JSON.parse(execFileSync(php, [fixture, 'stage3-registry'], {
     encoding: 'utf8', windowsHide: true,
 }));
+const galleryTable = execFileSync(php, [
+    path.join(root, 'tests/support/admin_gallery_tree_render_fixture.php'),
+], {encoding: 'utf8', windowsHide: true});
 const pages = new Map();
 for (const mode of [
     'catalog-light', 'catalog-dark', 'settings', 'mounted', 'standalone',
     'anonymous-login', 'authenticated-login', 'preview-login',
     'legacy-notice-light', 'legacy-notice-dark',
+    'content-editor', 'content-admin-light', 'content-admin-dark',
+    'content-public-light', 'content-public-dark',
 ]) {
-    pages.set(`/${mode}`, execFileSync(php, [fixture, mode], {encoding: 'utf8', windowsHide: true}));
+    let markup = execFileSync(php, [fixture, mode], {encoding: 'utf8', windowsHide: true});
+    if (mode.startsWith('content-admin-')) {
+        markup = markup.replace('<!-- PRODUCTION_GALLERY_TABLE -->', galleryTable);
+    }
+    pages.set(`/${mode}`, markup);
 }
 
 const localizedTitles = {
-    en: 'Review sample',
-    cs: 'Zkontrolovat ukázku',
-    de: 'Beispiel prüfen',
-    sv: 'Granska exemplet',
+    en: {
+        title: 'Review sample',
+        tab: 'Photographs and artwork from the northern shoreline',
+        subtab: 'Grid',
+        trail: 'Breadcrumb navigation',
+    },
+    cs: {
+        title: 'Zkontrolovat ukázku',
+        tab: 'Fotografie a výtvarná díla ze severního pobřeží',
+        subtab: 'Mřížka',
+        trail: 'Drobečková navigace',
+    },
+    de: {
+        title: 'Beispiel prüfen',
+        tab: 'Fotografien und Kunstwerke von der nördlichen Küste',
+        subtab: 'Raster',
+        trail: 'Brotkrumennavigation',
+    },
+    sv: {
+        title: 'Granska exemplet',
+        tab: 'Fotografier och konstverk från den norra stranden',
+        subtab: 'Rutnät',
+        trail: 'Brödsmulenavigering',
+    },
 };
 for (const locale of Object.keys(localizedTitles)) {
     pages.set('/localized-' + locale, execFileSync(php, [fixture, 'catalog-dark', locale], {
@@ -105,6 +135,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 await mkdir(evidence, {recursive: true});
 
+
 try {
     for (const [mode, viewport] of Object.entries(viewports)) {
         const narrow = mode === 'narrow';
@@ -113,7 +144,7 @@ try {
             `${origin}/catalog-${palette}`, 'component-library-', {
                 viewport, timeoutMs: deadlineMs, touchEmulation: narrow,
                 identity: `component-library-${mode}`,
-                interact: async ({evaluate, key, captureScreenshot, setMediaFeatures}) => {
+                interact: async ({evaluate, key, mouse, captureScreenshot, setMediaFeatures}) => {
                     const initial = await evaluate(`(async () => {
                         if (document.readyState !== 'complete') {
                             await new Promise(resolve => window.addEventListener('load', resolve, {once:true}));
@@ -279,6 +310,9 @@ try {
                                 const report = {
                                     locale: doc.documentElement.lang,
                                     title: dialog.querySelector('.ui-dialog__title').textContent,
+                                    tab: doc.querySelector('[data-admin-tab-target="catalog-tab-layout"]').textContent.trim(),
+                                    subtab: doc.querySelector('[data-admin-subtab-target="catalog-subtab-grid"]').textContent.trim(),
+                                    trail: doc.querySelector('[data-catalog-section=navigation] nav').getAttribute('aria-label'),
                                     violations: verify(dialog, {family:'dialog', modal:false}),
                                     fits: doc.documentElement.scrollWidth <= frame.contentWindow.innerWidth,
                                 };
@@ -286,8 +320,8 @@ try {
                                 return report;
                             }));
                         })()`);
-                        assert.deepEqual(localized, Object.entries(localizedTitles).map(([locale, title]) => ({
-                            locale, title, violations: [], fits: true,
+                        assert.deepEqual(localized, Object.entries(localizedTitles).map(([locale, titles]) => ({
+                            locale, ...titles, violations: [], fits: true,
                         })));
                     }
 
@@ -374,7 +408,14 @@ try {
                     assert.deepEqual(pilotStyles[0].settingsStage3, [], 'rendered Settings feedback');
                     assert.equal(pilotStyles[0].settingsHelp, true, 'Settings help fits in its usable workspace');
                     assert.ok(pilotStyles[3].assets.includes('/public/assets/styles/side-panel.css'), 'authenticated public carries mounted Admin assets');
-                    await writeFile(path.join(evidence, `${palette}-${mode}.json`), JSON.stringify({initial, pilotStyles, legacyNotice, viewport}, null, 2));
+                    const content = await checkNavigationAndContent(
+                        {evaluate, key, mouse, captureScreenshot, setMediaFeatures}, palette, {
+                            registry, evidence, evidenceName: palette + '-' + mode, narrow, minimumTouchTarget,
+                        },
+                    );
+                    await writeFile(path.join(evidence, `${palette}-${mode}.json`), JSON.stringify({
+                        initial, pilotStyles, legacyNotice, viewport, ...content,
+                    }, null, 2));
                     await evaluate(`document.getElementById('results').textContent = 'BROWSER PASS ${mode} Component Library';`);
                 },
             });

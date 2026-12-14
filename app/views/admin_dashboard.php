@@ -353,17 +353,17 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
             . e(t('admin.dashboard.expand_all', 'Expand all'))
             . '</button></span></div></div>';
     echo
-        '<div class="admin-gallery-table-shell"><table class="admin-gallery-order-table admin-gallery-tree-table" data-admin-gallery-order-table><thead><tr><th class="admin-gallery-select-heading">'
+        '<div class="admin-gallery-table-shell"><table class="ui-table admin-gallery-order-table admin-gallery-tree-table" data-admin-gallery-order-table><thead><tr><th class="ui-table__heading admin-gallery-select-heading" scope="col">'
             . e(t('admin.dashboard.column_select', 'Select'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.dashboard.column_gallery', 'Gallery'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.dashboard.column_state', 'State'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.dashboard.column_features', 'Features'))
-            . '</th><th class="admin-gallery-count-heading">'
+            . '</th><th class="ui-table__heading ui-table__numeric admin-gallery-count-heading" scope="col">'
             . e(t('admin.dashboard.column_images', 'Images'))
-            . '</th><th class="admin-gallery-actions-heading">'
+            . '</th><th class="ui-table__heading admin-gallery-actions-heading" scope="col">'
             . e(t('admin.dashboard.column_actions', 'Actions'))
             . '</th></tr></thead><tbody>';
     foreach ($galleries as $gallery) {
@@ -374,10 +374,10 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
         // Variable $isCollapsed stores this steps working value.
         $isCollapsed = isset($collapsedIds[(int) $gallery['id']]);
         echo
-            '<tr class="'
-                . ($depth > 0 ? 'is-subgallery' : '')
+            '<tr data-gallery-row class="ui-table__row'
+                . ($depth > 0 ? ' is-subgallery' : '')
                 . ($isCollapsed ? ' is-collapsed' : '')
-                . '" data-gallery-row data-gallery-id="'
+                . '" data-gallery-id="'
                 . (int) $gallery['id']
                 . '" data-parent-id="'
                 . (int) ($gallery['parent_id'] ?? 0)
@@ -391,15 +391,17 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
                 . e(gallery_public_url($gallery))
                 . '" style="--gallery-depth: '
                 . min($depth, 8)
-                . ';"><td><input type="checkbox" name="gallery_ids[]" value="'
+                . ';"><td class="ui-table__cell"><input type="checkbox" name="gallery_ids[]" value="'
                 . (int) $gallery['id']
+                . '" aria-label="'
+                . e(t('admin.dashboard.column_select', 'Select') . ' ' . (string) $gallery['title'])
                 . '"></td>';
         // Variable $depthClass stores this steps working value.
         $depthClass = 'tree-depth-' . min($depth, 8);
         // $previewUrl stores a small non-blocking gallery preview image for faster visual scanning.
         $previewUrl = (string) ($gallery['preview_url'] ?? '');
         echo
-            '<td class="admin-gallery-title-cell"><div class="admin-gallery-summary" data-admin-gallery-drag-zone title="'
+            '<td class="ui-table__cell admin-gallery-title-cell"><div class="admin-gallery-summary" data-admin-gallery-drag-zone title="'
                 . e(t(
                     'admin.dashboard.drag_gallery_hint',
                     'Drag the thumbnail, path text, or empty gallery area to reorder or nest. Click the gallery name to open it.',
@@ -470,7 +472,7 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
                 )
                 . '</div></div></td>';
         echo
-            '<td class="admin-gallery-state-cell"><span class="admin-gallery-status-pill admin-visually-hidden is-'
+            '<td class="ui-table__cell admin-gallery-state-cell"><span class="admin-gallery-status-pill admin-visually-hidden is-'
                 . e((string) ($gallery['view_visibility'] ?? 'unpublished'))
                 . '">'
                 . e(
@@ -522,7 +524,7 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
         $galleryGpsMapsEnabled =
             $gpsMapReady && !empty($gallery['view_gps_map_enabled']);
         echo
-            '</td><td class="admin-gallery-feature-cell">'
+            '</td><td class="ui-table__cell admin-gallery-feature-cell">'
                 . view_render_admin_gallery_feature_control(
                     $gallery,
                     'maps',
@@ -568,7 +570,7 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
             );
         }
         echo
-            '</td><td class="admin-gallery-image-count"><strong class="admin-gallery-count-direct">'
+            '</td><td class="ui-table__cell ui-table__numeric admin-gallery-image-count"><strong class="admin-gallery-count-direct">'
                 . e(t('admin.gallery_list.photos_direct', '{count} here', [
                     'count' => (int) $gallery['image_count'],
                 ]))
@@ -587,15 +589,15 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
                     ))
                     . '</span>';
         }
-        echo '</td><td class="gallery-row-actions">';
+        echo '</td><td class="ui-table__cell gallery-row-actions">';
         echo
-            '<div class="gallery-row-action-set" aria-label="'
+            '<div class="ui-table__actions gallery-row-action-set" role="group" aria-label="'
                 . e(t('admin.dashboard.actions_for', 'Actions for'))
                 . ' '
                 . e((string) $gallery['title'])
                 . '">';
         echo
-            '<a class="gallery-row-action is-edit-action" href="'
+            '<a class="ui-button ui-button--quiet ui-button--icon gallery-row-action is-edit-action" href="'
                 . e(url_for('admin_edit_gallery', ['id' => $gallery['id']]))
                 . '" aria-label="'
                 . e(t('admin.dashboard.edit_action', 'Edit'))
@@ -603,11 +605,11 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
                 . e((string) $gallery['title'])
                 . '" title="'
                 . e(t('admin.dashboard.edit_gallery', 'Edit gallery'))
-                . '"><span class="gallery-row-action-icon" aria-hidden="true">&#9998;</span><span class="admin-visually-hidden">'
+                . '">' . view_admin_menu_icon('rename') . '<span class="admin-visually-hidden">'
                 . e(t('admin.dashboard.edit', 'Edit'))
                 . '</span></a>';
         echo
-            '<button type="submit" class="secondary gallery-row-action is-thumbnail-action" name="thumbnail_gallery_id" value="'
+            '<button type="submit" class="ui-button ui-button--quiet ui-button--icon gallery-row-action is-thumbnail-action" name="thumbnail_gallery_id" value="'
                 . (int) $gallery['id']
                 . '" formaction="'
                 . e(url_for('admin_create_thumbnails'))
@@ -620,12 +622,17 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
                 . e((string) $gallery['title'])
                 . '" title="'
                 . e(t('admin.dashboard.create_thumbnails', 'Create thumbnails'))
-                . '"><span class="gallery-row-action-icon" aria-hidden="true">&#9639;</span><span class="admin-visually-hidden">'
+                . '">' . view_admin_menu_icon('galleries') . '<span class="admin-visually-hidden">'
                 . e(t('admin.dashboard.thumbs', 'Thumbs'))
                 . '</span></button>';
         echo '</div></td></tr>';
     }
-    echo '</tbody></table></div><p class="admin-gallery-feature-feedback" '
+    echo '</tbody></table></div>';
+    if ($galleries === [] && is_array($model['galleries'] ?? null)) {
+        echo '<p class="ui-feedback" data-ui-state="info" data-admin-gallery-list-empty>'
+            . e(t('gallery.home.empty_title', 'No galleries yet')) . '</p>';
+    }
+    echo '<p class="admin-gallery-feature-feedback" '
         . 'data-gallery-feature-status role="status" aria-live="polite"></p>'
         . '</section></form>';
 }

@@ -34,6 +34,9 @@
 
 import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 
+// Every mounted editor needs its own listbox id, even with repeated field names.
+let tagListSequence = 0;
+
 /**
  * Attach enhanced tag editors to all server-rendered tag inputs in a DOM scope.
  *
@@ -77,10 +80,16 @@ function createTagEditor(input) {
     const suggestions = document.createElement('div');
 
     editor.className = 'tag-input-editor';
-    selectedPills.className = 'tag-selected-pills';
+    selectedPills.className = 'tag-selected-pills ui-chip-pills';
     selectedPills.setAttribute('aria-live', 'polite');
-    suggestions.className = 'tag-suggestions';
+    suggestions.className = 'tag-suggestions ui-chip-suggestions';
     suggestions.setAttribute('role', 'listbox');
+    suggestions.setAttribute('aria-label', i18nForElement(input, 'tag_suggestions.label', 'Suggested tags'));
+    tagListSequence += 1;
+    suggestions.id = `tag-editor-listbox-${tagListSequence}`;
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', suggestions.id);
 
     input.insertAdjacentElement('beforebegin', editor);
     editor.append(selectedPills, input, suggestions);
@@ -91,14 +100,24 @@ function createTagEditor(input) {
     input.autocomplete = 'off';
     input.placeholder = input.dataset.tagPlaceholder || i18nForElement(input, 'tag_suggestions.placeholder', 'Type a tag, then press comma or Enter');
 
-        /**
+    /**
+     * Rebuild available options and synchronize the combobox relationship.
+     * @return {void} Updates the listbox and clears the previous active option.
+     */
+    function refreshSuggestions() {
+        renderSuggestions(suggestions, input, selected, knownNames, weightedSuggestions, chooseTag);
+        input.removeAttribute('aria-activedescendant');
+        input.setAttribute('aria-expanded', String(!suggestions.hidden));
+    }
+
+    /**
      * Sync the hidden comma-separated payload and redraw the visible controls.
      * @returns {void} Serializes selected tags and refreshes pills and suggestions.
      */
     function syncEditor() {
         hiddenInput.value = Array.from(selected).join(', ');
-        renderSelectedPills(selectedPills, selected, removeTag);
-        renderSuggestions(suggestions, input, selected, knownNames, weightedSuggestions, chooseTag);
+        renderSelectedPills(selectedPills, input, selected, removeTag);
+        refreshSuggestions();
     }
 
         /**
@@ -111,7 +130,7 @@ function createTagEditor(input) {
         const name = normalizeTagName(rawName);
         if (name === '' || selected.has(name)) {
             input.value = '';
-            renderSuggestions(suggestions, input, selected, knownNames, weightedSuggestions, chooseTag);
+            refreshSuggestions();
             return false;
         }
         selected.add(name);
@@ -172,13 +191,38 @@ function createTagEditor(input) {
         if (before !== normalized) {
             input.value = normalized;
         }
-        renderSuggestions(suggestions, input, selected, knownNames, weightedSuggestions, chooseTag);
+        refreshSuggestions();
     });
 
     input.addEventListener('keydown', (event) => {
+        if (event.isComposing) return;
+        const activeId = input.getAttribute('aria-activedescendant');
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            if (suggestions.hidden) refreshSuggestions();
+            const options = Array.from(suggestions.children);
+            if (!options.length) return;
+            event.preventDefault();
+            const active = options.findIndex(option => option.id === activeId);
+            const next = event.key === 'ArrowDown'
+                ? (active + 1) % options.length
+                : (active < 0 ? options.length - 1 : (active - 1 + options.length) % options.length);
+            options.forEach((option, index) => option.setAttribute('aria-selected', String(index === next)));
+            input.setAttribute('aria-activedescendant', options[next].id);
+            options[next].scrollIntoView({block: 'nearest', inline: 'nearest'});
+            return;
+        }
+        if (event.key === 'Escape' && !suggestions.hidden) {
+            event.preventDefault();
+            event.stopPropagation();
+            suggestions.hidden = true;
+            input.removeAttribute('aria-activedescendant');
+            input.setAttribute('aria-expanded', 'false');
+            return;
+        }
         if (event.key === 'Enter' || event.key === ',') {
             event.preventDefault();
-            chooseTag(input.value);
+            const option = event.key === 'Enter' && activeId ? input.ownerDocument.getElementById(activeId) : null;
+            chooseTag(option?.textContent ?? input.value);
             return;
         }
         if (event.key === 'Backspace' && input.value === '' && selected.size > 0) {
@@ -196,9 +240,7 @@ function createTagEditor(input) {
         }
     });
 
-    input.addEventListener('focus', () => {
-        renderSuggestions(suggestions, input, selected, knownNames, weightedSuggestions, chooseTag);
-    });
+    input.addEventListener('focus', refreshSuggestions);
 
     syncEditor();
 }
@@ -304,21 +346,22 @@ function readWeightedSuggestions(input) {
  * Render selected tag pills with remove buttons.
  *
  * @param {HTMLElement} container Target pill container.
+ * @param {HTMLInputElement} input Field providing the active translation context.
  * @param {Set<string>} selected Selected normalized tag names.
  * @param {function(string):void} removeTag Callback invoked with the selected tag name.
  * @returns {void} Replaces the pill list and binds its remove buttons.
  */
-function renderSelectedPills(container, selected, removeTag) {
+function renderSelectedPills(container, input, selected, removeTag) {
     container.innerHTML = '';
     Array.from(selected).forEach((name) => {
         const pill = document.createElement('button');
         pill.type = 'button';
-        pill.className = 'tag-selected-pill';
-        pill.setAttribute('aria-label', `Remove tag ${name}`);
+        pill.className = 'tag-selected-pill ui-chip-pill';
+        pill.setAttribute('aria-label', i18nForElement(input, 'quick_photo_tags.remove', 'Remove {tag}', {tag: name}));
         pill.textContent = name;
 
         const remove = document.createElement('span');
-        remove.className = 'tag-selected-pill-remove';
+        remove.className = 'tag-selected-pill-remove ui-chip-pill__remove';
         remove.setAttribute('aria-hidden', 'true');
         remove.textContent = '×';
 
@@ -424,8 +467,12 @@ function renderSuggestions(container, input, selected, knownNames, weightedSugge
          */ (entry) => {
             const button = document.createElement('button');
             button.type = 'button';
+            button.className = 'ui-chip-suggestions__option';
+            button.id = `${container.id}-option-${container.children.length}`;
+            button.tabIndex = -1;
             button.textContent = entry.name;
             button.setAttribute('role', 'option');
+            button.setAttribute('aria-selected', 'false');
             button.title = entry.contextScore > 0
                 ? i18nForElement(input, 'tag_suggestions.context_score', 'Context score: {score}', {score: entry.contextScore})
                 : i18nForElement(input, 'tag_suggestions.known_tag', 'Known tag');

@@ -65,11 +65,6 @@
 .admin-page .gallery-row-actions {
     white-space: nowrap;
 }
-.admin-page .gallery-row-actions .gallery-row-action {
-    padding: 0;
-    font-size: 0.95rem;
-    line-height: 1;
-}
 
 .admin-page .site-main,
 .admin-page .site-footer {
@@ -475,18 +470,6 @@
     font-size: 0.72rem;
 }
 
-.public-page .hero .tag {
-    padding: 0.1rem 0.42rem;
-    border-radius: var(--radius, 16px);
-    background: var(--panel);
-    color: var(--accent-dark);
-    font-size: 0.76rem;
-    line-height: 1.35;
-}
-
-.public-page .hero .breadcrumbs {
-    font-size: 0.9rem;
-}
 
 .public-page .hero .gallery-branding-logo {
     flex: 0 0 auto;
@@ -1500,72 +1483,6 @@ body.has-map-overlay {
     gap: 0.45rem;
 }
 
-.admin-tabs {
-    position: sticky;
-    top: 3.25rem;
-    z-index: 30;
-    margin: 1rem 0;
-    padding: 0.5rem;
-    border: 1px solid var(--admin-border);
-    border-radius: 16px;
-    background: rgba(255, 255, 255, 0.9);
-    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
-    backdrop-filter: blur(10px);
-}
-
-.admin-tab-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
-
-.admin-tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-height: 2.2rem;
-    padding: 0.45rem 0.75rem;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    color: #1d2327;
-    font-size: 0.9rem;
-    font-weight: 750;
-    text-decoration: none;
-}
-
-.admin-tab:hover,
-.admin-tab:focus,
-.admin-tab.is-active {
-    border-color: var(--admin-accent);
-    background: var(--admin-accent-soft);
-    color: #0f4f80;
-}
-
-.admin-tab:focus-visible {
-    outline: 2px solid var(--admin-accent);
-    outline-offset: 2px;
-}
-
-.admin-tab[aria-selected="true"] {
-    border-color: var(--admin-accent);
-    background: #ffffff;
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
-}
-
-.admin-tab-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.35rem;
-    min-height: 1.35rem;
-    padding: 0 0.4rem;
-    border-radius: 999px;
-    background: #e8f2fa;
-    color: #0f4f80;
-    font-size: 0.76rem;
-    font-weight: 800;
-}
-
 .admin-tab-panel {
     scroll-margin-top: 7.5rem;
     margin-bottom: 1rem;
@@ -2137,10 +2054,6 @@ body.admin-image-order-active {
 
 .admin-log-section-tabs {
     margin-bottom: 1rem;
-}
-
-.admin-log-section-tabs .admin-subtab {
-    text-decoration: none;
 }
 
 .admin-log-filters-header-actions {
@@ -3422,17 +3335,6 @@ body.admin-gallery-order-active {
     overflow: hidden;
 }
 
-.image-stage > .image-meta-overlay .tag {
-    padding: 0.1rem 0.42rem;
-    border-color: var(--accent);
-    border-radius: var(--radius, 16px);
-    background: var(--panel);
-    color: var(--accent-dark);
-    font-size: 0.76rem;
-    line-height: 1.35;
-    white-space: nowrap;
-}
-
 /* Gives the metadata overlay more room on narrow screens where the vote badge is less likely to overlap. */
 @media (max-width: 520px) {
     .image-stage > .image-meta-overlay {
@@ -3680,47 +3582,6 @@ body.admin-gallery-order-active {
     overflow-x: auto;
 }
 
-/* Uses separate borders so gallery rows can be styled as readable records. */
-.admin-page .admin-gallery-tree-table {
-    border-collapse: separate;
-    border-spacing: 0;
-    border: 0;
-    border-radius: 0;
-    background: #fff;
-}
-
-.admin-gallery-tree-table thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 0.72rem 0.8rem;
-    border-bottom: 1px solid #dbe5ef;
-    background: #f8fafc;
-    color: #475569;
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-}
-
-.admin-gallery-tree-table tbody td {
-    padding: 0.78rem 0.8rem;
-    border-bottom: 1px solid #edf1f5;
-    vertical-align: middle;
-}
-
-.admin-gallery-tree-table tbody tr:last-child td {
-    border-bottom: 0;
-}
-
-.admin-gallery-tree-table tbody tr:hover td {
-    background: #f8fbff;
-}
-
-.admin-gallery-tree-table tbody tr.is-subgallery td {
-    background-image: linear-gradient(90deg, rgba(34, 113, 177, 0.07), rgba(34, 113, 177, 0) 16rem);
-}
 
 .admin-gallery-select-heading,
 .admin-gallery-count-heading,
@@ -3934,54 +3795,6 @@ body.admin-gallery-order-active {
 .gallery-row-actions {
     min-width: 0;
     white-space: nowrap;
-}
-
-.gallery-row-action-set {
-    display: inline-flex;
-    align-items: center;
-    overflow: hidden;
-    border: 1px solid #cbd9e7;
-    border-radius: 999px;
-    background: #fff;
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
-}
-
-.gallery-row-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    min-width: 2rem;
-    height: 2rem;
-    min-height: 2rem;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: #0f4f97;
-    font-size: 0.95rem;
-    font-weight: 800;
-    line-height: 1;
-    text-decoration: none;
-}
-
-.gallery-row-action + .gallery-row-action {
-    border-left: 1px solid #d8e3ef;
-}
-
-button.gallery-row-action.secondary {
-    background: transparent;
-}
-
-.gallery-row-action:hover,
-.gallery-row-action:focus-visible {
-    background: #eaf3fb;
-    color: #063f7d;
-    text-decoration: none;
-}
-
-.gallery-row-action-icon {
-    transform: translateY(-0.02rem);
 }
 
 /* Keeps Admin branding asset controls readable inside the edit-gallery form. */
@@ -4833,51 +4646,6 @@ button.gallery-row-action.secondary {
 .admin-tags-list-panel,
 .admin-tags-edit-panel {
     min-width: 0;
-}
-
-.admin-tags-list {
-    display: grid;
-    gap: 0.5rem;
-}
-
-.admin-tag-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.75rem;
-    align-items: center;
-    padding: 0.75rem 0.85rem;
-    border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--panel) 92%, #fff);
-    color: inherit;
-    text-decoration: none;
-}
-
-.admin-tag-row:hover,
-.admin-tag-row:focus,
-.admin-tag-row.is-active {
-    border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
-    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-}
-
-.admin-tag-row span {
-    display: grid;
-    gap: 0.15rem;
-    min-width: 0;
-}
-
-.admin-tag-row strong,
-.admin-tag-row small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.admin-tag-row small,
-.admin-tag-row em {
-    color: var(--muted);
-    font-size: 0.85rem;
-    font-style: normal;
 }
 
 .admin-tags-form {

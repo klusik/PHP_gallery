@@ -51,8 +51,8 @@ html:has(.admin-settings-page) { scrollbar-gutter: stable; }
 /* Only the selected category occupies the working area. Navigation remains within reach. */
 .admin-settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; align-items: start; }
 .admin-settings-navigation { position: sticky; top: calc(var(--settings-toolbar-top) + 76px); }
-.admin-settings-navigation .admin-tab-list { display: flex; flex-direction: column; gap: 4px; }
-.admin-settings-navigation .admin-tab { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; white-space: normal; }
+.admin-settings-navigation .admin-tab-list { flex-direction: column; align-items: stretch; gap: 4px; }
+.admin-settings-navigation .admin-tab { justify-content: space-between; white-space: normal; }
 .admin-settings-mobile-label, .admin-settings-mobile-select { display: none; }
 .admin-settings-panels { min-width: 0; }
 .admin-settings-section, .admin-settings-page [data-admin-setting-target] { scroll-margin-top: calc(var(--settings-toolbar-top) + 76px); }

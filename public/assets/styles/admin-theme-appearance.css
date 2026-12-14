@@ -58,19 +58,6 @@
 }
 .admin-page #admin-theme-tab-appearance .admin-subtab-list { gap: .25rem; }
 .admin-page #admin-theme-tab-appearance .theme-appearance-settings { gap: .65rem; }
-.admin-page #admin-theme-tab-appearance .admin-subtab {
-    min-height: 28px;
-    padding: 3px 7px;
-    border-color: transparent;
-    color: var(--ink);
-    font-size: .8rem;
-}
-.admin-page #admin-theme-tab-appearance .admin-subtab[aria-selected='true'] {
-    border-color: transparent;
-    background: var(--appearance-tint);
-    color: var(--ink);
-    box-shadow: inset 2px 0 var(--accent);
-}
 .admin-page #admin-theme-tab-appearance .admin-subtab-panel {
     /* Purpose: flow whole preference groups top-to-bottom at reference density.
      * Type: length. Units: CSS pixels. Scope: Appearance settings pane.

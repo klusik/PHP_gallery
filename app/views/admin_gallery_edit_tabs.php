@@ -1399,12 +1399,12 @@ function view_render_admin_gallery_editor_form_close(array $viewModel): void
     $saveLabel = (string) ($viewModel['save_label'] ?? 'Save gallery');
     echo
         '<div class="admin-edit-gallery-savebar" data-admin-gallery-savebar>'
-            . '<button type="submit" class="music-icon" aria-label="'
+            . '<button type="submit" class="ui-button ui-button--icon" data-admin-gallery-settings-save aria-label="'
             . e($saveLabel)
             . '" title="'
             . e($saveLabel)
             . '">'
-            . view_music_control_icon('save')
+            . view_admin_menu_icon('save')
             . '</button><span class="muted">'
             . e((string) ($viewModel['help'] ?? ''))
             . '</span></div>';
@@ -1558,7 +1558,7 @@ function view_render_admin_gallery_media_tab(array $model): void
     $html .= '<input type="hidden" name="return_media_section" value="'
         . e($activeSection) . '" form="'
         . e($model['settings_form_id']) . '">';
-    $html .= '<div class="admin-subtabs gallery-editor-media-tabs"'
+    $html .= '<div class="admin-subtabs ui-tabs ui-tabs--nested gallery-editor-media-tabs"'
         . ' data-admin-subtabs role="tablist" aria-label="'
         . e(t('admin.gallery_editor.media_sections', 'Media sections'))
         . '">';
@@ -1572,7 +1572,7 @@ function view_render_admin_gallery_media_tab(array $model): void
             . '" aria-controls="' . $panelId . '" aria-selected="'
             . ($selected ? 'true' : 'false') . '" tabindex="'
             . ($selected ? '0' : '-1') . '" data-admin-media-section="'
-            . e($sectionKey) . '" class="'
+            . e($sectionKey) . '" class="ui-tabs__item '
             . ($selected ? 'is-active' : '') . '">'
             . e($section['label']) . '</button>';
     }
@@ -1583,7 +1583,7 @@ function view_render_admin_gallery_media_tab(array $model): void
         $controlId = $sectionKey === 'images'
             ? 'admin-edit-images-control' : $panelId . '-tab';
         $html .= '<section id="' . $panelId
-            . '" data-admin-subtab-panel aria-labelledby="' . $controlId
+            . '" role="tabpanel" data-admin-subtab-panel aria-labelledby="' . $controlId
             . '"' . ($selected ? '' : ' hidden') . '>'
             . $section['html'] . '</section>';
     }

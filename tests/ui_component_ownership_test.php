@@ -78,6 +78,24 @@ function ui_owned_declaration(string $body, array $properties): ?string
 }
 
 /**
+ * Match a literal feature hook without depending on its required UI class.
+ * @param string $hook Dot-prefixed class, hash-prefixed id or literal attribute.
+ * @param string $attributes Authored opening tag attributes, possibly concatenated.
+ * @param list<string> $classes The literal classes on the opening tag.
+ * @return bool Whether the opening tag has the independent feature hook.
+ */
+function ui_markup_hook_matches(string $hook, string $attributes, array $classes): bool
+{
+    if (str_starts_with($hook, '.')) {
+        return in_array(substr($hook, 1), $classes, true);
+    }
+    if (str_starts_with($hook, '#')) {
+        $hook = 'id="' . substr($hook, 1) . '"';
+    }
+    return preg_match('/\s' . preg_quote($hook, '/') . '(?![\w-])/', $attributes) === 1;
+}
+
+/**
  * Check directly authored HTML opening tags, including concatenated PHP strings.
  * Dynamic values and complete DOM relationships are covered by rendered tests.
  * @param string $source PHP or HTML containing literal opening tags.
@@ -87,6 +105,7 @@ function ui_owned_declaration(string $body, array $properties): ?string
  * @param list<string> $states Supported explicit state values.
  * @param list<string> $properties Owned appearance declarations.
  * @param bool $requireNative Whether each native tag in this audited source uses the family.
+ * @param array<string,array{tags:list<string>,properties:list<string>,attributes?:array<string,?string>}> $parts Allowed native markup for each registered class.
  * @return list<string> Missing hooks and violations of the literal tag contract.
  */
 function ui_markup_findings(
@@ -97,13 +116,21 @@ function ui_markup_findings(
     array $states,
     array $properties,
     bool $requireNative = false,
+    array $parts = [],
 ): array {
     $source = preg_replace("~'\s*\.\s*'~", '', $source) ?? $source;
     preg_match_all('/<([a-z][\w-]*)\b([^<>]*)/i', $source, $tags, PREG_SET_ORDER);
     $findings = [];
     $seen = [];
+    $prefixes = array_unique(array_map(
+        /** Find the base for a class or modifier. @param string $class Registered class. @return string The base class. */
+        static fn (string $class): string => preg_split('/--|__/', $class, 2)[0],
+        $classes,
+    ));
     foreach ($tags as [, $tag, $attributes]) {
-        preg_match('/\bclass="([\w\s-]+)"/', $attributes, $classValue);
+        // A PHP string can end after the literal classes and add a selected
+        // class before it emits the closing double quote.
+        preg_match('/\bclass="([\w\s-]+)(?=["\']|$)/', $attributes, $classValue);
         $actual = preg_split('/\s+/', trim($classValue[1] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $nativeClass = match ([$family, strtolower($tag)]) {
             ['dialog', 'dialog'] => 'ui-dialog',
@@ -115,7 +142,7 @@ function ui_markup_findings(
         }
         $active = array_intersect($actual, $classes) !== [];
         foreach ($hooks as $hook => $required) {
-            if (!preg_match('/\s' . preg_quote($hook, '/') . '(?![\w-])/', $attributes)) {
+            if (!ui_markup_hook_matches($hook, $attributes, $actual)) {
                 continue;
             }
             $seen[$hook] = true;
@@ -125,9 +152,25 @@ function ui_markup_findings(
             }
         }
         foreach ($actual as $class) {
-            if (preg_match('/^ui-' . preg_quote($family, '/') . '(?:--|__)/', $class)
-                && !in_array($class, $classes, true)) {
+            $base = preg_split('/--|__/', $class, 2)[0];
+            if ($class !== $base && in_array($base, $prefixes, true)
+                && !in_array($class, $classes, true) && $family !== 'navigation') {
+                // Breadcrumb style classes use the existing Theme picker registry.
                 $findings[] = "Unknown $family class $class";
+            }
+            $part = $parts[$class] ?? null;
+            if ($part === null) {
+                continue;
+            }
+            if (!in_array(strtolower($tag), $part['tags'], true)) {
+                $findings[] = "Unexpected <$tag> for $class";
+            }
+            foreach ($part['attributes'] ?? [] as $attribute => $value) {
+                $expected = $attribute . '="' . ($value === null ? '' : $value . '"');
+                if (!ui_markup_hook_matches($expected, $attributes, $actual)
+                    && !($value === null && str_contains($attributes, ' ' . $expected))) {
+                    $findings[] = "$class requires $expected";
+                }
             }
         }
         if (!$active) {
@@ -137,7 +180,29 @@ function ui_markup_findings(
             || ($family === 'progress' && in_array('ui-progress__bar', $actual, true) && $tag !== 'progress')) {
             $findings[] = "Unexpected <$tag> for $family";
         }
-        if (in_array($family, ['feedback', 'progress'], true) && in_array("ui-$family", $actual, true)) {
+        if ($family === 'tabs' && preg_match('/\bdata-admin-(?:sub)?tab-target\b/', $attributes)) {
+            if (!in_array($tag, ['a', 'button'], true)
+                || !str_contains($attributes, 'role="tab"')
+                || !str_contains($attributes, 'aria-controls="')
+                || !str_contains($attributes, 'aria-selected="')) {
+                $findings[] = 'Panel tab requires a control, tab role, panel and selected state';
+            }
+            if ((in_array('is-active', $actual, true) && str_contains($attributes, 'aria-selected="false"'))
+                || str_contains($attributes, 'aria-selected="mixed"')) {
+                $findings[] = 'Panel tab selected state conflicts with its presentation';
+            }
+        }
+        if ($family === 'chip' && in_array('ui-chip', $actual, true)) {
+            $variants = array_intersect($actual, ['ui-chip--link', 'ui-chip--metadata', 'ui-chip--overflow', 'ui-chip--disclosure']);
+            if (count($variants) !== 1 || in_array('ui-chip-pill', $actual, true)
+                || in_array('ui-chip-suggestions__option', $actual, true)) {
+                $findings[] = 'Public chip requires one public variant without Admin entry classes';
+            }
+        }
+        $requiresState = in_array($family, ['feedback', 'progress'], true)
+            ? in_array("ui-$family", $actual, true)
+            : ($family === 'chip' && in_array('ui-chip-badge', $actual, true));
+        if ($requiresState) {
             if (!str_contains($attributes, 'data-ui-state="')
                 || (preg_match('/\bdata-ui-state="([\w-]*)"/', $attributes, $state)
                     && !in_array($state[1], $states, true))) {
@@ -145,12 +210,50 @@ function ui_markup_findings(
             }
         }
         if (preg_match('/\bstyle=(["\'])(.*?)\1/s', $attributes, $style)
-            && ui_owned_declaration($style[2], $properties) !== null) {
+            && (ui_owned_declaration($style[2], $properties) !== null
+                || preg_match('/(?:^|;)\s*--ui-[\w-]+\s*:/', $style[2]))) {
             $findings[] = "Inline appearance override for $family";
         }
     }
     foreach (array_diff_key($hooks, $seen) as $hook => $required) {
         $findings[] = "Missing $hook ($required)";
+    }
+    return $findings;
+}
+
+/**
+ * Check expected literal branches in one known dynamic builder.
+ * @param string $source Project JavaScript source containing the builder.
+ * @param list<string> $fragments Verified element, class and state assignments.
+ * @return list<string> Missing construction fragments with actionable diagnostics.
+ */
+function ui_builder_findings(string $source, array $fragments): array
+{
+    $findings = [];
+    foreach ($fragments as $fragment) {
+        if (!str_contains($source, $fragment)) {
+            $findings[] = "Missing literal construction: $fragment";
+        }
+    }
+    return $findings;
+}
+
+/**
+ * Check that project-owned CSS defines shared and component tokens only at their owners.
+ * @param string $source Project stylesheet or literal generated Theme rules.
+ * @param array<string,list<string>> $sources Allowed owner paths by token name.
+ * @param string $file Stylesheet name or path of the project Theme generator.
+ * @return list<string> Unregistered or competing token declarations.
+ */
+function ui_token_findings(string $source, array $sources, string $file): array
+{
+    $source = preg_replace('~/\*.*?\*/~s', '', $source) ?? $source;
+    preg_match_all('/(--ui-[\w-]+)\s*:/', $source, $declared);
+    $findings = [];
+    foreach (array_unique($declared[1]) as $token) {
+        if (!in_array($file, $sources[$token] ?? [], true)) {
+            $findings[] = "$file: unexpected definition of $token";
+        }
     }
     return $findings;
 }
@@ -186,6 +289,10 @@ require_once $root . '/app/views/ui_components.php';
 $registry = \Gallery\Views\view_ui_component_registry();
 $owners = [];
 $findings = [];
+$styleDirectory = "$root/public/assets/styles/";
+$tokenSource = file_get_contents($styleDirectory . 'ui-tokens.css');
+preg_match_all('/(--ui-[\w-]+)\s*:/', $tokenSource, $sharedTokens);
+$tokenOwners = array_fill_keys($sharedTokens[1], ['ui-tokens.css']);
 foreach ($registry as $family => $contract) {
     $file = $contract['stylesheet'];
     $owner = ['file' => $file, 'properties' => $contract['owned_declarations']];
@@ -207,6 +314,7 @@ foreach ($registry as $family => $contract) {
             $contract['states'],
             $contract['owned_declarations'],
             in_array($family, ['dialog', 'progress'], true),
+            $contract['rendered_parts'] ?? [],
         ) as $finding) {
             $findings[] = "$path: $finding";
         }
@@ -216,14 +324,24 @@ foreach ($registry as $family => $contract) {
     if (array_diff($usedTokens[1], $contract['tokens']) || array_diff($contract['tokens'], $usedTokens[1])) {
         $findings[] = "$file: semantic token usage differs from the registry";
     }
-}
-
-$styleDirectory = "$root/public/assets/styles/";
-$tokenSource = file_get_contents($styleDirectory . 'ui-tokens.css');
-preg_match_all('/(--ui-[\w-]+)\s*:/', $tokenSource, $sharedTokens);
-foreach ($registry as $family => $contract) {
-    foreach (array_diff($contract['tokens'], $sharedTokens[1]) as $token) {
-        $findings[] = "$family: $token is missing from ui-tokens.css";
+    foreach ($contract['tokens'] as $token) {
+        if (array_key_exists($token, $tokenOwners)) {
+            continue;
+        }
+        $sources = $contract['token_sources'][$token] ?? [];
+        if ($sources === [] && str_starts_with($token, "--ui-$family-")
+            && preg_match('/' . preg_quote($token, '/') . '\s*:/', $css)) {
+            $sources = [$file];
+        }
+        if ($sources === []) {
+            $findings[] = "$family: $token has no documented owner";
+        }
+        $tokenOwners[$token] = $sources;
+    }
+    foreach ($contract['js_scope'] ?? [] as $path => $fragments) {
+        foreach (ui_builder_findings(file_get_contents("$root/$path"), $fragments) as $finding) {
+            $findings[] = "$path: $finding";
+        }
     }
 }
 
@@ -269,12 +387,7 @@ foreach (['app/controllers/theme_assets.php', 'app/services/theme.php'] as $path
 }
 foreach ($cssSources as $file => $source) {
     array_push($findings, ...ui_component_appearance_findings($source, $owners, $file));
-    if ($file !== 'ui-tokens.css') {
-        preg_match_all('/(--ui-[\w-]+)\s*:/', $source, $declaredTokens);
-        foreach (array_intersect($sharedTokens[1], $declaredTokens[1]) as $duplicate) {
-            $findings[] = "$file: $duplicate is declared outside ui-tokens.css";
-        }
-    }
+    array_push($findings, ...ui_token_findings($source, $tokenOwners, $file));
 }
 // Keep the historic public notice rule at its owner while other legacy
 // notice consumers retain their scoped presentation until migration.
@@ -342,6 +455,60 @@ if (count(ui_component_appearance_findings($competingCss, $owners, 'feature.css'
     || ui_mounted_upload_findings($invalidUpload) === []
     || $unregisteredProgress === []) {
     $findings[] = 'Component ownership or dynamic usage contract failed its scope probes';
+}
+
+$contentProbes = [
+    'chip' => [
+        'hooks' => ['.tag' => 'ui-chip'],
+        'valid' => '<a class="tag ui-chip ui-chip--link" href="/tag/shore">Shore</a>',
+        'invalid' => [
+            '<a class="tag" href="/tag/shore">Shore</a>',
+            '<a class="tag ui-chip ui-chip--link ui-chip--other" href="/tag/shore">Shore</a>',
+            '<span class="tag ui-chip ui-chip--link">Shore</span>',
+            '<button class="tag ui-chip-pill" type="button">Shore</button>',
+            '<span class="tag ui-chip ui-chip--metadata" style="--ui-chip-public-text:red">Shore</span>',
+        ],
+    ],
+    'tabs' => [
+        'hooks' => ['data-admin-tab-target' => 'ui-tabs__item'],
+        'valid' => '<button class="ui-tabs__item is-active" role="tab" aria-controls="details" aria-selected="true" data-admin-tab-target>',
+        'invalid' => [
+            '<button class="ui-tabs__item is-active" role="tab" aria-controls="details" aria-selected="false" data-admin-tab-target>',
+            '<span class="ui-tabs__item" role="tab" aria-controls="details" aria-selected="true" data-admin-tab-target>',
+            '<button class="ui-tabs__item" aria-controls="details" aria-selected="true" data-admin-tab-target>',
+        ],
+    ],
+    'switch' => [
+        'hooks' => ['data-preference' => 'ui-switch'],
+        'valid' => '<input type="checkbox" class="ui-switch" data-preference>',
+        'invalid' => ['<input type="radio" class="ui-switch" data-preference>'],
+    ],
+];
+foreach ($contentProbes as $family => $probe) {
+    $contract = $registry[$family];
+    foreach ([$probe['valid'], ...$probe['invalid']] as $index => $markup) {
+        $violations = ui_markup_findings(
+            $markup,
+            $probe['hooks'],
+            $family,
+            $contract['classes'],
+            $contract['states'],
+            $contract['owned_declarations'],
+            false,
+            $contract['rendered_parts'],
+        );
+        if (($violations === []) !== ($index === 0)) {
+            $findings[] = "Unexpected $family contract result for $markup";
+        }
+    }
+}
+$chipBuilderPath = 'public/assets/gallery-modules/tag-suggestions.js';
+$chipBuilder = file_get_contents("$root/$chipBuilderPath");
+$invalidChipBuilder = str_replace("button.className = 'ui-chip-suggestions__option'", "button.className = 'local-option'", $chipBuilder);
+if (ui_builder_findings($invalidChipBuilder, $registry['chip']['js_scope'][$chipBuilderPath]) === []
+    || ui_token_findings('.ui-chip { --ui-chip-public-text: red; }', $tokenOwners, 'feature.css') === []
+    || ui_component_appearance_findings('.admin-tag-row { background: white; }', $owners, 'feature.css') === []) {
+    $findings[] = 'Navigation and content ownership must reject competing tokens, appearance and dynamic markup';
 }
 if ($findings !== []) {
     throw new RuntimeException(implode("\n", $findings));

@@ -98,12 +98,12 @@ function view_render_admin_log_section_tabs(array $viewModel): void
     $activeSection = (string) ($viewModel['active_section'] ?? 'logs');
 
     echo
-        '<nav class="admin-subtabs admin-log-section-tabs" aria-label="'
+        '<nav class="ui-tabs ui-tabs--nested admin-subtabs admin-log-section-tabs" aria-label="'
             . e((string) ($labels['sections_aria'] ?? 'Admin log sections'))
             . '">';
-    echo '<div class="admin-subtab-list">';
+    echo '<div class="admin-subtab-list ui-tabs__list">';
     echo
-        '<a class="admin-subtab'
+        '<a class="admin-subtab ui-tabs__item'
             . ($activeSection === 'logs' ? ' is-active' : '')
             . '" href="'
             . e((string) ($urls['logs'] ?? ''))
@@ -113,7 +113,7 @@ function view_render_admin_log_section_tabs(array $viewModel): void
             . e((string) ($labels['section_logs'] ?? 'Logs'))
             . '</a>';
     echo
-        '<a class="admin-subtab'
+        '<a class="admin-subtab ui-tabs__item'
             . ($activeSection === 'maintenance' ? ' is-active' : '')
             . '" href="'
             . e((string) ($urls['maintenance'] ?? ''))

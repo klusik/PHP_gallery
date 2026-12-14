@@ -45,7 +45,7 @@
 }
 .admin-dashboard-toolbar h1 { margin: 0; font-size: 1.4rem; }
 .admin-dashboard-toolbar .nav { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.admin-dashboard-page .admin-tabs { margin: 10px 0; padding: 4px; border-radius: 10px; }
+.admin-dashboard-page .admin-tabs { margin: 10px 0; }
 .admin-dashboard-page .admin-tab-panel:not(.is-active) { display: none; }
 /* Legacy hash links expose the manual load fallback even when scripts are disabled. */
 .admin-dashboard-page .admin-tab-panel:target:not([hidden]) { display: block; opacity: 1; transform: none; }
@@ -166,72 +166,6 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.45rem;
-}
-
-.admin-tabs {
-    position: sticky;
-    top: 3.25rem;
-    z-index: 30;
-    margin: 1rem 0;
-    padding: 0.5rem;
-    border: 1px solid var(--admin-border);
-    border-radius: 16px;
-    background: rgba(255, 255, 255, 0.9);
-    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
-    backdrop-filter: blur(10px);
-}
-
-.admin-tab-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
-
-.admin-tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-height: 2.2rem;
-    padding: 0.45rem 0.75rem;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    color: #1d2327;
-    font-size: 0.9rem;
-    font-weight: 750;
-    text-decoration: none;
-}
-
-.admin-tab:hover,
-.admin-tab:focus,
-.admin-tab.is-active {
-    border-color: var(--admin-accent);
-    background: var(--admin-accent-soft);
-    color: #0f4f80;
-}
-
-.admin-tab:focus-visible {
-    outline: 2px solid var(--admin-accent);
-    outline-offset: 2px;
-}
-
-.admin-tab[aria-selected="true"] {
-    border-color: var(--admin-accent);
-    background: #ffffff;
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
-}
-
-.admin-tab-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.35rem;
-    min-height: 1.35rem;
-    padding: 0 0.4rem;
-    border-radius: 999px;
-    background: #e8f2fa;
-    color: #0f4f80;
-    font-size: 0.76rem;
-    font-weight: 800;
 }
 
 .admin-tab-panel {

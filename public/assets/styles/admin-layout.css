@@ -71,11 +71,6 @@
 .admin-page .gallery-row-actions {
     white-space: nowrap;
 }
-.admin-page .gallery-row-actions .gallery-row-action {
-    padding: 0;
-    font-size: 0.95rem;
-    line-height: 1;
-}
 
 .admin-page .site-main,
 .admin-page .site-footer {
@@ -483,18 +478,6 @@
     font-size: 0.72rem;
 }
 
-.public-page .hero .tag {
-    padding: 0.1rem 0.42rem;
-    border-radius: var(--radius, 16px);
-    background: var(--panel);
-    color: var(--accent-dark);
-    font-size: 0.76rem;
-    line-height: 1.35;
-}
-
-.public-page .hero .breadcrumbs {
-    font-size: 0.9rem;
-}
 
 .public-page .hero .gallery-branding-logo {
     flex: 0 0 auto;

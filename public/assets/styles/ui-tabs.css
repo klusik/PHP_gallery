@@ -1,0 +1,107 @@
+/**
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-tabs.css
+ * Module Type: Stylesheet
+ * Purpose: Own the shared compact visual contract for in-page tabs and related mode choices.
+ * Responsibilities: Style tablists and tab items while leaving navigation
+ *   destinations, panel state, layout and interaction lifecycle to consumers.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+
+.ui-tabs { min-width: 0; }
+
+.ui-tabs__list,
+.ui-tabs[role="tablist"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .25rem;
+}
+
+/* Type: spacing. Units: rem. Scope: text and icon tab labels.
+ * Consumers: tabs, segmented choices and sort destinations.
+ * Values: .25rem vertically, .55rem horizontally, .35rem between parts.
+ * Rationale: compact controls leave room for long translated labels. */
+.ui-tabs .ui-tabs__item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: var(--ui-control-height);
+    padding: .25rem .55rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ui-text);
+    font: inherit;
+    font-size: .86rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.ui-tabs--nested {
+    margin: 0;
+    padding-block: .25rem;
+    border-bottom: 1px solid var(--ui-border);
+}
+
+.ui-tabs--segments .ui-tabs__item {
+    border-radius: var(--ui-control-radius);
+}
+
+.ui-tabs .ui-tabs__item:not(:disabled, [aria-disabled="true"]):hover {
+    background: var(--ui-surface-subtle);
+}
+
+.ui-tabs .ui-tabs__item:is([aria-selected="true"], [aria-current="true"], [aria-current="page"], [aria-pressed="true"]),
+.ui-tabs .ui-tabs__radio:checked + .ui-tabs__item {
+    border-bottom-color: var(--ui-focus-ring);
+    background: var(--ui-surface-subtle);
+}
+
+.ui-tabs .ui-tabs__item:focus-visible,
+.ui-tabs .ui-tabs__radio:focus-visible + .ui-tabs__item {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: -2px;
+}
+
+.ui-tabs .ui-tabs__item:is(:disabled, [aria-disabled="true"]),
+.ui-tabs .ui-tabs__radio:disabled + .ui-tabs__item {
+    opacity: .55;
+    cursor: default;
+}
+
+.ui-tabs .ui-tabs__item[hidden] { display: none; }
+
+/* Keep the radio in the accessibility tree and let the adjacent label show focus. */
+.ui-tabs .ui-tabs__radio {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+    .ui-tabs .ui-tabs__item { min-height: var(--ui-touch-height); }
+}
+
+@media (forced-colors: active) {
+    .ui-tabs .ui-tabs__item:is([aria-selected="true"], [aria-current="true"], [aria-current="page"], [aria-pressed="true"]),
+    .ui-tabs .ui-tabs__radio:checked + .ui-tabs__item {
+        border-bottom-color: Highlight;
+    }
+    .ui-tabs .ui-tabs__item:focus-visible,
+    .ui-tabs .ui-tabs__radio:focus-visible + .ui-tabs__item {
+        outline-color: Highlight;
+    }
+}

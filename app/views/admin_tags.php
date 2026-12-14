@@ -172,14 +172,14 @@ function view_render_admin_tags(array $viewModel): void
             . e(t('admin.tags.sort_name', 'Alphabetical'))
             . '</option>';
     echo '</select></label>';
-    echo '<button type="submit" class="button secondary">'
+    echo '<button type="submit" class="ui-button ui-button--secondary">'
         . e(t('admin.tags.sort_apply', 'Apply')) . '</button>';
     echo '</form>';
 
     $tags = (array) ($viewModel['tags'] ?? []);
     if (!$tags) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info" data-admin-tags-empty>'
                 . e(t(
                     match ($mediaType) {
                         'music' => 'admin.tags.empty_music',
@@ -192,12 +192,12 @@ function view_render_admin_tags(array $viewModel): void
                 ))
                 . '</p>';
     } else {
-        echo '<ul class="admin-tags-list">';
+        echo '<ul class="ui-list admin-tags-list">';
         foreach ($tags as $tag) {
             $active = (int) ($tag['id'] ?? 0) === $selectedId;
             $usage = (int) ($tag['usage_count'] ?? 0);
             echo
-                '<li><a class="admin-tag-row'
+                '<li><a class="ui-list__row admin-tag-row'
                     . ($active ? ' is-active' : '')
                     . '"' . ($active ? ' aria-current="true"' : '')
                     . ' href="'
@@ -209,22 +209,22 @@ function view_render_admin_tags(array $viewModel): void
                 echo '<small>/' . e((string) ($tag['slug'] ?? '')) . '</small>';
             }
             if ($mediaType === 'all') {
-                echo '<small class="admin-tag-media-type">'
+                echo '<span class="ui-chip-badge admin-tag-media-type" data-ui-state="neutral">'
                     . e(t(
                         (string) ($tag['media_type'] ?? 'image') === 'image'
                             ? 'admin.tags.type_visual'
                             : 'admin.tags.type_' . (string) $tag['media_type'],
                         (string) ($tag['media_type'] ?? 'image'),
-                    )) . '</small>';
+                    )) . '</span>';
             }
             echo '</span>';
             if ((string) ($tag['media_type'] ?? 'image') === 'music') {
-                echo '<em>' . e(t('admin.tags.music_usage_count', '{count} songs', [
+                echo '<em class="ui-list__numeric">' . e(t('admin.tags.music_usage_count', '{count} songs', [
                     'count' => $usage,
                 ])) . '</em></a></li>';
                 continue;
             }
-            echo '<em>' . e(t('admin.tags.usage_count', '{count} uses', [
+            echo '<em class="ui-list__numeric">' . e(t('admin.tags.usage_count', '{count} uses', [
                 'count' => $usage,
             ])) . '</em></a></li>';
         }

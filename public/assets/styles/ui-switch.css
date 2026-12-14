@@ -27,9 +27,9 @@ input[type="checkbox"].ui-switch {
     max-height: 14px;
     margin: 0;
     padding: 0;
-    border: 1px solid color-mix(in srgb, var(--ink) 38%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ui-text) 38%, transparent);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    background: color-mix(in srgb, var(--ui-text) 8%, transparent);
     vertical-align: middle;
     cursor: pointer;
 }
@@ -42,17 +42,17 @@ input[type="checkbox"].ui-switch::before {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--ink) 65%, var(--panel));
+    background: color-mix(in srgb, var(--ui-text) 65%, var(--ui-surface-bg));
 }
 
 input[type="checkbox"].ui-switch:checked {
-    border-color: color-mix(in srgb, var(--accent) 65%, var(--ink));
-    background: color-mix(in srgb, var(--accent) 23%, transparent);
+    border-color: color-mix(in srgb, var(--ui-accent) 65%, var(--ui-text));
+    background: color-mix(in srgb, var(--ui-accent) 23%, transparent);
 }
 
 input[type="checkbox"].ui-switch:checked::before {
     left: 14px;
-    background: var(--ink);
+    background: var(--ui-text);
 }
 
 input[type="checkbox"].ui-switch:indeterminate::before {
@@ -60,7 +60,7 @@ input[type="checkbox"].ui-switch:indeterminate::before {
 }
 
 input[type="checkbox"].ui-switch:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ui-focus-ring);
     outline-offset: 2px;
 }
 

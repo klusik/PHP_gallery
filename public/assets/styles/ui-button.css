@@ -88,6 +88,14 @@ input[type="button"][hidden],
     padding-inline: 0;
 }
 
+/* Preserve the shared renderer's glyph size inside an icon-only target. */
+.ui-button--icon > :is(.admin-menu-icon, .admin-trash-icon) {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    flex-shrink: 0;
+}
+
 @media (max-width: 700px), (pointer: coarse) {
     .ui-button.ui-button--icon {
         min-width: var(--ui-touch-height);
@@ -128,7 +136,6 @@ input[type="button"].danger,
 .admin-page .cron-overview td button.cron-icon,
 .admin-page #music-manager .admin-music-row-play,
 .admin-page [data-admin-log-results] .admin-log-icon-button,
-.admin-page .admin-gallery-workspace .gallery-row-actions .gallery-row-action,
 #admin-edit-images .admin-image-row-actions .public-admin-edit-button,
 #admin-edit-images .admin-image-row-actions .public-admin-card-action-button {
     border: 0;
@@ -162,6 +169,11 @@ input[type="button"].danger,
     border-color: var(--ui-focus-ring);
 }
 .ui-dialog__actions > .ui-button--danger { border-color: var(--ui-danger); }
+
+.ui-button:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
 
 :where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):focus-visible {
     outline: 2px solid var(--accent);

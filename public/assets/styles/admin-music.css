@@ -90,29 +90,6 @@
     gap: .25rem;
 }
 
-#music-manager .admin-music-tabs .admin-tab {
-    display: inline-flex;
-    min-height: 2rem;
-    align-items: center;
-    padding: .3rem .65rem;
-    border: 1px solid transparent;
-    border-radius: .5rem;
-    background: transparent;
-    color: var(--music-muted);
-    font-size: .84rem;
-    font-weight: 600;
-    text-decoration: none;
-    transition: background-color var(--music-control-motion-duration) ease,
-        border-color var(--music-control-motion-duration) ease,
-        color var(--music-control-motion-duration) ease;
-}
-
-#music-manager .admin-music-tabs .admin-tab:hover,
-#music-manager .admin-music-tabs .admin-tab[aria-selected="true"] {
-    border-color: color-mix(in srgb, var(--music-accent) 22%, transparent);
-    background: color-mix(in srgb, var(--music-accent) 8%, white);
-    color: var(--music-accent-dark);
-}
 
 #music-manager #admin-music-tab-songs,
 #music-manager #admin-music-tab-albums {

@@ -67,6 +67,9 @@
     font-weight: 700;
 }
 
+/* Preserve the public hero trail's established compact text size. */
+.public-page .hero .breadcrumbs { font-size: 0.9rem; }
+
 /* Empty generated content keeps separators out of the accessibility tree. */
 .breadcrumbs__item + .breadcrumbs__item::before {
     content: "";

@@ -282,7 +282,7 @@ namespace {
             array_slice($photoTags, 0, $tagCount),
         );
         preg_match_all(
-            '/<a class="tag" href="([^"]*)" title="([^"]*)">([^<]*)<\/a>/u',
+            '/<a class="ui-chip ui-chip--link tag" href="([^"]*)" title="([^"]*)">([^<]*)<\/a>/u',
             $previewHtml,
             $links,
             PREG_SET_ORDER,
@@ -308,7 +308,7 @@ namespace {
             );
         }
         $hasMore = $tagCount > $photoPreviewLimit;
-        $ellipsis = '<span class="tag tag-more" aria-hidden="true">…</span>';
+        $ellipsis = '<span class="ui-chip ui-chip--overflow tag tag-more" aria-hidden="true">…</span>';
         $check(
             substr_count($previewHtml, $ellipsis) === ($hasMore ? 1 : 0)
                 && !str_contains($previewHtml, '<details')

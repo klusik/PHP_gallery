@@ -83,7 +83,7 @@ function view_render_admin_settings_page(array $model): void
 
     // Settings owns its navigation so changes never affect other Admin tab groups.
     echo
-        '<nav class="admin-settings-navigation" data-admin-settings-navigation aria-label="'
+        '<nav class="ui-tabs admin-settings-navigation" data-admin-settings-navigation aria-label="'
             . e(t('admin.settings.sections_aria', 'Settings sections'))
             . '">';
     echo
@@ -106,12 +106,12 @@ function view_render_admin_settings_page(array $model): void
                 . '</option>';
     }
     echo
-        '</select><div class="admin-tab-list" role="tablist" aria-orientation="vertical">';
+        '</select><div class="admin-tab-list ui-tabs__list" role="tablist" aria-orientation="vertical">';
     foreach ($sections as $sectionId => $section) {
         $panelId = (string) ($section['panel_id'] ?? 'settings-' . $sectionId);
         $isActive = $sectionId === $activeSection;
         echo
-            '<a class="admin-tab'
+            '<a class="admin-tab ui-tabs__item'
                 . ($isActive ? ' is-active' : '')
                 . '" id="'
                 . e($panelId . '-control')

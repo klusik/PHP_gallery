@@ -175,42 +175,6 @@
     display: none;
 }
 
-.admin-page .admin-tags-page .admin-tags-list {
-    display: block;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.admin-page .admin-tags-page .admin-tag-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .4rem;
-    min-width: 0;
-    min-height: 32px;
-    box-sizing: border-box;
-    padding: .15rem .35rem;
-    border: 0;
-    border-bottom: 1px solid var(--tag-line);
-    border-radius: 0;
-    background: transparent;
-    color: var(--ink);
-    line-height: 1.35;
-}
-
-.admin-page .admin-tags-page .admin-tags-list > li:last-child > a {
-    border-bottom: 0;
-}
-
-.admin-page .admin-tags-page .admin-tag-row:is(:hover, .is-active) {
-    background: var(--tag-tint);
-}
-
-.admin-page .admin-tags-page .admin-tag-row.is-active {
-    box-shadow: inset 2px 0 var(--accent);
-}
-
 .admin-page .admin-tags-page .admin-tag-copy {
     display: flex;
     flex-wrap: wrap;
@@ -368,7 +332,7 @@
     .admin-page :is(#admin-tags-workspace, .admin-tags-panel-stack)
         :is(button, .button, select, input:not([type='hidden']),
         .admin-tags-settings, .admin-tags-editor-jump,
-        .admin-tag-row, .admin-tags-usage-list a) { min-height: 44px; }
+        .admin-tags-usage-list a) { min-height: 44px; }
 
     .admin-page :is(#admin-tags-workspace, .admin-tags-panel-stack)
         :is(button.admin-tags-help, .admin-tags-editor-jump) {

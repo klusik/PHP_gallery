@@ -71,7 +71,7 @@ function i18n(key, fallback, parameters = {}) {
     });
     return text;
 }
-export { setupTagSuggestions } from './tag-suggestions.js?v=20261021-shared-photo-tag-normalization-v1-20261203-r1';
+export { setupTagSuggestions } from './tag-suggestions.js?v=20261214-ui-chips-v1';
 import { currentLightboxVoteForm, syncLightboxVote, updateLightboxVoteButtons } from './lightbox-votes.js?v=20260512-modular-lightbox-v1-20261203-r1';
 import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20261213-fullscreen-presentation-v1';
 import { createLightboxNavigationLifecycle } from './lightbox-navigation-lifecycle.js?v=20261006-lightbox-navigation-v1';

@@ -458,6 +458,13 @@ controls may use the same shared rule without changing their native markup.
 Targeted user custom CSS can override the shared defaults. The public language selector
 retains its own configured colors, padding, radius and active-state design.
 
+Use the [Web UI component catalog](UI_COMPONENT_CATALOG.md#families-and-examples)
+for tabs, breadcrumbs, tables, lists and tags. Tab selection follows the
+controlled panel, linked navigation uses `aria-current`, and selection of
+table rows follows the native checkbox. Keep typography and state presentation
+with the shared stylesheet and keep column widths, drawer placement and drag
+geometry with the feature. Public tag appearance uses its own Theme tokens.
+
 ### Switches and row anatomy
 
 Render binary preferences as switches, with no visible square checkbox in

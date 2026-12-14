@@ -40,7 +40,7 @@ Read `docs/ADMIN_DESIGN.md` for the canonical values and responsive requirements
 Before adding a visible action, switch, field, contextual panel, or dialog,
 identify and reuse the canonical component with the same meaning. Check
 the [component catalog](../../docs/UI_COMPONENT_CATALOG.md) for Theme role
-tokens, Phase 3A families, shared PHP examples and the CSS ownership check.
+tokens, shared PHP examples and the scoped source and browser ownership checks.
 Check
 `styles/ui-button.css` and its `.ui-button`, `.ui-button--quiet`, and semantic
 variants; `styles/ui-switch.css`; PHP markup and icon helpers in
@@ -55,6 +55,12 @@ icon size, interaction states, or panel skin into a feature-only selector. If a
 needed capability is missing, extend the canonical shared owner with a documented
 reusable variant before styling a new consumer; do not make a parallel local
 component. Keep current Theme tokens and light/dark behavior.
+
+Use `ui-tabs.css` for tabs and segmented choices, `breadcrumbs.css` for the
+shared trail, `ui-table.css` for table and list records and `ui-chip.css` for
+tags, editable pills and badges. Register migrated feature hooks and justified
+variants in `view_ui_component_registry()` and keep the feature's native
+semantics and persistence. Public tag tokens belong to the public tag scope.
 
 For migrated feedback, progress and modal consumers, use the states and HTML
 contracts in `view_ui_component_registry()`. Preserve the source ownership and

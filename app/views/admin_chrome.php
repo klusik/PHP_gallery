@@ -343,10 +343,16 @@ function view_admin_menu_item_is_active(array $item, string $currentPage): bool
  * Render accessible top-level Admin tab controls from prepared definitions.
  * @param list<array{id:string,label?:string,href?:string,active?:bool,badge?:int|string|null,disabled?:bool}> $tabs Prepared controls; disabled entries have no navigation target until their owner enables them.
  * @param string $activeId Preferred active identity; a disabled entry falls back to the first enabled tab.
+ * @param string $contextClass Optional feature class for the navigation wrapper.
+ * @param bool $useDestinationUrls Whether tab changes store their prepared destination URL instead of a fragment.
  * @return void Emit tab controls and optional count badges.
  */
-function view_render_admin_tabs(array $tabs, string $activeId = ''): void
-{
+function view_render_admin_tabs(
+    array $tabs,
+    string $activeId = '',
+    string $contextClass = '',
+    bool $useDestinationUrls = false,
+): void {
     $resolvedActiveId = $activeId;
     if ($resolvedActiveId === '') {
         foreach ($tabs as $tab) {
@@ -376,10 +382,13 @@ function view_render_admin_tabs(array $tabs, string $activeId = ''): void
     }
 
     echo
-        '<nav class="admin-tabs" data-admin-tabs aria-label="'
+        '<nav class="admin-tabs ui-tabs' . ($contextClass === '' ? '' : ' ' . e($contextClass))
+            . '" data-admin-tabs'
+            . ($useDestinationUrls ? ' data-admin-tabs-url-mode="href"' : '')
+            . ' aria-label="'
             . e(t('admin.tabs.aria_sections', 'Admin sections'))
             . '">';
-    echo '<div class="admin-tab-list" role="tablist">';
+    echo '<div class="admin-tab-list ui-tabs__list" role="tablist">';
     foreach ($tabs as $tab) {
         $tabId = trim((string) ($tab['id'] ?? ''));
         if ($tabId === '') {
@@ -391,7 +400,7 @@ function view_render_admin_tabs(array $tabs, string $activeId = ''): void
         $isActive = !$disabled && $tabId === $resolvedActiveId;
         $controlId = $tabId . '-control';
         echo
-            '<a class="admin-tab'
+            '<a class="admin-tab ui-tabs__item'
                 . ($isActive ? ' is-active' : '')
                 . '" id="'
                 . e($controlId)
@@ -417,7 +426,7 @@ function view_render_admin_tabs(array $tabs, string $activeId = ''): void
             && $tab['badge'] !== ''
         ) {
             echo
-                '<span class="admin-tab-badge">'
+                '<span class="ui-chip-badge admin-tab-badge" data-ui-state="neutral">'
                     . e((string) $tab['badge'])
                     . '</span>';
         }
@@ -489,10 +498,10 @@ function view_render_admin_subtabs(
         ? $ariaLabel
         : t('admin.subtabs.aria_sections', 'Admin subsection tabs');
     echo
-        '<nav class="admin-subtabs" data-admin-subtabs aria-label="'
+        '<nav class="admin-subtabs ui-tabs ui-tabs--nested" data-admin-subtabs aria-label="'
             . e($resolvedAriaLabel)
             . '">';
-    echo '<div class="admin-subtab-list" role="tablist">';
+    echo '<div class="admin-subtab-list ui-tabs__list" role="tablist">';
     foreach ($tabs as $tab) {
         $tabId = trim((string) ($tab['id'] ?? ''));
         if ($tabId === '') {
@@ -502,7 +511,7 @@ function view_render_admin_subtabs(
         $isActive = $tabId === $resolvedActiveId;
         $controlId = $tabId . '-control';
         echo
-            '<button type="button" class="admin-subtab'
+            '<button type="button" class="admin-subtab ui-tabs__item'
                 . ($isActive ? ' is-active' : '')
                 . '" id="'
                 . e($controlId)
@@ -526,7 +535,7 @@ function view_render_admin_subtabs(
             && $tab['badge'] !== ''
         ) {
             echo
-                '<span class="admin-subtab-badge">'
+                '<span class="ui-chip-badge admin-subtab-badge" data-ui-state="neutral">'
                     . e((string) $tab['badge'])
                     . '</span>';
         }

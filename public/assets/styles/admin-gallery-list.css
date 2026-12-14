@@ -108,47 +108,6 @@
     overflow-x: auto;
 }
 
-/* Uses separate borders so gallery rows can be styled as readable records. */
-.admin-page .admin-gallery-tree-table {
-    border-collapse: separate;
-    border-spacing: 0;
-    border: 0;
-    border-radius: 0;
-    background: #fff;
-}
-
-.admin-gallery-tree-table thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: 0.72rem 0.8rem;
-    border-bottom: 1px solid #dbe5ef;
-    background: #f8fafc;
-    color: #475569;
-    font-size: 0.72rem;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-}
-
-.admin-gallery-tree-table tbody td {
-    padding: 0.78rem 0.8rem;
-    border-bottom: 1px solid #edf1f5;
-    vertical-align: middle;
-}
-
-.admin-gallery-tree-table tbody tr:last-child td {
-    border-bottom: 0;
-}
-
-.admin-gallery-tree-table tbody tr:hover td {
-    background: #f8fbff;
-}
-
-.admin-gallery-tree-table tbody tr.is-subgallery td {
-    background-image: linear-gradient(90deg, rgba(34, 113, 177, 0.07), rgba(34, 113, 177, 0) 16rem);
-}
 
 .admin-gallery-select-heading,
 .admin-gallery-count-heading,
@@ -362,54 +321,6 @@
 .gallery-row-actions {
     min-width: 0;
     white-space: nowrap;
-}
-
-.gallery-row-action-set {
-    display: inline-flex;
-    align-items: center;
-    overflow: hidden;
-    border: 1px solid #cbd9e7;
-    border-radius: 999px;
-    background: #fff;
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
-}
-
-.gallery-row-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    min-width: 2rem;
-    height: 2rem;
-    min-height: 2rem;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: #0f4f97;
-    font-size: 0.95rem;
-    font-weight: 800;
-    line-height: 1;
-    text-decoration: none;
-}
-
-.gallery-row-action + .gallery-row-action {
-    border-left: 1px solid #d8e3ef;
-}
-
-button.gallery-row-action.secondary {
-    background: transparent;
-}
-
-.gallery-row-action:hover,
-.gallery-row-action:focus-visible {
-    background: #eaf3fb;
-    color: #063f7d;
-    text-decoration: none;
-}
-
-.gallery-row-action-icon {
-    transform: translateY(-0.02rem);
 }
 
 /* The dashboard gallery workspace owns dense controls while other gallery lists retain their layout. */
@@ -650,15 +561,9 @@ button.gallery-row-action.secondary {
 }
 
 .admin-gallery-workspace .admin-gallery-tree-table thead th {
-    padding: 7px 9px;
-    font-size: 0.7rem;
-    letter-spacing: 0.02em;
-    text-align: left;
-}
-
-.admin-gallery-workspace .admin-gallery-tree-table tbody td {
-    padding: 7px 9px;
-    vertical-align: middle;
+    position: sticky;
+    top: 0;
+    z-index: 1;
 }
 
 .admin-gallery-workspace .admin-gallery-tree-table th:nth-child(1) {
@@ -1139,33 +1044,6 @@ button.gallery-row-action.secondary {
     display: table-cell;
     text-align: right;
     white-space: nowrap;
-}
-
-.admin-gallery-workspace .gallery-row-action-set {
-    gap: 5px;
-    overflow: visible;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-}
-
-.admin-gallery-workspace .gallery-row-actions .gallery-row-action {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
-    min-height: 32px;
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    font-size: 0.95rem;
-    line-height: 1;
-}
-
-.admin-gallery-workspace .gallery-row-action:hover, .admin-gallery-workspace .gallery-row-action:focus-visible {
-    background: #eaf3fb;
-    border-color: #2271b1;
 }
 
 

@@ -232,6 +232,13 @@ assert.equal(editForm.contains(mediaCover), false,
     await clickAndVerify(3, 'cover:3', 'single', [3]);
     await clickAndVerify(3, 'cover_arm:3', 'multi', [3]);
     await clickAndVerify(2, 'cover_add:2', 'multi', [3, 2]);
+    // The acknowledged state changes before the color transition settles.
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const colorTransitions = [...bulkForm.querySelectorAll('[data-admin-image-cover-star][data-cover-state="multi"]')]
+        .flatMap(star => star.getAnimations())
+        .filter(animation => animation instanceof CSSTransition
+            && ['background-color', 'color'].includes(animation.transitionProperty));
+    await Promise.all(colorTransitions.map(animation => animation.finished));
     const multiVisuals = [2, 3].map(id => coverStarVisual(
         bulkForm.querySelector(
             '[data-admin-image-cover-star][data-image-id="' + id + '"]',

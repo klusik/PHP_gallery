@@ -55,21 +55,6 @@
     gap: 6px;
 }
 
-.admin-page .admin-theme-form .theme-language-workspace .admin-subtab {
-    min-height: 34px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--admin-muted-text, #52616f);
-    font-size: 0.88rem;
-    box-shadow: none;
-}
-
-.admin-page .admin-theme-form .theme-language-workspace .admin-subtab[aria-selected="true"],
-.admin-page .admin-theme-form .theme-language-workspace .admin-subtab:hover {
-    border-color: var(--admin-brand-border, #9ec3e6);
-    background: var(--admin-brand-soft, #e8f2fb);
-    color: var(--admin-brand, #315d9f);
-}
 
 .admin-page .theme-language-workspace .admin-subtab-panel {
     padding: 0;
@@ -590,16 +575,6 @@
 }
 
 .admin-page #admin-theme-tab-language .admin-subtab-list { gap: .25rem; }
-.admin-page #admin-theme-tab-language .admin-subtab {
-    min-height: 28px;
-    padding: 3px 7px;
-    border: 1px solid transparent;
-    font-size: .8rem;
-}
-.admin-page #admin-theme-tab-language .admin-subtab[aria-selected='true'] {
-    background: var(--language-tint);
-    box-shadow: inset 2px 0 var(--accent);
-}
 
 .admin-page #admin-theme-tab-language .theme-language-defaults {
     /* Purpose: flow complete preference groups in the approved reading order.

@@ -82,17 +82,11 @@ function view_render_admin_music(array $model): void
             'href' => (string) $model['tab_urls']['albums'],
         ],
     ];
-    ob_start();
-    view_render_admin_tabs($tabs, (string) $model['return_tab']);
-    $tabNavigation = (string) ob_get_clean();
-    echo str_replace(
-        'data-admin-tabs ',
-        'data-admin-tabs data-admin-tabs-url-mode="href" ',
-        str_replace(
-            'class="admin-tabs"',
-            'class="admin-tabs admin-music-tabs"',
-            $tabNavigation,
-        ),
+    view_render_admin_tabs(
+        $tabs,
+        (string) $model['return_tab'],
+        'admin-music-tabs',
+        useDestinationUrls: true,
     );
     ob_start();
     echo '<section class="admin-music-catalog" data-gallery-music'

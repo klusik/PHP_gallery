@@ -421,10 +421,6 @@ function cms_theme_css(): void
         'input:where(:not(.ui-field__control)),textarea:where(:not(.ui-field__control)),select:where(:not(.ui-field__control)){background:var(--field);border-color:var(--line);border-radius:var(--radius);color:var(--ink);}';
     echo
         'input:where(:not(.ui-field__control)):focus,textarea:where(:not(.ui-field__control)):focus,select:where(:not(.ui-field__control)):focus{border-color:var(--accent);outline-color:color-mix(in srgb,var(--accent) 22%,transparent);}';
-    echo
-        '.tag{border-color:var(--accent);background:var(--field);color:var(--accent-dark);}';
-    echo
-        '.tag:hover,.tag:focus{border-color:var(--accent-dark);background:var(--panel);color:var(--accent-dark);}';
     if ($gpsPinEnabled === 0) {
         echo '.photo-map-pin{display:none!important;}';
     } else {
@@ -454,7 +450,7 @@ function cms_theme_css(): void
         }
     }
     echo 'table{border-color:var(--line);border-radius:var(--radius);}';
-    echo 'th{background:var(--field);color:var(--ink);}';
+    echo 'th:where(:not(.ui-table__heading)){background:var(--field);color:var(--ink);}';
     echo $updatePendingCss;
     echo \Gallery\Services\theme_advanced_appearance_css($theme);
 }

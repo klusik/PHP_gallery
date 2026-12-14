@@ -18,9 +18,10 @@
     padding: 0.5rem 0.6rem;
     border: 0;
     border-radius: 0;
-    background: #fff;
     box-shadow: none;
 }
+
+:is(#admin-edit-organizer, #admin-edit-renamer) { background: #fff; }
 
 /* Rename summaries stay compact; filename rows exist only after an explicit
  * expansion. These scoped Theme surfaces cover the standalone workspace too. */
@@ -169,7 +170,7 @@
     font-size: 0.84rem;
 }
 
-:is(#admin-edit-media, #admin-edit-organizer, #admin-edit-renamer) button {
+:is(#admin-edit-media, #admin-edit-organizer, #admin-edit-renamer) button:where(:not(.ui-tabs__item)) {
     min-height: 2rem;
     padding: 0.35rem 0.6rem;
     font-size: 0.82rem;
@@ -218,30 +219,12 @@
 #admin-edit-media {
     container: gallery-media-tools / inline-size;
     min-width: 0;
+    background: var(--ui-surface-bg, var(--panel));
 }
 
 #admin-edit-media .gallery-editor-media { min-width: 0; }
 #admin-edit-media .gallery-editor-media-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-    margin: 0 0 0.55rem;
-    border-bottom: 1px solid var(--admin-border, #d4dde7);
-}
-#admin-edit-media .gallery-editor-media-tabs [role="tab"] {
-    min-height: 2rem;
-    padding: 0.35rem 0.6rem;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 5px 5px 0 0;
-    background: transparent;
-    color: inherit;
-    font-size: 0.8rem;
-    text-decoration: none;
-}
-#admin-edit-media .gallery-editor-media-tabs [role="tab"].is-active {
-    border-bottom-color: var(--admin-accent, #315f9b);
-    background: #f3f6f9;
+    margin-bottom: 0.55rem;
 }
 #admin-edit-media [data-admin-subtab-panel] { min-width: 0; }
 
@@ -1298,19 +1281,6 @@
 #admin-edit-media:has(#admin-gallery-media-import:not([hidden])) {
     color: var(--ink);
     background: var(--panel);
-}
-
-#admin-edit-media:has(#admin-gallery-media-import:not([hidden])) .gallery-editor-media-tabs {
-    border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-}
-
-#admin-edit-media:has(#admin-gallery-media-import:not([hidden])) .gallery-editor-media-tabs [role="tab"] {
-    color: var(--ink);
-}
-
-#admin-edit-media:has(#admin-gallery-media-import:not([hidden])) .gallery-editor-media-tabs [role="tab"].is-active {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
 #admin-edit-api .admin-gallery-api :is(h3, h4, .admin-upload-key-warning) {

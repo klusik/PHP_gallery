@@ -329,17 +329,6 @@
     overflow: hidden;
 }
 
-.image-stage > .image-meta-overlay .tag {
-    padding: 0.1rem 0.42rem;
-    border-color: var(--accent);
-    border-radius: var(--radius, 16px);
-    background: var(--panel);
-    color: var(--accent-dark);
-    font-size: 0.76rem;
-    line-height: 1.35;
-    white-space: nowrap;
-}
-
 /* Gives the metadata overlay more room on narrow screens where the vote badge is less likely to overlap. */
 @media (max-width: 520px) {
     .image-stage > .image-meta-overlay {

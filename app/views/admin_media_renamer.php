@@ -342,13 +342,13 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
             . e(t('admin.media_renamer.scope_mode_legend', 'Rename scope'))
             . '</legend>';
     echo
-        '<div class="admin-media-renamer-scope-buttons" role="radiogroup" aria-label="'
+        '<div class="ui-tabs ui-tabs--segments ui-tabs__list admin-media-renamer-scope-buttons" role="radiogroup" aria-label="'
             . e(t('admin.media_renamer.scope_mode_legend', 'Rename scope'))
             . '">';
     echo
-        '<div class="admin-media-renamer-scope-option"><label><input type="radio" name="renamer_scope" value="all"'
+        '<div class="admin-media-renamer-scope-option"><label><input class="ui-tabs__radio" type="radio" name="renamer_scope" data-renamer-scope-choice value="all"'
             . ($selectedScope === 'all' ? ' checked' : '')
-            . '><span class="admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><strong>'
+            . '><span class="ui-tabs__item admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><strong>'
             . e(t('admin.media_renamer.scope_all', 'All galleries'))
             . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
@@ -359,9 +359,9 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
             ))
             . '</div></details></div>';
     echo
-        '<div class="admin-media-renamer-scope-option"><label><input type="radio" name="renamer_scope" value="single"'
+        '<div class="admin-media-renamer-scope-option"><label><input class="ui-tabs__radio" type="radio" name="renamer_scope" data-renamer-scope-choice value="single"'
             . ($selectedScope === 'single' ? ' checked' : '')
-            . '><span class="admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m7 15 3-3 3 3 3-4 3 4"/></svg><strong>'
+            . '><span class="ui-tabs__item admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m7 15 3-3 3 3 3-4 3 4"/></svg><strong>'
             . e(t('admin.media_renamer.scope_single', 'Single gallery'))
             . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
@@ -372,9 +372,9 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
             ))
             . '</div></details></div>';
     echo
-        '<div class="admin-media-renamer-scope-option"><label><input type="radio" name="renamer_scope" value="selected"'
+        '<div class="admin-media-renamer-scope-option"><label><input class="ui-tabs__radio" type="radio" name="renamer_scope" data-renamer-scope-choice value="selected"'
             . ($selectedScope === 'selected' ? ' checked' : '')
-            . '><span class="admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 6 2 2 4-4M12 6h9M3 12l2 2 4-4M12 12h9M3 18l2 2 4-4M12 18h9"/></svg><strong>'
+            . '><span class="ui-tabs__item admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 6 2 2 4-4M12 6h9M3 12l2 2 4-4M12 12h9M3 18l2 2 4-4M12 18h9"/></svg><strong>'
             . e(t('admin.media_renamer.scope_selected', 'Checked galleries'))
             . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))

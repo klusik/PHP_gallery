@@ -246,7 +246,7 @@ function view_render_tag_list(array $viewModel): void
         $name = (string) ($item['name'] ?? '');
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="tag" href="'
+                '<a class="ui-chip ui-chip--link tag" href="'
                     . e($href)
                     . '" title="'
                     . e($name)
@@ -255,7 +255,7 @@ function view_render_tag_list(array $viewModel): void
                     . '</a>';
         } else {
             echo
-                '<span class="tag" title="'
+                '<span class="ui-chip ui-chip--metadata tag" title="'
                     . e($name)
                     . '">'
                     . e($name)
@@ -263,13 +263,13 @@ function view_render_tag_list(array $viewModel): void
         }
     }
     if ($photoCardPreview && $overflowItems !== []) {
-        echo '<span class="tag tag-more" aria-hidden="true">…</span>';
+        echo '<span class="ui-chip ui-chip--overflow tag tag-more" aria-hidden="true">…</span>';
     } elseif ($overflowItems !== []) {
         $showAllLabel = e(t('gallery.show_all_tags', 'Display all tags'));
         $showFewerLabel = e(t('gallery.show_fewer_tags', 'Show fewer tags'));
         echo '<details class="hero-tag-disclosure" data-hero-tags-disclosure>';
         echo
-            '<summary class="tag gallery-card-tags-toggle"><span class="hero-tag-summary-collapsed" aria-hidden="true">[...]</span><span class="hero-tag-summary-expanded" aria-hidden="true">[−]</span><span class="visually-hidden"><span class="hero-tag-summary-label-collapsed">'
+            '<summary class="ui-chip ui-chip--disclosure tag gallery-card-tags-toggle"><span class="hero-tag-summary-collapsed" aria-hidden="true">[...]</span><span class="hero-tag-summary-expanded" aria-hidden="true">[−]</span><span class="visually-hidden"><span class="hero-tag-summary-label-collapsed">'
                 . $showAllLabel
                 . '</span><span class="hero-tag-summary-label-expanded">'
                 . $showFewerLabel
@@ -279,7 +279,7 @@ function view_render_tag_list(array $viewModel): void
             $name = (string) ($item['name'] ?? '');
             if (is_string($href) && $href !== '') {
                 echo
-                    '<a class="tag" href="'
+                    '<a class="ui-chip ui-chip--link tag" href="'
                         . e($href)
                         . '" title="'
                         . e($name)
@@ -288,7 +288,7 @@ function view_render_tag_list(array $viewModel): void
                         . '</a>';
             } else {
                 echo
-                    '<span class="tag" title="'
+                    '<span class="ui-chip ui-chip--metadata tag" title="'
                         . e($name)
                         . '">'
                         . e($name)
@@ -470,7 +470,7 @@ function view_render_public_gallery_tag_info_panel(array $viewModel): void
     echo
         '<details class="hero-tag-disclosure gallery-card-info-disclosure" data-hero-tags-disclosure data-gallery-card-info-disclosure>';
     echo
-        '<summary class="tag gallery-card-tags-toggle gallery-card-info-toggle" aria-label="'
+        '<summary class="ui-chip ui-chip--disclosure tag gallery-card-tags-toggle gallery-card-info-toggle" aria-label="'
             . $infoLabel
             . '" title="'
             . $infoLabel
@@ -534,7 +534,7 @@ function view_render_public_gallery_card_tag_items(array $items): void
         $name = (string) ($item['name'] ?? '');
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="tag" href="'
+                '<a class="ui-chip ui-chip--link tag" href="'
                     . e($href)
                     . '" title="'
                     . e($name)
@@ -543,7 +543,7 @@ function view_render_public_gallery_card_tag_items(array $items): void
                     . '</a>';
         } else {
             echo
-                '<span class="tag" title="'
+                '<span class="ui-chip ui-chip--metadata tag" title="'
                     . e($name)
                     . '">'
                     . e($name)
@@ -570,14 +570,14 @@ function view_render_compact_tag_list(array $viewModel): void
         $href = $item['href'] ?? null;
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="tag" href="'
+                '<a class="ui-chip ui-chip--link tag" href="'
                     . e($href)
                     . '">'
                     . e((string) ($item['name'] ?? ''))
                     . '</a>';
         } else {
             echo
-                '<span class="tag">'
+                '<span class="ui-chip ui-chip--metadata tag">'
                     . e((string) ($item['name'] ?? ''))
                     . '</span>';
         }
@@ -585,7 +585,7 @@ function view_render_compact_tag_list(array $viewModel): void
     if ((int) ($viewModel['hidden_count'] ?? 0) > 0) {
         $moreLabel = (string) ($viewModel['more_label'] ?? '');
         echo
-            '<span class="tag tag-more" title="'
+            '<span class="ui-chip ui-chip--overflow tag tag-more" title="'
                 . e($moreLabel)
                 . '" aria-label="'
                 . e($moreLabel)

@@ -530,7 +530,7 @@ assert.match(publicMediaStyles,
     'Public PDF drawer icons must retain their own compact transparent presentation.');
 assert.match(mediaView, /view_render_admin_tab_panel\(\s*'admin-edit-media'/,
     'The unified media view must own the single native main-tab identity.');
-assert.match(mediaView, /class="admin-subtabs gallery-editor-media-tabs"\s*'\s*\.\s*' data-admin-subtabs role="tablist"/,
+assert.match(mediaView, /class="admin-subtabs ui-tabs ui-tabs--nested gallery-editor-media-tabs"\s*'\s*\.\s*' data-admin-subtabs role="tablist"/,
     'Documents must contain the existing shared nested-tab owner for local media sections.');
 for (const sectionKey of ['images', 'music', 'pdf', 'presentation', 'artwork']) {
     assert.ok(mediaView.includes("$sections['" + sectionKey + "'] ="),
