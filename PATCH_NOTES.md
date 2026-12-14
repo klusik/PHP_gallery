@@ -1,5 +1,80 @@
 # Patch notes
 
+## Version 1.12.8
+
+PHP Gallery expanded its shared web components across the public gallery and
+Admin. This release added a live Component Library and improved the feedback
+shown during saves, uploads and downloads.
+
+### Highlights
+
+#### Public gallery and viewer
+
+- Applied Theme styles to viewer sign-in, registration feedback, gallery tags
+  and date sorting. Improved the readability of archive details in the download
+  dialog in the dark Theme.
+- Updated the photo description editor with an anchored dialog that keeps the
+  photo visible. The viewer reports the result of a description save in place.
+
+#### Admin and setup
+
+- Added a read-only Component Library under Admin → Theme. It shows production
+  controls with live states, sample palettes and a photo-backed surface.
+  [#519](https://github.com/klusik/PHP_gallery/issues/519)
+- Updated Admin navigation, Settings, Theme, and standalone and mounted gallery
+  editing with shared fields, tabs, help and actions. The Move dialog uses
+  native radio choices and restores focus on dismissal.
+- Applied shared tables, status messages and dialogs to the gallery tree, Tags,
+  Smart Galleries, Logs, Telemetry, Updates, Trash and operational tools.
+  Updated controls in Music Manager, media tools, widget authoring and SimBrief.
+- Updated the standalone installer and runtime setup with shared form and
+  disclosure styles. The standalone installer supplies native controls during
+  incomplete deployments.
+
+### Technical Details
+
+#### Frontend
+
+- Registered 13 component families in `app/views/ui_components.php`. The
+  catalog and production styles use the configured Theme roles. Installed
+  Custom CSS retains its normal precedence.
+- Updated public tag links and metadata with their own Theme tokens. Admin tag
+  entry now supports keyboard selection in the suggestion list and localized
+  names for tag removal buttons.
+- Updated native progress meters to report observed bytes, counts and server
+  acknowledgments. Preparation and unconfirmed work use an indeterminate
+  display with a named status. Settings feedback distinguishes a failed save,
+  an unconfirmed save and a confirmed save followed by a stale view.
+
+#### Qualification and tests
+
+- Updated log capacity planning to exclude declaration-only PHP loads after
+  proving the workload cannot observe them. Added evidence for independent root
+  entry points such as the standalone installer, based on the verified fixture
+  copy and startup boundary. Copied, observable and unresolved inputs remain
+  part of the workload fingerprint.
+  [#490](https://github.com/klusik/PHP_gallery/issues/490)
+- Extended source and Chromium coverage for the catalog, component ownership,
+  Theme contrast, keyboard interactions, mounted dialogs, and save and upload
+  acknowledgments. Added capacity replays and negative cases for observed loads
+  and incomplete fixture startup. Updated all four manual editions with the
+  Component Library guidance.
+
+### User Impact
+
+#### For visitors
+
+- Browse tags and sort galleries using controls that follow the selected Theme.
+  Read ZIP contents and download progress in the same dialog.
+
+#### For administrators
+
+- Inspect the active Theme on real controls from one place. On narrow screens,
+  use the gallery editor, Move dialog and operational tables with clearer
+  controls and keyboard focus.
+- See when a prepared upload is still sending data, when the server is
+  confirming it, and when the batch has been accepted.
+
 ## Version 1.12.7
 
 Manual fullscreen browsing shows ready photos sooner, and slideshows hold the
