@@ -56,12 +56,12 @@ function view_cooperative_proposal_action(
     }
     if ($action === 'email') {
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e($model['labels']['email_address'])
-                . '<input type="email" name="email" required maxlength="254" autocomplete="email"></label>';
+                . '</span><input class="ui-field__control" type="email" name="email" required maxlength="254" autocomplete="email"></label>';
     }
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e($label)
             . '</button></form>';
 }
@@ -86,19 +86,19 @@ function view_render_admin_cooperative_proposals(array $model): void
             . e($labels['intro'])
             . '</p>';
     echo
-        '<p role="status" aria-live="polite" data-cooperative-status>'
+        '<p class="ui-feedback" data-ui-state="success" role="status" aria-live="polite" data-cooperative-status>'
             . e($model['notice'])
-            . '</p><p role="alert" data-cooperative-error-message>'
+            . '</p><p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert" data-cooperative-error-message>'
             . e($model['error'])
             . '</p>';
     view_cooperative_composition($model);
     echo '<p class="muted">' . e($labels['mail_help']) . '</p>';
     if ($model['rows'] === [] && $model['error'] === '') {
-        echo '<p>' . e($labels['empty']) . '</p>';
+        echo '<p class="ui-feedback" data-ui-state="info">' . e($labels['empty']) . '</p>';
     }
     foreach ($model['rows'] as $row) {
         echo
-            '<article class="cooperative-card"><h2>'
+            '<article class="cooperative-card ui-surface ui-surface--translucent"><h2>'
                 . e($row['title'])
                 . '</h2><p><strong>'
                 . e($row['status'])
@@ -165,7 +165,7 @@ function view_render_admin_cooperative_proposals(array $model): void
         echo '</ul>';
         if ($row['public_url'] !== '') {
             echo
-                '<p><a href="'
+                '<p><a class="ui-button ui-button--secondary" href="'
                     . e($row['public_url'])
                     . '" target="_blank" rel="noopener">'
                     . e($labels['open_shared'])
@@ -187,7 +187,7 @@ function view_render_admin_cooperative_proposals(array $model): void
     ] as $key => $label) {
         if ($model[$key] !== '') {
             echo
-                '<a class="button secondary" href="'
+                '<a class="ui-button ui-button--secondary" href="'
                     . e($model[$key])
                     . '" data-cooperative-refresh>'
                     . e($labels[$label])
@@ -195,7 +195,7 @@ function view_render_admin_cooperative_proposals(array $model): void
         }
     }
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e($model['friendships_url'])
             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="cooperative_pairing" data-admin-side-panel-title="'
             . e($labels['friendships'])
@@ -215,7 +215,7 @@ function view_cooperative_composition(array $model): void
 {
     $labels = $model['labels'];
     echo
-        '<div class="cooperative-card"><h2>'
+        '<div class="cooperative-card ui-surface ui-surface--translucent"><h2>'
             . e($labels['compose'])
             . '</h2><p>'
             . e($labels['compose_help'])
@@ -246,9 +246,9 @@ function view_cooperative_composition(array $model): void
                     . '">';
         }
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e($labels['choose_album'])
-                . '<select name="gallery_id" required data-cooperative-retain><option value="">—</option>';
+                . '</span><select class="ui-field__control" name="gallery_id" required data-cooperative-retain><option value="">—</option>';
         foreach ($model['sources'] as $source) {
             echo
                 '<option value="'
@@ -271,35 +271,36 @@ function view_cooperative_composition(array $model): void
         }
         echo '</select></label>';
         echo
-            '<label><input type="checkbox" name="photos" value="1" data-cooperative-retain'
+            '<label class="cooperative-option"><input class="ui-switch" type="checkbox" name="photos" value="1" data-cooperative-retain'
                 . ($model['composition_photos'] ? ' checked' : '')
-                . '>'
+                . '> <span>'
                 . e($labels['photos'])
-                . '</label>';
+                . '</span></label>';
         if ($action === 'compose') {
             echo
                 '<input type="hidden" name="request_id" value="'
                     . e($model['composition_request'])
                     . '" data-cooperative-retain>';
             echo
-                '<label>'
+                '<label class="ui-field"><span class="ui-field__label">'
                     . e($labels['references'])
-                    . '<textarea name="references" rows="4" maxlength="16384" required autocomplete="off" spellcheck="false" data-cooperative-retain>'
+                    . '</span><textarea class="ui-field__control" name="references" rows="4" maxlength="16384" required autocomplete="off" spellcheck="false" data-cooperative-retain>'
                     . e($model['composition_references'])
                     . '</textarea></label>';
         }
         echo
-            '<button type="submit">'
+            '<button type="submit" class="ui-button">'
                 . e($labels[$action])
                 . '</button></fieldset></form>';
     }
     if (!$model['source_ready']) {
-        echo '<p role="alert">' . e($labels['unavailable']) . '</p>';
+        echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($labels['unavailable']) . '</p>';
     }
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e($labels['reference_result'])
-            . '<textarea readonly name="reference_code" rows="3" autocomplete="off" spellcheck="false">'
+            . '</span><textarea class="ui-field__control" readonly name="reference_code" rows="3" autocomplete="off" spellcheck="false">'
             . e($model['reference_code'])
             . '</textarea></label>';
     foreach ([
@@ -308,7 +309,7 @@ function view_cooperative_composition(array $model): void
     ] as $key => $label) {
         if ($model[$key] !== '') {
             echo
-                '<a class="button secondary" data-cooperative-refresh href="'
+                '<a class="ui-button ui-button--secondary" data-cooperative-refresh href="'
                     . e($model[$key])
                     . '">'
                     . e($labels[$label])
@@ -326,9 +327,9 @@ function view_cooperative_composition(array $model): void
 function view_cooperative_expansion(array $model, array $row): void
 {
     echo
-        '<details><summary>'
+        '<details class="ui-disclosure"><summary class="ui-disclosure__summary">'
             . e($model['labels']['expand'])
-            . '</summary><p>'
+            . '</summary><div class="ui-disclosure__body"><p>'
             . e($model['labels']['expand_help'])
             . '</p>';
     echo
@@ -355,13 +356,13 @@ function view_cooperative_expansion(array $model, array $row): void
                 . '>';
     }
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e($model['labels']['new_reference'])
-            . '<textarea name="reference" required maxlength="512" data-cooperative-retain>'
+            . '</span><textarea class="ui-field__control" name="reference" required maxlength="512" data-cooperative-retain>'
             . e($row['expansion_reference'])
             . '</textarea></label>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e($model['labels']['expand'])
-            . '</button></form></details>';
+            . '</button></form></div></details>';
 }

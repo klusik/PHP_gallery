@@ -4,6 +4,18 @@
   "provider": "GitHub Actions REST API",
   "recorded_at": "2026-12-13",
   "external_evidence_layout": "<evidence-dir>/artifacts/<artifact-id>.zip (original provider bytes; not committed)",
+  "deployment_entry_preflight": {
+    "name": "stage-5a-standalone-deployment-page",
+    "recorded_at": "2026-12-14",
+    "base_sha": "9348b7b70663031cb2532856df868b1430933b68",
+    "candidate_sha": "65127b0579fdd124a4f9ee9893b3de8ff390d97a",
+    "path": "install.php",
+    "frozen_report_sha256": "sha256:e0083244aba336939c2040275c04901c7012e278cb298147fe3815e738e9250f",
+    "frozen_analysis_ms": 88191,
+    "frozen_decisions": { "archive": "required", "export": "required" },
+    "frozen_unresolved_paths": ["install.php"],
+    "capacity_dispatches": 0
+  },
   "scenarios": [
     {
       "name": "issue-510",
@@ -873,6 +885,103 @@
           }
         }
       ]
+    },
+    {
+      "name": "issue-519",
+      "base_sha": "0dfecfe9e4a91cd45a0c16ef04742299b3c1b681",
+      "candidate_sha": "971fd7ffec2e5de400d332dd9ed8600a30a3eeb1",
+      "integration": {
+        "id": "49233545205",
+        "name": "Integrate into develop",
+        "event": "workflow_dispatch",
+        "head_sha": "971fd7ffec2e5de400d332dd9ed8600a30a3eeb1",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "attempt": 1,
+        "gate_job": {
+          "name": "Verify applicable log capacity",
+          "conclusion": "success",
+          "elapsed_seconds": 1285
+        },
+        "impact_decisions": {
+          "archive": "required",
+          "export": "required"
+        },
+        "unresolved_paths": [],
+        "changed_paths": [
+          {
+            "path": "app/runtime/modules.php",
+            "classification": "classified"
+          },
+          {
+            "path": "app/views.php",
+            "classification": "classified"
+          },
+          {
+            "path": "app/views/admin_component_catalog.php",
+            "classification": "classified"
+          },
+          {
+            "path": "app/views/ui_components.php",
+            "classification": "classified"
+          }
+        ],
+        "capacity_dispatch_count": 2,
+        "capacity_workload_rows": 1200000,
+        "source_capacity_job_seconds": 4760,
+        "owner_input_fingerprints": {
+          "archive": {
+            "base": "sha256:ba99ea642aa1cdf3c8188956a44e6e46311cbcf601e86f5bd857fd5848b7a971",
+            "candidate": "sha256:8f0b819fa4d603d9241c52bdc5f9b48a9e902d371860af4af6a5e1f612f75e1b"
+          },
+          "export": {
+            "base": "sha256:0ac687d0cb3888c73382539d1a18497419aacd95858629b2539f57763ddc88fc",
+            "candidate": "sha256:1bb4c3eac026207e41b2ec8895a45e46359e21f42859ec4af3067359191661c7"
+          }
+        },
+        "policy_fingerprints": {
+          "archive": "sha256:8582c9eb8734246935df256e379d165ab6ab929cfaa91bee4fb4b67527f83552",
+          "export": "sha256:ebda535e8310ae516a45a236a5776218e2591531572fda18ffe5b55bbaa4a0a9"
+        },
+        "required_owners": [
+          "archive",
+          "export"
+        ],
+        "owner_states": {
+          "archive": "dispatched and completed successfully",
+          "export": "dispatched and completed successfully"
+        },
+        "impact_artifact": {
+          "id": "16726630270",
+          "name": "log-capacity-plan",
+          "expired": false,
+          "provider_digest": "sha256:74d6ae5add85a4af95052087a5403b612e365c10c0bea5ef863c14a57187d040",
+          "verified_sha256": "74d6ae5add85a4af95052087a5403b612e365c10c0bea5ef863c14a57187d040",
+          "size_bytes": 590856
+        },
+        "capacity_runs": [
+          {
+            "id": "49234690472",
+            "owner": "archive",
+            "conclusion": "success",
+            "jobs": 3,
+            "rows": 200000
+          },
+          {
+            "id": "49234697890",
+            "owner": "export",
+            "conclusion": "success",
+            "jobs": 3,
+            "rows": 200000
+          }
+        ],
+        "original_reasons": {
+          "app/runtime/modules.php": "generated-runtime-plan-impact",
+          "app/views.php": "effective-capacity-input",
+          "app/views/admin_component_catalog.php": "effective-capacity-input",
+          "app/views/ui_components.php": "effective-capacity-input"
+        }
+      }
     }
   ],
   "positive_reuse": {
@@ -986,8 +1095,10 @@
     },
     "purpose": "Prove that the frozen classifier selected both owners for the registry-only delta and that the corrected classifier discharges only this proven registry dependency."
   },
-  "unavailable_artifacts": [],
+  "unavailable_artifacts": [
+  ],
   "not_collected_artifacts": [
-    "Full CI raw logs and non-capacity matrix artifacts were outside this incident replay scope."
+    "Full CI raw logs and non-capacity matrix artifacts were outside this incident replay scope.",
+    "The #519 case authenticates the pre-dispatch provider plan. The exact candidate diff comes from Git. The cancelled parent and six completed capacity jobs are recorded from provider run and job metadata."
   ]
 }

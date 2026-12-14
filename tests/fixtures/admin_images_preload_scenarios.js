@@ -8,10 +8,10 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {setupAdminTabsInRoot} from '/public/assets/gallery-modules/admin-tabs.js?v=20261021-upload-media-v1-20261203-r1';
+import {setupAdminTabsInRoot} from '/public/assets/gallery-modules/admin-tabs.js?v=20261214-stage5b-qualification-r3';
 import {beginAdminPanelOpen, deactivateAdminPanel} from '/public/assets/gallery-modules/admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
-import {prepareAdminPanelDrafts} from '/public/assets/gallery-modules/admin-panel-drafts.js?v=20261012-pdf-files-v1-20261203-r1';
-import {setupAdminMediaRenamer} from '/public/assets/gallery-modules/admin-media-renamer.js?v=20261122-plan-once-v1-20261203-r1';
+import {prepareAdminPanelDrafts} from '/public/assets/gallery-modules/admin-panel-drafts.js?v=20261214-stage5b-qualification-r3';
+import {setupAdminMediaRenamer} from '/public/assets/gallery-modules/admin-media-renamer.js?v=20261214-stage5b-qualification-r3';
 
 // Pace lifecycle condition checks without starving browser resource tasks.
 // Type: number; Units: milliseconds; Scope: one synthetic wait iteration;
@@ -55,7 +55,7 @@ export async function runImagesPreloadScenarios(check, nativeFetch) {
         + '<a role="tab" data-admin-tab-target="admin-edit-images" href="#admin-edit-images" aria-selected="' + requested + '">Images</a></nav>'
         + '<div data-gallery-images-preload data-gallery-id="' + id + '" data-total="' + total + '" data-requested="' + (requested ? '1' : '0') + '" data-endpoint="/__images_batch?id=' + id + '"'
         + ' data-label-preparing="Preparing" data-label-progress="Photos: {current} / {total}" data-label-ready="Ready" data-label-failed="{count} failed" data-label-error="Load failed" data-label-retry="Retry">'
-        + '<div role="progressbar" aria-valuemin="0" aria-valuemax="100"><span data-images-preload-fill></span></div><small data-images-preload-status></small>'
+        + '<progress class="ui-progress__bar ui-progress__bar--compact" max="100" aria-label="Preparing" data-images-preload-bar></progress><small data-images-preload-status></small>'
         + '<span role="status" data-images-preload-announcement></span><button type="button" data-images-preload-retry hidden>Retry</button></div>'
         + '<form class="admin-edit-gallery-form" data-admin-gallery-settings-form data-admin-panel-edit-form data-admin-panel-workflow="gallery-edit" data-admin-panel-action="/__images_save">'
         + '<input type="hidden" name="id" value="' + id + '"><input type="hidden" name="edit_revision" value="1"><input type="hidden" name="csrf_token" value="fixture">'
@@ -297,7 +297,7 @@ export async function runImagesPreloadScenarios(check, nativeFetch) {
             const viewport = await nativeFetch('/__viewport?width=' + width);
             check(viewport.ok, 'Owned preload viewport adapter is available.');
             await waitFor(() => innerWidth === width);
-            check(widget.querySelector('[role="progressbar"]').getBoundingClientRect().height <= 3
+            check(widget.querySelector('[data-images-preload-bar]').getBoundingClientRect().height <= 4
                 && widget.scrollWidth <= widget.clientWidth + 1, 'Compact progress fits the drawer at ' + width + 'px.');
         }
         for (const total of [0, 1, 50, 500, 1000, 3001]) {

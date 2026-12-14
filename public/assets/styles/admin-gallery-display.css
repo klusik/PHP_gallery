@@ -23,10 +23,6 @@
 #admin-edit-display {
     min-width: 0;
     padding: 0.5rem 0.6rem;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
 }
 
 #admin-edit-display .admin-display-layout {
@@ -34,7 +30,6 @@
     column-width: 300px;
     column-count: 3;
     column-gap: .65rem;
-    color: var(--ink);
 }
 
 #admin-edit-display .admin-display-group,
@@ -42,12 +37,7 @@
     box-sizing: border-box;
     min-width: 0;
     margin: 0 0 .65rem;
-    padding: .2rem .65rem .35rem;
     break-inside: avoid;
-    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(12px);
 }
 
 #admin-edit-display .admin-display-group {
@@ -62,43 +52,12 @@
     align-items: center;
     gap: .35rem;
     box-sizing: border-box;
-    min-height: 38px;
-    margin: -.2rem -.65rem .25rem;
-    padding: .25rem .65rem;
-    border: 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-left: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
-    border-radius: 0;
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
-    color: var(--ink);
+    margin: 0 0 .25rem;
+    padding-block-end: .25rem;
+    border-block-end: 1px solid var(--ui-border);
     font-size: .85rem;
     font-weight: 650;
     line-height: 1.25;
-}
-
-#admin-edit-display .admin-display-group :is(label, legend, select) {
-    color: var(--ink);
-    font-size: .82rem;
-}
-
-#admin-edit-display .admin-display-group :is(input, select, button, summary) {
-    box-shadow: none;
-}
-
-#admin-edit-display .admin-display-group select {
-    min-height: 28px;
-    padding: .2rem .4rem;
-    border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
-    border-radius: min(var(--radius, 8px), 6px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    color: var(--ink);
-}
-
-#admin-edit-display :is(button, summary, label, a) { text-decoration: none; }
-#admin-edit-display select option { background: var(--panel); color: var(--ink); }
-#admin-edit-display :is(input, select, button, summary):focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
 }
 
 #admin-edit-display .admin-display-switch-row,
@@ -109,10 +68,7 @@
     gap: .25rem;
     min-height: 32px;
     padding: .2rem 0;
-    border: 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: 0;
-    background: transparent;
+    border-block-end: 1px solid var(--ui-border);
 }
 
 #admin-edit-display .admin-display-group > :last-child { border-bottom: 0; }
@@ -134,7 +90,6 @@
     font-weight: 600;
 }
 
-#admin-edit-display input:disabled { opacity: .55; cursor: wait; }
 #admin-edit-display [data-gallery-display-status] { font-size: .75rem; }
 #admin-edit-display [data-gallery-display-status]:empty { display: none; }
 
@@ -146,10 +101,13 @@
     border: 0;
 }
 #admin-edit-display .admin-display-ratio legend { padding: 0; font-weight: 600; }
-#admin-edit-display .admin-display-ratio > .admin-inline-help {
+#admin-edit-display .admin-display-ratio > .ui-help {
     position: absolute;
-    top: -.35rem;
-    right: 0;
+    inset-block-start: -.85rem;
+    inset-inline-end: 0;
+}
+#admin-edit-display .admin-display-ratio > .ui-help > .ui-help__panel:not([popover]) {
+    inset-inline: auto 0;
 }
 #admin-edit-display .admin-display-ratio-options {
     display: flex;
@@ -167,23 +125,6 @@
     min-height: 62px;
     margin: 0;
     padding: .3rem .15rem;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    cursor: pointer;
-}
-#admin-edit-display .admin-display-ratio-options input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-}
-#admin-edit-display .admin-display-ratio-options label:has(:checked) {
-    border-bottom-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-#admin-edit-display .admin-display-ratio-options label:has(:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
 }
 #admin-edit-display .admin-display-ratio-glyph {
     width: min(30px, calc(24px * var(--format-ratio)));
@@ -191,13 +132,10 @@
     aspect-ratio: var(--format-ratio);
     border: 1px solid currentColor;
     border-radius: 2px;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    background: color-mix(in srgb, var(--ui-accent) 12%, transparent);
 }
 
-.description-overlay-editor {
-    color: var(--ink);
-    container: description-overlay-editor / inline-size;
-}
+.description-overlay-editor { container: description-overlay-editor / inline-size; }
 .description-overlay-editor-head h3 {
     margin: 0;
     color: inherit;
@@ -215,11 +153,6 @@
     flex: 4 1 28rem;
     min-width: 0;
     gap: .5rem;
-}
-.description-overlay-editor :is(fieldset, label, select, input, button, summary) {
-    color: var(--ink);
-    font-family: inherit;
-    font-size: .82rem;
 }
 .description-overlay-editor fieldset {
     min-width: 0;
@@ -249,10 +182,6 @@
     margin: 0;
     cursor: pointer;
     font-weight: 600;
-}
-.description-overlay-switch:has(:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
 }
 .description-overlay-basic {
     display: flex;
@@ -290,38 +219,11 @@
 .description-overlay-style-grid[hidden] {
     display: none !important;
 }
-.description-overlay-editor .description-overlay-field :is(input, select) {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    min-height: 28px;
-    margin: 0;
-    padding: .2rem .4rem;
-    border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
-    border-radius: min(var(--radius, 8px), 6px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    box-shadow: none;
-}
 .description-overlay-editor .description-overlay-field input[type="color"] {
-    height: 28px;
-    padding: .15rem .3rem;
-}
-.description-overlay-editor select option {
-    background: var(--panel);
-    color: var(--ink);
-}
-.description-overlay-editor :is(input, select, button, summary):focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    block-size: var(--ui-control-height);
 }
 .description-overlay-editor .description-overlay-reset {
     justify-self: start;
-    min-height: 28px;
-    padding: .15rem 0;
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    cursor: pointer;
 }
 .description-overlay-preview-wrap {
     display: grid;
@@ -365,16 +267,6 @@
         linear-gradient(24deg, #314b48 0 37%, transparent 37.5%);
     content: "";
 }
-.description-overlay-controls > details {
-    border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-}
-.description-overlay-controls > details > summary {
-    box-sizing: border-box;
-    min-height: 28px;
-    padding: .35rem 0;
-    cursor: pointer;
-    font-weight: 650;
-}
 .description-overlay-effects {
     display: grid;
     gap: .45rem;
@@ -387,7 +279,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: .15rem .6rem;
-    margin: .25rem 0;
+    margin: 0;
 }
 .description-overlay-effective dl > div {
     display: flex;
@@ -404,71 +296,21 @@
     .description-overlay-editor-layout :is(
         .description-overlay-switch, .description-overlay-field :is(input, select),
         .description-overlay-reset, details > summary
-    ) { min-height: 44px; }
+    ) { min-height: var(--ui-touch-height); }
 }
 @container description-overlay-editor (max-width: 17rem) {
     .description-overlay-text-settings {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
-@media (pointer: coarse) {
-    .description-overlay-editor-layout :is(
-        .description-overlay-switch, .description-overlay-field :is(input, select),
-        .description-overlay-reset, details > summary
-    ) { min-height: 44px; }
-}
-
-#admin-edit-display .admin-inline-help { position: relative; margin: 0; }
-#admin-edit-display .admin-inline-help > summary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    min-width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--ink);
-    list-style: none;
-    cursor: pointer;
-}
-#admin-edit-display .admin-inline-help > summary::-webkit-details-marker { display: none; }
-#admin-edit-display .admin-inline-help-content {
-    z-index: 10020;
-    box-sizing: border-box;
-    width: min(20rem, calc(100vw - 24px));
-    max-height: calc(100dvh - 24px);
-    overflow: auto;
-    padding: .5rem .65rem;
-    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(12px);
-    color: var(--ink);
-    font-size: .82rem;
-    font-weight: 400;
-    line-height: 1.5;
-}
-
-#admin-edit-display .admin-display-subsection { border: 0; background: transparent; }
-#admin-edit-display .admin-display-subsection > summary {
-    min-height: 28px;
-    padding: .3rem 0;
-    color: var(--ink);
-    font-size: .82rem;
-}
-#admin-edit-display .admin-display-subsection-content { padding: .2rem 0; }
 #admin-edit-display .thumbnail-bound-slider { min-width: 0; }
-#admin-edit-display input[type="range"] { accent-color: var(--accent); }
+#admin-edit-display input[type="range"] { accent-color: var(--ui-accent); }
 
 /* Preserve the inherited-grid widget's existing delegated hooks. */
 #admin-edit-display .admin-display-grid-primary { display: inline-grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
 #admin-edit-display .admin-display-section-head h3 { margin: 0; font-size: .85rem; }
 #admin-edit-display .admin-display-grid-mode { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; min-width: 0; }
 #admin-edit-display [data-gallery-grid-status] { font-size: .75rem; }
-#admin-edit-display [data-gallery-grid-reset] { font-size: .75rem; }
 #admin-edit-display .is-grid-enhanced .admin-grid-override-fallback { display: none; }
 #admin-edit-display .admin-edit-range-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: .25rem .65rem; }
 #admin-edit-display .admin-edit-range-grid label { margin: 0; font-weight: 600; }
@@ -518,18 +360,14 @@
 
 @media (max-width: 640px), (pointer: coarse) {
     #admin-edit-display .admin-display-layout { column-count: 1; }
-    #admin-edit-display .admin-display-group :is(.checkbox-label, button, select, summary, a) { min-height: 44px; }
-    #admin-edit-display .admin-inline-help > summary { width: 44px; min-width: 44px; height: 44px; }
-    #admin-edit-display .admin-display-ratio > .admin-inline-help { top: -.7rem; }
-    #admin-edit-display .admin-display-ratio legend { padding-right: 44px; }
-    #admin-edit-display .admin-edit-range-grid input { min-height: 44px; }
+    #admin-edit-display .admin-display-ratio legend { padding-inline-end: var(--ui-touch-height); }
+    #admin-edit-display .admin-edit-range-grid input { min-height: var(--ui-touch-height); }
+    #admin-edit-display .admin-display-ratio > .ui-help { inset-block-start: -1.2rem; }
+    #admin-edit-display .checkbox-label,
+    .description-overlay-editor .description-overlay-switch { min-height: var(--ui-touch-height); }
     .admin-image-editor-primary-row { grid-template-columns: 56px minmax(0, 1fr); gap: .45rem; }
     .admin-image-editor-preview { height: 64px; }
     .admin-image-editor-primary-fields { gap: .45rem; }
-}
-@media (forced-colors: active) {
-    #admin-edit-display .admin-display-ratio-options input { position: static; width: auto; height: auto; opacity: 1; }
-    #admin-edit-display .admin-display-ratio-options label:has(:checked) { outline: 1px solid Highlight; }
 }
 
 .admin-gallery-identity-simbrief {

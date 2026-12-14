@@ -10,11 +10,11 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {stageIcloudZip} from './admin-icloud-download.js?v=20261013-icloud-auto-v2-20261203-r1';
-import {createBrowserArchiveStream} from './browser-upload-archive-stream.js?v=20261029-manual-zip-v1-20261203-r1';
-import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20261213-compact-upload-progress-v3';
-import {adminOperationOwnsInput} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
-import {i18n, i18nForElement, updateBasicProgress} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import {stageIcloudZip} from './admin-icloud-download.js?v=20261214-stage5b-qualification-r3';
+import {createBrowserArchiveStream} from './browser-upload-archive-stream.js?v=20261214-stage5b-qualification-r3';
+import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20261214-stage5b-qualification-r3';
+import {adminOperationOwnsInput} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
+import {i18n, i18nForElement, updateBasicProgress} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /** @type {WeakMap<HTMLFormElement, {source:IcloudSource|null,abort:AbortController|null,manual:boolean,filesRequired:boolean,footerText:string,archive:import('./admin-icloud-download.js').IcloudArchive|null,stream:import('./browser-upload-archive-stream.js').BrowserArchiveStream|null}>} Mounted forms own bearer URLs, native picker requirements, ordinary footer labels, immutable disk sources and exact retries. */
 const sources = new WeakMap();
@@ -99,7 +99,9 @@ function selectIcloudSource(form) {
     if (state.source) input.value = '';
     const guidance = root.querySelector('[data-icloud-guidance]');
     guidance.hidden = !state.source;
-    root.querySelector('[data-icloud-status]').textContent = state.source
+    const status = root.querySelector('[data-icloud-status]');
+    status.dataset.uiState = state.source ? 'info' : 'error';
+    status.textContent = state.source
         ? root.dataset[state.source.type === 'shared-album' ? 'album' : 'link'] + ' ' + root.dataset.assisted
         : root.dataset.invalid;
     for (const item of guidance.querySelectorAll('[data-icloud-product]')) item.hidden = item.dataset.icloudProduct !== state.source?.type;
@@ -212,17 +214,25 @@ export async function runIcloudGalleryUpload(form, progress, operation, signal) 
         if (!state.archive) state.archive = await stageIcloudZip(state.source, signal, event => {
             const message = event.phase === 'checking' ? icloudMessage(form, 'admin.icloud.checking') : event.phase === 'exporting' ? icloudMessage(form, 'admin.icloud.exporting')
                 : icloudMessage(form, event.total === null ? 'admin.icloud.downloading_unknown' : 'admin.icloud.downloading', '', {bytes: formatFileSize(event.loaded), total: formatFileSize(event.total || 0)});
-            updateBasicProgress(progress, event.phase === 'downloading' && event.total ? Math.round(event.loaded / event.total * 100) : 0, message);
-            if (event.total === null) progress.querySelector('[data-thumbnail-progress-fill]')?.removeAttribute('value');
+            const downloading = event.phase === 'downloading';
+            const measured = downloading && event.total ? Math.round(event.loaded / event.total * 100) : null;
+            updateBasicProgress(progress, measured, message, downloading ? 'transferring' : 'preparing');
         });
         if (!state.stream) {
-            updateBasicProgress(progress, 0, icloudMessage(form, 'admin.browser_upload.log_extracting_zip', '', {name: 'iCloud', bytes: formatFileSize(state.archive.file.size)}));
+            updateBasicProgress(progress, null, icloudMessage(form, 'admin.browser_upload.log_extracting_zip', '', {name: 'iCloud', bytes: formatFileSize(state.archive.file.size)}), 'preparing');
             state.stream = await createBrowserArchiveStream(state.archive.file, browserArchiveUploadConfig(form), progress, signal);
         }
         state.stream.signal = signal;
         state.stream.startIndex = Number(operation.prepared?.nextSourceIndex || 0);
         const result = await uploadBrowserFileStream(form, progress, operation, state.stream, {signal, sourceKind: 'images', startPage: state.stream.startIndex + 1, onProgress: event => {
-            if (event.phase === 'uploading') updateBasicProgress(progress, event.bytes ? event.uploadedBytes / event.bytes * 100 : 0, icloudMessage(form, 'admin.icloud.uploading_batch', '', {batch: event.batch}));
+            if (event.phase !== 'uploading') return;
+            const confirmedTransfer = event.bytes > 0 && event.uploadedBytes >= event.bytes;
+            const measured = event.bytes && !confirmedTransfer ? event.uploadedBytes / event.bytes * 100 : null;
+            const label = confirmedTransfer
+                ? icloudMessage(form, 'admin.browser_upload.status_awaiting_ack', 'Waiting for server')
+                : icloudMessage(form, 'admin.icloud.uploading_batch', '', {batch: event.batch});
+            updateBasicProgress(progress, measured, label, confirmedTransfer ? 'confirming' : 'transferring',
+                confirmedTransfer ? 'waiting' : 'working');
         }});
         await state.archive.cleanup();
         state.archive = null;

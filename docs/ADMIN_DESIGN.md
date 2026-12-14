@@ -1,5 +1,10 @@
 # Shared public and Admin UI design contract
 
+The single versioned catalog of reusable Web UI families, owners, variants and
+migration status is [UI_COMPONENT_CATALOG.md](UI_COMPONENT_CATALOG.md). Keep
+that inventory and its source-contract guidance aligned when shared component
+ownership changes; this document remains the broader visual design authority.
+
 Gallery folder cards apply the selected aspect ratio to their cover image;
 the shared folder tab and rim extend around that image. Never fit the entire
 folder silhouette to the photo ratio. The WinApp central artwork owner supplies
@@ -452,6 +457,13 @@ row Play use the borderless `.ui-button--quiet` variant; existing scoped table
 controls may use the same shared rule without changing their native markup.
 Targeted user custom CSS can override the shared defaults. The public language selector
 retains its own configured colors, padding, radius and active-state design.
+
+Use the [Web UI component catalog](UI_COMPONENT_CATALOG.md#families-and-examples)
+for tabs, breadcrumbs, tables, lists and tags. Tab selection follows the
+controlled panel, linked navigation uses `aria-current`, and selection of
+table rows follows the native checkbox. Keep typography and state presentation
+with the shared stylesheet and keep column widths, drawer placement and drag
+geometry with the feature. Public tag appearance uses its own Theme tokens.
 
 ### Switches and row anatomy
 

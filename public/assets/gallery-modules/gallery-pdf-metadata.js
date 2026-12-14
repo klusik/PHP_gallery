@@ -10,7 +10,7 @@
  */
 import {
     createPdfPngUploadStream,
-} from './admin-pdf-conversion.js?v=20261012-pdf-dpi-warning-v3-20261203-r1';
+} from './admin-pdf-conversion.js?v=20261214-stage5b-qualification-r3';
 
 /** @type {WeakSet<HTMLElement>} Cells already admitted to the shared reader. */
 const seen = new WeakSet();

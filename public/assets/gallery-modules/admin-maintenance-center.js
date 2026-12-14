@@ -115,7 +115,7 @@ function humanize(value) {
 
 /** Build a compact media-style action with a localized accessible label.
  * @param {string} label Localized action name for the tooltip and accessible name.
- * @param {string} className Existing action classes for secondary/disabled states.
+ * @param {string} className Shared action classes for the current operator command.
  * @param {string} action Stable delegated maintenance command.
  * @param {boolean} disabled Whether the current server state forbids this action.
  * @returns {HTMLButtonElement} Native action with a trusted SVG or text fallback.
@@ -135,6 +135,7 @@ function createButton(label, className, action, disabled = false) {
         cancel: '<path d="m6 6 12 12M18 6 6 18"/>',
     };
     if (icons[action]) {
+        button.classList.add('ui-button--icon');
         button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24"'
             + ' fill="none" stroke="currentColor" stroke-width="1.7"'
             + ' stroke-linecap="round" stroke-linejoin="round"'
@@ -327,13 +328,31 @@ function setupOneMaintenanceCenter(root) {
     function renderProgress() {
         const status = String(job?.status || 'idle');
         const visible = !['idle', 'ready'].includes(status);
-        if (progressShell) progressShell.hidden = !visible;
+        if (progressShell) {
+            progressShell.hidden = !visible;
+            progressShell.dataset.uiState = ({
+                analyzing: 'preparing',
+                running: 'running',
+                paused: 'paused',
+                completed: 'complete',
+                failed: 'failed',
+                cancelled: 'cancelled',
+            })[status] || 'ready';
+        }
         if (progressMeta) progressMeta.hidden = !visible;
         if (currentStatus) currentStatus.hidden = !visible;
         const percent = Math.max(0, Math.min(100, finiteNumber(job?.progress_percent)));
-        if (progressBar) progressBar.style.width = `${percent}%`;
-        if (progressShell) progressShell.setAttribute('aria-valuenow', String(percent));
-        if (progressPercent) progressPercent.textContent = `${percent.toFixed(percent % 1 === 0 ? 0 : 1)}%`;
+        const measured = job?.progress_percent != null && Number.isFinite(Number(job.progress_percent));
+        if (progressBar instanceof HTMLProgressElement) {
+            if (measured) {
+                progressBar.value = percent;
+            } else {
+                progressBar.removeAttribute('value');
+            }
+        }
+        if (progressPercent) {
+            progressPercent.textContent = measured ? `${percent.toFixed(percent % 1 === 0 ? 0 : 1)}%` : '';
+        }
         if (progressLabel) {
             const done = Math.max(0, Math.round(finiteNumber(job?.progress_done)));
             const total = Math.max(0, Math.round(finiteNumber(job?.progress_total)));
@@ -353,29 +372,29 @@ function setupOneMaintenanceCenter(root) {
         if (!actions) return;
         actions.replaceChildren();
         if (blockedByOtherJob) {
-            actions.append(createButton(strings.other_job_active || 'Another central maintenance job is active', 'button secondary', 'blocked', true));
+            actions.append(createButton(strings.other_job_active || 'Another central maintenance job is active', 'ui-button ui-button--secondary', 'blocked', true));
             if (cancelNote) cancelNote.hidden = true;
             return;
         }
         const status = String(job?.status || 'idle');
         const fresh = job?.plan_freshness?.fresh !== false;
         if (status === 'idle' || status === 'completed' || status === 'failed' || status === 'cancelled' || !job) {
-            actions.append(createButton(job ? (strings.analyze_again_short || 'Analyze again') : (strings.analyze_short || 'Analyze'), 'button', 'analyze'));
+            actions.append(createButton(job ? (strings.analyze_again_short || 'Analyze again') : (strings.analyze_short || 'Analyze'), 'ui-button', 'analyze'));
         } else if (status === 'ready') {
-            actions.append(createButton(strings.run_short || 'Run', 'button', 'run', !fresh));
-            actions.append(createButton(strings.analyze_again_short || 'Analyze again', 'button secondary', 'analyze'));
-            actions.append(createButton(strings.cancel || 'Cancel', 'button secondary', 'cancel'));
+            actions.append(createButton(strings.run_short || 'Run', 'ui-button', 'run', !fresh));
+            actions.append(createButton(strings.analyze_again_short || 'Analyze again', 'ui-button ui-button--secondary', 'analyze'));
+            actions.append(createButton(strings.cancel || 'Cancel', 'ui-button ui-button--secondary', 'cancel'));
         } else if (status === 'running') {
-            actions.append(createButton(strings.pause || 'Pause', 'button secondary', 'pause'));
-            actions.append(createButton(strings.cancel || 'Cancel', 'button secondary', 'cancel'));
+            actions.append(createButton(strings.pause || 'Pause', 'ui-button ui-button--secondary', 'pause'));
+            actions.append(createButton(strings.cancel || 'Cancel', 'ui-button ui-button--secondary', 'cancel'));
         } else if (status === 'paused') {
-            actions.append(createButton(strings.resume_short || 'Resume', 'button', 'resume'));
-            actions.append(createButton(strings.cancel || 'Cancel', 'button secondary', 'cancel'));
+            actions.append(createButton(strings.resume_short || 'Resume', 'ui-button', 'resume'));
+            actions.append(createButton(strings.cancel || 'Cancel', 'ui-button ui-button--secondary', 'cancel'));
         } else if (status === 'analyzing') {
-            actions.append(createButton(strings.cancel || 'Cancel', 'button secondary', 'cancel'));
+            actions.append(createButton(strings.cancel || 'Cancel', 'ui-button ui-button--secondary', 'cancel'));
         }
         if (!autoContinue && ['analyzing', 'running'].includes(status)) {
-            actions.prepend(createButton(strings.retry_short || 'Continue', 'button', 'retry'));
+            actions.prepend(createButton(strings.retry_short || 'Continue', 'ui-button', 'retry'));
         }
         if (cancelNote) cancelNote.hidden = !['running', 'paused'].includes(status);
     }
@@ -409,13 +428,15 @@ function setupOneMaintenanceCenter(root) {
         planWarnings.replaceChildren();
         if (job?.plan_freshness?.fresh === false && status === 'ready') {
             const warning = document.createElement('div');
-            warning.className = 'notice warning';
+            warning.className = 'ui-feedback ui-feedback--notice';
+            warning.dataset.uiState = 'warning';
             warning.textContent = strings.stale_plan || 'Plan is stale.';
             planWarnings.append(warning);
         }
         for (const warningData of plan.warnings || []) {
             const warning = document.createElement('div');
-            warning.className = 'notice warning';
+            warning.className = 'ui-feedback ui-feedback--notice';
+            warning.dataset.uiState = 'warning';
             warning.textContent = String(warningData?.message || warningData || '');
             if (warning.textContent) planWarnings.append(warning);
         }
@@ -458,16 +479,17 @@ function setupOneMaintenanceCenter(root) {
                 const label = document.createElement('strong');
                 label.textContent = String(task.display_label || task.label || task.key || '');
                 const state = document.createElement('span');
+                state.className = 'ui-chip-badge';
                 const selectedIndex = persistedTaskList.indexOf(String(task.key || ''));
                 if (!task.available) {
                     state.textContent = strings.unavailable || 'Unavailable';
-                    state.classList.add('is-error');
+                    state.dataset.uiState = 'danger';
                 } else if (selectedIndex >= 0 && selectedIndex < Number(job?.task_index || 0)) {
                     state.textContent = strings.completed || 'Completed';
-                    state.classList.add('is-complete');
+                    state.dataset.uiState = 'positive';
                 } else if (String(job?.current_task || '') === String(task.key || '')) {
                     state.textContent = strings.current || 'Current';
-                    state.classList.add('is-current');
+                    state.dataset.uiState = 'caution';
                 } else {
                     state.textContent = strings.required_automatic || 'Required · automatic';
                 }
@@ -498,7 +520,7 @@ function setupOneMaintenanceCenter(root) {
         for (const [tabId, label] of tabDefinitions) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'maintenance-center-task-tab';
+            button.className = 'maintenance-center-task-tab ui-tabs__item';
             button.dataset.maintenanceTab = tabId;
             button.id = `maintenance-tab-${tabId}`;
             button.setAttribute('role', 'tab');
@@ -546,21 +568,24 @@ function setupOneMaintenanceCenter(root) {
                 card.append(checkbox, title);
                 if (task.required) {
                     const required = document.createElement('small');
-                    required.className = 'maintenance-center-task-requirement';
+                    required.className = 'maintenance-center-task-requirement ui-chip-badge';
                     required.textContent = strings.required_automatic || 'Required · automatic';
                     card.append(required);
                 }
                 if (!task.available) {
                     const unavailable = document.createElement('small');
-                    unavailable.className = 'maintenance-center-task-unavailable';
+                    unavailable.className = 'maintenance-center-task-unavailable ui-chip-badge';
+                    unavailable.dataset.uiState = 'caution';
                     unavailable.textContent = strings.unavailable || 'Unavailable';
                     card.append(unavailable);
                 }
                 item.append(card);
 
                 const help = document.createElement('details');
-                help.className = 'admin-inline-help maintenance-center-task-help';
+                help.className = 'maintenance-center-task-help ui-help';
+                help.dataset.maintenanceHelp = '';
                 const helpSummary = document.createElement('summary');
+                helpSummary.className = 'ui-help__trigger';
                 helpSummary.setAttribute('aria-label', String(task.display_label || task.label || shortLabel));
                 helpSummary.setAttribute('aria-controls', `maintenance-help-${taskKey}`);
                 const question = document.createElement('span');
@@ -568,7 +593,7 @@ function setupOneMaintenanceCenter(root) {
                 question.textContent = '?';
                 helpSummary.append(question);
                 const helpContent = document.createElement('div');
-                helpContent.className = 'admin-inline-help-content';
+                helpContent.className = 'ui-help__panel';
                 helpContent.id = `maintenance-help-${taskKey}`;
                 const fullLabel = document.createElement('strong');
                 fullLabel.textContent = String(task.display_label || task.label || shortLabel);
@@ -660,19 +685,22 @@ function setupOneMaintenanceCenter(root) {
             }
             for (const entry of warnings) {
                 const div = document.createElement('div');
-                div.className = 'notice warning';
+                div.className = 'ui-feedback ui-feedback--notice';
+                div.dataset.uiState = 'warning';
                 div.textContent = String(entry?.message || entry?.code || '');
                 diagnostics.append(div);
             }
             for (const entry of errors) {
                 const div = document.createElement('div');
-                div.className = 'notice error';
+                div.className = 'ui-feedback ui-feedback--notice';
+                div.dataset.uiState = 'error';
                 div.textContent = String(entry?.message || entry?.code || '');
                 diagnostics.append(div);
             }
             if (job?.error_message && !errors.some((entry) => entry?.message === job.error_message)) {
                 const div = document.createElement('div');
-                div.className = 'notice error';
+                div.className = 'ui-feedback ui-feedback--notice';
+                div.dataset.uiState = 'error';
                 div.textContent = String(job.error_message);
                 diagnostics.append(div);
             }
@@ -702,7 +730,7 @@ function setupOneMaintenanceCenter(root) {
         ];
         for (const [label, value] of metrics) {
             const card = document.createElement('article');
-            card.className = 'metric-card';
+            card.className = 'maintenance-center-result-metric ui-surface ui-surface--flat';
             const strong = document.createElement('strong');
             strong.textContent = String(value);
             const span = document.createElement('span');
@@ -729,10 +757,12 @@ function setupOneMaintenanceCenter(root) {
                 : (Array.isArray(values) ? values.filter(Boolean).map(String) : []);
             if (entries.length === 0) return;
             const section = document.createElement('details');
-            section.className = 'maintenance-center-report-detail';
+            section.className = 'maintenance-center-report-detail ui-disclosure';
             const heading = document.createElement('summary');
+            heading.className = 'ui-disclosure__summary';
             heading.textContent = `${title} (${formatNumber(entries.length)})`;
             const list = document.createElement('ul');
+            list.className = 'ui-disclosure__body';
             for (const entry of entries) {
                 const item = document.createElement('li');
                 item.textContent = entry;
@@ -767,6 +797,11 @@ function setupOneMaintenanceCenter(root) {
         if (statusBadge) {
             statusBadge.textContent = humanize(status);
             statusBadge.dataset.status = status;
+            statusBadge.dataset.uiState = {
+                completed: 'positive',
+                paused: 'caution',
+                failed: 'danger',
+            }[status] || 'neutral';
         }
         renderProgress();
         renderActions();
@@ -901,7 +936,7 @@ function setupOneMaintenanceCenter(root) {
 
     document.addEventListener('click', (event) => {
         for (const help of root.querySelectorAll(
-            'details.admin-inline-help[open]',
+            'details[data-maintenance-help][open]',
         )) {
             if (event.target instanceof Node && !help.contains(event.target)) {
                 help.open = false;
@@ -923,7 +958,7 @@ function setupOneMaintenanceCenter(root) {
     });
 
     root.addEventListener('keydown', (event) => {
-        const openHelp = event.target.closest('details.admin-inline-help[open]');
+        const openHelp = event.target.closest('details[data-maintenance-help][open]');
         if (event.key === 'Escape' && openHelp) {
             openHelp.open = false;
             openHelp.querySelector('summary')?.focus();

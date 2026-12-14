@@ -77,24 +77,41 @@ function setupAdminSettingsWorkspaceRoot(root) {
     root.classList.add('is-enhanced');
     // Native popovers own Escape, outside-click dismissal and trigger focus.
     // Delegation also covers help returned by an in-place section save.
-    root.addEventListener('toggle', event => {
-        const panel = event.target;
-        if (!(panel instanceof HTMLElement)
-            || !panel.classList.contains('admin-settings-help-panel')
-            || !panel.matches(':popover-open')) return;
-        const trigger = root.querySelector(
-            `[popovertarget="${CSS.escape(panel.id)}"]`,
-        );
-        if (!(trigger instanceof HTMLButtonElement)) return;
-        const rect = trigger.getBoundingClientRect();
-        const gap = SETTINGS_HELP_GAP_PX;
-        panel.style.left = `${Math.max(gap, Math.min(
-            rect.left, window.innerWidth - panel.offsetWidth - gap,
-        ))}px`;
-        panel.style.top = `${Math.max(gap, Math.min(
-            rect.bottom + gap, window.innerHeight - panel.offsetHeight - gap,
-        ))}px`;
-    }, true);
+    if ('showPopover' in HTMLElement.prototype) {
+        const positionOpenHelp = () => {
+            if (!root.isConnected) {
+                window.removeEventListener('resize', positionOpenHelp);
+                window.removeEventListener('scroll', positionOpenHelp, true);
+                return;
+            }
+            const viewport = document.documentElement;
+            const gap = SETTINGS_HELP_GAP_PX;
+            const workspace = root.getBoundingClientRect();
+            const leftEdge = Math.max(0, workspace.left);
+            const rightEdge = Math.min(viewport.clientWidth, workspace.right);
+            for (const panel of root.querySelectorAll('.admin-settings-help-panel:popover-open')) {
+                const trigger = root.querySelector(`[popovertarget="${CSS.escape(panel.id)}"]`);
+                if (!(trigger instanceof HTMLButtonElement)) continue;
+                const rect = trigger.getBoundingClientRect();
+                panel.style.maxWidth = `${rightEdge - leftEdge - gap - gap}px`;
+                const below = rect.bottom + gap;
+                const above = rect.top - panel.offsetHeight - gap;
+                const top = below + panel.offsetHeight <= viewport.clientHeight - gap ? below : above;
+                panel.style.left = `${Math.max(leftEdge + gap, Math.min(
+                    rect.left, rightEdge - panel.offsetWidth - gap,
+                ))}px`;
+                panel.style.top = `${Math.max(gap, Math.min(
+                    top, viewport.clientHeight - panel.offsetHeight - gap,
+                ))}px`;
+            }
+        };
+        root.addEventListener('toggle', event => {
+            if (event.target instanceof HTMLElement
+                && event.target.matches('.admin-settings-help-panel:popover-open')) positionOpenHelp();
+        }, true);
+        window.addEventListener('resize', positionOpenHelp);
+        window.addEventListener('scroll', positionOpenHelp, true);
+    }
     const selector = root.querySelector('[data-admin-settings-category]');
     const formStates = new WeakMap();
     const mobilePending = new WeakSet();
@@ -121,6 +138,8 @@ function setupAdminSettingsWorkspaceRoot(root) {
         let feedback = owner.querySelector('[data-admin-settings-mobile-feedback]');
         if (!feedback) {
             feedback = document.createElement('p');
+            feedback.className = 'ui-feedback';
+            feedback.dataset.uiState = 'error';
             feedback.dataset.adminSettingsMobileFeedback = '';
             feedback.setAttribute('role', 'status');
             owner.append(feedback);
@@ -219,9 +238,13 @@ function setupAdminSettingsWorkspaceRoot(root) {
             languageStatus.textContent = form.elements.namedItem('settings[public_language_selector_enabled]')?.checked
                 ? languageStatus.dataset.enabledLabel : languageStatus.dataset.disabledLabel;
         }
-        form.querySelector('[data-admin-settings-changes]').textContent = count
-            ? String(form.dataset.changesLabel).replace('{count}', String(count)) : form.dataset.cleanLabel;
-        form.querySelector('[data-admin-settings-savebar]').classList.toggle('is-dirty', count > 0);
+        const draftStatus = form.querySelector('[data-admin-settings-changes]');
+        const draftMessage = count ? String(form.dataset.changesLabel).replace('{count}', String(count))
+            : form.dataset.cleanLabel;
+        draftStatus.dataset.uiState = count ? 'unsaved' : 'info';
+        if (draftStatus.textContent !== draftMessage) draftStatus.textContent = draftMessage;
+        const feedback = form.closest('.admin-settings-section')?.querySelector('[data-admin-settings-feedback]');
+        if (count && feedback?.dataset.uiState === 'saved') feedback.hidden = true;
         form.querySelector('[data-admin-settings-save]').disabled = (count === 0 && !hasErrors)
             || Boolean(form.closest('.admin-settings-section')?.querySelector('[data-admin-settings-mobile][aria-busy="true"]'));
         form.querySelector('[data-admin-settings-reset]').hidden = count === 0;
@@ -299,6 +322,27 @@ function setupAdminSettingsWorkspaceRoot(root) {
         if (firstControl) firstControl.dataset.settingsErrorFocus = '1';
     };
 
+    /**
+     * Display a confirmed save and keep its destination action available after a view failure.
+     * @param {HTMLElement} feedback Current section's status output.
+     * @param {HTMLFormElement} form Original form providing localized action labels.
+     * @param {{message:string,address_url?:string,language_url?:string}} result Confirmed save response.
+     * @param {boolean} viewStale Whether refreshing the affected section failed.
+     * @return {void} Updates the receipt without changing any other section.
+     */
+    const showReceipt = (feedback, form, result, viewStale) => {
+        feedback.textContent = viewStale ? form.dataset.refreshFailedLabel || result.message : result.message;
+        const destination = result.address_url || result.language_url;
+        if (destination) {
+            const link = document.createElement('a');
+            link.href = destination;
+            link.textContent = result.address_url ? form.dataset.addressLabel : form.dataset.languageLabel;
+            feedback.append(link);
+        }
+        feedback.dataset.uiState = 'saved';
+        feedback.hidden = false;
+    };
+
     /** Save one form once, keeping pending requests and drafts in other categories independent. @param {HTMLFormElement} form Category form. @return {Promise<void>} Settles after restoring controls or installing the saved fragment. */
     const save = async (form) => {
         const state = formStates.get(form);
@@ -307,6 +351,8 @@ function setupAdminSettingsWorkspaceRoot(root) {
         if (panel.querySelector('[data-admin-settings-mobile][aria-busy="true"]')) return;
         const feedback = panel.querySelector('[data-admin-settings-feedback]');
         const body = new FormData(form);
+        const submitted = captureAdminSettingsValues(form);
+        let confirmed = null;
         clearErrors(form);
         feedback.hidden = true;
         state.saving = true;
@@ -320,7 +366,9 @@ function setupAdminSettingsWorkspaceRoot(root) {
             (control) => [control, control.disabled],
         );
         for (const [control] of controls) control.disabled = true;
-        form.querySelector('[data-admin-settings-changes]').textContent = form.dataset.savingLabel;
+        const draftStatus = form.querySelector('[data-admin-settings-changes]');
+        draftStatus.dataset.uiState = 'saving';
+        draftStatus.textContent = form.dataset.savingLabel;
         try {
             const response = await fetch(form.getAttribute('action') || window.location.href, {
                 method: 'POST', body, credentials: 'same-origin',
@@ -328,11 +376,28 @@ function setupAdminSettingsWorkspaceRoot(root) {
             });
             const result = await response.json();
             if (result.section !== form.dataset.adminSettingsForm) throw new Error('Unexpected Settings response');
-            if (!result.ok) {
-                showErrors(form, result.errors, result.message || form.dataset.failedLabel);
+            if (result.ok === false) {
+                if (result.error_code === 'save_unconfirmed') {
+                    feedback.textContent = result.message || form.dataset.unconfirmedLabel;
+                    feedback.dataset.uiState = 'uncertain';
+                    feedback.hidden = false;
+                } else {
+                    showErrors(form, result.errors, result.message || form.dataset.failedLabel);
+                }
                 return;
             }
-            if (!response.ok || typeof result.html !== 'string') throw new Error('Incomplete Settings response');
+            if (!response.ok || result.ok !== true || typeof result.message !== 'string') {
+                throw new Error('Incomplete Settings receipt');
+            }
+            confirmed = result;
+            state.baseline = submitted;
+            if (typeof result.html !== 'string') throw new Error('Incomplete Settings fragment');
+            const fragment = document.createElement('template');
+            fragment.innerHTML = result.html;
+            const refreshedForm = fragment.content.querySelector('form[data-admin-settings-form]');
+            if (refreshedForm?.dataset.adminSettingsForm !== form.dataset.adminSettingsForm) {
+                throw new Error('Unexpected Settings fragment');
+            }
             // The shared coordinator owns mutation completion; Settings only replaces its own form.
             await completeAdminMutation(result);
             if (result.legacy_nav_changed && typeof result.sidebar_html === 'string') {
@@ -349,31 +414,21 @@ function setupAdminSettingsWorkspaceRoot(root) {
                  */
                 (details) => [details.id, details.open],
             );
-            panel.querySelector('[data-admin-settings-content]').innerHTML = result.html;
+            panel.querySelector('[data-admin-settings-content]').replaceChildren(fragment.content);
             disclosureStates.forEach(/** Restore a returned disclosure. @param {[string,boolean]} pair ID and previous open state. @return {void} Restores matching elements. */ ([id, open]) => {
                 const details = panel.querySelector(`#${CSS.escape(id)}`);
                 if (details instanceof HTMLDetailsElement) details.open = open;
             });
             bindForms();
-            feedback.replaceChildren(document.createTextNode(result.message));
-            if (result.address_url) {
-                const link = document.createElement('a');
-                link.href = result.address_url;
-                link.textContent = form.dataset.addressLabel;
-                feedback.append(link);
-            }
-            if (result.language_url && !result.address_url) {
-                const link = document.createElement('a');
-                link.href = result.language_url;
-                link.textContent = form.dataset.languageLabel;
-                feedback.append(link);
-            }
-            feedback.classList.remove('is-error');
-            feedback.hidden = false;
+            showReceipt(feedback, form, confirmed, false);
         } catch (error) {
-            feedback.textContent = form.dataset.failedLabel;
-            feedback.classList.add('is-error');
-            feedback.hidden = false;
+            if (confirmed) {
+                showReceipt(feedback, form, confirmed, true);
+            } else {
+                feedback.textContent = form.dataset.unconfirmedLabel || form.dataset.failedLabel;
+                feedback.dataset.uiState = 'uncertain';
+                feedback.hidden = false;
+            }
         } finally {
             controls.forEach(
                 /**

@@ -66,8 +66,8 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.12.7}
-\newcommand{\manualdate}{13~december~2026}
+\newcommand{\version}{1.12.8}
+\newcommand{\manualdate}{14~december~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -4694,7 +4694,9 @@ fungerar utan JavaScript.
 
 Med JavaScript laddas avsnitten när de öppnas och sparas på plats. En fast
 sparrad visar ändrade inställningar och erbjuder att spara eller återställa
-utkastet. Avancerade sammanfattningar förblir hopfällda. Ändringar av adress
+utkastet. Avsnittet visar en bekräftad sparning direkt. Vid ett osäkert resultat
+finns utkastet kvar. Kontrollera de aktuella inställningarna innan du försöker
+igen. Avancerade sammanfattningar förblir hopfällda. Ändringar av adress
 eller administrationsspråk erbjuder en uttrycklig länk till den nya adressen
 eller språket. Administrationspanelen visar först sitt gränssnitt och laddar
 sedan Översiktens summor eller gallerilistan vid behov; misslyckade läsningar
@@ -5104,6 +5106,12 @@ och kontrollerar tillhörigheten igen på servern. Aktuella massåtgärder omfat
   känt;
   \item skapa miniatyrbilder för valda fotografier.
 \end{itemize}
+
+I flyttdialogen väljer du ett befintligt eller nytt målgalleri. Sök på titel
+eller sökväg för att välja ett befintligt galleri. Bilderna förblir valda tills
+du bekräftar. Escape eller Avbryt stänger dialogen och återför fokus till
+kontrollen som öppnade den. Statusen skiljer väntan på servern från det
+bekräftade resultatet.
 
 Bildordningen kan ändras genom att dra i radhandtaget, och galleriet kan
 sorteras efter filnamn eller EXIF-fotodatum. Foton utan fotodatum ligger kvar
@@ -6982,6 +6990,12 @@ för ljuslådan, GPS-presentation, favoritnavigering och offentlig
 miniatyrbildsrendering. Inställningar använder normaliserade skalära värden
 eller avgränsade tjänstemodeller.
 
+Öppna \ui{Admin > Tema > Komponentbibliotek} för att prova interaktiva exempel
+på delade reglage. Katalogen använder det aktiva temat och erbjuder
+ljusa och mörka förhandsvisningar. Prova flikar, sidlänkar, brödsmulenavigering,
+radåtgärder, taggförslag och borttagning av taggar. Exemplen sparar inga
+inställningar och ändrar inga galleridata.
+
 Välj den globala standarden för brödsmulor under \ui{Tema > Layout > Kort och
 märken}. Galleriredigerarens \ui{Visning > Navigering och kartor} och
 presentationskontrollerna för smarta gallerier kan ärva eller åsidosätta den.
@@ -7622,7 +7636,9 @@ aktuella läget.
 Under arbetet visar dialogen det totala förloppet, överförda och totala
 källdata, färdiga filer, aktuellt filnamn och aktuell fas. Den skiljer mellan
 överföring av källfiler, färdigställande av ZIP-filen och överlämning till
-webbläsaren. När arbetet är klart visas arkivnamn, filantal, överförd mängd
+webbläsaren. Vid förberedelse och färdigställande visas den aktuella fasen.
+Procentsatsen visar uppmätt överföring. När arbetet är klart visas arkivnamn,
+filantal, överförd mängd
 data och slutförandestatus. När webbläsaren hanterar filöverlämningen kan
 dialogen inte bekräfta att filen sparades på disken; kontrollera webbläsarens
 egen hämtningsstatus.

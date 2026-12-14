@@ -55,21 +55,6 @@
     gap: 6px;
 }
 
-.admin-page .admin-theme-form .theme-media-workspace .admin-subtab {
-    min-height: 34px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--admin-muted-text, #52616f);
-    font-size: 0.88rem;
-    box-shadow: none;
-}
-
-.admin-page .admin-theme-form .theme-media-workspace .admin-subtab[aria-selected="true"],
-.admin-page .admin-theme-form .theme-media-workspace .admin-subtab:hover {
-    border-color: var(--admin-brand-border, #9ec3e6);
-    background: var(--admin-brand-soft, #e8f2fb);
-    color: var(--admin-brand, #315d9f);
-}
 
 .admin-page .theme-media-workspace .admin-subtab-panel {
     gap: 14px;
@@ -93,9 +78,6 @@
     margin: 0;
     padding: 12px;
     gap: 10px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 8px;
-    background: var(--admin-surface, #fff);
 }
 
 .theme-media-card > legend {
@@ -197,26 +179,16 @@
     overflow-wrap: anywhere;
 }
 
-.theme-media-workspace .theme-appearance-help {
-    position: relative;
-    display: inline-block;
-    vertical-align: middle;
-}
 
-.theme-media-workspace .theme-appearance-help > p {
-    width: 240px;
-    max-width: min(240px, calc(100vw - 48px));
-    text-align: left;
-}
 
-.theme-media-asset-controls > .theme-appearance-help {
+.theme-media-asset-controls > :is(.theme-appearance-help, .theme-appearance-help-trigger) {
     position: absolute;
     top: 0;
     right: 0;
 }
 
 .theme-media-asset-controls > label {
-    padding-right: 26px;
+    padding-inline-end: var(--ui-control-height);
 }
 
 .theme-media-slider-label {
@@ -250,7 +222,7 @@
 }
 
 .theme-media-dimensions > .theme-media-control-row {
-    grid-template-columns: minmax(0, 1fr) 80px 14px 18px;
+    grid-template-columns: minmax(0, 1fr) 80px 14px max-content;
     gap: 6px;
 }
 
@@ -321,16 +293,9 @@
 }
 
 .theme-media-workspace button,
-.theme-media-workspace .button {
+.theme-media-workspace .ui-button {
     white-space: normal;
     overflow-wrap: anywhere;
-}
-
-.theme-media-actions button,
-.theme-media-actions .button {
-    padding: 6px 9px;
-    font-size: 0.8rem;
-    line-height: 1.3;
 }
 
 .theme-media-workspace .admin-theme-background-status {
@@ -450,5 +415,11 @@
 
     .theme-media-dimensions {
         grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .theme-media-asset-controls > label {
+        padding-inline-end: var(--ui-touch-height);
     }
 }

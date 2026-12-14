@@ -248,7 +248,7 @@ function view_render_admin_edit_image(array $viewModel): void
     $descriptionId = 'admin-image-description-'
         . max(0, (int) ($image['id'] ?? 0));
     $saveImageLabel = t('admin.gallery_editor.save_image', 'Save image');
-    $saveButtonPrefix = '<button type="submit" class="ui-button"';
+    $saveButtonPrefix = '<button type="submit" class="ui-button ui-button--quiet"';
     $saveButtonSuffix = ' title="' . e($saveImageLabel)
         . '" aria-label="' . e($saveImageLabel) . '">'
         . view_admin_menu_icon('save') . '<span>'

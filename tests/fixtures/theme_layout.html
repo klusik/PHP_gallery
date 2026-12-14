@@ -99,6 +99,24 @@ try {
     check(data.get('theme_gallery_count_badge_mode')==='both' && data.get('theme_gallery_count_badge_icons_enabled')==='1',
         'Default Both plus icons ON must survive complete Theme form submit');
     for(const width of [1280,390]) { await fetch('/__viewport?width='+width); await settle(); for(const name of ['shortcuts','cards','grids']) { tab(name); await settle(); const workspace=find('.theme-layout-workspace'), rect=workspace.getBoundingClientRect(); check(workspace.scrollWidth<=workspace.clientWidth+1 && rect.right<=innerWidth+1,width+' '+name+' actual compact Layout has no overflow'); const saveRect=save.getBoundingClientRect(); check(saveRect.width>0 && saveRect.left>=-1 && saveRect.right<=innerWidth+1 && saveRect.bottom<=innerHeight+1,width+' '+name+' floating Save remains usable'); } }
+    const rootStyle = document.documentElement.getAttribute('style');
+    document.documentElement.style.setProperty('--ink', '#eef4fa');
+    document.documentElement.style.setProperty('--field', '#1c2834');
+    document.documentElement.style.setProperty('--radius', '20px');
+    tab('shortcuts'); await settle();
+    const shortcutInput = find('#theme-favorite-gallery-1');
+    const shortcutClear = shortcutInput.parentElement.querySelector('[data-gallery-search-picker-clear]');
+    const shortcutStyle = getComputedStyle(shortcutInput);
+    check(shortcutInput.labels.length === 1 && shortcutInput.getAttribute('role') === 'combobox'
+        && shortcutStyle.color === 'rgb(238, 244, 250)' && shortcutStyle.backgroundColor === 'rgb(28, 40, 52)',
+        'dark shortcut search keeps its combobox semantics and canonical Theme foreground/background: '
+            + JSON.stringify({labels:shortcutInput.labels.length, className:shortcutInput.className,
+                role:shortcutInput.getAttribute('role'), foreground:shortcutStyle.color,
+                background:shortcutStyle.backgroundColor}));
+    check(shortcutInput.getBoundingClientRect().height >= 44 && shortcutClear.getBoundingClientRect().height >= 44,
+        'narrow shortcut search and clear actions retain reachable targets');
+    if (rootStyle === null) document.documentElement.removeAttribute('style');
+    else document.documentElement.setAttribute('style', rootStyle);
     document.getElementById('results').textContent='BROWSER PASS '+assertions+' Layout assertions';
 } catch(error) { document.getElementById('results').textContent='BROWSER FAIL '+error.message+'\n'+error.stack; }
 </script></body></html>

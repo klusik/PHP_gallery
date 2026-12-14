@@ -58,111 +58,29 @@
 
 /* Cache marker: gallery viewer HUD CSS imports. */
 
-.admin-edit-gallery-form input[type="date"],
-.admin-side-panel-field input[type="date"] {
-    min-height: 42px;
-    padding: 0.65rem 0.9rem;
-    border-radius: var(--theme-radius, 14px);
-    background: var(--color-surface, #ffffff);
-    color: var(--color-text, #111827);
-    border: 1px solid var(--color-border, rgba(15, 23, 42, 0.16));
-    font: inherit;
-}
-
-.admin-edit-gallery-form input[type="date"]:focus,
-.admin-side-panel-field input[type="date"]:focus {
-    outline: 2px solid color-mix(in srgb, var(--accent-color, #2563eb) 34%, transparent);
-    outline-offset: 2px;
-    border-color: color-mix(in srgb, var(--accent-color, #2563eb) 58%, var(--color-border, rgba(15, 23, 42, 0.16)));
-}
-
+/* Date shortcuts wrap independently of the appearance of the native field and actions. */
 .admin-date-picker-control {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.25rem;
     width: 100%;
-    min-height: 42px;
-    padding: 0.25rem;
-    border: 1px solid var(--color-border, rgba(15, 23, 42, 0.16));
-    border-radius: var(--theme-radius, 14px);
-    background: var(--color-surface, #ffffff);
+    min-width: 0;
+    max-width: 100%;
 }
 
-.admin-date-picker-control:focus-within {
-    outline: 2px solid color-mix(in srgb, var(--accent-color, #2563eb) 34%, transparent);
-    outline-offset: 2px;
-    border-color: color-mix(in srgb, var(--accent-color, #2563eb) 58%, var(--color-border, rgba(15, 23, 42, 0.16)));
+.admin-date-picker-control > input[type="date"] {
+    flex: 1 1 9.5rem;
+    width: auto;
 }
 
-.admin-edit-gallery-form .admin-date-picker-control input[type="date"],
-.admin-side-panel-field .admin-date-picker-control input[type="date"],
-.admin-date-picker-control input[type="date"] {
-    flex: 1 1 auto;
-    min-width: 9.5rem;
-    min-height: 34px;
-    padding: 0.35rem 0.45rem;
-    border: 0;
-    border-radius: calc(var(--theme-radius, 14px) - 4px);
-    background: transparent;
-    color: var(--color-text, #111827);
-    font: inherit;
-}
-
-.admin-edit-gallery-form .admin-date-picker-control input[type="date"]:focus,
-.admin-side-panel-field .admin-date-picker-control input[type="date"]:focus,
-.admin-date-picker-control input[type="date"]:focus {
-    outline: none;
-    border-color: transparent;
-}
-
-.admin-date-picker-control input[type="date"]::-webkit-calendar-picker-indicator {
+.admin-date-picker-control:has(> .admin-date-picker-trigger)
+    > input[type="date"]::-webkit-calendar-picker-indicator {
     display: none;
-    opacity: 0;
 }
 
-.admin-date-picker-trigger {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    width: 34px;
-    height: 34px;
-    border: 1px solid color-mix(in srgb, var(--accent-color, #2563eb) 42%, var(--color-border, rgba(15, 23, 42, 0.16)));
-    border-radius: calc(var(--theme-radius, 14px) - 5px);
-    background: color-mix(in srgb, var(--accent-color, #2563eb) 9%, var(--color-surface, #ffffff));
-    color: var(--accent-color, #2563eb);
-    cursor: pointer;
-}
-
-.admin-date-picker-trigger:hover,
-.admin-date-picker-trigger:focus-visible {
-    background: color-mix(in srgb, var(--accent-color, #2563eb) 15%, var(--color-surface, #ffffff));
-    border-color: color-mix(in srgb, var(--accent-color, #2563eb) 68%, var(--color-border, rgba(15, 23, 42, 0.16)));
-    outline: none;
-}
-
-.admin-date-picker-trigger svg {
-    width: 18px;
-    height: 18px;
-    fill: currentColor;
-}
-
-.admin-date-picker-action.button {
-    flex: 0 0 auto;
-    min-height: 34px;
-    padding: 0.35rem 0.75rem;
-    border-radius: calc(var(--theme-radius, 14px) - 5px);
+.admin-date-picker-action {
     white-space: nowrap;
-}
-
-@media (max-width: 720px) {
-    .admin-date-picker-control {
-        flex-wrap: wrap;
-    }
-
-    .admin-date-picker-control input[type="date"] {
-        min-width: 0;
-    }
 }
 
 .admin-date-range-field {
@@ -178,11 +96,6 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem;
-}
-
-.admin-date-range-inputs label {
-    display: grid;
-    gap: 0.3rem;
 }
 
 .admin-date-suggestion-inputs {
@@ -270,7 +183,7 @@
     background: rgba(15, 23, 42, 0.04);
 }
 /* Smart Galleries keep nested boolean rules compact and visually traceable. */
-.admin-smart-gallery-layout{display:grid;grid-template-columns:minmax(14rem,22rem) minmax(0,1fr);gap:1rem;align-items:start}.admin-smart-gallery-row{display:flex;justify-content:space-between;gap:1rem;padding:.7rem;border-bottom:1px solid var(--border);text-decoration:none}.admin-smart-gallery-row span{color:var(--muted);font-size:.85rem}.admin-smart-gallery-options{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}.smart-rule-builder{margin:1rem 0}.smart-rule-group{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:.5rem;padding:.65rem;margin:.5rem 0}.smart-rule-group-head,.smart-rule-condition{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}.smart-rule-children{padding-left:1rem}.smart-rule-condition{padding:.45rem 0}.smart-rule-condition select,.smart-rule-condition input{width:auto;min-width:8rem}.button-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}@media(max-width:760px){.admin-smart-gallery-layout{grid-template-columns:1fr}.smart-rule-children{padding-left:.35rem}}
+.admin-smart-gallery-layout{display:grid;grid-template-columns:minmax(14rem,22rem) minmax(0,1fr);gap:1rem;align-items:start}.admin-smart-gallery-row{display:flex;justify-content:space-between;gap:1rem;padding:.7rem;border-bottom:1px solid var(--border);text-decoration:none}.admin-smart-gallery-row span:where(:not(.ui-chip-badge)){color:var(--muted);font-size:.85rem}.admin-smart-gallery-options{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}.smart-rule-builder{margin:1rem 0}.smart-rule-group{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:.5rem;padding:.65rem;margin:.5rem 0}.smart-rule-group-head,.smart-rule-condition{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}.smart-rule-children{padding-left:1rem}.smart-rule-condition{padding:.45rem 0}.smart-rule-condition select,.smart-rule-condition input{width:auto;min-width:8rem}.button-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.8rem}@media(max-width:760px){.admin-smart-gallery-layout{grid-template-columns:1fr}.smart-rule-children{padding-left:.35rem}}
 .admin-smart-gallery-placement{margin:1rem 0;padding:.8rem;border:1px solid var(--border);border-radius:.5rem}.admin-smart-gallery-child-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.45rem}.admin-smart-gallery-child-list .checkbox-label{align-items:flex-start;padding:.55rem;border:1px solid var(--border);border-radius:.4rem}.admin-smart-gallery-child-list span{display:grid}.admin-smart-gallery-child-list small{color:var(--muted)}.admin-smart-gallery-placement-list{display:grid;gap:.5rem}.admin-smart-gallery-placement-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.6rem;border:1px solid var(--border);border-radius:.65rem}.admin-smart-gallery-placement-row>a{display:grid;min-width:0}.admin-smart-gallery-placement-row small{overflow-wrap:anywhere}.smart-gallery-card .admin-kicker{margin:0 0 .2rem}
 .admin-smart-gallery-current-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.75rem;margin:.75rem 0 1rem}.admin-smart-gallery-current-group{padding:.7rem;border:1px solid var(--border);border-radius:.65rem}.admin-smart-gallery-current-group h4{margin-top:0}.admin-smart-gallery-current-list{display:grid;gap:.45rem;margin:0;padding:0;list-style:none}.admin-smart-gallery-current-list li{display:grid;gap:.15rem;padding:.45rem .55rem;border:1px solid var(--border);border-radius:.45rem}.admin-smart-gallery-current-list span{color:var(--muted);font-size:.85rem}.admin-smart-gallery-child-row{display:grid;grid-template-columns:minmax(14rem,2fr) minmax(12rem,1fr) minmax(7rem,.55fr);gap:.6rem;align-items:end;padding:.65rem;border:1px solid var(--border);border-radius:.55rem}.admin-smart-gallery-child-row.is-attached{border-width:2px}.admin-smart-gallery-child-row>.checkbox-label{align-self:stretch;margin:0}.admin-smart-gallery-child-row>.error{grid-column:1/-1;margin:.1rem 0}.admin-smart-gallery-placement-row{align-items:flex-start}.admin-smart-gallery-placement-row form{display:grid;grid-template-columns:minmax(11rem,1fr) minmax(6rem,.45fr);gap:.55rem;align-items:end;min-width:min(100%,27rem)}.admin-smart-gallery-placement-row form .button-row{grid-column:1/-1;margin-top:0}.public-smart-gallery-attachment-panel{margin:0 0 1rem}.public-smart-gallery-attachment-bottom{margin-top:1rem}@media(max-width:760px){.admin-smart-gallery-child-row,.admin-smart-gallery-placement-row form{grid-template-columns:1fr}.admin-smart-gallery-placement-row{align-items:stretch;flex-direction:column}.admin-smart-gallery-placement-row form{min-width:0}.admin-smart-gallery-placement-row form .button-row{grid-column:1}}
 .admin-smart-gallery-presentation{margin:1rem 0;padding:.8rem;border:1px solid var(--border);border-radius:.5rem}.admin-smart-gallery-presentation-toggle{display:flex;align-items:center;gap:.45rem}.admin-smart-gallery-presentation-fields{margin-top:.75rem}.admin-smart-gallery-pagination-dependent{transition:opacity .15s ease}.admin-smart-gallery-pagination-dependent.is-inactive{opacity:.55}.admin-smart-gallery-preview{margin:1rem 0;padding-top:.75rem;border-top:1px solid var(--border)}

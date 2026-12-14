@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.12.7}
-\newcommand{\manualdate}{13.~prosince~2026}
+\newcommand{\version}{1.12.8}
+\newcommand{\manualdate}{14.~prosince~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -4511,7 +4511,9 @@ a~běžné formuláře fungují i~bez JavaScriptu.
 
 S~JavaScriptem se sekce načítají při otevření a~ukládají na místě. Přichycená
 lišta ukazuje počet změněných nastavení a~nabízí uložení nebo vrácení
-rozepsaných změn. Pokročilé souhrny zůstávají sbalené. Změna adresy či jazyka
+rozepsaných změn. Sekce potvrzené uložení oznámí přímo v~přehledu. Při
+nejistém výsledku rozepsané změny zůstanou dostupné. Před opakováním ověřte
+aktuální nastavení. Pokročilé souhrny zůstávají sbalené. Změna adresy či jazyka
 administrace nabídne výslovný odkaz na novou adresu nebo jazyk. Úvodní stránka
 administrace nejprve zobrazí rozhraní, poté podle potřeby načte souhrny Přehledu
 nebo seznam Galerií; selhání nabízí opakování. Přehled počítá indexované
@@ -4904,6 +4906,12 @@ provádějí serverové kontroly vlastnictví. Současné hromadné akce zahrnuj
   její schéma;
   \item vytvoření náhledů vybraných fotografií.
 \end{itemize}
+
+V~dialogu přesunu zvolte existující nebo novou galerii. Existující galerii lze
+vyhledat podle názvu nebo cesty. Vybrané fotografie zůstanou v~dialogu až do
+potvrzení. Klávesa Escape nebo tlačítko Zrušit dialog zavře a~vrátí fokus na
+ovládací prvek, který jej otevřel. Stav přesunu rozlišuje čekání na odpověď
+serveru a~potvrzený výsledek.
 
 Pořadí fotografií lze měnit přetažením úchytu řádku a~galerii lze seřadit podle
 názvu souboru nebo data pořízení EXIF. Fotografie bez data pořízení zůstávají na
@@ -6728,6 +6736,12 @@ značku, podklady ikony webu, jazyk, prezentaci karet galerií, výchozí nastav
 lightboxu, prezentaci GPS, oblíbenou navigaci a~veřejné vykreslování náhledů.
 Nastavení používají normalizované skalární hodnoty nebo cílené modely služeb.
 
+Otevřete \ui{Administrace > Motiv > Knihovna komponent} a~vyzkoušejte interaktivní
+příklady sdílených ovládacích prvků. Katalog používá aktivní motiv a~nabízí
+náhledy ve~světlém a~tmavém režimu. Vyzkoušejte záložky, odkazy na stránky,
+drobečkovou navigaci, řádkové akce a~návrhy či odebírání štítků. Ukázky neukládají
+nastavení ani nemění data galerií.
+
 Editor Vzhledu nepoužívá samostatný přepínač světlého a~tmavého režimu. Veřejnou
 barevnou paletu přímo určují uložené barevné volby a~volitelný motiv Vlastního
 CSS. Nastavuje také rozvržení karet galerií a~podgalerií, výchozí styl
@@ -7338,7 +7352,9 @@ a~\ui{Zavřít} jsou k~dispozici pouze tehdy, když odpovídají aktuálnímu st
 
 Během operace dialog zobrazuje celkový průběh, přenesená a~celková zdrojová
 data, dokončené soubory, aktuální název souboru a~fázi operace. Rozlišuje přenos
-zdrojových souborů, finalizaci ZIPu a~předání prohlížeči. Po dokončení uvede
+zdrojových souborů, finalizaci ZIPu a~předání prohlížeči. Při přípravě
+a~finalizaci ukazuje fázi operace. Procenta odpovídají naměřenému přenosu.
+Po dokončení uvede
 název archivu, počet souborů, objem přenesených dat a~stav dokončení. Pokud
 předání souboru zajišťuje prohlížeč, dialog nemůže potvrdit jeho uložení na disk;
 zkontrolujte stav stahování v~prohlížeči.

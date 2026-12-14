@@ -18,7 +18,7 @@ import {
 import {
     normalizeTagName as normalize,
     suggestionScore,
-} from './tag-suggestions.js?v=20261021-shared-photo-tag-normalization-v1-20261203-r1';
+} from './tag-suggestions.js?v=20261214-stage5b-qualification-r3';
 
 // Purpose: Keep the last server-confirmed photo-tag addition available while browsing this tab.
 // Type: string.

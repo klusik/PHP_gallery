@@ -17,6 +17,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
+import {stage3Expression} from './support/stage3_rendered_contract.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = process.argv[2];
 const php = process.argv[3] || process.env.PHP_BINARY || 'php';
@@ -63,6 +65,7 @@ const html = execFileSync(php, [fixturePath], {
 const fixture = {
     holdNext: false,
     failNext: false,
+    omitNextReceipt: false,
     requests: [],
     contextGets: [],
     gets: [],
@@ -92,6 +95,7 @@ const server = createServer(async (request, response) => {
         const action = url.searchParams.get('action');
         if (action === 'hold-next') fixture.holdNext = true;
         else if (action === 'fail-next') fixture.failNext = true;
+        else if (action === 'omit-next-receipt') fixture.omitNextReceipt = true;
         else if (action === 'release') {
             const sequence = Number(url.searchParams.get('sequence'));
             const release = fixture.pending.get(sequence);
@@ -131,6 +135,11 @@ const server = createServer(async (request, response) => {
         fixture.requests.push({sequence, path: url.pathname, fields});
         const fail = fixture.failNext;
         fixture.failNext = false;
+        if (fixture.omitNextReceipt) {
+            fixture.omitNextReceipt = false;
+            response.writeHead(200, {'Content-Type': 'application/json'}).end('{}');
+            return;
+        }
         const currentDescription = fixture.descriptions.get(imageId) || '';
         const staleRevision = String(fields.description_revision || '')
             !== descriptionRevision(imageId, currentDescription);
@@ -427,6 +436,12 @@ try {
                 await evaluate('document.querySelector("[data-lightbox-description-edit]:not([hidden])")?.click()');
             }
             await waitFor('document.querySelector("[data-lightbox-description-dialog]")?.open === true', 'viewer description dialog opened');
+            assert.deepEqual(await evaluate(stage3Expression('[data-lightbox-description-dialog]', {
+                family: 'dialog', modal: true, anchored: true,
+            })), [], 'viewer description dialog');
+            assert.equal(await evaluate(`getComputedStyle(
+                document.querySelector('[data-lightbox-description-dialog]'), '::backdrop'
+            ).backgroundColor`), 'rgba(0, 0, 0, 0)', 'anchored editor preserves the visible photo');
             await waitFor('document.querySelector("[data-lightbox-description-field]")?.value === "A frozen lake — edited twice."', 'viewer uses authoritative full-editor value');
             const dialogShape = await evaluate(`(() => {
                 const dialog=document.querySelector('[data-lightbox-description-dialog]');
@@ -438,11 +453,25 @@ try {
                     return [style.backgroundColor, style.borderTopColor, style.borderRadius, style.color, style.fontSize];
                 };
                 const viewControls=Array.from(dialog.querySelectorAll('button'));
+                const actions = viewControls.map(button => {
+                    const reference = document.createElement('button');
+                    reference.type = button.type;
+                    reference.className = button.hasAttribute('data-lightbox-description-cancel')
+                        ? 'ui-button ui-button--secondary' : 'ui-button';
+                    button.after(reference);
+                    const match = JSON.stringify(controlStyle(button)) === JSON.stringify(controlStyle(reference));
+                    reference.remove();
+                    return {
+                        canonical: [...button.classList].filter(token => token.startsWith('ui-button')).sort().join(' ')
+                            === reference.className,
+                        match,
+                    };
+                });
                 return {controls:Array.from(dialog.querySelectorAll('input,textarea,select,button'), element => element.getAttribute('data-lightbox-description-save') !== null ? 'save' : element.getAttribute('data-lightbox-description-cancel') !== null ? 'cancel' : element.matches('textarea') ? 'description' : element.tagName.toLowerCase()),
                     iconActions:viewControls.map(button => ({icon: !!button.querySelector('svg'), title: button.title})),
                     sharedPanel:dialog.matches('.lightbox-help-panel'),
-                    controlStyles:viewControls.map(controlStyle),
-                    referenceStyle:controlStyle(document.querySelector('.lightbox-toolbar .lightbox-help-button')),
+                    actions,
+                    field:dialog.querySelector('textarea').matches('.ui-field__control'),
                     saveIcon:dialog.querySelector('[data-lightbox-description-save] svg path')?.getAttribute('d'),
                     anchored:panelRect.left < triggerRect.right && panelRect.right > triggerRect.left
                         && verticalGap >= 0 && verticalGap <= triggerRect.height,
@@ -453,9 +482,9 @@ try {
             assert.ok(dialogShape.iconActions.every(({icon, title}) => icon && title),
                 'Both editor actions keep the shared icon treatment and a localized tooltip');
             assert.equal(dialogShape.sharedPanel, true, 'The editor uses the shared viewer panel');
-            for (const style of dialogShape.controlStyles) {
-                assert.deepEqual(style, dialogShape.referenceStyle, 'Editor actions share the viewer toolbar styling');
-            }
+            assert.equal(dialogShape.field, true, 'Editor uses the canonical textarea control');
+            assert.ok(dialogShape.actions.every(action => action.canonical && action.match),
+                'Editor action appearance matches canonical buttons in the viewer Theme');
             assert.equal(dialogShape.saveIcon, fullEditorAction.icon, 'Viewer and Admin use the same Save symbol');
             assert.equal(dialogShape.anchored, true, 'The editor sits beside its toolbar control');
             assert.equal(dialogShape.insideViewer, true, 'The editor belongs to the viewer DOM');
@@ -480,13 +509,28 @@ try {
             })()`);
             await testControl('fail-next');
             await nativeClick('[data-lightbox-description-save]');
-            await waitFor('document.querySelector("[data-lightbox-description-status]")?.textContent.length > 0', 'failed viewer save reports failure');
+            await waitFor('document.querySelector("[data-lightbox-description-status]")?.dataset.uiState === "error"', 'viewer reports a definite save rejection');
+            assert.deepEqual(await evaluate(stage3Expression('[data-lightbox-description-status]', {
+                family: 'feedback', state: 'error', hidden: false,
+            })), [], 'viewer failed-save feedback');
             assert.equal(await evaluate('document.querySelector("[data-lightbox-description-dialog]")?.open'), true, 'Failed save preserves the open editor');
             assert.equal(await evaluate('document.querySelector("[data-lightbox-description-field]")?.value'), 'One-line draft from the viewer', 'Failed save preserves the typed description');
             assert.equal(await evaluate('!!document.querySelector("[data-lightbox-description-save] svg")'), true,
                 'Save retains its icon after an unsuccessful request');
+            await testControl('omit-next-receipt');
+            await nativeClick('[data-lightbox-description-save]');
+            await waitFor('document.querySelector("[data-lightbox-description-status]")?.dataset.uiState === "uncertain"',
+                'viewer reports missing save confirmation');
+            assert.deepEqual(await evaluate(stage3Expression('[data-lightbox-description-status]', {
+                family: 'feedback', state: 'uncertain', hidden: false,
+            })), [], 'viewer uncertain-save feedback');
+            assert.equal(await evaluate('document.querySelector("[data-lightbox-description-field]")?.value'),
+                'One-line draft from the viewer', 'Missing confirmation preserves the draft');
             await nativeClick('[data-lightbox-description-save]');
             await waitFor('document.querySelector("[data-lightbox-description-dialog]")?.open === false', 'viewer save succeeded and closed its editor');
+            assert.deepEqual(await evaluate(stage3Expression('[data-lightbox-description-receipt]', {
+                family: 'feedback', state: 'saved',
+            })), [], 'viewer announces confirmed save');
             const quickEditRequests = await readServer();
             const failedQuickRequest = quickEditRequests.requests[2];
             const successfulQuickRequest = quickEditRequests.requests[3];
@@ -534,6 +578,9 @@ try {
             await nativeClick('[data-lightbox-description-save]');
             const delayedState = await waitFor("fetch('/__test/state').then(response => response.json()).then(state => state.pending.length === 1)", 'second photo mutation intentionally delayed');
             assert.equal(delayedState, true);
+            assert.deepEqual(await evaluate(stage3Expression('[data-lightbox-description-status]', {
+                family: 'feedback', state: 'saving', hidden: false,
+            })), [], 'viewer save remains pending during acknowledgement');
             const delayedSnapshot = await readServer();
             const delayedRequest = delayedSnapshot.requests.at(-1);
             assert.equal(delayedRequest.fields.image_id, '302');

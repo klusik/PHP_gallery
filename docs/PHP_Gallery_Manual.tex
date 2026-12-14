@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.12.7}
-\newcommand{\manualdate}{13 December 2026}
+\newcommand{\version}{1.12.8}
+\newcommand{\manualdate}{14 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -4530,6 +4530,8 @@ JavaScript.
 
 With JavaScript, sections load when opened and~save in~place. A~sticky save bar
 shows changed settings and~offers saving or~reverting the~current draft.
+The~section reports a~confirmed save inline. If~the~result is~uncertain,
+the~draft stays available. Verify the~current settings before trying again.
 Advanced summaries remain collapsed until needed. Address or~Admin-language
 changes offer an~explicit link to~the~new address or~language. The~dashboard
 first displays its shell, then loads Overview totals or~the~Galleries list
@@ -4925,6 +4927,12 @@ and~perform server-side ownership checks again. Current bulk actions include:
   \item turn per-photo NSFW protection on~or~off when its schema is~known;
   \item create thumbnails for~the~selected photographs.
 \end{itemize}
+
+The move dialog offers an existing destination or a new gallery. Search by
+title or path when selecting an existing gallery. The dialog keeps the selected
+photographs until you confirm. Escape or Cancel closes the dialog and returns
+focus to the opening control. During the move, the status distinguishes waiting
+for the server from the confirmed result.
 
 Photo ordering can~be~changed by~dragging the~row handle, and~the~gallery
 can~be~sorted by~filename or~EXIF capture date. Photos without a~capture date
@@ -6752,6 +6760,12 @@ backgrounds, branding, favicon assets, language, gallery-card presentation,
 lightbox defaults, GPS presentation, favorite navigation, and~public thumbnail
 rendering. Settings use normalized scalar values or~focused service models.
 
+Open \ui{Admin > Theme > Component Library} to~try interactive examples of
+the~shared controls. The~catalog uses the~active Theme and~offers read-only
+light and~dark previews. Try the~tabs, destination links, breadcrumb trails,
+row actions, tag suggestions, and removable tags. The~examples do~not save settings
+or change gallery data.
+
 Under \ui{Theme > Layout > Cards \& badges}, choose the~global default
 breadcrumb style. The~gallery editor's \ui{Display > Navigation and maps}
 controls and~Smart Gallery presentation controls can~inherit or~override it.
@@ -7366,6 +7380,8 @@ to~the~current state.
 During the~operation, the~dialog reports overall progress, transferred and~total
 source data, completed files, the~current filename, and~the~current phase.
 It~distinguishes source transfer, ZIP finalization, and~handoff to~the~browser.
+Preparation and~finalization show a~phase indicator. The~percentage describes
+measured transfer only.
 At~completion it~shows the~archive name, file count, transferred volume,
 and~completion status. When the~browser handles the~file handoff, the~dialog
 cannot confirm that the~file was saved to~disk; check the~browser's own download

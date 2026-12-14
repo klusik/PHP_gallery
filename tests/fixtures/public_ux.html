@@ -14,6 +14,9 @@ License: MIT License (see LICENSE file in repository)
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Public UX regression</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tabs.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-chip.css">
 <link rel="stylesheet" href="/public/assets/styles/public.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
 <link rel="stylesheet" href="/public/assets/styles/lightbox.css">
@@ -57,18 +60,20 @@ License: MIT License (see LICENSE file in repository)
         </details>
     </div>
     <div class="public-subgallery-sort-actions">
-        <a class="button secondary public-subgallery-sort-button" href="#default">↶ Default order</a>
-        <a class="button secondary public-subgallery-sort-button is-active" aria-current="true" href="#asc">↑ Oldest first</a>
-        <a class="button secondary public-subgallery-sort-button" href="#desc">↓ Newest first</a>
+        <nav class="ui-tabs ui-tabs--segments" aria-label="Subgallery sort"><div class="ui-tabs__list">
+            <a class="ui-tabs__item public-subgallery-sort-button" href="#default">↶ Default order</a>
+            <a class="ui-tabs__item public-subgallery-sort-button is-active" aria-current="true" href="#asc">↑ Oldest first</a>
+            <a class="ui-tabs__item public-subgallery-sort-button" href="#desc">↓ Newest first</a>
+        </div></nav>
         <form class="public-subgallery-sort-save-form" method="post" action="#save">
-            <button class="button public-subgallery-sort-save-button" type="submit">✓ Save this order</button>
+            <button class="ui-button ui-button--secondary public-subgallery-sort-save-button" type="submit">✓ Save this order</button>
         </form>
     </div>
 </div>
 <div class="public-reorder-toolbar"><span class="public-reorder-status" data-state="idle" aria-live="polite"></span></div>
 <section class="grid public-tag-gallery-grid grid-columns-3">
     <article class="gallery-card"><p>Long tag description remains readable.</p>
-        <a class="tag" href="#tag">a-very-long-tag-with-a-readable-label</a>
+        <a class="tag ui-chip ui-chip--link" href="#tag">a-very-long-tag-with-a-readable-label</a>
     </article>
     <article class="gallery-card"><p>Second result.</p></article>
 </section>
@@ -119,11 +124,11 @@ License: MIT License (see LICENSE file in repository)
 </div>
 <script type="module">
 import {setupGalleryLightbox, teardownGalleryLightbox}
-    from '/public/assets/gallery-modules/lightbox.js?v=20261213-fullscreen-presentation-v1';
+    from '/public/assets/gallery-modules/lightbox.js?v=20261214-stage5b-qualification-r3';
 import {openPublicModal, closePublicModal}
     from '/public/assets/gallery-modules/public-modal-lifecycle.js?v=20261030-smart-paint-v5';
 import {setupGalleryMediaPanels}
-    from '/public/assets/gallery-modules/gallery-media-panels.js?v=20261024-short-presentation-v1-20261203-r1';
+    from '/public/assets/gallery-modules/gallery-media-panels.js?v=20261214-stage5b-qualification-r3';
 
 const params = new URLSearchParams(location.search);
 const result = document.querySelector('#results');
@@ -355,7 +360,7 @@ if (!params.has('case')) {
                 'narrow split-map navigation retains touch targets');
         }
         splitReview.remove();
-        for (const target of document.querySelectorAll('.public-gallery-control-bar :is(.button, summary)')) {
+        for (const target of document.querySelectorAll('.public-gallery-control-bar :is(.ui-tabs__item, .ui-button, summary)')) {
             // The fixture's narrow widths exercise the design contract's 44px boundary.
             if (innerWidth <= 640) check(target.getBoundingClientRect().height >= 44,
                 'narrow toolbar actions must retain touch targets');

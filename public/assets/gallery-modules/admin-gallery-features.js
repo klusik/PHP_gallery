@@ -8,7 +8,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {i18n} from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import {i18n} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 
 /** Stable deferred regions keep one delegated handler across fragment replacement. */
@@ -56,6 +56,18 @@ async function request(root, url, intents, fingerprint = '') {
     return result;
 }
 
+/**
+ * Apply the current save message and its presentation state after a row refresh.
+ * @param {Element|null} status Live feedback element.
+ * @param {{feedbackState:string,message:string}} state Current mutation feedback.
+ * @return {void} Updates the live message if its owner is mounted.
+ */
+function renderFeatureStatus(status, state) {
+    if (!status) return;
+    status.dataset.uiState = state.feedbackState;
+    status.textContent = state.message;
+}
+
 /** Install one delegated immediate-save handler on each stable gallery region.
  * @return {void} Keeps server state authoritative across dynamically replaced rows.
  */
@@ -64,11 +76,10 @@ export function setupAdminGalleryFeatures() {
         const owner = root.closest('[data-dashboard-read="galleries"]')
             || root.closest('[data-admin-tab-panel]') || root;
         if (owners.has(owner)) {
-            const status = root.querySelector('[data-gallery-feature-status]');
-            if (status) status.textContent = owners.get(owner).message;
+            renderFeatureStatus(root.querySelector('[data-gallery-feature-status]'), owners.get(owner));
             continue;
         }
-        const state = {busy: false, message: ''};
+        const state = {busy: false, feedbackState: 'info', message: ''};
         owners.set(owner, state);
         owner.addEventListener('click', /** Save one selected gallery preference without confirmation.
          * @param {MouseEvent} event Delegated icon activation.
@@ -93,8 +104,9 @@ export function setupAdminGalleryFeatures() {
             const status = current.querySelector('[data-gallery-feature-status]');
             state.busy = true;
             buttons.forEach(/** Lock concurrent feature intentions until reconciliation. @param {HTMLButtonElement} item Feature icon. @return {void} Disables the icon. */ item => { item.disabled = true; });
+            state.feedbackState = 'saving';
             state.message = label('quick_saving', 'Saving gallery setting…');
-            if (status) status.textContent = state.message;
+            renderFeatureStatus(status, state);
             let applying = false;
             try {
                 const preview = await request(current, current.dataset.featurePlanUrl, intents);
@@ -107,21 +119,24 @@ export function setupAdminGalleryFeatures() {
                 }
                 applying = true;
                 const result = await request(current, current.dataset.featureApplyUrl, intents, plan.fingerprint);
+                state.feedbackState = 'saved';
                 state.message = String(result.message || '');
-                if (status) status.textContent = state.message;
+                renderFeatureStatus(status, state);
                 try {
                     await completeAdminMutation(result);
                 } catch {
+                    state.feedbackState = 'warning';
                     state.message = label('applied_refresh_warning', 'Gallery feature changes saved. Some metadata could not be refreshed; check System Health.');
-                    if (status) status.textContent = state.message;
+                    renderFeatureStatus(status, state);
                 }
                 state.busy = false;
                 document.dispatchEvent(new CustomEvent('adminGalleryWorkspaceMutation', {detail: result}));
             } catch (error) {
+                state.feedbackState = applying ? 'uncertain' : 'error';
                 state.message = applying
                     ? label('quick_uncertain', 'The save could not be confirmed. Refreshing the gallery state; check it before trying again.')
                     : (error instanceof Error ? error.message : label('quick_failed', 'The change could not be saved.'));
-                if (status) status.textContent = state.message;
+                renderFeatureStatus(status, state);
                 state.busy = false;
                 if (applying) {
                     // A lost reply may follow a committed write. Read again; never replay it.

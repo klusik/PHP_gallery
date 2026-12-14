@@ -124,9 +124,10 @@ foreach (['input', 'cropper', 'canvas', 'preview', 'zoom', 'cropped'] as $hook)
         'cropper presentation hook retained ' . $hook,
     );
 media_require(
-    media_count(
+    media_count($xpath, '//*[@data-theme-save-panel]') === 1
+    && media_count(
         $xpath,
-        '//*[@class="panel admin-theme-save-panel"]/ancestor::*[@data-admin-tab-panel]',
+        '//*[@data-theme-save-panel]/ancestor::*[@data-admin-tab-panel]',
     ) === 0,
     'one global floating Save remains outside subsection panels',
 );

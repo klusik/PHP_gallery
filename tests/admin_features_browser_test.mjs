@@ -86,8 +86,8 @@ const ROW_MAX_PX = 36;
 const TAP_MIN_PX = 44;
 /**
  * Bound subpixel rounding in column geometry.
- * Type: number. Units: CSS pixels. Scope: layout assertions.
- * Consumers: checkLayout(). Value: 2.
+ * Type: number. Units: CSS pixels. Scope: layout and help placement assertions.
+ * Consumers: checkLayout() and scrolling help. Value: 2.
  * Rationale: Permit fractional widths without accepting row-sized gaps.
  */
 const LAYOUT_TOLERANCE_PX = 2;
@@ -176,6 +176,7 @@ function checkLayout(expectedColumns) {
 }
 const form = document.querySelector('.admin-feature-form');
 const view = document.querySelector('[data-admin-features]');
+const featureFeedback = view.querySelector('[data-feature-feedback]');
 const originalUrl = location.href;
 const expectedColumns = Number(new URL(location.href).searchParams.get('columns'));
 try {
@@ -210,14 +211,23 @@ try {
     checkLayout(1);
     view.style.removeProperty('max-width');
     checkLayout(expectedColumns);
-    check(document.querySelector('table thead tr').children.length === 2, 'State became a separate column');
+    const table = view.querySelector('.admin-feature-group table');
+    check(table.querySelector('thead tr').children.length === 2, 'State became a separate column');
+    check(table.classList.contains('ui-table') && Boolean(document.getElementById(table.getAttribute('aria-labelledby'))),
+    'Features keep a named canonical table');
     const name = feature('downloads').closest('.admin-feature-name');
+    check(name.closest('th[scope="row"]').classList.contains('ui-table__row-heading'),
+    'Feature names remain canonical native row headers');
     check(name.firstElementChild.contains(feature('downloads')), 'Switch must precede the feature name');
     check(feature('downloads').classList.contains('ui-switch')
         && getComputedStyle(feature('downloads')).width === '26px'
         && getComputedStyle(feature('downloads')).height === '14px',
     'Features must use the shared compact switch.');
     const help = document.querySelector('.admin-feature-help');
+    const helpPanel = document.getElementById(help.getAttribute('aria-controls'));
+    check(help.classList.contains('ui-help__trigger') && helpPanel.classList.contains('ui-help__panel')
+        && Boolean(help.getAttribute('aria-label')) && help.matches('details > summary'),
+    'Feature help uses the named canonical trigger and panel');
     check(getComputedStyle(help).backgroundColor === 'rgba(0, 0, 0, 0)', 'Legacy filled help button won the cascade');
     check(document.documentElement.scrollWidth <= innerWidth, 'Feature table overflows viewport');
     if (innerWidth <= 640) {
@@ -229,11 +239,14 @@ try {
     feature('downloads').click();
     await until(() => Boolean(release), 'Save did not start');
     check(form.getAttribute('aria-busy') === 'true' && feature('image_voting').disabled, 'Concurrent writes remain enabled');
+    check(featureFeedback.classList.contains('ui-feedback') && featureFeedback.dataset.uiState === 'saving',
+    'Feature save uses canonical polite saving feedback');
     check(!requests[0].fields.some(([key]) => key === 'enabled_features[]'), 'Autosave sent a complete stale form');
     check(requests[0].fields.some(([key, value]) => key === 'feature_changes[downloads]' && value === '0'), 'Scoped OFF missing');
     hold = false; release();
     await settled();
-    check(!feature('downloads').checked && view.dataset.saveState === 'saved', 'Scoped save was not rendered');
+    check(!feature('downloads').checked && view.dataset.saveState === 'saved'
+        && featureFeedback.dataset.uiState === 'saved', 'Scoped save was not rendered');
     checkLayout(expectedColumns);
     check(document.activeElement === feature('downloads'), 'Save lost keyboard focus');
 
@@ -256,16 +269,30 @@ try {
 
     drop = true;
     feature('downloads').click(); await settled();
-    check(feature('downloads').disabled && !document.querySelector('[data-feature-reload]').hidden, 'Lost response was reported as known state');
+    check(feature('downloads').disabled && !document.querySelector('[data-feature-reload]').hidden
+        && featureFeedback.dataset.uiState === 'uncertain', 'Lost response was reported as known state');
     const beforeRead = requests.length;
     document.querySelector('[data-feature-reload]').click(); await settled();
     check(requests.length === beforeRead + 1 && requests.at(-1).method === 'GET', 'Recovery replayed a mutation');
     check(!feature('downloads').checked && !feature('downloads').disabled, 'Recovery did not read the committed write');
     check(location.href === originalUrl, 'Feature action navigated');
     const finalHelp = document.querySelector('.admin-feature-help');
+    finalHelp.scrollIntoView({block: 'center', behavior: 'instant'});
     finalHelp.click();
-    await until(() => Boolean(document.querySelector('.admin-feature-help-panel:popover-open')), 'Help did not open');
-    document.querySelector('.admin-feature-help-panel:popover-open').hidePopover();
+    const finalPanel = document.getElementById(finalHelp.getAttribute('aria-controls'));
+    await until(() => finalPanel.matches(':popover-open'), 'Help did not open');
+    await Promise.all(finalPanel.getAnimations().map(animation => animation.finished));
+    if (innerWidth <= 640) {
+        const distance = () => finalPanel.getBoundingClientRect().top - finalHelp.getBoundingClientRect().bottom;
+        const originalGap = distance();
+        const originalScroll = window.scrollY;
+        window.scrollBy({top: TAP_MIN_PX, behavior: 'instant'});
+        await until(() => window.scrollY > originalScroll
+            && Math.abs(distance() - originalGap) <= LAYOUT_TOLERANCE_PX,
+        'Help did not follow its own trigger during scrolling');
+    }
+    finalHelp.click();
+    await until(() => !finalPanel.matches(':popover-open'), 'Help did not close');
     // The existing owned browser session retains desktop/narrow visual evidence.
     window.__releaseEmailPreviewReady = true;
     await new Promise(resolve => { window.__releaseEmailPreviewContinue = resolve; });
@@ -340,13 +367,19 @@ try {
                 if (viewport.width === 1200 || viewport.width === 390) {
                     await evaluate('window.scrollTo(0, 0); document.querySelector(".account-release-help > summary").click(); true');
                     assert.equal(await evaluate(`(() => {
-                        const panel = document.querySelector('.account-release-help .gallery-media-panel');
+                        const help = document.querySelector('.account-release-help');
+                        const trigger = help.querySelector('summary');
+                        const panel = help.querySelector('[data-gallery-media-panel]');
                         const rect = panel.getBoundingClientRect();
-                        return panel.matches(':popover-open') && rect.left >= 0
+                        return help.classList.contains('ui-help')
+                            && trigger.classList.contains('ui-help__trigger')
+                            && trigger.getAttribute('aria-controls') === panel.id
+                            && panel.classList.contains('ui-help__panel')
+                            && panel.matches(':popover-open') && rect.left >= 0
                             && rect.right <= innerWidth && rect.top >= 0
                             && rect.bottom <= innerHeight;
                     })()`), true, 'Account help must stay anchored inside the viewport');
-                    await evaluate(`Promise.all(document.querySelector('.account-release-help .gallery-media-panel')
+                    await evaluate(`Promise.all(document.querySelector('.account-release-help [data-gallery-media-panel]')
                         .getAnimations().map(animation => animation.finished)).then(() => true)`);
                     const evidence = path.join(root, 'cache/test-audit/admin-release-email');
                     await mkdir(evidence, {recursive: true});

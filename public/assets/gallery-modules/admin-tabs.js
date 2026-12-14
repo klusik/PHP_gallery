@@ -30,10 +30,10 @@
  *   2026-09-25
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
 
-import {startGalleryImagesPreload} from './admin-gallery-images-preload.js?v=20261016-cover-in-place-v1';
+import {startGalleryImagesPreload} from './admin-gallery-images-preload.js?v=20261214-stage5-editor-r1';
 
 const adminSidePanelTabObservers = new WeakMap();
 

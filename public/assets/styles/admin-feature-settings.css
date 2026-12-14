@@ -12,93 +12,37 @@
  * License: MIT License (see LICENSE file in repository)
  */
 
-/* Release mail adds one small group inside the existing account profile. */
-.admin-page .account-settings-card.account-profile-settings {
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    backdrop-filter: blur(12px);
-    color: var(--ink);
-}
-.admin-page .account-profile-settings :is(h2, label, p, strong) {
-    color: var(--ink);
-}
-.admin-page .account-profile-settings :is(input:not([type="checkbox"]),
-    .account-settings-callout) {
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-    color: var(--ink);
-}
+/* Keep the release mail preference with the account profile and its own save. */
 .admin-page .account-release-email {
     padding-top: .6rem;
-    border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    color: var(--ink);
+    border-top: 1px solid var(--ui-border);
 }
-.admin-page .account-release-email form {
+
+.admin-page .account-release-email form,
+.admin-page .account-release-email-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: .35rem .5rem;
-}
-.admin-page .account-release-email-row {
-    display: flex;
-    align-items: center;
-    gap: .3rem;
     min-width: 0;
 }
-.admin-page .account-release-email-row > label {
-    display: flex;
-    align-items: center;
-    gap: .4rem;
-    min-height: 28px;
-    margin: 0;
-    font-size: .85rem;
-    color: var(--ink);
-}
+
 .admin-page .account-release-email [data-release-email-status]:empty {
     display: none;
 }
-.admin-page .account-release-email :is([role="status"], a) {
-    font-size: .8rem;
-    text-decoration: none;
+
+.admin-page .account-release-help .ui-help__panel p {
+    margin: 0;
 }
-.admin-page .account-release-help > summary {
-    display: grid;
-    place-items: center;
-    min-width: 28px;
-    min-height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    font-size: .85rem;
-    color: var(--ink);
-}
-.admin-page .account-release-help .gallery-media-panel {
-    width: min(24rem, calc(100vw - 1rem));
-    padding: .5rem .65rem;
-    border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(12px);
-    color: var(--ink);
-    font-size: .8rem;
-}
-.admin-page .account-release-help .gallery-media-panel p { margin: 0; }
-.admin-page .account-release-email-row:has(.gallery-media-panel:not([popover])) {
-    flex-wrap: wrap;
-}
-.admin-page .account-release-help[open]:has(.gallery-media-panel:not([popover])) {
+
+/* Without a top-layer popup, expand the same native disclosure in the row. */
+.admin-page .account-release-help[open]:has(.ui-help__panel:not([popover])) {
     flex-basis: 100%;
 }
-.admin-page .account-release-help .gallery-media-panel:not([popover]) {
-    width: 100%;
-}
-@media (max-width: 640px), (pointer: coarse) {
-    .admin-page .account-release-email-row > label,
-    .admin-page .account-release-help > summary { min-height: 44px; }
-    .admin-page .account-release-help > summary { min-width: 44px; }
+
+.admin-page .account-release-help .ui-help__panel:not([popover]) {
+    position: relative;
+    inset: auto;
 }
 
 /* These existing owners bound the migration; other specialist pages keep
@@ -106,8 +50,7 @@
 .admin-page :is(.admin-settings-page, .admin-smart-galleries-page,
     .admin-smart-gallery-workspace, .admin-smart-gallery-editor,
     #music-manager, #admin-maintenance-content, #admin-maintenance-media,
-    #admin-maintenance-navigation, #admin-maintenance-system,
-    .admin-trash-workspace, [data-telemetry-workspace]) {
+    #admin-maintenance-navigation, #admin-maintenance-system) {
     --feature-settings-surface:
         color-mix(in srgb, var(--panel) 42%, transparent);
     --feature-settings-line:
@@ -123,8 +66,7 @@
 .admin-page :is(.admin-settings-page, .admin-smart-galleries-page,
     .admin-smart-gallery-editor, #music-manager,
     #admin-maintenance-content, #admin-maintenance-media,
-    #admin-maintenance-navigation, #admin-maintenance-system,
-    .admin-trash-workspace)
+    #admin-maintenance-navigation, #admin-maintenance-system)
     :is(a, button, summary) {
     text-decoration: none;
 }
@@ -132,9 +74,10 @@
 .admin-page :is(.admin-settings-page, .admin-smart-galleries-page,
     .admin-smart-gallery-editor, #music-manager,
     #admin-maintenance-content, #admin-maintenance-media,
-    #admin-maintenance-navigation, #admin-maintenance-system,
-    .admin-trash-workspace)
-    :is(button, input, select, textarea, a, summary):focus-visible {
+    #admin-maintenance-navigation, #admin-maintenance-system)
+    :is(button, input, select, textarea, a, summary):focus-visible:where(
+        :not(.ui-button, .ui-field__control, .ui-help__trigger, .ui-disclosure__summary)
+    ) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
     box-shadow: none;
@@ -143,9 +86,8 @@
 .admin-page :is(.admin-settings-page, .admin-smart-galleries-page,
     .admin-smart-gallery-editor, #music-manager,
     #admin-maintenance-content, #admin-maintenance-media,
-    #admin-maintenance-navigation, #admin-maintenance-system,
-    .admin-trash-workspace)
-    :is(button, input, select):disabled {
+    #admin-maintenance-navigation, #admin-maintenance-system)
+    :is(button, input, select):disabled:where(:not(.ui-field__control)) {
     opacity: .5;
     cursor: default;
 }
@@ -153,7 +95,7 @@
 .admin-page :is(.admin-settings-page, .admin-smart-gallery-editor,
     #music-manager) :is(input:not([type="checkbox"], [type="hidden"],
     [type="radio"], [type="range"], [type="submit"]),
-    select, textarea) {
+    select, textarea):where(:not(.ui-field__control)) {
     box-sizing: border-box;
     min-width: 0;
     min-height: 28px;
@@ -171,7 +113,7 @@
 
 .admin-page :is(.admin-settings-page, .admin-smart-gallery-editor,
     #admin-maintenance-content, #admin-maintenance-media,
-    #admin-maintenance-system, .admin-trash-workspace) label:has(input[type="checkbox"]),
+    #admin-maintenance-system) label:has(input[type="checkbox"]),
 .admin-page #music-manager .admin-music-preferences .admin-music-check {
     display: flex;
     align-items: center;
@@ -189,7 +131,7 @@
 }
 
 .admin-page .admin-settings-page :is(.admin-settings-toolbar,
-    .admin-settings-section.panel, .admin-settings-savebar,
+    .admin-settings-savebar,
     .admin-settings-search-results) {
     border-color: var(--feature-settings-line);
     border-radius: min(var(--radius, 8px), 8px);
@@ -246,20 +188,6 @@
     font-size: .8rem;
 }
 
-.admin-page .admin-settings-page .admin-settings-navigation .admin-tab {
-    min-height: 28px;
-    padding: 5px 8px;
-    border: 0;
-    border-radius: 4px;
-    color: var(--ink);
-    font-size: .82rem;
-    font-weight: 600;
-}
-
-.admin-page .admin-settings-page .admin-tab[aria-selected="true"] {
-    background: var(--feature-settings-tint);
-    box-shadow: inset 2px 0 var(--accent);
-}
 
 .admin-page .admin-settings-page .admin-settings-group-form > fieldset.form-grid,
 .admin-page .admin-settings-page .admin-settings-upload-details
@@ -305,39 +233,8 @@
     box-shadow: inset 2px 0 var(--accent);
 }
 
-/* Help is a native light-dismiss popover. The workspace positions it beside
- * the owning question mark even inside long or dynamically replaced forms. */
-.admin-page :is(.admin-settings-page, #music-manager) button.admin-settings-help {
-    flex: 0 0 auto;
-    min-width: 28px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--feature-settings-muted);
-    font-weight: 400;
-    box-shadow: none;
-}
-
-.admin-settings-help-panel {
-    position: fixed;
-    inset: auto;
-    box-sizing: border-box;
-    width: min(280px, calc(100vw - 16px));
-    max-height: calc(100dvh - 16px);
-    overflow: auto;
-    margin: 0;
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    color: var(--ink);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
-    backdrop-filter: blur(16px);
-    font-size: .82rem;
-    line-height: 1.5;
-}
-
-.admin-settings-help-panel::backdrop { background: transparent; }
+/* Settings positions the shared help popover beside its trigger after each
+ * open, including help returned by an in-place section save. */
 
 /* Permanent progressive enhancement owned by Settings: older browsers retain
  * inline descriptions instead of inaccessible popover triggers. Usage is
@@ -359,74 +256,9 @@
         border: 0;
         background: transparent;
         box-shadow: none;
+        -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
-}
-
-/* Smart Gallery editors use this same root in the page and side panel. */
-.admin-page .admin-smart-galleries-page :is(.admin-smart-galleries-toolbar,
-    .admin-smart-gallery-index, .admin-smart-gallery-workspace),
-.admin-page .admin-side-panel-body > .admin-smart-gallery-workspace {
-    padding: 8px 10px;
-    border-color: var(--feature-settings-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--feature-settings-surface);
-    box-shadow: none;
-    backdrop-filter: blur(12px);
-}
-
-.admin-page .admin-side-panel-body:has(> .admin-smart-gallery-workspace) {
-    padding: 10px;
-}
-
-.admin-page .admin-smart-galleries-toolbar h1 { font-size: 1.25rem; }
-
-.admin-page .admin-smart-galleries-page .admin-smart-gallery-row {
-    margin: 0;
-    padding: 8px 0;
-    border: 0;
-    border-bottom: 1px solid var(--feature-settings-line);
-    border-radius: 0;
-    background: transparent;
-}
-
-.admin-page .admin-smart-galleries-page .admin-smart-gallery-row:last-child {
-    border-bottom: 0;
-}
-
-.admin-page .admin-smart-gallery-editor [data-smart-gallery-editor] {
-    gap: 10px;
-}
-
-.admin-page .admin-smart-gallery-editor
-    :is(.admin-smart-gallery-placement, .admin-smart-gallery-details,
-    .admin-smart-gallery-enabled, .admin-edit-card, .smart-rule-group) {
-    padding: 8px;
-    border-color: var(--feature-settings-line);
-    border-radius: 6px;
-    background: var(--feature-settings-surface);
-    box-shadow: none;
-}
-
-.admin-page .admin-smart-gallery-editor .admin-smart-gallery-enabled {
-    padding: 0;
-    border: 0;
-    background: transparent;
-}
-
-.admin-page .admin-smart-gallery-editor .smart-rule-condition {
-    padding: 6px 0;
-    border: 0;
-    border-top: 1px solid var(--feature-settings-line);
-    border-radius: 0;
-    background: transparent;
-}
-
-.admin-page .admin-smart-gallery-editor .admin-smart-gallery-save-bar {
-    padding: 6px 0;
-    border-color: var(--feature-settings-line);
-    background: color-mix(in srgb, var(--panel) 85%, transparent);
-    backdrop-filter: blur(12px);
 }
 
 /* The first Features destination is an existing dashboard Content row.
@@ -493,234 +325,6 @@
 }
 
 /* Trash keeps safety evidence and explicit tasks beside its compact preferences. */
-.admin-page .admin-trash-workspace[data-admin-trash-panel] {
-    /* Match a complete reference preference group without stretching its rows.
-     * Type: length. Units: CSS pixels. Scope: Trash preference group.
-     * Consumers: group width. Value: 300px.
-     * Rationale: keep short names, help and compact numeric controls readable. */
-    --admin-trash-preference-width: 300px;
-    /* Match the other independent Maintenance group gutters.
-     * Type: length. Units: rem. Scope: Trash groups.
-     * Consumers: group margin. Value: .65rem.
-     * Rationale: use the same spacing as Features and Content and display. */
-    --dashboard-content-group-gap: .65rem;
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-heading {
-    justify-content: flex-start;
-    gap: 4px 8px;
-    margin-bottom: .65rem;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-heading h2 {
-    font-size: .94rem;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-heading > form {
-    margin-left: auto;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-summary {
-    order: 1;
-    flex: 1 1 100%;
-    margin: 0;
-    font-size: .8rem;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-settings-group {
-    width: min(100%, var(--admin-trash-preference-width));
-}
-
-.admin-page .admin-trash-workspace .admin-trash-settings {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    margin: 0;
-    padding: 0;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-setting {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    min-height: 32px;
-    gap: 4px;
-    border-bottom: 1px solid var(--feature-settings-line);
-}
-
-.admin-page .admin-trash-workspace .admin-trash-setting > label {
-    font-size: .82rem;
-    font-weight: 600;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-number-setting {
-    grid-template-columns: minmax(0, 1fr) 64px;
-    min-height: 32px;
-    gap: 6px;
-    margin: 0;
-    border-bottom: 1px solid var(--feature-settings-line);
-    font-size: .8rem;
-}
-
-.admin-page :is(#admin-maintenance-trash, .admin-trash-workspace)
-    .admin-trash-number-setting > input {
-    min-height: 28px;
-    margin: 0;
-    padding: 3px 6px;
-    border: 1px solid var(--feature-settings-line);
-    border-radius: min(var(--radius, 8px), 6px);
-    background: var(--feature-settings-surface);
-    color: var(--ink);
-    font: inherit;
-}
-
-/* Only the module's bound preference form hides its classic Save fallback. */
-html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
-    > button[type='submit'] { display: none; }
-
-.admin-page .admin-trash-workspace [data-admin-trash-settings-status] {
-    min-width: 0;
-    font-size: .72rem;
-    color: var(--feature-settings-muted);
-}
-
-.admin-page .admin-trash-workspace [data-save-state='saving'] { opacity: .7; }
-.admin-page .admin-trash-workspace :is([data-save-state='error'],
-    [data-save-state='unknown']) [data-admin-trash-settings-status] {
-    color: var(--admin-danger);
-}
-
-.admin-page .admin-trash-workspace .admin-trash-table {
-    min-width: 0;
-    margin: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-table :is(th, td) {
-    padding: 6px 4px;
-    border-color: var(--feature-settings-line);
-    background: transparent;
-    color: var(--ink);
-    font-size: .8rem;
-    line-height: 1.4;
-}
-
-.admin-page .admin-trash-workspace .admin-trash-table .muted {
-    color: var(--feature-settings-muted);
-}
-
-.admin-page .admin-trash-workspace .admin-trash-table tr.is-attention {
-    background: color-mix(in srgb, var(--admin-danger) 6%, transparent);
-}
-
-.admin-page .admin-trash-workspace .admin-trash-list .table-scroll {
-    overflow: visible;
-}
-
-.admin-page :is(#admin-maintenance-trash, .admin-trash-workspace)
-    :is(.admin-trash-help > summary, button.admin-trash-help-trigger) {
-    display: inline-grid;
-    place-items: center;
-    box-sizing: border-box;
-    width: 28px;
-    min-width: 28px;
-    min-height: 28px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--feature-settings-muted);
-    box-shadow: none;
-    font-size: .82rem;
-    font-weight: 400;
-    list-style: none;
-}
-
-.admin-trash-help > summary::-webkit-details-marker { display: none; }
-.admin-trash-help-panel {
-    box-sizing: border-box;
-    width: min(300px, calc(100vw - 16px));
-    max-height: calc(100dvh - 16px);
-    overflow: auto;
-    margin: 0;
-    padding: 8px 10px;
-    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    color: var(--ink);
-    backdrop-filter: blur(12px);
-    font-size: .82rem;
-    font-weight: 400;
-    line-height: 1.45;
-}
-.admin-trash-help-panel[popover] { position: fixed; inset: auto; }
-.admin-trash-help-panel::backdrop { background: transparent; }
-.admin-trash-help-panel > strong { font-size: .85rem; }
-.admin-trash-help-panel > p { margin: 5px 0 0; }
-.admin-trash-help[open] { flex-basis: 100%; }
-.admin-trash-help[open] > .admin-trash-help-panel { width: 100%; }
-
-@media (max-width: 640px), (pointer: coarse) {
-    .admin-page :is(#admin-maintenance-trash, .admin-trash-workspace)
-        :is(.admin-trash-help > summary, button.admin-trash-help-trigger) {
-        width: 44px;
-        min-width: 44px;
-        min-height: 44px;
-    }
-
-    .admin-page :is(#admin-maintenance-trash, .admin-trash-workspace)
-        .admin-trash-number-setting > input { min-height: 44px; }
-}
-
-@media (max-width: 640px) {
-    .admin-page .admin-trash-workspace .admin-trash-settings-group { width: 100%; }
-
-    .admin-page .admin-trash-workspace .admin-trash-table,
-    .admin-page .admin-trash-workspace .admin-trash-table tbody { display: block; }
-
-    .admin-page .admin-trash-workspace .admin-trash-table thead {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-    }
-
-    .admin-page .admin-trash-workspace .admin-trash-table tbody > tr {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
-        padding: 8px 0;
-        border-bottom: 1px solid var(--feature-settings-line);
-    }
-
-    .admin-page .admin-trash-workspace .admin-trash-table tbody td {
-        min-width: 0;
-        padding: 0;
-        border: 0;
-    }
-
-    .admin-page .admin-trash-workspace .admin-trash-table
-        :is(td:first-child, td.admin-trash-actions) { grid-column: 1 / -1; }
-
-    .admin-page .admin-trash-workspace .admin-trash-table td::before {
-        display: block;
-        content: attr(data-label);
-        color: var(--feature-settings-muted);
-        font-size: .72rem;
-    }
-}
-
 /* Navigation shares the settings group geometry; its importer remains an
  * explicit task, with freshness checks and fragment replacement owned by navdata. */
 .admin-page #admin-maintenance-navigation .admin-content-group {
@@ -1149,9 +753,8 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 }
 
 .admin-page :is(#admin-maintenance-content, #admin-maintenance-media,
-    #admin-maintenance-navigation, #admin-maintenance-system,
-    .admin-trash-workspace, [data-telemetry-workspace])
-    :is(.admin-content-group, .telemetry-group) {
+    #admin-maintenance-navigation, #admin-maintenance-system)
+    .admin-content-group {
     display: flow-root;
     break-inside: avoid;
     box-sizing: border-box;
@@ -1165,10 +768,8 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 }
 
 .admin-page :is(#admin-maintenance-content, #admin-maintenance-media,
-    #admin-maintenance-navigation, #admin-maintenance-system,
-    .admin-trash-workspace, [data-telemetry-workspace])
-    :is(.admin-content-group > h3, .telemetry-group > h2,
-        .telemetry-group-heading) {
+    #admin-maintenance-navigation, #admin-maintenance-system)
+    .admin-content-group > h3 {
     display: flex;
     align-items: center;
     box-sizing: border-box;
@@ -1376,14 +977,14 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
     grid-column: 1 / -1;
 }
 
-.admin-page #admin-tab-maintenance .admin-dashboard-help[open],
-.admin-page #admin-tab-maintenance .admin-dashboard-help[open]
+.admin-page #admin-tab-maintenance .admin-dashboard-help[open]:where(:not(.ui-help)),
+.admin-page #admin-tab-maintenance .admin-dashboard-help[open]:where(:not(.ui-help))
     > .admin-dashboard-help-panel {
     width: 100%;
     max-width: 100%;
 }
 
-.admin-page #admin-tab-maintenance .admin-dashboard-help > summary,
+.admin-page #admin-tab-maintenance .admin-dashboard-help > summary:where(:not(.ui-help__trigger)),
 .admin-page #admin-tab-maintenance button.admin-dashboard-help-trigger {
     display: inline-grid;
     place-items: center;
@@ -1407,7 +1008,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 
 .admin-dashboard-help > summary::-webkit-details-marker { display: none; }
 
-.admin-dashboard-help-panel {
+.admin-dashboard-help-panel:where(:not(.ui-help__panel)) {
     box-sizing: border-box;
     width: min(300px, calc(100vw - 16px));
     max-height: calc(100dvh - 16px);
@@ -1430,7 +1031,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 .admin-dashboard-help-panel > p { margin: 5px 0 0; }
 
 .admin-page #admin-tab-maintenance :is(.admin-dashboard-help-trigger,
-    .admin-dashboard-help > summary, .admin-maintenance-report-shortcut):focus-visible {
+    .admin-dashboard-help > summary:where(:not(.ui-help__trigger)), .admin-maintenance-report-shortcut):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
@@ -1444,57 +1045,12 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
     background: color-mix(in srgb, var(--panel) 42%, transparent);
 }
 
-.admin-page #admin-tab-maintenance .admin-subtabs .admin-subtab {
-    min-height: 28px;
-    padding: 3px 8px;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--ink);
-    box-shadow: none;
-    font-size: .82rem;
-}
-
-.admin-page #admin-tab-maintenance .admin-subtab[aria-selected="true"] {
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-    box-shadow: inset 2px 0 var(--accent);
-}
-
-.admin-page #admin-tab-maintenance .admin-subtab:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-
-/* Music keeps its native catalog selection and editor geometry. Preferences
- * and existing contextual forms inherit the same translucent Theme surface. */
-.admin-page #music-manager { --music-radius: min(var(--radius, 8px), 8px); }
 
 /* Lift the header's own preference panel above the sticky catalog tabs. */
 .admin-page #music-manager .admin-music-header:has(
     .admin-music-preferences[open]) {
     position: relative;
     z-index: 40;
-}
-
-.admin-page #music-manager :is(.admin-music-tabs, .admin-music-catalog,
-    .admin-music-preferences > form, .admin-music-album-options > div) {
-    border-color: var(--feature-settings-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--feature-settings-surface);
-    box-shadow: none;
-    backdrop-filter: blur(12px);
-}
-
-.admin-page #music-manager .admin-music-tabs .admin-tab {
-    min-height: 28px;
-    padding: 3px 8px;
-    color: var(--ink);
-}
-
-.admin-page #music-manager .admin-music-tabs .admin-tab[aria-selected="true"] {
-    border-color: transparent;
-    background: var(--feature-settings-tint);
-    box-shadow: inset 2px 0 var(--accent);
 }
 
 @media (max-width: 850px) {
@@ -1509,7 +1065,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
         min-height: 44px;
     }
 
-    .admin-page #admin-tab-maintenance .admin-dashboard-help > summary,
+    .admin-page #admin-tab-maintenance .admin-dashboard-help > summary:where(:not(.ui-help__trigger)),
     .admin-page #admin-tab-maintenance button.admin-dashboard-help-trigger,
     .admin-page #admin-maintenance-content [data-dashboard-compact-action] {
         width: 44px;
@@ -1530,12 +1086,11 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
         .admin-trash-workspace)
         :is(button, .button, summary, select,
         input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
-        label:has(input[type="checkbox"])) {
+        label:has(input[type="checkbox"])):where(
+            :not(.ui-field__control, .ui-help__trigger, .ui-disclosure__summary)
+        ) {
         min-height: 44px;
     }
-
-    .admin-page :is(.admin-settings-page, #music-manager)
-        button.admin-settings-help { min-width: 44px; }
 
     .admin-page .admin-settings-page .admin-settings-toolbar {
         position: static;
@@ -1565,8 +1120,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 
 /* Native system controls remain the supported high-contrast presentation. */
 @media (forced-colors: active) {
-    .admin-settings-help-panel, .admin-dashboard-help-panel,
-    .admin-trash-help-panel {
+    .admin-dashboard-help-panel {
         background: Canvas;
         color: CanvasText;
         border-color: CanvasText;
@@ -1587,6 +1141,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 .admin-page #admin-maintenance-system .admin-system-health-row {
     display: block;
     min-width: 0;
+    min-height: 0;
     margin: 0;
     padding: .1rem 0;
     border: 0;
@@ -1612,6 +1167,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 
 .admin-page #admin-maintenance-system .admin-health-check-heading > strong {
     flex: 1;
+    color: var(--ui-text);
     font-size: .8rem;
     font-weight: 500;
 }
@@ -1639,19 +1195,17 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
     margin: .2rem 0 .3rem 1.35em;
 }
 
-.admin-page #admin-maintenance-system .admin-system-health-details {
-    display: block;
-    grid-column: auto;
-    margin: .2rem 0 0;
-    color: var(--feature-settings-muted);
-    font-size: .76rem;
-}
+.admin-page #admin-maintenance-system .admin-system-health-row > strong,
+.admin-page #admin-maintenance-system .admin-health-problem > strong { color: var(--ui-text); }
 
-.admin-page #admin-maintenance-system .admin-system-health-details > summary {
-    display: inline-flex;
-    align-items: center;
-    min-height: 28px;
-    cursor: pointer;
+.admin-page #admin-maintenance-system :is(.admin-health-toolbar, .admin-health-check-heading,
+    .admin-health-tool, .admin-health-devmode) { position: relative; }
+
+.admin-page #admin-maintenance-system .admin-dashboard-help { position: static; }
+
+.admin-page #admin-maintenance-system .admin-system-health-details {
+    margin: .2rem 0 0;
+    font-size: .76rem;
 }
 
 .admin-page #admin-maintenance-system :is(.admin-health-problem,
@@ -1659,14 +1213,11 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
     margin: .25rem 0;
 }
 
-.admin-page #admin-maintenance-system .admin-system-health-row > span,
-.admin-page #admin-maintenance-system .admin-system-health-details > span {
+.admin-page #admin-maintenance-system .admin-system-health-row > span:where(:not(.ui-chip-badge)),
+.admin-page #admin-maintenance-system .admin-system-health-details .ui-disclosure__body > span {
     display: block;
     margin-top: .2rem;
-}
-
-.admin-page #admin-maintenance-system .admin-system-health-row > .admin-tab-badge {
-    display: inline-flex;
+    color: var(--ui-text-muted);
 }
 
 .admin-page #admin-maintenance-system .admin-health-tool,
@@ -1684,11 +1235,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 }
 
 .admin-page #admin-maintenance-system .admin-health-tool > a {
-    display: flex;
     flex: 1;
-    align-items: center;
-    min-height: 28px;
-    color: var(--ink);
 }
 
 .admin-page #admin-maintenance-system .admin-health-tool > a::after {
@@ -1738,7 +1285,5 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-    .admin-page #admin-maintenance-system :is(.admin-health-tool > a,
-        .admin-health-devmode > label,
-        .admin-system-health-details > summary) { min-height: 44px; }
+    .admin-page #admin-maintenance-system .admin-health-devmode > label { min-height: 44px; }
 }

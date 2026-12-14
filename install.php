@@ -61,9 +61,106 @@ $installationFinished = false;
 
 if (is_file($configFile) || is_file($installLockFile)) {
     http_response_code(403);
-    echo
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Installer locked</title><style>body{font-family:Arial,sans-serif;margin:40px;color:#1f2937}code{background:#eef2f7;padding:2px 5px;border-radius:4px}</style></head><body><main><h1>Installer locked</h1><p>The installer is disabled because this gallery already has a configuration or installation lock. Remove <code>config.php</code> and <code>cache/installed.lock</code> manually only if you intentionally want to reinstall from scratch.</p></main></body></html>';
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>Installer locked</title>';
+    installer_render_styles();
+    echo '</head><body><main class="installer">'
+        . '<section class="ui-surface ui-surface--subtle"><h1>Installer locked</h1>'
+        . '<p>The installer is disabled because this gallery already has a configuration or installation lock. '
+        . 'Remove <code>config.php</code> and <code>cache/installed.lock</code> manually only if you '
+        . 'intentionally want to reinstall from scratch.</p></section></main></body></html>';
     exit();
+}
+
+/**
+ * Load the shipped component CSS without requiring a configured gallery or database.
+ *
+ * @return void Emits mount-relative styles if the archive has shipped the assets.
+ */
+function installer_render_styles(): void
+{
+    $controlStylesAvailable = true;
+    foreach (['base.css', 'ui-tokens.css', 'ui-surface.css', 'ui-field.css',
+        'ui-feedback.css', 'ui-button.css'] as $file) {
+        $relative = 'public/assets/styles/' . $file;
+        if (is_file(__DIR__ . '/' . $relative)) {
+            echo '<link rel="stylesheet" href="' . installer_e($relative) . '">';
+        } elseif (in_array($file, ['ui-tokens.css', 'ui-field.css', 'ui-button.css'], true)) {
+            $controlStylesAvailable = false;
+        }
+    }
+
+    // Keep the native form usable even if an incomplete upload has no assets.
+    echo <<<'HTML'
+<style>
+    body {
+        margin: 0;
+        color: var(--ink, CanvasText);
+        background: var(--paper, Canvas);
+        font-family: system-ui, sans-serif;
+    }
+    .installer {
+        display: grid;
+        gap: .75rem;
+        width: min(58rem, calc(100% - 1.5rem));
+        margin-inline: auto;
+        padding-block: 1.25rem;
+        overflow-wrap: anywhere;
+    }
+    .installer :is(h1, h2, p) { margin-block: 0 .4rem; }
+    .installer-fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+        align-items: start;
+        gap: .65rem;
+    }
+    .installer-fields > .full { grid-column: 1 / -1; }
+    .installer-actions, .installer-panel-header, .installer-steps {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: .5rem 1rem;
+    }
+    .installer-panel-header { justify-content: space-between; }
+    .installer-actions { margin-top: .75rem; }
+    .installer-steps {
+        margin: 0;
+        padding-inline-start: 1.5rem;
+        gap: .25rem 2rem;
+    }
+    .installer-steps [aria-current="step"] {
+        color: var(--ui-text, CanvasText);
+        font-weight: 700;
+    }
+    .installer-summary {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        gap: .35rem .75rem;
+        margin: 0;
+    }
+    .installer-summary dd { margin: 0; }
+</style>
+HTML;
+
+    if (!$controlStylesAvailable) {
+        echo <<<'HTML'
+<style>
+    /* Retain the shared touch minimum on native controls in incomplete uploads. */
+    @media (max-width: 700px), (pointer: coarse) {
+        .installer :is(input:not([type="hidden"]), button, a.ui-button) {
+            box-sizing: border-box;
+            min-block-size: var(--ui-touch-height, 44px);
+        }
+
+        .installer a.ui-button {
+            display: inline-flex;
+            align-items: center;
+        }
+    }
+</style>
+HTML;
+    }
 }
 
 /**
@@ -625,106 +722,27 @@ $adminUrl = 'index.php?page=admin_login';
         ); ?>">
     <?php endif; ?>
     <title>Gallery Installer</title>
-    <style>
-        :root {
-            color-scheme: light;
-            --page: #f5f5f7;
-            --panel: rgba(255, 255, 255, 0.88);
-            --panel-strong: #ffffff;
-            --text: #1d1d1f;
-            --muted: #6e6e73;
-            --line: rgba(0, 0, 0, 0.12);
-            --accent: #0071e3;
-            --accent-dark: #005bbd;
-            --ok-bg: #edf8f1;
-            --ok-line: #b7e3c6;
-            --bad-bg: #fff0f0;
-            --bad-line: #ffc6c6;
-            --shadow: 0 24px 70px rgba(0, 0, 0, 0.10);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
-            color: var(--text);
-            background:
-                radial-gradient(circle at top left, rgba(0, 113, 227, 0.13), transparent 34rem),
-                linear-gradient(180deg, #fbfbfd 0%, var(--page) 100%);
-        }
-        * { box-sizing: border-box; }
-        body { margin: 0; min-height: 100vh; }
-        main { width: min(920px, calc(100vw - 32px)); margin: 0 auto; padding: 44px 0 54px; }
-        h1 { margin: 0; font-size: clamp(34px, 6vw, 58px); letter-spacing: -0.045em; line-height: 1.02; }
-        h2 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
-        p { line-height: 1.55; }
-        a { color: var(--accent); font-weight: 700; text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        code { background: rgba(0, 0, 0, 0.06); padding: 2px 5px; border-radius: 5px; }
-        .hero { text-align: center; margin-bottom: 26px; }
-        .hero p { max-width: 690px; margin: 14px auto 0; color: var(--muted); font-size: 17px; }
-        .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 24px 0; }
-        .step-pill { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.6); border-radius: 999px; padding: 10px 12px; color: var(--muted); text-align: center; font-size: 13px; font-weight: 700; }
-        .step-pill.is-active { color: #fff; background: var(--accent); border-color: var(--accent); }
-        .step-pill.is-done { color: var(--text); background: rgba(255, 255, 255, 0.92); }
-        .panel { background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 28px; padding: clamp(22px, 4vw, 34px); box-shadow: var(--shadow); backdrop-filter: blur(20px); }
-        .panel + .panel { margin-top: 18px; }
-        .panel-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 24px; }
-        .panel-header p { margin: 8px 0 0; color: var(--muted); }
-        .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-        label { display: grid; gap: 7px; font-weight: 700; font-size: 14px; }
-        input { width: 100%; min-height: 46px; border: 1px solid var(--line); border-radius: 14px; padding: 0 13px; font: inherit; background: var(--panel-strong); color: var(--text); outline: none; transition: border-color 0.16s ease, box-shadow 0.16s ease; }
-        input:focus { border-color: rgba(0, 113, 227, 0.75); box-shadow: 0 0 0 4px rgba(0, 113, 227, 0.13); }
-        .full { grid-column: 1 / -1; }
-        .help { margin: 0; color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.45; }
-        .compact-note { margin: 18px 0 0; padding: 13px 15px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255, 255, 255, 0.62); color: var(--muted); font-size: 13px; }
-        .notice { border-radius: 18px; padding: 13px 15px; margin: 0 0 14px; }
-        .ok { background: var(--ok-bg); border: 1px solid var(--ok-line); }
-        .bad { background: var(--bad-bg); border: 1px solid var(--bad-line); }
-        .actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
-        button, .button-link { min-height: 46px; border: 0; border-radius: 999px; padding: 0 21px; background: var(--accent); color: #fff; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font: inherit; text-decoration: none; }
-        button:hover, .button-link:hover { background: var(--accent-dark); text-decoration: none; }
-        button.secondary { background: rgba(0, 0, 0, 0.06); color: var(--text); }
-        button.secondary:hover { background: rgba(0, 0, 0, 0.10); }
-        .summary-list { display: grid; gap: 10px; margin: 18px 0 0; }
-        .summary-item { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
-        .summary-item span:first-child { color: var(--muted); }
-        .summary-item span:last-child { font-weight: 700; text-align: right; overflow-wrap: anywhere; }
-        .success { text-align: center; }
-        .success h2 { font-size: clamp(30px, 5vw, 46px); }
-        .success p { color: var(--muted); }
-        @media (max-width: 760px) {
-            main { width: min(100vw - 22px, 920px); padding-top: 24px; }
-            .grid, .steps { grid-template-columns: 1fr; }
-            .panel-header { display: grid; }
-            .summary-item { display: grid; gap: 4px; }
-            .summary-item span:last-child { text-align: left; }
-        }
-    </style>
+    <?php installer_render_styles(); ?>
 </head>
 <body>
-<main>
-    <section class="hero">
+<main class="installer">
+    <header>
         <h1>Set up your gallery.</h1>
         <p>The installer only asks for what is required. Existing database, web admin account, done. Technical paths are prepared automatically.</p>
-    </section>
+    </header>
 
-    <div class="steps" aria-label="Installation steps">
-        <div class="step-pill<?php echo
-            $currentStep === 1
-                ? ' is-active'
-                : (
-                    $currentStep > 1 ? ' is-done' : ''
-                ); ?>">1. Gallery and database</div>
-        <div class="step-pill<?php echo
-            $currentStep === 2
-                ? ' is-active'
-                : ($currentStep > 2 ? ' is-done' : ''); ?>">2. Web admin</div>
-        <div class="step-pill<?php echo
-            $currentStep === 3 ? ' is-active' : ''; ?>">3. Finished</div>
-    </div>
+    <ol class="installer-steps" aria-label="Installation steps">
+        <li<?php if ($currentStep === 1): ?> aria-current="step"<?php endif; ?>>Gallery and database</li>
+        <li<?php if ($currentStep === 2): ?> aria-current="step"<?php endif; ?>>Web admin</li>
+        <li<?php if ($currentStep === 3): ?> aria-current="step"<?php endif; ?>>Finished</li>
+    </ol>
 
     <?php foreach ($errors as $error): ?>
-        <div class="notice bad"><?php echo installer_e($error); ?></div>
+        <div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert"><?php echo installer_e($error); ?></div>
     <?php endforeach; ?>
 
     <?php if ($messages): ?>
-        <div class="notice ok">
+        <div class="ui-feedback ui-feedback--notice" data-ui-state="success" role="status">
             <?php foreach ($messages as $message): ?>
                 <div><?php echo installer_e($message); ?></div>
             <?php endforeach; ?>
@@ -732,84 +750,98 @@ $adminUrl = 'index.php?page=admin_login';
     <?php endif; ?>
 
     <?php if ($installationFinished): ?>
-        <section class="panel success">
+        <section class="ui-surface ui-surface--subtle">
             <h2>Your gallery is ready.</h2>
             <p>You will be redirected to the admin login in 5 seconds.</p>
-            <p><a class="button-link" href="<?php echo installer_e(
+            <p><a class="ui-button" href="<?php echo installer_e(
                 $adminUrl,
             ); ?>">Open admin login now</a></p>
             <p>Keep <code>cache/installed.lock</code> in place. You can delete <code>install.php</code> after confirming the site works.</p>
         </section>
     <?php elseif ($currentStep === 1): ?>
-        <form method="post" class="panel">
+        <form method="post" class="ui-surface ui-surface--translucent">
             <input type="hidden" name="token" value="<?php echo installer_e(
                 (string) $_SESSION['installer_token'],
             ); ?>">
             <input type="hidden" name="installer_action" value="database_step">
 
-            <div class="panel-header">
+            <div class="installer-panel-header">
                 <div>
                     <h2>Gallery and database</h2>
                     <p>Name the site and connect to the database your hosting already created.</p>
                 </div>
             </div>
 
-            <div class="grid">
-                <label class="full">Gallery name
-                    <input name="site_name" value="<?php echo $value(
+            <div class="installer-fields">
+                <div class="ui-field full">
+                    <label class="ui-field__label" for="installer-site-name">Gallery name</label>
+                    <input id="installer-site-name" class="ui-field__control"
+                           name="site_name" value="<?php echo $value(
                         'site_name',
-                    ); ?>" maxlength="120" autocomplete="organization" required>
-                    <span class="help">This is the public title shown in the header and browser title. You can change it later in Admin.</span>
-                </label>
+                    ); ?>" maxlength="120" autocomplete="organization" required aria-describedby="installer-site-name-description">
+                    <span id="installer-site-name-description" class="ui-field__description">This is the public title shown in the header and browser title. You can change it later in Admin.</span>
+                </div>
 
-                <label class="full">Domain
-                    <input name="base_url" value="<?php echo $value(
+                <div class="ui-field full">
+                    <label class="ui-field__label" for="installer-base-url">Domain</label>
+                    <input id="installer-base-url" class="ui-field__control"
+                           name="base_url" value="<?php echo $value(
                         'base_url',
-                    ); ?>" inputmode="url" autocomplete="url" required>
-                    <span class="help">The installer detected this from the current page. Confirm it, or adjust it if your public gallery uses a different domain such as <code>https://galerie.klusik.cz</code>.</span>
-                </label>
+                    ); ?>" inputmode="url" autocomplete="url" required aria-describedby="installer-base-url-description">
+                    <span id="installer-base-url-description" class="ui-field__description">The installer detected this from the current page. Confirm it, or adjust it if your public gallery uses a different domain such as <code>https://galerie.klusik.cz</code>.</span>
+                </div>
 
-                <label>Database server
-                    <input name="db_host" value="<?php echo $value(
+                <div class="ui-field">
+                    <label class="ui-field__label" for="installer-db-host">Database server</label>
+                    <input id="installer-db-host" class="ui-field__control"
+                           name="db_host" value="<?php echo $value(
                         'db_host',
-                    ); ?>" autocomplete="off" placeholder="localhost">
-                    <span class="help">Leave empty if your hosting does not show it. The installer will use <code>localhost</code>.</span>
-                </label>
+                    ); ?>" autocomplete="off" placeholder="localhost" aria-describedby="installer-db-host-description">
+                    <span id="installer-db-host-description" class="ui-field__description">Leave empty if your hosting does not show it. The installer will use <code>localhost</code>.</span>
+                </div>
 
-                <label>Database port
-                    <input name="db_port" value="<?php echo $value(
+                <div class="ui-field">
+                    <label class="ui-field__label" for="installer-db-port">Database port</label>
+                    <input id="installer-db-port" class="ui-field__control"
+                           name="db_port" value="<?php echo $value(
                         'db_port',
-                    ); ?>" inputmode="numeric" autocomplete="off" placeholder="Leave empty">
-                    <span class="help">Leave empty unless your hosting explicitly gives you a port. MySQL normally uses its default port automatically.</span>
-                </label>
+                    ); ?>" inputmode="numeric" autocomplete="off" placeholder="Leave empty" aria-describedby="installer-db-port-description">
+                    <span id="installer-db-port-description" class="ui-field__description">Leave empty unless your hosting explicitly gives you a port. MySQL normally uses its default port automatically.</span>
+                </div>
 
-                <label>Database name
-                    <input name="db_name" value="<?php echo $value(
+                <div class="ui-field">
+                    <label class="ui-field__label" for="installer-db-name">Database name</label>
+                    <input id="installer-db-name" class="ui-field__control"
+                           name="db_name" value="<?php echo $value(
                         'db_name',
                     ); ?>" autocomplete="off" required>
-                </label>
+                </div>
 
-                <label>Database user
-                    <input name="db_user" value="<?php echo $value(
+                <div class="ui-field">
+                    <label class="ui-field__label" for="installer-db-user">Database user</label>
+                    <input id="installer-db-user" class="ui-field__control"
+                           name="db_user" value="<?php echo $value(
                         'db_user',
                     ); ?>" autocomplete="username" required>
-                </label>
+                </div>
 
-                <label class="full">Database password
-                    <input name="db_password" type="password" autocomplete="current-password" required>
-                    <span class="help">This is the password for the database user from your hosting control panel.</span>
-                </label>
+                <div class="ui-field full">
+                    <label class="ui-field__label" for="installer-db-password">Database password</label>
+                    <input id="installer-db-password" class="ui-field__control"
+                           name="db_password" type="password" autocomplete="current-password" required aria-describedby="installer-db-password-description">
+                    <span id="installer-db-password-description" class="ui-field__description">This is the password for the database user from your hosting control panel.</span>
+                </div>
             </div>
 
-            <p class="compact-note">The installer will not create a database or database user. Most shared hosting providers block that anyway. Use the database name, user, and password you already created in hosting administration.</p>
+            <p class="ui-feedback" data-ui-state="info">The installer will not create a database or database user. Most shared hosting providers block that anyway. Use the database name, user, and password you already created in hosting administration.</p>
 
-            <div class="actions">
-                <button type="submit">Continue</button>
+            <div class="installer-actions">
+                <button type="submit" class="ui-button">Continue</button>
             </div>
         </form>
     <?php elseif ($currentStep === 2): ?>
-        <section class="panel">
-            <div class="panel-header">
+        <section class="ui-surface ui-surface--translucent">
+            <div class="installer-panel-header">
                 <div>
                     <h2>Verified database</h2>
                     <p>The installer can connect to your existing database.</p>
@@ -819,64 +851,70 @@ $adminUrl = 'index.php?page=admin_login';
                         (string) $_SESSION['installer_token'],
                     ); ?>">
                     <input type="hidden" name="installer_action" value="reset_database_step">
-                    <button class="secondary" type="submit">Change database</button>
+                    <button class="ui-button ui-button--secondary" type="submit">Change database</button>
                 </form>
             </div>
 
-            <div class="summary-list">
-                <div class="summary-item"><span>Gallery</span><span><?php echo installer_e(
+            <dl class="installer-summary">
+                <dt>Gallery</dt><dd><?php echo installer_e(
                     (string) ($setup['site_name'] ?? ''),
-                ); ?></span></div>
-                <div class="summary-item"><span>Domain</span><span><?php echo installer_e(
+                ); ?></dd>
+                <dt>Domain</dt><dd><?php echo installer_e(
                     (string) ($setup['base_url'] ?? ''),
-                ); ?></span></div>
-                <div class="summary-item"><span>Database</span><span><?php echo installer_e(
+                ); ?></dd>
+                <dt>Database</dt><dd><?php echo installer_e(
                     (string) ($setup['database']['name'] ?? ''),
-                ); ?></span></div>
-                <div class="summary-item"><span>Automatic galleries folder</span><span><?php echo installer_e($root
-                    . '/galleries'); ?></span></div>
-                <div class="summary-item"><span>Automatic ZIP cache folder</span><span><?php echo installer_e($root
-                    . '/cache/zips'); ?></span></div>
-            </div>
+                ); ?></dd>
+                <dt>Automatic galleries folder</dt><dd><?php echo installer_e($root
+                    . '/galleries'); ?></dd>
+                <dt>Automatic ZIP cache folder</dt><dd><?php echo installer_e($root
+                    . '/cache/zips'); ?></dd>
+            </dl>
         </section>
 
-        <form method="post" class="panel">
+        <form method="post" class="ui-surface ui-surface--translucent">
             <input type="hidden" name="token" value="<?php echo installer_e(
                 (string) $_SESSION['installer_token'],
             ); ?>">
             <input type="hidden" name="installer_action" value="admin_step">
 
-            <div class="panel-header">
+            <div class="installer-panel-header">
                 <div>
                     <h2>Web admin account</h2>
                     <p>This is not the database admin. This account is used to log in to the gallery Admin area, upload photos, edit galleries, and manage settings.</p>
                 </div>
             </div>
 
-            <div class="grid">
-                <label>Admin username
-                    <input name="admin_username" value="<?php echo installer_e(
+            <div class="installer-fields">
+                <div class="ui-field">
+                    <label class="ui-field__label" for="installer-admin-username">Admin username</label>
+                    <input id="installer-admin-username" class="ui-field__control"
+                           name="admin_username" value="<?php echo installer_e(
                         (string) (
                             $_POST['admin_username']
                             ?? $defaults['admin_username']
                         ),
                     ); ?>" autocomplete="username" required>
-                </label>
+                </div>
 
-                <label>Admin password
-                    <input name="admin_password" type="password" autocomplete="new-password" required>
-                    <span class="help">Use at least 8 characters.</span>
-                </label>
+                <div class="ui-field">
+                    <label class="ui-field__label" for="installer-admin-password">Admin password</label>
+                    <input id="installer-admin-password" class="ui-field__control"
+                           name="admin_password" type="password" autocomplete="new-password" required aria-describedby="installer-admin-password-description">
+                    <span id="installer-admin-password-description" class="ui-field__description">Use at least 8 characters.</span>
+                </div>
 
-                <label class="full">Confirm admin password
-                    <input name="admin_password_confirm" type="password" autocomplete="new-password" required>
-                </label>
+                <div class="ui-field full">
+                    <label class="ui-field__label" for="installer-admin-password-confirm">Confirm admin password</label>
+                    <input id="installer-admin-password-confirm" class="ui-field__control"
+                           name="admin_password_confirm" type="password" autocomplete="new-password" required>
+                </div>
             </div>
 
-            <p class="compact-note">After this step the installer writes <code>config.php</code>, runs database migrations, creates <code>/galleries</code> and <code>/cache/zips</code>, creates the admin user, and locks itself.</p>
+            <p class="ui-feedback" data-ui-state="info">After this step the installer writes <code>config.php</code>, runs database migrations, creates <code>/galleries</code> and <code>/cache/zips</code>, creates the admin user, and locks itself.</p>
 
-            <div class="actions">
-                <button type="submit">Finish setup</button>
+            <div class="installer-actions">
+                <button type="submit" class="ui-button">Finish setup</button>
             </div>
         </form>
     <?php endif; ?>

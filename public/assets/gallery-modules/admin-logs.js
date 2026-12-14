@@ -30,7 +30,7 @@
  *   2026-05-12
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Wait before refreshing logs after a live-filter change.
@@ -316,6 +316,7 @@ function setupAdminLogExports() {
         return;
     }
     toolbar.dataset.ready = '1';
+    let copyDialogCount = 0;
     const detailRows = new WeakMap();
     results.addEventListener('toggle', event => {
         const details = event.target;
@@ -325,8 +326,11 @@ function setupAdminLogExports() {
             const ownerRow = details.closest('[data-admin-log-row]');
             if (!body || !ownerRow) return;
             const expandedRow = document.createElement('tr');
-            expandedRow.className = 'admin-log-expanded-row';
+            expandedRow.className = 'ui-table__row admin-log-expanded-row';
+            expandedRow.setAttribute('role', 'row');
             const cell = document.createElement('td');
+            cell.className = 'ui-table__cell';
+            cell.setAttribute('role', 'cell');
             cell.colSpan = 9;
             cell.append(body);
             expandedRow.append(cell);
@@ -354,8 +358,11 @@ function setupAdminLogExports() {
         }
     });
     const status = toolbar.querySelector('[data-admin-log-export-state]');
-    const setStatus = message => {
-        if (status) status.textContent = message;
+    const setStatus = (message, state = 'working') => {
+        if (status) {
+            status.dataset.uiState = state;
+            status.textContent = message;
+        }
     };
     const syncFilters = () => {
         results.querySelectorAll('[data-admin-log-export-filter]').forEach(input => input.remove());
@@ -441,30 +448,45 @@ function setupAdminLogExports() {
                     if (previousFocus instanceof HTMLElement && !previousFocus.disabled) previousFocus.focus({preventScroll: true});
                 }
                 if (!copied) await navigator.clipboard.writeText(text);
-                setStatus(labels.copied);
+                setStatus(labels.copied, 'success');
             } catch {
                 // Clipboard permissions and HTTP hosting vary; retain the complete text for manual copying.
                 const dialog = document.createElement('dialog');
-                dialog.className = 'admin-log-copy-dialog';
+                dialog.className = 'ui-dialog admin-log-copy-dialog';
                 const heading = document.createElement('h2');
+                heading.className = 'ui-dialog__title';
+                heading.id = `admin-log-copy-title-${++copyDialogCount}`;
+                dialog.setAttribute('aria-labelledby', heading.id);
                 heading.textContent = labels.copy_logs;
+                const body = document.createElement('div');
+                body.className = 'ui-dialog__body';
                 const hint = document.createElement('p');
+                hint.className = 'ui-dialog__description';
                 hint.textContent = labels.manual_copy;
                 const textarea = document.createElement('textarea');
+                textarea.className = 'ui-field__control';
                 textarea.value = text;
                 textarea.readOnly = true;
                 textarea.setAttribute('aria-label', labels.copy_logs);
+                body.append(hint, textarea);
+                const actions = document.createElement('div');
+                actions.className = 'ui-dialog__actions';
                 const close = document.createElement('button');
                 close.type = 'button';
+                close.className = 'ui-button ui-button--secondary';
                 close.textContent = labels.close;
                 close.addEventListener('click', () => dialog.close());
-                dialog.addEventListener('close', () => dialog.remove());
-                dialog.append(heading, hint, textarea, close);
+                dialog.addEventListener('close', () => {
+                    dialog.remove();
+                    if (button.isConnected && !button.disabled) button.focus({preventScroll: true});
+                });
+                actions.append(close);
+                dialog.append(heading, body, actions);
                 document.body.append(dialog);
                 dialog.showModal();
                 textarea.focus();
                 textarea.select();
-                setStatus(labels.manual_copy);
+                setStatus(labels.manual_copy, 'info');
             }
         } catch (error) {
             const safeMessages = [
@@ -476,7 +498,7 @@ function setupAdminLogExports() {
             ];
             setStatus(error instanceof Error && safeMessages.includes(error.message)
                 ? error.message
-                : labels.export_failed);
+                : labels.export_failed, 'error');
         } finally {
             button.disabled = false;
             button.removeAttribute('aria-busy');
@@ -602,6 +624,7 @@ function setupAdminLogGroupMembers(root = document) {
                 moreButton.disabled = true;
             }
             if (state) {
+                state.dataset.uiState = 'working';
                 state.textContent = i18n('admin.logs.loading_instances', 'Loading instances...');
             }
 
@@ -632,10 +655,12 @@ function setupAdminLogGroupMembers(root = document) {
                     moreButton.hidden = !result.has_more;
                 }
                 if (state) {
+                    state.dataset.uiState = 'success';
                     state.textContent = result.state_text || i18n('admin.logs.instances_loaded', '{count} raw instances loaded.', {count: nextOffset});
                 }
             } catch {
                 if (state) {
+                    state.dataset.uiState = 'error';
                     state.textContent = i18n('admin.logs.load_instances_failed', 'Unable to load grouped log instances.');
                 }
             } finally {
@@ -708,9 +733,11 @@ export function setupAdminLogLiveFilters() {
      * Used by browser-side gallery behavior.
      *
      * @param {string} message Message value.
+     * @param {string} state Shared feedback state.
      */
-    const setLiveState = (message) => {
+    const setLiveState = (message, state) => {
         if (stateLabel) {
+            stateLabel.dataset.uiState = state;
             stateLabel.textContent = message;
         }
     };
@@ -747,7 +774,7 @@ export function setupAdminLogLiveFilters() {
             .filter((label) => label !== '');
         if (countBadge) {
             countBadge.textContent = String(checkedLabels.length);
-            countBadge.classList.toggle('is-empty', checkedLabels.length === 0);
+            countBadge.hidden = checkedLabels.length === 0;
         }
         if (checkedLabels.length === 0) {
             summary.textContent = severityField.dataset.allText || i18n('admin.logs.severity_filter_all_summary', 'All severities are shown.');
@@ -821,7 +848,7 @@ export function setupAdminLogLiveFilters() {
         activeRequest = request;
         const generation = ++filterGeneration;
         const requestUrl = buildUrl(true);
-        setLiveState(liveText.searching);
+        setLiveState(liveText.searching, 'working');
         try {
             // Variable `response` stores this steps working value.
             const response = await fetch(requestUrl, {
@@ -831,14 +858,14 @@ export function setupAdminLogLiveFilters() {
             });
             if (generation !== filterGeneration || request.signal.aborted) return;
             if (!response.ok) {
-                setLiveState(liveText.failed);
+                setLiveState(liveText.failed, 'error');
                 return;
             }
             // Variable `result` stores this steps working value.
             const result = await response.json();
             if (generation !== filterGeneration || request.signal.aborted) return;
             if (!result.ok) {
-                setLiveState(liveText.failed);
+                setLiveState(liveText.failed, 'error');
                 return;
             }
             tbody.innerHTML = result.rows_html || '';
@@ -871,10 +898,10 @@ export function setupAdminLogLiveFilters() {
                 timeSortLink.href = linkUrl.toString();
             }
             window.history.replaceState(null, '', resultUrl.toString());
-            setLiveState(liveText.updated);
+            setLiveState(liveText.updated, 'success');
         } catch (error) {
             if (generation === filterGeneration && error.name !== 'AbortError') {
-                setLiveState(liveText.failed);
+                setLiveState(liveText.failed, 'error');
             }
         } finally {
             if (generation === filterGeneration) activeRequest = null;
@@ -891,7 +918,7 @@ export function setupAdminLogLiveFilters() {
         window.clearTimeout(debounceHandle);
         filterGeneration++;
         if (activeRequest) activeRequest.abort();
-        setLiveState(liveText.searching);
+        setLiveState(liveText.searching, 'working');
         debounceHandle = window.setTimeout(refreshLogs, ADMIN_LOG_FILTER_DEBOUNCE_MILLISECONDS);
     };
 

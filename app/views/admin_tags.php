@@ -70,10 +70,12 @@ function view_render_admin_tags(array $viewModel): void
         echo
             '<div class="admin-side-panel-stack admin-tags-panel-stack" data-admin-tag-edit-panel>';
         if ($notice !== '') {
-            echo '<p class="success">' . e($notice) . '</p>';
+            echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="success" role="status">'
+                . e($notice) . '</p>';
         }
         if ($error !== '') {
-            echo '<p class="error">' . e($error) . '</p>';
+            echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+                . e($error) . '</p>';
         }
         if (!$selectedTag) {
             echo
@@ -106,21 +108,24 @@ function view_render_admin_tags(array $viewModel): void
             'Rename reusable tags, adjust their clean URL slug, and add public text for tag landing pages. Tags are always stored as safe lowercase values.',
         ),
     );
-    echo '</div><a class="admin-tags-settings" href="'
+    echo '</div><a class="admin-tags-settings ui-button ui-button--quiet" href="'
         . e((string) ($viewModel['settings_url'] ?? '')) . '">'
         . e(t('admin.menu.settings', 'Settings'))
         . '<span aria-hidden="true"> ↗</span></a></header>';
 
     if ($notice !== '') {
-        echo '<p class="success">' . e($notice) . '</p>';
+        echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="success" role="status">'
+            . e($notice) . '</p>';
     }
     if ($error !== '') {
-        echo '<p class="error">' . e($error) . '</p>';
+        echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</p>';
     }
 
     echo '<div class="admin-tags-layout">';
-    echo '<section class="admin-content-group admin-tags-list-panel">';
-    echo '<h2>' . e(t('admin.tags.existing_tags', 'Existing tags'));
+    echo '<section class="admin-content-group admin-tags-list-panel ui-surface ui-surface--translucent">';
+    echo '<div class="admin-tags-list-heading"><h2>'
+        . e(t('admin.tags.existing_tags', 'Existing tags')) . '</h2>';
     view_render_admin_tag_help(
         'admin-tags-filter-help',
         t('admin.tags.filter_label', 'Filter by use'),
@@ -129,11 +134,11 @@ function view_render_admin_tags(array $viewModel): void
         ),
     );
     if ($selectedTag) {
-        echo '<a class="admin-tags-editor-jump" href="#admin-tags-editor"'
+        echo '<a class="admin-tags-editor-jump ui-button ui-button--quiet ui-button--icon" href="#admin-tags-editor"'
             . ' aria-label="' . e(t('admin.tags.edit_heading', 'Edit tag'))
             . '">↗</a>';
     }
-    echo '</h2>';
+    echo '</div>';
 
     echo '<form method="get" action="'
         . e((string) ($viewModel['filters_url'] ?? ''))
@@ -145,20 +150,20 @@ function view_render_admin_tags(array $viewModel): void
     if (!empty($viewModel['panel'])) {
         echo '<input type="hidden" name="panel" value="1">';
     }
-    echo '<label><span>'
+    echo '<div class="ui-field"><label class="ui-field__label" for="admin-tags-filter">'
         . e(t('admin.tags.filter_label', 'Filter by use'))
-        . '</span><select name="media_type">';
+        . '</label><select class="ui-field__control" id="admin-tags-filter" name="media_type">';
     foreach ($viewModel['filter_options'] ?? [] as $option) {
         echo '<option value="' . e((string) $option['value']) . '"'
             . ($mediaType === $option['value'] ? ' selected' : '')
             . (!empty($option['disabled']) ? ' disabled' : '') . '>'
             . e((string) $option['label']) . '</option>';
     }
-    echo '</select></label>';
+    echo '</select></div>';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="admin-tags-sort">'
             . e(t('admin.tags.sort_label', 'Sort'))
-            . '</span><select name="sort">';
+            . '</label><select class="ui-field__control" id="admin-tags-sort" name="sort">';
     echo
         '<option value="usage"'
             . ($sortMode === 'usage' ? ' selected' : '')
@@ -171,15 +176,15 @@ function view_render_admin_tags(array $viewModel): void
             . '>'
             . e(t('admin.tags.sort_name', 'Alphabetical'))
             . '</option>';
-    echo '</select></label>';
-    echo '<button type="submit" class="button secondary">'
+    echo '</select></div>';
+    echo '<button type="submit" class="ui-button ui-button--secondary">'
         . e(t('admin.tags.sort_apply', 'Apply')) . '</button>';
     echo '</form>';
 
     $tags = (array) ($viewModel['tags'] ?? []);
     if (!$tags) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info" data-admin-tags-empty>'
                 . e(t(
                     match ($mediaType) {
                         'music' => 'admin.tags.empty_music',
@@ -192,12 +197,12 @@ function view_render_admin_tags(array $viewModel): void
                 ))
                 . '</p>';
     } else {
-        echo '<ul class="admin-tags-list">';
+        echo '<ul class="ui-list admin-tags-list">';
         foreach ($tags as $tag) {
             $active = (int) ($tag['id'] ?? 0) === $selectedId;
             $usage = (int) ($tag['usage_count'] ?? 0);
             echo
-                '<li><a class="admin-tag-row'
+                '<li><a class="ui-list__row admin-tag-row'
                     . ($active ? ' is-active' : '')
                     . '"' . ($active ? ' aria-current="true"' : '')
                     . ' href="'
@@ -209,22 +214,22 @@ function view_render_admin_tags(array $viewModel): void
                 echo '<small>/' . e((string) ($tag['slug'] ?? '')) . '</small>';
             }
             if ($mediaType === 'all') {
-                echo '<small class="admin-tag-media-type">'
+                echo '<span class="ui-chip-badge admin-tag-media-type" data-ui-state="neutral">'
                     . e(t(
                         (string) ($tag['media_type'] ?? 'image') === 'image'
                             ? 'admin.tags.type_visual'
                             : 'admin.tags.type_' . (string) $tag['media_type'],
                         (string) ($tag['media_type'] ?? 'image'),
-                    )) . '</small>';
+                    )) . '</span>';
             }
             echo '</span>';
             if ((string) ($tag['media_type'] ?? 'image') === 'music') {
-                echo '<em>' . e(t('admin.tags.music_usage_count', '{count} songs', [
+                echo '<em class="ui-list__numeric">' . e(t('admin.tags.music_usage_count', '{count} songs', [
                     'count' => $usage,
                 ])) . '</em></a></li>';
                 continue;
             }
-            echo '<em>' . e(t('admin.tags.usage_count', '{count} uses', [
+            echo '<em class="ui-list__numeric">' . e(t('admin.tags.usage_count', '{count} uses', [
                 'count' => $usage,
             ])) . '</em></a></li>';
         }
@@ -235,7 +240,7 @@ function view_render_admin_tags(array $viewModel): void
     echo '<div class="admin-tags-edit-panel" id="admin-tags-editor">';
     if (!$selectedTag) {
         echo
-            '<section class="admin-content-group"><h2>'
+            '<section class="admin-content-group ui-surface ui-surface--translucent"><h2>'
                 . e(t('admin.tags.no_selection', 'No tag selected'))
                 . '</h2>';
         echo
@@ -248,7 +253,7 @@ function view_render_admin_tags(array $viewModel): void
     } else {
         view_render_admin_tag_form((array) ($viewModel['form'] ?? []));
         echo
-            '<section class="admin-content-group admin-tags-usage-panel"><h3>'
+            '<section class="admin-content-group admin-tags-usage-panel ui-surface ui-surface--translucent"><h3>'
                 . e(t('admin.tags.used_where', 'Used in'))
                 . '</h3>';
         $usage = (array) ($viewModel['usage'] ?? []);
@@ -270,10 +275,10 @@ function view_render_admin_tags(array $viewModel): void
                 echo
                     '<div class="admin-tags-usage-group"><h4>'
                         . e(t('admin.tags.used_in_galleries', 'Galleries'))
-                        . '</h4><ul class="admin-tags-usage-list">';
+                        . '</h4><ul class="admin-tags-usage-list ui-list">';
                 foreach ($galleries as $gallery) {
                     echo
-                        '<li><a href="'
+                        '<li><a class="ui-list__row" href="'
                             . e((string) ($gallery['public_url'] ?? ''))
                             . '" target="_blank" rel="noopener">'
                             . e((string) ($gallery['title'] ?? ''))
@@ -285,10 +290,10 @@ function view_render_admin_tags(array $viewModel): void
                 echo
                     '<div class="admin-tags-usage-group"><h4>'
                         . e(t('admin.tags.used_in_images', 'Images'))
-                        . '</h4><ul class="admin-tags-usage-list">';
+                        . '</h4><ul class="admin-tags-usage-list ui-list">';
                 foreach ($images as $image) {
                     echo
-                        '<li><a href="'
+                        '<li><a class="ui-list__row" href="'
                             . e((string) ($image['edit_url'] ?? ''))
                             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="image-edit" data-admin-side-panel-kicker="'
                             . e(t('gallery.photo_editor', 'Photo editor'))
@@ -310,9 +315,9 @@ function view_render_admin_tags(array $viewModel): void
             if ($songs) {
                 echo '<div class="admin-tags-usage-group"><h4>'
                     . e(t('admin.tags.used_in_music', 'Songs'))
-                    . '</h4><ul class="admin-tags-usage-list">';
+                    . '</h4><ul class="admin-tags-usage-list ui-list">';
                 foreach ($songs as $song) {
-                    echo '<li><a href="' . e((string) ($song['edit_url'] ?? ''))
+                    echo '<li><a class="ui-list__row" href="' . e((string) ($song['edit_url'] ?? ''))
                         . '">' . e((string) ($song['title'] ?? ''))
                         . '</a></li>';
                 }
@@ -329,11 +334,10 @@ function view_render_admin_tags(array $viewModel): void
  * Render the Admin form for creating or editing one tag.
  *
  * @param array{tag?:array{id:int,name?:string,slug?:string},description?:string,
- *     media_type?:string,filter_value?:string,sort_mode?:string,action_url?:string,csrf_html?:string,
- *     public_url?:string,theme_url?:string} $viewModel Prepared field values,
- *     issued CSRF markup and allowed action destinations.
- * @param string $context Page (default) or panel context for distinct help IDs.
- * @return void Emit the selected-tag fields and save controls.
+ *     sort_mode?:string,media_type?:string,filter_value?:string,action_url?:string,
+ *     csrf_html?:string,public_url?:string,theme_url?:string} $viewModel Prepared form state and routes.
+ * @param string $context Page or mounted panel, used to scope form and help IDs.
+ * @return void Emit the native explicit-save form and its contextual help.
  */
 function view_render_admin_tag_form(
     array $viewModel,
@@ -342,7 +346,7 @@ function view_render_admin_tag_form(
     $tag = (array) ($viewModel['tag'] ?? []);
     $isMusic = (string) ($viewModel['media_type'] ?? 'image') === 'music';
     $idPrefix = 'admin-tag-' . $context . '-' . (int) ($tag['id'] ?? 0);
-    echo '<section class="admin-content-group admin-tags-editor-group"><h2>'
+    echo '<section class="admin-content-group admin-tags-editor-group ui-surface ui-surface--translucent"><h2>'
         . e(t('admin.tags.edit_heading', 'Edit tag')) . '</h2>';
     echo
         '<form method="post" action="'
@@ -359,6 +363,7 @@ function view_render_admin_tag_form(
             . '"><input type="hidden" name="catalog_filter" value="'
             . e((string) ($viewModel['filter_value'] ?? $viewModel['media_type'] ?? 'image'))
             . '">';
+    echo '<div class="ui-field">';
     view_render_admin_tag_field_heading(
         $idPrefix . '-name',
         t('admin.tags.name', 'Tag name'),
@@ -366,10 +371,10 @@ function view_render_admin_tag_form(
             'Use lowercase letters, numbers, and hyphens only. Other input is normalized automatically when saved.',
         ),
     );
-    echo '<input id="' . e($idPrefix . '-name') . '" name="name" value="'
+    echo '<input class="ui-field__control" id="' . e($idPrefix . '-name') . '" name="name" value="'
         . e((string) ($tag['name'] ?? ''))
         . '" aria-describedby="' . e($idPrefix . '-name-help')
-        . '" required maxlength="100" autocomplete="off">';
+        . '" required maxlength="100" autocomplete="off"></div><div class="ui-field">';
     view_render_admin_tag_field_heading(
         $idPrefix . '-slug',
         t($isMusic ? 'admin.tags.slug_music' : 'admin.tags.slug', 'URL slug'),
@@ -377,10 +382,10 @@ function view_render_admin_tag_form(
             'This controls the public tag URL. Keep it short and stable when possible.',
         ),
     );
-    echo '<input id="' . e($idPrefix . '-slug') . '" name="slug" value="'
+    echo '<input class="ui-field__control" id="' . e($idPrefix . '-slug') . '" name="slug" value="'
         . e((string) ($tag['slug'] ?? ''))
         . '" aria-describedby="' . e($idPrefix . '-slug-help')
-        . '" required maxlength="120" autocomplete="off">';
+        . '" required maxlength="120" autocomplete="off"></div><div class="ui-field">';
     view_render_admin_tag_field_heading(
         $idPrefix . '-description',
         t($isMusic ? 'admin.tags.description_label_music' : 'admin.tags.public_description',
@@ -390,24 +395,24 @@ function view_render_admin_tag_form(
             'Optional text shown on the public tag landing page.',
         ),
     );
-    echo '<textarea id="' . e($idPrefix . '-description')
+    echo '<textarea class="ui-field__control" id="' . e($idPrefix . '-description')
         . '" name="description" aria-describedby="'
         . e($idPrefix . '-description-help') . '" rows="4">'
-        . e((string) ($viewModel['description'] ?? '')) . '</textarea>';
+        . e((string) ($viewModel['description'] ?? '')) . '</textarea></div>';
     echo
-        '<div class="bulk-row"><button type="submit">'
+        '<div class="admin-tags-actions"><button class="ui-button" type="submit">'
             . e(t('admin.tags.save', 'Save tag'))
             . '</button>';
     if (!empty($viewModel['public_url'])) {
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e((string) $viewModel['public_url'])
                 . '">'
                 . e(t('admin.tags.view_public', 'View public tag'))
                 . '</a>';
     }
     if ((string) ($viewModel['theme_url'] ?? '') !== '') {
-        echo '<a class="button secondary" href="'
+        echo '<a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['theme_url'] ?? ''))
             . '">'
             . e(t('admin.tags.configure_display', 'Configure tag display'))
@@ -429,27 +434,27 @@ function view_render_admin_tag_field_heading(
     string $label,
     string $help,
 ): void {
-    echo '<div class="admin-tags-field-heading"><label for="' . e($inputId)
+    echo '<div class="admin-tags-field-heading"><label class="ui-field__label" for="' . e($inputId)
         . '">' . e($label) . '</label>';
     view_render_admin_tag_help($inputId . '-help', $label, $help);
     echo '</div>';
 }
 
 /**
- * Render the tag workspace's native, light-dismiss contextual help.
+ * Render the tag workspace's contextual help with its native disclosure fallback.
  *
  * @param string $id Unique help ID within the page/panel document.
  * @param string $label Localized control or workspace name.
  * @param string $text Plain localized explanation; never trusted HTML.
- * @return void Emit an accessible native popover and its explicit invoker.
+ * @return void Emit a disclosure enhanced by the shared anchored-panel lifecycle.
  */
 function view_render_admin_tag_help(string $id, string $label, string $text): void
 {
-    echo '<button type="button" class="admin-tags-help" popovertarget="'
-        . e($id) . '" aria-controls="' . e($id) . '" aria-label="'
+    echo '<details class="ui-help" data-gallery-media-widget>'
+        . '<summary class="admin-tags-help ui-help__trigger" aria-controls="' . e($id) . '" aria-label="'
         . e(t('admin.settings.workspace.help_item', 'Help: {label}', [
             'label' => $label,
-        ])) . '">?</button><div popover class="admin-tags-help-panel" id="'
-        . e($id) . '"><strong>' . e($label) . '</strong><p>'
-        . e($text) . '</p></div>';
+        ])) . '">?</summary><div class="admin-tags-help-panel ui-help__panel" id="'
+        . e($id) . '" data-gallery-media-panel><strong>' . e($label) . '</strong><p>'
+        . e($text) . '</p></div></details>';
 }

@@ -155,7 +155,7 @@ function view_render_duplicate_photo_group_reason(array $group): void
     echo '<div class="admin-duplicate-photo-group-heading">';
     if ($confidence === 'exact') {
         echo
-            '<span class="admin-duplicate-photo-confidence is-exact">'
+            '<span class="admin-duplicate-photo-confidence is-exact ui-chip-badge" data-ui-state="positive">'
                 . e(t(
                     'admin.duplicate_photos.exact_duplicate',
                     'Exact duplicate',
@@ -163,7 +163,7 @@ function view_render_duplicate_photo_group_reason(array $group): void
                 . '</span>';
         if (!empty($signals['strong_corroboration'])) {
             echo
-                '<span class="admin-duplicate-photo-confidence is-strong">'
+                '<span class="admin-duplicate-photo-confidence is-strong ui-chip-badge" data-ui-state="neutral">'
                     . e(t(
                         'admin.duplicate_photos.strong_candidate',
                         'Strong candidate signals',
@@ -172,7 +172,7 @@ function view_render_duplicate_photo_group_reason(array $group): void
         }
     } else {
         echo
-            '<span class="admin-duplicate-photo-confidence is-possible">'
+            '<span class="admin-duplicate-photo-confidence is-possible ui-chip-badge" data-ui-state="caution">'
                 . e(t(
                     'admin.duplicate_photos.possible_duplicate',
                     'Possible duplicate',
@@ -187,7 +187,10 @@ function view_render_duplicate_photo_group_reason(array $group): void
             . '</span>';
     echo '</div>';
 
-    echo '<ul class="admin-duplicate-photo-signals">';
+    echo '<details class="ui-disclosure admin-duplicate-photo-evidence">'
+        . '<summary class="ui-disclosure__summary">'
+        . e(t('admin.dashboard.content_details', 'Details'))
+        . '</summary><div class="ui-disclosure__body"><ul class="admin-duplicate-photo-signals">';
     if ($confidence === 'exact') {
         $images = is_array($group['images'] ?? null) ? $group['images'] : [];
         $checksum = $images !== []
@@ -238,7 +241,7 @@ function view_render_duplicate_photo_group_reason(array $group): void
                 ))
                 . '</li>';
     }
-    echo '</ul>';
+    echo '</ul></div></details>';
 }
 
 /**
@@ -321,7 +324,7 @@ function view_render_duplicate_photo_image_card(
         'Open photo in a new tab',
     );
 
-    echo '<article class="admin-duplicate-photo-image-card">';
+    echo '<article class="admin-duplicate-photo-image-card ui-surface ui-surface--flat">';
     echo
         '<div class="admin-duplicate-photo-side-label">'
             . e($sideLabel)
@@ -349,7 +352,10 @@ function view_render_duplicate_photo_image_card(
             . '">'
             . e($filename !== '' ? $filename : $relativePath)
             . '</a></div>';
-    echo '<dl class="admin-duplicate-photo-metadata">';
+    echo '<details class="ui-disclosure admin-duplicate-photo-image-details">'
+        . '<summary class="ui-disclosure__summary">'
+        . e(t('admin.duplicate_photos.metadata', 'Metadata'))
+        . '</summary><div class="ui-disclosure__body"><dl class="admin-duplicate-photo-metadata">';
     echo
         '<div><dt>'
             . e(t('admin.duplicate_photos.gallery', 'Gallery'))
@@ -439,7 +445,7 @@ function view_render_duplicate_photo_image_card(
                     : t('admin.duplicate_photos.unavailable', 'Unavailable'),
             )
             . '</dd></div>';
-    echo '</dl>';
+    echo '</dl></div></details>';
     if ($jobToken !== '' && $imageId > 0) {
         echo '<div class="admin-duplicate-photo-card-actions">';
         echo
@@ -458,7 +464,7 @@ function view_render_duplicate_photo_image_card(
                 . max(1, $resultsPage)
                 . '">';
         echo
-            '<button type="submit" class="button danger">'
+            '<button type="submit" class="ui-button ui-button--danger">'
                 . e(t('admin.duplicate_photos.delete_this', 'Delete this'))
                 . '</button>';
         echo '</form>';
@@ -482,7 +488,7 @@ function view_render_duplicate_photo_image_card(
                     . max(1, $resultsPage)
                     . '">';
             echo
-                '<button type="submit" class="button secondary">'
+                '<button type="submit" class="ui-button ui-button--secondary">'
                     . e(t(
                         'admin.duplicate_photos.ignore_gallery',
                         'Ignore all from this gallery',
@@ -548,7 +554,7 @@ function view_render_duplicate_photo_pair_ledger_action(
             . max(1, $resultsPage)
             . '">';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t(
                 'admin.duplicate_photos.ignore_pair',
                 'Ignore this pair from now on',
@@ -592,7 +598,7 @@ function view_render_duplicate_photo_pagination(
             'results_page' => $page - 1,
         ]);
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e($url)
                 . '" data-gallery-side-panel-link data-admin-side-panel-workflow="duplicate-detector" data-admin-side-panel-kicker="'
                 . e(t('admin.duplicate_photos.kicker', 'Gallery tools'))
@@ -622,7 +628,7 @@ function view_render_duplicate_photo_pagination(
             'results_page' => $page + 1,
         ]);
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e($url)
                 . '" data-gallery-side-panel-link data-admin-side-panel-workflow="duplicate-detector" data-admin-side-panel-kicker="'
                 . e(t('admin.duplicate_photos.kicker', 'Gallery tools'))
@@ -663,7 +669,7 @@ function view_render_admin_duplicate_photo_detector(
     $total = is_array($job) ? max(0, (int) ($job['total'] ?? 0)) : 0;
     $percent = $total > 0
         ? min(100.0, round(($processed / $total) * 100, 1))
-        : ($isComplete ? 100.0 : 0.0);
+        : null;
     $ledgerReady = !empty($ledger['ready']);
     $ledgerPairCount = max(0, (int) ($ledger['pair_count'] ?? 0));
     $ledgerGalleryCount = max(0, (int) ($ledger['gallery_count'] ?? 0));
@@ -672,10 +678,11 @@ function view_render_admin_duplicate_photo_detector(
         : 1;
 
     echo
-        '<section class="panel admin-duplicate-photo-detector" data-duplicate-photo-detector data-duplicate-photo-endpoint="'
+        '<section class="panel admin-duplicate-photo-detector ui-surface ui-surface--flat"'
+            . ' data-duplicate-photo-detector data-duplicate-photo-endpoint="'
             . e($endpoint)
             . '">';
-    echo '<div class="admin-duplicate-photo-intro">';
+    echo '<div class="admin-duplicate-photo-intro"><div class="admin-duplicate-photo-title">';
     echo
         '<p class="admin-section-kicker">'
             . e(t('admin.duplicate_photos.kicker', 'Gallery tools'))
@@ -686,14 +693,7 @@ function view_render_admin_duplicate_photo_detector(
                 'admin.duplicate_photos.page_title',
                 'Duplicate Photo Detector',
             ))
-            . '</h2>';
-    echo
-        '<p>'
-            . e(t(
-                'admin.duplicate_photos.description',
-                'Compare stored image checksums and scanned metadata to find exact duplicates and high-value candidates without changing any files or image records.',
-            ))
-            . '</p>';
+            . '</h2></div>';
     echo
         '<p class="muted">'
             . e(t(
@@ -705,16 +705,48 @@ function view_render_admin_duplicate_photo_detector(
                 ],
             ))
             . '</p>';
-    echo
-        '<div class="notice">'
-            . e(t(
-                'admin.duplicate_photos.report_only',
-                'Scanning reads stored metadata only. Ledger controls save your review decisions. Use Delete this only when you explicitly want to permanently remove one result image, its database row, and generated derivatives.',
-            ))
-            . '</div>';
     echo '</div>';
 
-    echo '<div class="admin-duplicate-photo-ledger">';
+    echo
+        '<form method="post" action="'
+            . e($endpoint)
+            . '" class="admin-duplicate-photo-controls" data-duplicate-photo-start-form>';
+    echo csrf_field();
+    echo '<input type="hidden" name="action" value="start">';
+    echo '<input type="hidden" name="gallery_id" value="' . $galleryId . '">';
+    echo
+        '<label class="checkbox-label admin-duplicate-photo-global-toggle"><input class="ui-switch" type="checkbox" name="search_all" value="1"> '
+            . e(t('admin.duplicate_photos.search_all', 'Search all galleries'))
+            . '</label>';
+    echo
+        '<button type="submit" class="ui-button">'
+            . e(
+                $job === null
+                    ? t(
+                        'admin.duplicate_photos.start_scan',
+                        'Find duplicate photos',
+                    )
+                    : t(
+                        'admin.duplicate_photos.start_new_scan',
+                        'Start a new scan',
+                    ),
+            )
+            . '</button>';
+    echo '</form>';
+    echo '<details class="ui-disclosure admin-duplicate-photo-scan-help">'
+        . '<summary class="ui-disclosure__summary">'
+        . e(t('admin.dashboard.content_details', 'Details'))
+        . '</summary><div class="ui-disclosure__body"><p>'
+        . e(t(
+            'admin.duplicate_photos.description',
+            'Compare stored image checksums and scanned metadata to find exact duplicates and high-value candidates without changing any files or image records.',
+        )) . '</p><p>'
+        . e(t(
+            'admin.duplicate_photos.search_all_help',
+            'Unchecked by default. When off, the selected gallery and all of its subgalleries are scanned. When checked, all galleries available to the authenticated administrator are scanned.',
+        )) . '</p></div></details>';
+
+    echo '<div class="admin-duplicate-photo-ledger ui-surface ui-surface--subtle">';
     echo
         '<div class="admin-duplicate-photo-ledger-heading"><strong>'
             . e(t(
@@ -738,7 +770,7 @@ function view_render_admin_duplicate_photo_detector(
     echo '</div>';
     if (!$ledgerReady) {
         echo
-            '<div class="notice is-alert">'
+            '<div class="ui-feedback" data-ui-state="warning">'
                 . e(t(
                     'admin.duplicate_photos.ledger_migration_required',
                     'Run database migrations before using the duplicate review ledger.',
@@ -746,12 +778,14 @@ function view_render_admin_duplicate_photo_detector(
                 . '</div>';
     } else {
         echo
-            '<p class="muted">'
+            '<details class="ui-disclosure"><summary class="ui-disclosure__summary">'
+                . e(t('admin.dashboard.content_details', 'Details'))
+                . '</summary><div class="ui-disclosure__body">'
                 . e(t(
                     'admin.duplicate_photos.ledger_help',
                     'Ignored pairs are not shown by later duplicate searches. Ignoring a gallery suppresses only that exact gallery; parent and child galleries remain independent.',
                 ))
-                . '</p>';
+                . '</div></details>';
         if ($ledgerPairCount > 0 || $ledgerGalleryCount > 0) {
             echo
                 '<form method="post" action="'
@@ -774,7 +808,7 @@ function view_render_admin_duplicate_photo_detector(
                         . '">';
             }
             echo
-                '<button type="submit" class="button secondary">'
+                '<button type="submit" class="ui-button ui-button--secondary">'
                     . e(t(
                         'admin.duplicate_photos.clear_ledger',
                         'Clear ledger',
@@ -785,39 +819,6 @@ function view_render_admin_duplicate_photo_detector(
     }
     echo '</div>';
 
-    echo
-        '<form method="post" action="'
-            . e($endpoint)
-            . '" class="admin-duplicate-photo-controls" data-duplicate-photo-start-form>';
-    echo csrf_field();
-    echo '<input type="hidden" name="action" value="start">';
-    echo '<input type="hidden" name="gallery_id" value="' . $galleryId . '">';
-    echo
-        '<label class="checkbox-label admin-duplicate-photo-global-toggle"><input type="checkbox" name="search_all" value="1"> '
-            . e(t('admin.duplicate_photos.search_all', 'Search all galleries'))
-            . '</label>';
-    echo
-        '<p class="muted">'
-            . e(t(
-                'admin.duplicate_photos.search_all_help',
-                'Unchecked by default. When off, the selected gallery and all of its subgalleries are scanned. When checked, all galleries available to the authenticated administrator are scanned.',
-            ))
-            . '</p>';
-    echo
-        '<button type="submit" class="button primary">'
-            . e(
-                $job === null
-                    ? t(
-                        'admin.duplicate_photos.start_scan',
-                        'Find duplicate photos',
-                    )
-                    : t(
-                        'admin.duplicate_photos.start_new_scan',
-                        'Start a new scan',
-                    ),
-            )
-            . '</button>';
-    echo '</form>';
 
     echo
         '<div class="admin-duplicate-photo-status" data-duplicate-photo-status aria-live="polite">';
@@ -831,7 +832,9 @@ function view_render_admin_duplicate_photo_detector(
             'Scope: selected gallery and all subgalleries',
         );
     echo
-        '<div class="admin-duplicate-photo-progress-card" data-duplicate-photo-progress-card'
+        '<div class="admin-duplicate-photo-progress-card ui-progress" data-ui-state="'
+            . ($isComplete ? 'complete' : ($job === null ? 'ready' : ($percent === null ? 'preparing' : 'running')))
+            . '" data-duplicate-photo-progress-card'
             . ($job === null ? ' hidden' : '')
             . '>';
     echo
@@ -848,11 +851,14 @@ function view_render_admin_duplicate_photo_detector(
             ))
             . '</span></div>';
     echo
-        '<progress max="100" value="'
-            . e((string) $percent)
-            . '" data-duplicate-photo-progress></progress>';
+        '<progress class="ui-progress__bar" max="100" aria-label="'
+            . e($scopeLabel) . '"'
+            . ($percent !== null ? ' value="' . e((string) $percent) . '"' : '')
+            . ($isComplete && $percent === null ? ' hidden' : '')
+            . ' data-duplicate-photo-progress></progress>';
     echo
-        '<p class="muted" data-duplicate-photo-progress-text>'
+        '<p class="ui-feedback" data-ui-state="'
+            . ($isComplete ? 'success' : 'working') . '" data-duplicate-photo-progress-text>'
             . e(
                 $isComplete
                     ? t(
@@ -890,7 +896,7 @@ function view_render_admin_duplicate_photo_detector(
                 . e((string) ($job['token'] ?? ''))
                 . '">';
         echo
-            '<button type="submit" class="button secondary">'
+            '<button type="submit" class="ui-button ui-button--secondary">'
                 . e(t('admin.duplicate_photos.continue_scan', 'Continue scan'))
                 . '</button>';
         echo
@@ -938,15 +944,16 @@ function view_render_admin_duplicate_photo_detector(
             ))
             . '</p>';
     echo
-        '<p class="muted">'
-            . e(t(
-                'admin.duplicate_photos.confidence_help',
-                'Exact means a matching non-empty SHA-256 checksum. Strong candidate signals are additional corroboration within an exact group. Possible means a sufficiently complete normalized EXIF fingerprint matches, even if file size differs. File size alone never creates a group.',
-            ))
-            . '</p>';
+        '<details class="ui-disclosure"><summary class="ui-disclosure__summary">'
+        . e(t('admin.dashboard.content_details', 'Details'))
+        . '</summary><div class="ui-disclosure__body">'
+        . e(t(
+            'admin.duplicate_photos.confidence_help',
+            'Exact means a matching non-empty SHA-256 checksum. Strong candidate signals are additional corroboration within an exact group. Possible means a sufficiently complete normalized EXIF fingerprint matches, even if file size differs. File size alone never creates a group.',
+        )) . '</div></details>';
     if (!empty($resultPage['reference_limit_reached'])) {
         echo
-            '<div class="notice is-alert">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(t(
                     'admin.duplicate_photos.pair_limit_reached',
                     'This scan produced an unusually large number of pair relationships. The first bounded set is shown; use gallery ledger rules to narrow repeated findings.',
@@ -961,17 +968,22 @@ function view_render_admin_duplicate_photo_detector(
         || empty($resultPage['groups'])
     ) {
         echo
-            '<div class="notice">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'admin.duplicate_photos.no_results',
                     'No unreviewed duplicate pairs matched the detector rules in this scope.',
                 ))
-                . '</div>';
+                . '</p>';
         echo '</div></section>';
         return;
     }
 
     $jobToken = (string) ($job['token'] ?? '');
+    echo '<p class="ui-feedback" data-ui-state="warning">'
+        . e(t(
+            'admin.duplicate_photos.report_only',
+            'Scanning reads stored metadata only. Ledger controls save your review decisions. Use Delete this only when you explicitly want to permanently remove one result image, its database row, and generated derivatives.',
+        )) . '</p>';
     echo '<div class="admin-duplicate-photo-groups">';
     foreach ((array) $resultPage['groups'] as $group) {
         $images = is_array($group['images'] ?? null)
@@ -980,7 +992,7 @@ function view_render_admin_duplicate_photo_detector(
         if (count($images) !== 2) {
             continue;
         }
-        echo '<article class="admin-duplicate-photo-group">';
+        echo '<article class="admin-duplicate-photo-group ui-surface ui-surface--subtle">';
         view_render_duplicate_photo_group_reason($group);
         view_render_duplicate_photo_pair_ledger_action(
             $group,

@@ -85,21 +85,23 @@ function view_render_admin_gallery_dates_row(array $viewModel): void
     echo
         '<td><div class="admin-date-range-inputs admin-date-suggestion-inputs">';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="gallery-date-review-start-' . $galleryId . '">'
             . e((string) ($viewModel['from_label'] ?? ''))
-            . '</span><input type="date" name="gallery_date['
+            . '</label><input class="ui-field__control" id="gallery-date-review-start-'
+            . $galleryId . '" type="date" name="gallery_date['
             . $galleryId
             . ']" value="'
             . e((string) ($viewModel['suggested_start'] ?? ''))
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="gallery-date-review-end-' . $galleryId . '">'
             . e((string) ($viewModel['to_label'] ?? ''))
-            . '</span><input type="date" name="gallery_date_end['
+            . '</label><input class="ui-field__control" id="gallery-date-review-end-'
+            . $galleryId . '" type="date" name="gallery_date_end['
             . $galleryId
             . ']" value="'
             . e((string) ($viewModel['suggested_end'] ?? ''))
-            . '"></label>';
+            . '"></div>';
     echo '</div></td>';
     echo '</tr>';
 }

@@ -1,0 +1,82 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-progress.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Present native determinate and indeterminate progress.
+ * Responsibilities:
+ *   - Style the track, measured fill and steady indeterminate indicator.
+ *   - Keep optional labels and actions compact and respect native visibility.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+
+.ui-progress {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    color: var(--ui-text);
+}
+
+.ui-progress__label,
+.ui-progress__value {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.ui-progress__value { font-variant-numeric: tabular-nums; }
+
+:is(.ui-progress__bar, .thumbnail-progress-bar) {
+    display: block;
+    appearance: none;
+    inline-size: 100%;
+    block-size: 0.5rem;
+    overflow: hidden;
+    color: var(--ui-accent);
+    background: var(--ui-surface-subtle);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-control-radius);
+}
+
+:is(.ui-progress__bar, .thumbnail-progress-bar)::-webkit-progress-bar { background: transparent; }
+:is(.ui-progress__bar, .thumbnail-progress-bar)::-webkit-progress-value { background: currentColor; }
+:is(.ui-progress__bar, .thumbnail-progress-bar)::-moz-progress-bar { background: currentColor; }
+
+/* Cached markup and current upload metrics share the compact track. */
+:is(.ui-progress__bar--compact, .thumbnail-progress-bar--compact) {
+    block-size: 0.25rem;
+}
+
+/* A steady pattern conveys activity without implying a measured fraction. */
+:is(.ui-progress__bar, .thumbnail-progress-bar):indeterminate {
+    background-image: repeating-linear-gradient(
+        135deg, transparent 0 4px, var(--ui-border) 4px 8px
+    );
+}
+:is(.ui-progress__bar, .thumbnail-progress-bar):indeterminate::-moz-progress-bar { background: transparent; }
+
+.ui-progress__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.ui-progress[hidden],
+.ui-progress__bar[hidden],
+.thumbnail-progress-bar[hidden],
+.ui-progress__actions[hidden] { display: none; }
+
+@media (forced-colors: active) {
+    :is(.ui-progress__bar, .thumbnail-progress-bar) {
+        forced-color-adjust: none;
+        color: Highlight;
+        background: Canvas;
+        border-color: CanvasText;
+    }
+
+    :is(.ui-progress__bar, .thumbnail-progress-bar):indeterminate {
+        background-image: repeating-linear-gradient(
+            135deg, Canvas 0 4px, CanvasText 4px 8px
+        );
+    }
+}

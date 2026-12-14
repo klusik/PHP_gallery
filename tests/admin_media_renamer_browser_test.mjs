@@ -52,19 +52,20 @@ const widths = [1280, 390];
  * Consumers: DevTools. Rationale: 900 shows the compact overview and initial detail rows.
  */
 const height = 900;
+const renderFixture = path.join(root, 'tests/support/admin_media_renamer_render_fixture.php');
+const renderOptions = {encoding: 'utf8', windowsHide: true, timeout: renderTimeoutMs};
 const fragments = {};
 for (const mode of ['preview', 'report', 'first', 'tail', 'second', 'report-first']) {
-    fragments[mode] = execFileSync(php, [path.join(root, 'tests/support/admin_media_renamer_render_fixture.php'), mode],
-        {encoding: 'utf8', windowsHide: true, timeout: renderTimeoutMs});
+    fragments[mode] = execFileSync(php, [renderFixture, mode], renderOptions);
 }
 assert.ok(!fragments.preview.includes('camera_') && !fragments.report.includes('camera_'),
     'Production overview render eagerly included filenames.');
 const encodedFragments = JSON.stringify(fragments).replaceAll('<', '\\u003c');
 assert.ok(!encodedFragments.includes('<') && JSON.parse(encodedFragments).preview === fragments.preview,
     'Production fragments must round-trip safely inside the fixture module.');
-const css = ['base', 'public', 'admin', 'admin-layout', 'admin-gallery-media', 'utilities', 'ui-button', 'ui-switch'];
+const css = JSON.parse(execFileSync(php, [renderFixture, 'styles'], renderOptions));
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-${css.map(name => `<link rel="stylesheet" href="/public/assets/styles/${name}.css">`).join('')}
+${css.map(asset => `<link rel="stylesheet" href="/public/${asset}">`).join('')}
 <style>body{padding:16px}main{max-width:1050px;margin:auto;min-width:0}</style>
 <title>Media renamer · WinApp 1.4.0 review</title></head><body class="admin-page"><main><h1>Media renamer</h1>
 <p class="muted">Database overview · file details load when requested</p>${fragments.preview}</main>
@@ -173,8 +174,10 @@ window.renamePhase = async phase => {
     const workspace = () => document.querySelector('[data-admin-media-renamer-workspace]');
     const details = () => workspace().querySelectorAll('[data-media-renamer-detail]');
     if (phase === 'overview') {
+        const bodyStyle = getComputedStyle(document.body);
         check(document.body.classList.contains('admin-page')
-            && getComputedStyle(document.body).fontFamily.includes('Arial'), 'Missing production Admin style context');
+            && bodyStyle.getPropertyValue('--admin-canvas').trim()
+            && bodyStyle.backgroundImage === 'none', 'Missing production Admin style context');
         check(requests.length === 0 && details().length === 2, 'Overview performed eager reads');
         check(!workspace().textContent.includes('camera_'), 'Overview contained filenames');
         check(!workspace().querySelector('[name="rename_candidate_image_ids[]"]'), 'Overview contained hidden file IDs');

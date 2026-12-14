@@ -17,6 +17,7 @@ License: MIT License (see LICENSE file in repository)
 <script type="module">
 import {setupAdminGalleryCompactEditor} from '/public/assets/gallery-modules/admin-gallery-compact-editor.js';
 import {setupAdminGalleryGridControls} from '/public/assets/gallery-modules/admin-gallery-grid-controls.js';
+import {setupGalleryMediaPanels} from '/public/assets/gallery-modules/gallery-media-panels.js';
 let assertions = 0;
 const originalFetch = window.fetch.bind(window);
 const originalUrl = location.href;
@@ -45,6 +46,16 @@ function check(condition, message) {
  */
 function frame() {
     return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+/** Wait for the shared contextual panel to finish its optional dismissal motion.
+ * @param {HTMLDetailsElement} widget Help disclosure under test.
+ * @return {Promise<void>} Resolve after the closing animation and its native toggle.
+ */
+async function settleHelp(widget) {
+    await frame();
+    await Promise.allSettled(widget.querySelector('[data-gallery-media-panel]')
+        .getAnimations().map(animation => animation.finished));
+    await frame();
 }
 /** Wait for the production switch feedback to settle within a frame budget.
  * @param {Element} row Row owning the switch operation.
@@ -79,6 +90,7 @@ window.fetch = async (url, options) => {
 };
 setupAdminGalleryCompactEditor();
 setupAdminGalleryGridControls();
+setupGalleryMediaPanels();
 // Visual review serves the same production markup without running assertions.
 if (!new URL(location.href).searchParams.has('visual')) {
 try {
@@ -129,18 +141,18 @@ try {
     check(form.querySelector('[name="title"]').value === 'Unsaved draft'
         && form.querySelector('[name="edit_revision"]').value === '2'
         && location.href === originalUrl, 'Save must preserve drafts, editor nodes, revision and URL');
-    const help = document.querySelector('#admin-edit-display .admin-inline-help');
+    const help = document.querySelector('#admin-edit-display [data-gallery-media-widget]');
     help.querySelector('summary').click();
     await frame();
-    const helpBox = help.querySelector('.admin-inline-help-content').getBoundingClientRect();
+    const helpBox = help.querySelector('[data-gallery-media-panel]').getBoundingClientRect();
     check(help.open && helpBox.left >= 0 && helpBox.right <= innerWidth,
         'Help must remain anchored and inside the viewport');
     await originalFetch('/__key?key=Escape');
-    await frame();
+    await settleHelp(help);
     check(!help.open && document.activeElement === help.querySelector('summary'),
         'Escape must dismiss help and restore trigger focus');
     help.querySelector('summary').click(); await frame();
-    form.querySelector('[name="title"]').click(); await frame();
+    form.querySelector('[name="title"]').click(); await settleHelp(help);
     check(!help.open, 'Outside click must dismiss help');
 
     const newest = form.querySelector('[name="newest_uploads_first"]');
@@ -158,12 +170,12 @@ try {
     mirror.form.replaceWith(staleFragment); await frame();
     mirror = staleFragment.querySelector('[type="checkbox"]');
     check(!mirror.checked, 'A refreshed Images fragment must follow the live setting');
-    const mediaHelp = staleFragment.querySelector('.admin-inline-help');
+    const mediaHelp = staleFragment.querySelector('[data-gallery-media-widget]');
     mediaHelp.querySelector('summary').click(); await frame();
-    const mediaBox = mediaHelp.querySelector('.admin-inline-help-content').getBoundingClientRect();
+    const mediaBox = mediaHelp.querySelector('[data-gallery-media-panel]').getBoundingClientRect();
     check(mediaHelp.open && mediaBox.left >= 0 && mediaBox.right <= innerWidth,
         'Images help must stay anchored inside the viewport');
-    await originalFetch('/__key?key=Escape'); await frame();
+    await originalFetch('/__key?key=Escape'); await settleHelp(mediaHelp);
     check(!mediaHelp.open, 'Escape must close Images help');
 
     const iframe = document.createElement('iframe');

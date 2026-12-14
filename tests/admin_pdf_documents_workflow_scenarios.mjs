@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {ADMIN_PROGRESS_PERCENT_MAX} from '../public/assets/gallery-modules/admin-core.js';
 
 /**
  * Describe one recorded request sent by the PDF workflow.
@@ -212,6 +213,7 @@ async function makeWorkflowHarness(responseFor, waitForCancel = false, failUploa
     const i18nForElement = (_element, _key, fallback) => fallback;
     const context = vm.createContext({
         AbortController,
+        ADMIN_PROGRESS_PERCENT_MAX,
         Element: Object,
         HTMLFormElement: Object,
         HTMLButtonElement: function () {},
@@ -522,15 +524,27 @@ assert.match(pdfViewSource,
 assert.match(pdfViewSource,
     /view_media_panel_end\(\$model\['editor'\]\)/,
     'PDF documents must close the exact panel shape selected by their editor mode.');
-assert.match(adminMediaStyles,
-    /#admin-edit-media \.gallery-pdf-icon\s*\{[\s\S]*?width:\s*28px;[\s\S]*?height:\s*28px;[\s\S]*?background:\s*transparent;/,
-    'Admin PDF icons must retain their compact transparent control treatment in the Admin cascade.');
+assert.match(pdfViewSource,
+    /\$adminEditor\s*=\s*\$model\['editor'\]\s*&&\s*\$model\['admin'\];[\s\S]*?\$iconClass\s*=\s*\$adminEditor\s*\?\s*' ui-button ui-button--quiet ui-button--icon'\s*:\s*'';/,
+    'Only the authenticated inline PDF editor adds the shared compact icon classes.');
+assert.match(pdfViewSource,
+    /'<a class="gallery-pdf-icon'\s*\.\s*\$iconClass\s*\.\s*'" href="'\s*\.\s*e\(\$document\['view_url'\]\)\s*\.\s*'" data-simbrief-ofp-open data-ofp-url="'/,
+    'Both PDF view branches retain a native authorized link and the viewer hook.');
+assert.match(pdfViewSource,
+    /'<a class="gallery-pdf-icon'\s*\.\s*\$iconClass\s*\.\s*'" href="'\s*\.\s*e\(\$document\['download_url'\]\)\s*\.\s*'" download="'\s*\.\s*e\(\$document\['filename'\]\)/,
+    'Both PDF download branches retain a native link and the original filename.');
+assert.doesNotMatch(adminMediaStyles,
+    /#admin-edit-media \.gallery-pdf-icon\s*\{[^}]*\b(?:width|height|background|color|border(?:-radius)?|padding)\s*:/,
+    'Admin PDF icon appearance and hit targets belong to the shared button.');
 assert.match(publicMediaStyles,
-    /\.gallery-pdf-documents \.gallery-pdf-icon\s*\{[\s\S]*?width:\s*1\.65em;[\s\S]*?background:\s*transparent;/,
-    'Public PDF drawer icons must retain their own compact transparent presentation.');
+    /\.gallery-pdf-documents \.gallery-pdf-icon:where\(:not\(\.ui-button\)\)\s*\{[^}]*\bwidth:\s*1\.65em;[^}]*\bbackground:\s*transparent;/,
+    'Visitor PDF icons retain their compact styling without overriding shared buttons.');
+assert.doesNotMatch(publicMediaStyles,
+    /\.gallery-pdf-documents \.gallery-pdf-icon\s*\{[^}]*\b(?:width|height|background|color|border(?:-radius)?|padding)\s*:/,
+    'PDF icon paint in the public stylesheet must exclude canonical buttons.');
 assert.match(mediaView, /view_render_admin_tab_panel\(\s*'admin-edit-media'/,
     'The unified media view must own the single native main-tab identity.');
-assert.match(mediaView, /class="admin-subtabs gallery-editor-media-tabs"\s*'\s*\.\s*' data-admin-subtabs role="tablist"/,
+assert.match(mediaView, /class="admin-subtabs ui-tabs ui-tabs--nested gallery-editor-media-tabs"\s*'\s*\.\s*' data-admin-subtabs role="tablist"/,
     'Documents must contain the existing shared nested-tab owner for local media sections.');
 for (const sectionKey of ['images', 'music', 'pdf', 'presentation', 'artwork']) {
     assert.ok(mediaView.includes("$sections['" + sectionKey + "'] ="),

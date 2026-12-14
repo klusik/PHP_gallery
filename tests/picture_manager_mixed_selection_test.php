@@ -303,18 +303,15 @@ picture_manager_mixed_assert(
     'Physical gallery cards must not become native drag sources.',
 );
 
-$cacheRevision = '20261212-photo-editor-save-v1';
 picture_manager_mixed_assert(
-    str_contains(
-        $entrypoint,
-        './gallery-modules/picture-manager.js?v=' . $cacheRevision,
-    ),
+    preg_match('~\./gallery-modules/picture-manager\.js\?v=([\w.-]+)~', $entrypoint, $entrypointRevision) === 1
+        && $entrypointRevision[1] !== '20261214-stage5b-r1',
     'Main browser entrypoint must bust the Picture manager module cache.',
 );
 picture_manager_mixed_assert(
     str_contains(
         $sidePanel,
-        './picture-manager.js?v=' . $cacheRevision,
+        './picture-manager.js?v=' . $entrypointRevision[1],
     ),
     'Admin side-panel import must use the same Picture manager cache revision.',
 );

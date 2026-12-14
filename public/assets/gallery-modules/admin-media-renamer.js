@@ -30,7 +30,7 @@
  *   2026-06-03
  */
 
-import {i18nForElement} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import {i18nForElement} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import {captureAdminPanelOwner} from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 // Bound each physical request while retaining the existing site-wide cadence.
@@ -386,42 +386,36 @@ async function handleMediaRenamerSubmit(event) {
     const operation = {generation: requestGeneration, running: isBatchedApplyForm(form), refused: false,
         pattern: submittedRenamerPattern(form)};
     candidateGenerations.set(form, operation);
-    // Single-response reads have no server progress samples; show activity without invented percentages.
-    progress.dataset.indeterminate = !isAvailabilityCheckSubmitter(submitter) && !isBatchedApplyForm(form) ? '1' : '0';
-    setRenamerProgress(progress, isBatchedApplyForm(form) ? 0 : 8, i18nForElement(form, 'admin.media_renamer.progress_starting', 'Preparing rename request...'));
+    setRenamerProgress(progress, null, i18nForElement(form, 'admin.media_renamer.progress_starting', 'Preparing rename request...'), 'preparing');
     setRenamerFormDisabled(form, true);
 
     try {
         if (isAvailabilityCheckSubmitter(submitter)) {
             const payload = await submitAvailabilityCheckInBatches(form, submitter, progress);
-            setRenamerProgress(progress, 92, i18nForElement(form, 'admin.media_renamer.progress_refreshing', 'Refreshing the renamer view...'));
+            setRenamerProgress(progress, 100, i18nForElement(form, 'admin.media_renamer.progress_refreshing', 'Refreshing the renamer view...'), 'complete');
             if (panelOwner.isCurrent()) replaceRenamerWorkspace(form, payload);
-            setRenamerProgress(null, 100, '');
             return;
         }
 
         if (isBatchedApplyForm(form)) {
-            progress.dataset.indeterminate = '1';
             const payload = await submitApplyInBatches(form, submitter, progress, panelOwner, operation);
             setRenamerProgress(progress, 100, i18nForElement(form,
                 'admin.media_renamer.progress_refreshing',
                 'Refreshing the renamer view...',
-            ));
+            ), 'complete');
             if (panelOwner.isCurrent()) replaceRenamerWorkspace(form, payload);
             publishMutation(payload);
-            setRenamerProgress(null, 100, '');
             return;
         }
 
-        const response = await submitRenamerForm(form, submitter, (percent, label) => setRenamerProgress(progress, percent, label));
+        const response = await submitRenamerForm(form, submitter, label => setRenamerProgress(progress, null, label, 'waiting'));
         const payload = await parseRenamerJsonResponse(response, form);
         if (!response.ok || payload.ok === false) {
             throw new Error(payload.error || payload.message || i18nForElement(form, 'admin.media_renamer.progress_failed', 'Rename request failed.'));
         }
-        setRenamerProgress(progress, 92, i18nForElement(form, 'admin.media_renamer.progress_refreshing', 'Refreshing the renamer view...'));
+        setRenamerProgress(progress, 100, i18nForElement(form, 'admin.media_renamer.progress_refreshing', 'Refreshing the renamer view...'), 'complete');
         if (panelOwner.isCurrent()) replaceRenamerWorkspace(form, payload);
         publishMutation(payload);
-        setRenamerProgress(null, 100, '');
     } catch (error) {
         if (error?.confirmedMutation) publishMutation(error.confirmedMutation);
         if (error?.planRefused || error?.applyUncertain) {
@@ -429,8 +423,10 @@ async function handleMediaRenamerSubmit(event) {
             if (review instanceof HTMLInputElement) review.checked = false;
         }
         const bar = progress.querySelector('[data-admin-media-renamer-progress-bar]');
-        progress.dataset.indeterminate = '0';
-        setRenamerProgress(progress, Number(bar?.value || 0), error instanceof Error ? error.message : String(error));
+        const confirmedPercent = bar instanceof HTMLProgressElement && bar.hasAttribute('value') && bar.value > 0
+            ? bar.value
+            : null;
+        setRenamerProgress(progress, confirmedPercent, error instanceof Error ? error.message : String(error), 'failed');
         setRenamerFormDisabled(form, false);
         const applyButton = form.querySelector('[data-media-renamer-apply-button]');
         if (operation.refused && applyButton instanceof HTMLButtonElement) applyButton.disabled = true;
@@ -487,7 +483,6 @@ async function submitApplyInBatches(form, submitter, progress, panelOwner, opera
     const workspace = findRenamerWorkspace(form);
     workspace?.querySelectorAll('[data-media-renamer-proposals], [data-media-renamer-report]')
         .forEach(node => node.replaceChildren());
-    if (progress) progress.dataset.indeterminate = '1';
     const galleryIds = galleryIdsFromForm(form);
     const aggregate = emptyApplyResult();
     let confirmedMutation = null;
@@ -496,13 +491,11 @@ async function submitApplyInBatches(form, submitter, progress, panelOwner, opera
 
     try {
         for (const [index, galleryId] of galleryIds.entries()) {
-            if (progress) progress.dataset.indeterminate = '1';
             const galleryProgress = {gallery: String(index + 1), galleries: String(galleryIds.length)};
-            setRenamerProgress(progress, 0, i18nForElement(form,
+            setRenamerProgress(progress, null, i18nForElement(form,
                 'admin.media_renamer.gallery_progress', 'Preparing the rename plan for gallery {gallery} of {galleries}...',
-                galleryProgress));
+                galleryProgress), 'preparing');
             const plan = await loadRenameCandidateIds(form, galleryId, pattern, generation, panelOwner);
-            if (progress) progress.dataset.indeterminate = '0';
             updateApplyButton(submitter, 0, plan.ids.length);
             if (galleryIds.length === 1) {
                 setRenamerProgress(progress, 0, i18nForElement(form,
@@ -549,6 +542,7 @@ async function submitApplyInBatches(form, submitter, progress, panelOwner, opera
         aggregate.galleries_processed = galleryIds.length;
         assertCurrentRenamerOperation(form, generation, panelOwner, pattern);
         assertCurrentRenamerOperation(form, operation.generation, panelOwner, submittedRenamerPattern(form));
+        setRenamerProgress(progress, null, i18nForElement(form, 'admin.media_renamer.progress_refreshing', 'Refreshing the renamer view...'), 'confirming');
         const finalResponse = await submitApplyFinalRefresh(form, aggregate);
         let finalPayload;
         try {
@@ -799,7 +793,7 @@ async function submitAvailabilityCheckInBatches(form, submitter, progress) {
     let processed = 0;
 
     updateAvailabilityButton(submitter, processed, total);
-    setRenamerProgress(progress, 12, i18nForElement(form, 'admin.media_renamer.availability_progress_start', 'Checking rename availability...'));
+    setRenamerProgress(progress, total > 0 ? 0 : null, i18nForElement(form, 'admin.media_renamer.availability_progress_start', 'Checking rename availability...'));
 
     if (total > 0) {
         for (let offset = 0; offset < total; offset += batchSize) {
@@ -812,7 +806,7 @@ async function submitAvailabilityCheckInBatches(form, submitter, progress) {
             Object.assign(availability, payload.availability || {});
             processed += batchIds.length;
             updateAvailabilityButton(submitter, processed, total);
-            const percent = total > 0 ? 12 + Math.round((processed / total) * 72) : 84;
+            const percent = Math.round(processed * 100 / total);
             setRenamerProgress(progress, percent, i18nForElement(form, 'admin.media_renamer.availability_progress_counter', 'Checked {processed}/{total} galleries...', {
                 processed: String(processed),
                 total: String(total),
@@ -820,6 +814,7 @@ async function submitAvailabilityCheckInBatches(form, submitter, progress) {
         }
     }
 
+    setRenamerProgress(progress, null, i18nForElement(form, 'admin.media_renamer.progress_refreshing', 'Refreshing the renamer view...'), 'confirming');
     const finalResponse = await submitAvailabilityFinalRefresh(form, availability);
         let finalPayload;
         try {
@@ -939,7 +934,7 @@ function updateAvailabilityButton(submitter, processed, total) {
  *
  * @param {HTMLFormElement} form Submitted form.
  * @param {HTMLElement|null} submitter Button that submitted the form.
- * @param {function(number, string):void} updateProgress Receives the percentage and visible status label.
+ * @param {function(string):void} updateProgress Receives the status for the current unmeasured request.
  * @return {Promise<Response>} Fetch response.
  */
 async function submitRenamerForm(form, submitter, updateProgress) {
@@ -947,7 +942,7 @@ async function submitRenamerForm(form, submitter, updateProgress) {
     const action = submitter?.getAttribute('formaction') || form.getAttribute('action') || window.location.href;
     const url = new URL(action, window.location.href);
 
-    updateProgress(18, i18nForElement(form, 'admin.media_renamer.progress_sending', 'Sending request to the server...'));
+    updateProgress(i18nForElement(form, 'admin.media_renamer.progress_sending', 'Sending request to the server...'));
     if (method === 'get') {
         const params = new URLSearchParams(new FormData(form));
         if (submitter instanceof HTMLButtonElement && submitter.name) {
@@ -955,7 +950,7 @@ async function submitRenamerForm(form, submitter, updateProgress) {
         }
         params.set('ajax', '1');
         url.search = params.toString();
-        updateProgress(45, i18nForElement(form, 'admin.media_renamer.progress_preview', 'Building preview from current database state...'));
+        updateProgress(i18nForElement(form, 'admin.media_renamer.progress_preview', 'Building preview from current database state...'));
         const requestUrl = url.toString();
         const response = await fetch(requestUrl, {
             method: 'GET',
@@ -975,7 +970,7 @@ async function submitRenamerForm(form, submitter, updateProgress) {
     }
     body.set('ajax', '1');
     const requestAction = body.get('renamer_action');
-    updateProgress(35, requestAction === 'filter'
+    updateProgress(requestAction === 'filter'
         ? i18nForElement(form, 'admin.media_renamer.progress_refreshing', 'Refreshing the renamer view...')
         : requestAction === 'preview'
             ? i18nForElement(form, 'admin.media_renamer.progress_preview', 'Building preview from current database state...')
@@ -1026,9 +1021,10 @@ function ensureRenamerProgress(form, workspace) {
     }
 
     progress = document.createElement('div');
-    progress.className = 'thumbnail-progress admin-media-renamer-progress';
+    progress.className = 'ui-progress ui-surface ui-surface--subtle admin-media-renamer-progress';
     progress.dataset.adminMediaRenamerProgress = 'true';
-    progress.innerHTML = '<progress class="thumbnail-progress-bar" value="0" max="100" data-admin-media-renamer-progress-bar></progress><p class="muted" data-admin-media-renamer-progress-text></p>';
+    progress.innerHTML = '<progress class="ui-progress__bar" max="100" data-admin-media-renamer-progress-bar></progress><p class="ui-progress__label" role="status" data-admin-media-renamer-progress-text></p>';
+    progress.querySelector('progress').setAttribute('aria-label', i18nForElement(form, 'admin.media_renamer.page_title', 'Media renamer'));
     form.insertAdjacentElement('afterend', progress);
     return progress;
 }
@@ -1037,18 +1033,21 @@ function ensureRenamerProgress(form, workspace) {
  * Update progress text and bar.
  *
  * @param {HTMLElement|null} progress Progress element.
- * @param {number} percent Percentage value.
+ * @param {number|null} percent Confirmed percentage, or null until measurable.
  * @param {string} label Visible status label.
+ * @param {string} [state] Current progress phase.
  * @return {void} Updates the activity indicator and announces the current request status.
  */
-function setRenamerProgress(progress, percent, label) {
+function setRenamerProgress(progress, percent, label, state = 'transferring') {
     if (!(progress instanceof HTMLElement)) {
         return;
     }
     progress.hidden = false;
+    progress.dataset.uiState = state;
     const bar = progress.querySelector('[data-admin-media-renamer-progress-bar]');
     if (bar instanceof HTMLProgressElement) {
-        if (progress.dataset.indeterminate === '1' && percent < 100) {
+        bar.hidden = state === 'failed' && percent === null;
+        if (percent === null) {
             bar.removeAttribute('value');
         } else {
             bar.value = Math.max(0, Math.min(100, percent));

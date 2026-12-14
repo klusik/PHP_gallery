@@ -105,11 +105,11 @@ function view_render_admin_gallery_media_fields(array $viewModel): void
         ?? 'Automatic selects up to two pictures from this gallery or its subgalleries.'
     );
     echo
-        '<section class="admin-edit-card admin-gallery-media-card admin-gallery-media-cover" aria-label="'
+        '<section class="admin-edit-card admin-gallery-media-card admin-gallery-media-cover ui-surface ui-surface--translucent" aria-label="'
             . e((string) ($labels['title_picture'] ?? 'Title picture'))
-            . '"><div class="admin-gallery-media-field"><label>'
+            . '"><div class="admin-gallery-media-field"><label class="ui-field"><span class="ui-field__label">'
             . e((string) ($labels['title_picture'] ?? 'Title picture'))
-            . '<select name="cover_image_id"'
+            . '</span><select class="ui-field__control" name="cover_image_id"'
             . $formAttribute
             . '><option value="0"'
             . $coverLegacySelected
@@ -124,25 +124,24 @@ function view_render_admin_gallery_media_fields(array $viewModel): void
             . $coverAutomaticOption
             . $coverMultiOption
             . $coverOptionsHtml
-            . '</select></label><details class="admin-inline-help admin-gallery-media-help"><summary aria-label="'
-            . e($coverHelp)
-            . '" title="'
-            . e($coverHelp)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
-            . e($coverHelp)
-            . '</div></details></div>';
+            . '</select></label>';
+    view_render_admin_gallery_display_help(
+        (string) ($labels['title_picture'] ?? 'Title picture'),
+        $coverHelp,
+    );
+    echo '</div>';
     if ($coverAssetSchemaReady) {
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(
                     (string) (
                         $labels['upload_gallery_thumbnail']
                         ?? 'Upload gallery thumbnail'
                     ),
                 )
-                . '<input type="file" name="cover_upload"'
+                . '</span><input class="ui-field__control" type="file" name="cover_upload"'
                 . $formAttribute
-                . ' accept="image/*"><span class="muted">'
+                . ' accept="image/*"><span class="ui-field__description">'
                 . e(
                     (string) (
                         $labels['gallery_thumbnail_upload_help']
@@ -164,25 +163,25 @@ function view_render_admin_gallery_media_fields(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="admin-edit-card admin-gallery-media-card admin-gallery-media-branding" aria-label="'
+        '<section class="admin-edit-card admin-gallery-media-card admin-gallery-media-branding ui-surface ui-surface--translucent" aria-label="'
             . e(t('admin.gallery_editor.gallery_branding', 'Gallery branding'))
             . '">'
             . $brandingFieldsHtml
             . '</section>';
 
     echo
-        '<section class="admin-edit-card admin-gallery-media-card admin-gallery-media-background" aria-label="'
+        '<section class="admin-edit-card admin-gallery-media-card admin-gallery-media-background ui-surface ui-surface--translucent" aria-label="'
             . e((string) ($labels['background_source'] ?? 'Background source'))
             . '">';
     if ($backgroundSourceSchemaReady) {
         echo
-            '<div class="admin-gallery-media-field"><label>'
+            '<div class="admin-gallery-media-field"><label class="ui-field"><span class="ui-field__label">'
                 . e(
                     (string) (
                         $labels['background_source'] ?? 'Background source'
                     ),
                 )
-                . '<select name="background_source"'
+                . '</span><select class="ui-field__control" name="background_source"'
                 . $formAttribute
                 . '>';
         echo
@@ -232,14 +231,12 @@ function view_render_admin_gallery_media_fields(array $viewModel): void
             $labels['background_source_help']
             ?? 'If unset, the gallery inherits the Theme background.'
         );
-        echo
-            '</select></label><details class="admin-inline-help admin-gallery-media-help"><summary aria-label="'
-                . e($backgroundHelp)
-                . '" title="'
-                . e($backgroundHelp)
-                . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
-                . e($backgroundHelp)
-                . '</div></details></div>';
+        echo '</select></label>';
+        view_render_admin_gallery_display_help(
+            (string) ($labels['background_source'] ?? 'Background source'),
+            $backgroundHelp,
+        );
+        echo '</div>';
     } else {
         echo
             '<p class="muted">'
@@ -257,13 +254,13 @@ function view_render_admin_gallery_media_fields(array $viewModel): void
 /**
  * Render the Admin upload API manager shortcut.
  *
- * @param array<string, mixed> $viewModel Controller-prepared URL and label.
+ * @param array{href?:string,label?:string} $viewModel Prepared URL and label.
  * @return void Renders the API manager shortcut link.
  */
 function view_render_admin_upload_automation_manager_action(array $viewModel): void
 {
     echo
-        '<div class="admin-upload-automation-actions"><a class="button secondary" href="'
+        '<div class="admin-upload-automation-actions"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['href'] ?? ''))
             . '">'
             . e((string) ($viewModel['label'] ?? 'Open API manager'))
@@ -303,25 +300,25 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
     );
     echo '<div class="admin-access-compact">';
     echo
-        '<section class="admin-access-protection" aria-label="'
+        '<section class="admin-access-protection ui-surface ui-surface--translucent" aria-label="'
             . e($helpLabel)
             . '">';
     echo '<div class="admin-access-main">';
     echo
-        '<div class="admin-access-field"><label>'
+        '<div class="admin-access-field"><label class="ui-field"><span class="ui-field__label">'
             . e((string) ($labels['visibility'] ?? 'Visibility'))
-            . '<select name="visibility">'
+            . '</span><select class="ui-field__control" name="visibility">'
             . (string) ($viewModel['visibility_options_html'] ?? '')
             . '</select></label>';
     if (!empty($viewModel['publication_unlisted'])) {
-        echo '<small class="muted admin-access-field-status">'
+        echo '<small class="ui-field__description admin-access-field-status">'
             . e(t('publication.unlisted')) . '</small>';
     }
     echo '</div><div class="admin-access-field admin-access-publication">';
     if (($viewModel['publication_state'] ?? '') === 'available') {
-        echo '<label><span class="admin-access-field-title">'
+        echo '<label class="ui-field"><span class="ui-field__label admin-access-field-title">'
             . e(t('publication.schedule')) . '</span>'
-            . '<input name="scheduled_publish_at" type="datetime-local"'
+            . '<input class="ui-field__control" name="scheduled_publish_at" type="datetime-local"'
             . ' data-publication-utc-time'
             . ' data-local-help="'
             . e(t('publication.local_help') . ' ' . t('publication.listing_help'))
@@ -334,21 +331,21 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
         echo '<small class="muted">' . e(t('publication.unavailable')) . '</small>';
     }
     if (!empty($viewModel['scheduled_publish_label'])) {
-        echo '<small class="muted" role="status">'
+        echo '<small class="ui-feedback" data-ui-state="info" role="status">'
             . e(t('publication.pending', null, [
                 'time' => (string) $viewModel['scheduled_publish_label'] . ' UTC',
             ])) . '</small>';
     }
-    echo '<details class="admin-inline-help admin-gallery-media-help">'
-        . '<summary aria-label="' . e(t('publication.schedule'))
-        . '"><span aria-hidden="true">?</span></summary>'
-        . '<div class="admin-inline-help-content" id="gallery-publication-help">'
+    echo '<details class="ui-help admin-gallery-media-help" data-gallery-media-widget>'
+        . '<summary class="ui-help__trigger" aria-controls="gallery-publication-help" aria-label="' . e(t('publication.schedule'))
+        . '">?</summary>'
+        . '<div class="ui-help__panel" id="gallery-publication-help" data-gallery-media-panel>'
         . e(t('publication.help')) . '</div></details></div>';
     if ($accessReady) {
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e((string) ($labels['password_lock'] ?? 'Password lock'))
-                . '<select name="access_type"><option value="normal"'
+                . '</span><select class="ui-field__control" name="access_type"><option value="normal"'
                 . ($currentAccessType === 'normal' ? ' selected' : '')
                 . '>'
                 . e((string) ($labels['no_password'] ?? 'No password'))
@@ -362,14 +359,14 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
                 )
                 . '</option></select></label>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(
                     (string) (
                         $labels['new_gallery_password']
                         ?? 'New gallery password'
                     ),
                 )
-                . '<input name="access_password" type="password" autocomplete="new-password" placeholder="'
+                . '</span><input class="ui-field__control" name="access_password" type="password" autocomplete="new-password" placeholder="'
                 . e(
                     (string) (
                         $labels['keep_password_help']
@@ -381,7 +378,7 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
     echo '</div><div class="admin-access-inline-options">';
     if ($accessReady && $hasPassword) {
         echo
-            '<label class="checkbox-label"><input class="ui-switch" type="checkbox" name="clear_access_password" value="1"> '
+            '<label class="checkbox-label"><input type="checkbox" name="clear_access_password" value="1"> '
                 . e(
                     (string) (
                         $labels['clear_password']
@@ -403,11 +400,11 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
                 . '</label>';
     }
     echo
-        '<details class="admin-inline-help"><summary aria-label="'
+        '<details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-controls="gallery-access-help" aria-label="'
             . e($helpLabel)
             . '" title="'
             . e($helpLabel)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content"><p>'
+            . '">?</summary><div class="ui-help__panel" id="gallery-access-help" data-gallery-media-panel><p>'
             . e((string) ($labels['visibility_help'] ?? ''))
             . '</p><p>'
             . e((string) ($labels['password_lock_help'] ?? ''))
@@ -425,11 +422,12 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
         && is_string($accessUnavailableMessage)
         && $accessUnavailableMessage !== ''
     ) {
-        echo '<div class="notice">' . e($accessUnavailableMessage) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
+            . e($accessUnavailableMessage) . '</div>';
     }
     if ($nsfwState !== 'available') {
         echo
-            '<div class="notice">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(
                     (string) (
                         $labels[$nsfwState === 'unknown'
@@ -442,24 +440,24 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
 
     if ($accessReady) {
         echo
-            '<section class="admin-access-share" aria-label="'
+            '<section class="admin-access-share ui-surface ui-surface--translucent" aria-label="'
                 . e(
                     (string) (
                         $labels['share_link_expiry'] ?? 'Share link expiry'
                     ),
                 )
-                . '"><div class="admin-access-share-row"><label>'
+                . '"><div class="admin-access-share-row"><label class="ui-field"><span class="ui-field__label">'
                 . e(
                     (string) (
                         $labels['share_link_expiry'] ?? 'Share link expiry'
                     ),
                 )
-                . '<input name="access_token_expires_at" type="datetime-local" value="'
+                . '</span><input class="ui-field__control" name="access_token_expires_at" type="datetime-local" value="'
                 . e((string) ($viewModel['share_expiry_value'] ?? ''))
                 . '"></label><div class="admin-access-share-actions">';
         if ($shareTokenReady) {
             echo
-                '<button type="submit" class="secondary" name="access_action" value="generate_link">'
+                '<button type="submit" class="ui-button ui-button--secondary" name="access_action" value="generate_link">'
                     . e(
                         (string) (
                             $labels['generate_regenerate_share_link']
@@ -470,7 +468,7 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
         }
         if ($hasShareTokenHash) {
             echo
-                '<button type="submit" class="secondary" name="access_action" value="revoke_link">'
+                '<button type="submit" class="ui-button ui-button--danger" name="access_action" value="revoke_link">'
                     . e(
                         (string) (
                             $labels['revoke_share_link'] ?? 'Revoke share link'
@@ -486,9 +484,9 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
             && $shareLabel !== ''
         ) {
             echo
-                '<label class="admin-access-share-url">'
+                '<label class="admin-access-share-url ui-field"><span class="ui-field__label">'
                     . e($shareLabel)
-                    . '<input readonly value="'
+                    . '</span><input class="ui-field__control" readonly value="'
                     . e($shareUrl)
                     . '"></label>';
         } elseif (
@@ -508,7 +506,8 @@ function view_render_admin_gallery_access_fields(array $viewModel): void
                     . '</p>';
         }
         if (!$shareTokenReady && $shareStorageMessage !== '') {
-            echo '<div class="notice">' . e($shareStorageMessage) . '</div>';
+            echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
+                . e($shareStorageMessage) . '</div>';
         }
         echo '</section>';
     }
@@ -531,14 +530,14 @@ function view_render_admin_gallery_overview(array $viewModel): void
     $actionsLabel = (string) ($hero['actions_aria_label'] ?? 'Gallery actions');
 
     echo
-        '<section class="admin-edit-gallery-hero admin-gallery-editor-overview"><h1>'
+        '<section class="admin-edit-gallery-hero admin-gallery-editor-overview ui-surface ui-surface--flat"><h1>'
             . e((string) ($hero['title'] ?? ''))
             . '</h1><div class="admin-gallery-editor-menus admin-hero-actions">';
     if ($actions !== []) {
         echo
-            '<details class="admin-gallery-editor-menu"><summary>'
+            '<details class="admin-gallery-editor-menu ui-disclosure"><summary class="ui-disclosure__summary">'
                 . e($actionsLabel)
-                . '<span aria-hidden="true">&#9662;</span></summary><nav class="admin-gallery-editor-popover admin-gallery-editor-action-list" aria-label="'
+                . '</summary><nav class="admin-gallery-editor-popover admin-gallery-editor-action-list ui-surface ui-surface--elevated" aria-label="'
                 . e($actionsLabel)
                 . '">';
         foreach ($actions as $action) {
@@ -550,11 +549,11 @@ function view_render_admin_gallery_overview(array $viewModel): void
     }
     if ($metrics !== []) {
         echo
-            '<details class="admin-gallery-editor-menu admin-gallery-editor-context"><summary aria-label="'
+            '<details class="admin-gallery-editor-menu admin-gallery-editor-context ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-controls="gallery-editor-context" aria-label="'
                 . e($summaryLabel)
                 . '" title="'
                 . e($summaryLabel)
-                . '"><span aria-hidden="true">&#9432;</span></summary><div class="admin-gallery-editor-popover">';
+                . '">?</summary><div class="ui-help__panel" id="gallery-editor-context" data-gallery-media-panel>';
         view_render_admin_metric_grid(
             $metrics,
             'admin-metric-grid admin-edit-gallery-summary',
@@ -582,7 +581,7 @@ function view_render_admin_gallery_editor_tabs(
     view_render_admin_tabs($tabs, $activeId);
     $tabsHtml = (string) ob_get_clean();
     $saveLabel = t('admin.gallery_editor.save_gallery', 'Save gallery');
-    $saveHtml = '<button type="submit" class="admin-gallery-top-save"'
+    $saveHtml = '<button type="submit" class="admin-gallery-top-save ui-button ui-button--quiet"'
         . ' form="admin-gallery-settings-' . $galleryId . '" title="'
         . e($saveLabel) . '" aria-label="' . e($saveLabel) . '">'
         . view_music_control_icon('save') . '<span>'
@@ -598,7 +597,7 @@ function view_render_admin_gallery_editor_tabs(
  *     folder_name?:string,tags?:string,tag_suggestions_attribute?:string,
  *     date_fields_html?:string,description_hint_html?:string,
  *     localization_html?:string,source_language_html?:string,
- *     simbrief_html?:string,openai_html?:string,parent_picker_html?:string,
+ *     simbrief_html?:string,openai_html?:string,parent_picker_html?:string,parent_picker_id?:string,
  *     tag_datalist_html?:string,smart_attachments?:array{metadata_ready:bool,
  *     migration_notice_html:string,definitions:list<array{id:int,title:string,
  *     edit_url:string,visibility_state:string,assigned:bool,placement:string,
@@ -617,30 +616,31 @@ function view_render_admin_gallery_identity_tab(array $viewModel): void
     ob_start();
     echo '<div class="admin-edit-card-grid admin-gallery-identity-layout">';
     echo
-        '<div class="admin-edit-card is-wide admin-gallery-identity-card" data-content-localization><div class="admin-gallery-identity-text"><div class="admin-gallery-identity-title"><div class="admin-gallery-identity-title-heading"><label for="admin-gallery-title">'
+        '<div class="ui-surface ui-surface--subtle admin-edit-card is-wide admin-gallery-identity-card" data-content-localization><div class="admin-gallery-identity-text"><div class="admin-gallery-identity-title"><div class="admin-gallery-identity-title-heading"><label class="ui-field__label" for="admin-gallery-title">'
             . e((string) ($labels['title'] ?? 'Title'))
             . '</label>'
             . (string) ($viewModel['source_language_html'] ?? '')
-            . '</div><input id="admin-gallery-title" name="title" value="'
+            . '</div><input class="ui-field__control" id="admin-gallery-title" name="title" value="'
             . e((string) ($gallery['title'] ?? ''))
             . '" autocomplete="off" required></div>';
     echo
-        '<div class="admin-editor-description-field"><label><span>'
+        '<div class="admin-editor-description-field ui-field"><label class="ui-field__label" for="admin-gallery-description">'
             . e((string) ($labels['description'] ?? 'Description'))
-            . '</span><textarea name="description" data-gallery-description-textarea data-openai-description-textarea>'
+            . '</label><textarea class="ui-field__control" id="admin-gallery-description"'
+            . ' name="description" rows="4" data-gallery-description-textarea data-openai-description-textarea>'
             . e((string) ($gallery['description'] ?? ''))
-            . '</textarea></label>';
+            . '</textarea>';
     echo (string) ($viewModel['description_hint_html'] ?? '') . '</div>';
     echo
-        '<label class="admin-gallery-identity-tags">'
+        '<div class="ui-field admin-gallery-identity-tags"><label class="ui-field__label" for="admin-gallery-tags">'
             . e((string) ($labels['tags'] ?? 'Tags'))
-            . '<input name="tags" value="'
+            . '</label><input class="ui-field__control" id="admin-gallery-tags" name="tags" value="'
             . e((string) ($viewModel['tags'] ?? ''))
-            . '" list="tag-suggestions" data-tag-input'
+            . '" list="tag-suggestions" aria-describedby="admin-gallery-tags-hint" data-tag-input'
             . (string) ($viewModel['tag_suggestions_attribute'] ?? '')
-            . '><span class="muted">'
+            . '><span class="ui-field__description" id="admin-gallery-tags-hint">'
             . e((string) ($labels['tags_help'] ?? ''))
-            . '</span></label></div>';
+            . '</span></div></div>';
     echo
         '<div class="admin-gallery-identity-tools"><div class="admin-editor-date">'
             . (string) ($viewModel['date_fields_html'] ?? '')
@@ -663,7 +663,7 @@ function view_render_admin_gallery_identity_tab(array $viewModel): void
             ($advancedSummary !== '' ? ' · ' : '') . $folderSummary;
     }
     echo
-        '<details class="admin-edit-card is-wide admin-gallery-advanced-settings"><summary>'
+        '<details class="ui-disclosure admin-gallery-advanced-settings"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.gallery_editor.advanced_settings',
                 'Advanced gallery settings',
@@ -675,30 +675,31 @@ function view_render_admin_gallery_identity_tab(array $viewModel): void
                     . '</span>'
                     : ''
             )
-            . '</summary><div class="admin-edit-card-grid">';
+            . '</summary><div class="ui-disclosure__body admin-edit-card-grid">';
     echo (string) ($viewModel['openai_html'] ?? '');
     echo
-        '<div class="admin-edit-card admin-gallery-advanced-identity"><label>'
+        '<div class="admin-edit-card admin-gallery-advanced-identity ui-surface ui-surface--flat"><label class="ui-field"><span class="ui-field__label">'
             . e((string) ($labels['slug'] ?? 'Slug'))
-            . '<input name="slug" value="'
+            . '</span><input class="ui-field__control" name="slug" value="'
             . e((string) ($gallery['slug'] ?? ''))
-            . '" autocomplete="off" required><span class="muted">'
+            . '" autocomplete="off" required aria-describedby="admin-gallery-slug-help"><span class="ui-field__description" id="admin-gallery-slug-help">'
             . e((string) ($labels['slug_help'] ?? ''))
-            . '</span></label><label>'
+            . '</span></label><label class="ui-field"><span class="ui-field__label">'
             . e((string) ($labels['folder_name'] ?? 'Folder name'))
-            . '<input name="folder_name" value="'
+            . '</span><input class="ui-field__control" name="folder_name" value="'
             . e((string) ($viewModel['folder_name'] ?? ''))
-            . '" autocomplete="off" readonly><span class="muted">'
+            . '" autocomplete="off" readonly aria-describedby="admin-gallery-folder-help"><span class="ui-field__description" id="admin-gallery-folder-help">'
             . e((string) ($labels['folder_rename_help'] ?? ''))
             . '</span></label></div>';
     echo
-        '<div class="admin-edit-card admin-gallery-advanced-placement"><div class="admin-gallery-advanced-parent"><span>'
+        '<div class="admin-edit-card admin-gallery-advanced-placement ui-surface ui-surface--flat"><div class="admin-gallery-advanced-parent ui-field"><label class="ui-field__label" for="'
+            . e((string) ($viewModel['parent_picker_id'] ?? '')) . '">'
             . e((string) ($labels['parent_gallery'] ?? 'Parent gallery'))
-            . '</span>'
+            . '</label>'
             . (string) ($viewModel['parent_picker_html'] ?? '')
-            . '</div><label>'
+            . '</div><label class="ui-field"><span class="ui-field__label">'
             . e((string) ($labels['sort_order'] ?? 'Sort order'))
-            . '<input name="sort_order" type="number" value="'
+            . '</span><input class="ui-field__control" name="sort_order" type="number" value="'
             . (int) ($gallery['sort_order'] ?? 0)
             . '"></label></div>';
     echo '</div></details></div>';
@@ -708,6 +709,7 @@ function view_render_admin_gallery_identity_tab(array $viewModel): void
         'admin-edit-identity',
         (string) ob_get_clean(),
         (bool) ($viewModel['active'] ?? false),
+        'ui-surface ui-surface--flat',
     );
 }
 
@@ -843,7 +845,7 @@ function view_render_admin_gallery_smart_attachment_row(
  *
  * @param string $label Field label used for the disclosure's accessible name.
  * @param string $help Controller-prepared explanatory text.
- * @return void Emit the help disclosure when text is available.
+ * @return void Emit shared help with native disclosure and anchored enhancement.
  */
 function view_render_admin_gallery_display_help(
     string $label,
@@ -856,11 +858,11 @@ function view_render_admin_gallery_display_help(
         'label' => $label,
     ]);
     echo
-        '<details class="admin-inline-help"><summary aria-label="'
+        '<details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e($helpLabel)
             . '" title="'
             . e($helpLabel)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e($help)
             . '</div></details>';
 }
@@ -881,7 +883,7 @@ function view_render_admin_gallery_display_switch(
     bool $autosave = true,
 ): void {
     echo '<div class="admin-display-switch-row"><label class="checkbox-label">'
-        . '<input class="ui-switch" type="checkbox" name="' . e($name) . '" value="1"'
+        . '<input' . ($autosave ? ' class="ui-switch"' : '') . ' type="checkbox" name="' . e($name) . '" value="1"'
         . (!empty($item['checked']) ? ' checked' : '')
         . (isset($item['factory'])
             ? ' title="' . e($item['factory']) . '" aria-description="'
@@ -893,7 +895,7 @@ function view_render_admin_gallery_display_switch(
         $item['label'],
         (string) ($item['help'] ?? ''),
     );
-    echo '<span data-gallery-display-status role="status" aria-live="polite"></span></div>';
+    echo '<span class="ui-feedback" data-ui-state="info" data-gallery-display-status role="status"></span></div>';
 }
 
 /**
@@ -908,8 +910,8 @@ function view_render_admin_gallery_display_switch(
 function view_render_admin_gallery_display_select(string $name, array $item): void
 {
     $current = (string) ($item['current'] ?? 'inherit');
-    echo '<div class="admin-display-option"><label><span>'
-        . e($item['label']) . '</span><select name="' . e($name) . '">';
+    echo '<div class="admin-display-option"><label class="ui-field"><span class="ui-field__label">'
+        . e($item['label']) . '</span><select class="ui-field__control" name="' . e($name) . '">';
     $options = (array) ($item['options'] ?? []);
     if (isset($item['inherit_label'])) {
         array_unshift($options, [
@@ -977,7 +979,7 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     if ((bool) ($grid['ready'] ?? false)) {
         $gridTitle = (string) ($grid['title'] ?? 'Display grid');
         echo
-            '<section class="admin-display-grid-primary admin-display-group"><div class="admin-display-section-head"><h3>'
+            '<section class="admin-display-grid-primary admin-display-group ui-surface ui-surface--translucent"><div class="admin-display-section-head"><h3>'
                 . e($gridTitle)
                 . '</h3>';
         view_render_admin_gallery_display_help(
@@ -1001,7 +1003,7 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
                         $grid['custom_status_label'] ?? 'Custom settings'
                     ),
                 )
-                . '"><span data-gallery-grid-status aria-live="polite" hidden></span><button type="button" class="button secondary" data-gallery-grid-reset hidden>'
+                . '"><span class="ui-feedback" data-ui-state="info" data-gallery-grid-status role="status" hidden></span><button type="button" class="ui-button ui-button--secondary" data-gallery-grid-reset hidden>'
                 . e(
                     (string) (
                         $grid['reset_default_label'] ?? 'Reset to default'
@@ -1048,13 +1050,13 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
                 . '</label></div></section>';
     } else {
         echo
-            '<div class="notice">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e((string) ($grid['migration_message'] ?? ''))
                 . '</div>';
     }
 
     $ratio = (array) ($viewModel['photo_card_ratio'] ?? []);
-    echo '<section class="admin-display-group"><h3>'
+    echo '<section class="admin-display-group ui-surface ui-surface--translucent"><h3>'
         . e(t('admin.gallery_editor.display_photos', 'Photo cards'))
         . '</h3>';
     if ($ratio !== []) {
@@ -1064,18 +1066,21 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
             (string) $ratio['label'],
             (string) $ratio['help'],
         );
-        echo '<div class="admin-display-ratio-options">';
-        foreach ($ratio['options'] as $option) {
+        echo '<div class="admin-display-ratio-options ui-tabs ui-tabs--segments">';
+        foreach ($ratio['options'] as $index => $option) {
             $value = (string) $option['value'];
             // The default glyph depicts the historic desktop crop only;
             // its actual mobile layout remains governed by the existing CSS.
             $previewRatio = $option['ratio'] !== ''
                 ? (string) $option['ratio']
                 : '4 / 3';
-            echo '<label><input type="radio" name="gallery_photo_card_ratio"'
+            $controlId = 'gallery-photo-card-ratio-' . $index;
+            echo '<input class="ui-tabs__radio" id="' . e($controlId)
+                . '" type="radio" name="gallery_photo_card_ratio"'
                 . ' value="' . e($value) . '"'
                 . ($ratio['current'] === $value ? ' checked' : '')
-                . '><span class="admin-display-ratio-glyph" aria-hidden="true"'
+                . '><label class="ui-tabs__item" for="' . e($controlId)
+                . '"><span class="admin-display-ratio-glyph" aria-hidden="true"'
                 . ' style="--format-ratio: ' . e($previewRatio) . '"></span>'
                 . '<span>' . e((string) $option['label']) . '</span></label>';
         }
@@ -1095,7 +1100,7 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     }
     echo '</section>';
 
-    echo '<section class="admin-display-group"><h3>'
+    echo '<section class="admin-display-group ui-surface ui-surface--translucent"><h3>'
         . e(t('admin.gallery_editor.display_gallery_cards', 'Gallery cards'))
         . '</h3>';
     $descriptionLayout = (array) ($viewModel['description_layout'] ?? []);
@@ -1116,7 +1121,7 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     }
     echo '</section>';
 
-    echo '<section class="admin-display-group"><h3>'
+    echo '<section class="admin-display-group ui-surface ui-surface--translucent"><h3>'
         . e(t('admin.gallery_editor.display_navigation', 'Navigation and maps'))
         . '</h3>';
     if (($lightbox['state'] ?? '') === 'ready') {
@@ -1136,8 +1141,8 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     $breadcrumbStyle = (array) ($viewModel['breadcrumb_style'] ?? []);
     if ($breadcrumbStyle !== []) {
         $label = (string) $breadcrumbStyle['label'];
-        echo '<details class="admin-display-subsection"><summary>'
-            . e($label) . '</summary><div class="admin-display-subsection-content">';
+        echo '<details class="admin-display-subsection ui-disclosure"><summary class="ui-disclosure__summary">'
+            . e($label) . '</summary><div class="admin-display-subsection-content ui-disclosure__body">';
         view_render_admin_gallery_display_help(
             $label,
             (string) ($breadcrumbStyle['help'] ?? ''),
@@ -1150,7 +1155,7 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     $voting = (array) ($viewModel['voting'] ?? []);
     $pictureGame = (array) ($viewModel['picture_game'] ?? []);
     if (!empty($voting['visible']) || !empty($pictureGame['visible'])) {
-        echo '<section class="admin-display-group"><h3>'
+        echo '<section class="admin-display-group ui-surface ui-surface--translucent"><h3>'
             . e(t('admin.gallery_editor.display_interactions', 'Visitor interactions'))
             . '</h3>';
         if (!empty($voting['visible'])) {
@@ -1168,7 +1173,7 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     $thumbnailBounds = (array) ($viewModel['thumbnail_bounds'] ?? []);
     if (!empty($thumbnailBounds['ready'])) {
         $title = (string) $thumbnailBounds['title'];
-        echo '<section class="admin-display-group"><h3>' . e($title);
+        echo '<section class="admin-display-group ui-surface ui-surface--translucent"><h3>' . e($title);
         view_render_admin_gallery_display_help(
             $title,
             (string) ($thumbnailBounds['help'] ?? ''),
@@ -1202,6 +1207,7 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
         'admin-edit-display',
         (string) ob_get_clean(),
         (bool) ($viewModel['active'] ?? false),
+        'ui-surface ui-surface--flat',
     );
 }
 
@@ -1226,7 +1232,7 @@ function view_render_admin_gallery_images_tab(array $viewModel): void
         echo
             '<input type="hidden" name="gallery_id" value="'
                 . (int) ($viewModel['gallery_id'] ?? 0)
-                . '"><button type="submit" class="secondary">'
+                . '"><button type="submit" class="ui-button ui-button--secondary">'
                 . e((string) ($scanAction['label'] ?? ''))
                 . '</button></form>';
         $intro['actions_html'] = (string) ob_get_clean();
@@ -1234,7 +1240,7 @@ function view_render_admin_gallery_images_tab(array $viewModel): void
 
     ob_start();
     echo '<div class="admin-gallery-images">';
-    echo '<div class="admin-image-header">';
+    echo '<div class="admin-image-header ui-surface ui-surface--translucent">';
     view_render_admin_tab_intro($intro);
     $preference = (array) ($viewModel['newest_uploads_first'] ?? []);
     if (!empty($preference['ready'])) {
@@ -1262,8 +1268,8 @@ function view_render_admin_gallery_images_tab(array $viewModel): void
             (string) ($preference['label'] ?? ''),
             (string) ($preference['help'] ?? ''),
         );
-        echo '<span data-gallery-display-status role="status" aria-live="polite"></span>'
-            . '<noscript><button type="submit">'
+        echo '<span class="ui-feedback" data-ui-state="info" data-gallery-display-status role="status" aria-live="polite"></span>'
+            . '<noscript><button class="ui-button" type="submit">'
             . e((string) ($preference['save_label'] ?? 'Save gallery'))
             . '</button></noscript></div></form>';
     }
@@ -1291,7 +1297,7 @@ function view_render_admin_gallery_images_tab(array $viewModel): void
             . '">';
     echo '<input type="hidden" name="return_tab" value="admin-edit-images">';
     echo
-        '<output data-admin-image-cover-status data-cover-limit-message="'
+        '<output class="ui-feedback" data-ui-state="warning" data-admin-image-cover-status data-cover-limit-message="'
             . e(
                 (string) (
                     $labels['cover_limit']
@@ -1301,13 +1307,13 @@ function view_render_admin_gallery_images_tab(array $viewModel): void
             . '" role="status" aria-live="polite"></output>';
     echo (string) ($viewModel['bulk_toolbar_html'] ?? '');
     echo
-        '<div class="admin-image-order-toolbar" data-admin-image-order-toolbar data-reorder-url="'
+        '<div class="admin-image-order-toolbar ui-surface ui-surface--translucent" data-admin-image-order-toolbar data-reorder-url="'
             . e((string) ($viewModel['reorder_url'] ?? ''))
             . '">';
     echo
         '<div class="admin-image-view-controls"><label class="admin-compact-toggle"><input class="ui-switch" type="checkbox" data-admin-image-names-toggle checked> <span>'
             . e((string) ($labels['show_names'] ?? 'Show filenames'))
-            . '</span></label><button type="button" class="secondary admin-image-default-button" data-admin-image-names-default data-saved-message="'
+            . '</span></label><button type="button" class="ui-button ui-button--secondary admin-image-default-button" data-admin-image-names-default data-saved-message="'
             . e((string) ($labels['names_default_saved'] ?? ''))
             . '" data-unavailable-message="'
             . e((string) ($labels['names_unavailable'] ?? ''))
@@ -1315,35 +1321,34 @@ function view_render_admin_gallery_images_tab(array $viewModel): void
             . e((string) ($labels['save_names_default'] ?? 'Use as default'))
             . '</button><span class="visually-hidden" data-admin-image-names-status role="status"></span></div>';
     echo
-        '<div class="admin-image-sort-controls"><button type="button" class="admin-image-name-sort" data-admin-image-name-sort data-sort-direction="asc" aria-label="'
+        '<div class="admin-image-sort-controls"><button type="button" class="admin-image-name-sort ui-button ui-button--quiet" data-admin-image-name-sort data-sort-direction="asc" aria-label="'
             . e((string) ($labels['sort_a_z'] ?? ''))
             . '">'
             . e((string) ($labels['name'] ?? 'Name'))
-            . ' <span aria-hidden="true">↕</span></button><button type="button" class="admin-image-name-sort" data-admin-image-capture-date-sort data-sort-direction="asc" aria-label="'
+            . ' <span aria-hidden="true">↕</span></button><button type="button" class="admin-image-name-sort ui-button ui-button--quiet" data-admin-image-capture-date-sort data-sort-direction="asc" aria-label="'
             . e((string) ($labels['sort_capture_date'] ?? ''))
             . '">'
             . e((string) ($labels['capture_date'] ?? 'Date taken'))
-            . ' <span aria-hidden="true">↕</span></button><button type="submit" class="admin-image-name-sort" data-admin-image-newest-sort name="order_mode" value="newest" formaction="'
+            . ' <span aria-hidden="true">↕</span></button><button type="submit" class="admin-image-name-sort ui-button ui-button--quiet" data-admin-image-newest-sort name="order_mode" value="newest" formaction="'
             . e((string) ($viewModel['reorder_url'] ?? ''))
             . '">'
             . e((string) ($labels['newest_first'] ?? 'Sort newest uploads first'))
             . '</button><span class="admin-image-order-status" data-admin-image-order-status aria-live="polite">'
             . e((string) ($labels['order_unchanged'] ?? ''))
-            . '</span><details class="admin-inline-help"><summary title="'
-            . e((string) ($labels['drag_help'] ?? ''))
-            . '" aria-label="'
-            . e((string) ($labels['drag_title'] ?? ''))
-            . '">?</summary><div class="admin-inline-help-content">'
-            . e((string) ($labels['drag_help'] ?? ''))
-            . '</div></details></div></div>';
+            . '</span>';
+    view_render_admin_gallery_display_help(
+        (string) ($labels['drag_title'] ?? ''),
+        (string) ($labels['drag_help'] ?? ''),
+    );
+    echo '</div></div>';
     echo
-        '<table class="admin-image-order-table" data-admin-image-order-table><thead><tr><th class="admin-image-order-cell"><span class="visually-hidden">'
+        '<table class="admin-image-order-table ui-table" data-admin-image-order-table><thead><tr><th class="admin-image-order-cell ui-table__heading" scope="col"><span class="visually-hidden">'
             . e((string) ($labels['move'] ?? 'Move'))
-            . '</span></th><th class="admin-image-thumbnail-cell">'
+            . '</span></th><th class="admin-image-thumbnail-cell ui-table__heading" scope="col">'
             . e((string) ($labels['preview'] ?? 'Preview'))
-            . '</th><th data-admin-image-name-cell>'
+            . '</th><th class="ui-table__heading" scope="col" data-admin-image-name-cell>'
             . e((string) ($labels['name'] ?? 'Name'))
-            . '</th><th class="admin-image-actions-cell">'
+            . '</th><th class="admin-image-actions-cell ui-table__heading" scope="col">'
             . e((string) ($labels['actions'] ?? 'Actions'))
             . '</th></tr></thead><tbody>';
     view_render_admin_gallery_image_rows(
@@ -1356,6 +1361,7 @@ function view_render_admin_gallery_images_tab(array $viewModel): void
         'admin-edit-images',
         (string) ob_get_clean(),
         (bool) ($viewModel['active'] ?? false),
+        'ui-surface ui-surface--flat',
     );
 }
 
@@ -1397,13 +1403,13 @@ function view_render_admin_gallery_editor_form_close(array $viewModel): void
 {
     $saveLabel = (string) ($viewModel['save_label'] ?? 'Save gallery');
     echo
-        '<div class="admin-edit-gallery-savebar" data-admin-gallery-savebar>'
-            . '<button type="submit" class="music-icon" aria-label="'
+        '<div class="admin-edit-gallery-savebar ui-surface ui-surface--elevated" data-admin-gallery-savebar>'
+            . '<button type="submit" class="ui-button ui-button--icon" data-admin-gallery-settings-save aria-label="'
             . e($saveLabel)
             . '" title="'
             . e($saveLabel)
             . '">'
-            . view_music_control_icon('save')
+            . view_admin_menu_icon('save')
             . '</button><span class="muted">'
             . e((string) ($viewModel['help'] ?? ''))
             . '</span></div>';
@@ -1428,7 +1434,7 @@ function view_render_admin_gallery_archive_preferences(
     $id = (int) ($settings['gallery_id'] ?? 0);
     $action = e((string) ($settings['action_url'] ?? ''));
     $csrf = (string) ($settings['csrf_html'] ?? '');
-    echo '<section class="admin-edit-card gallery-archive-options">'
+    echo '<section class="admin-edit-card gallery-archive-options ui-surface ui-surface--translucent">'
         . '<h3>' . e(t('download.archive.title', 'Include originals in ZIP'))
         . '</h3><p class="muted">'
         . e(t(
@@ -1457,7 +1463,7 @@ function view_render_admin_gallery_archive_preferences(
             . ' name="archive_media_enabled" value="1"'
             . ($saved ? ' checked' : '')
             . '> ' . e($label) . '</label>'
-            . '<button type="submit" class="button secondary">'
+            . '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t('admin.common.save', 'Save')) . '</button></form>';
         if ($global) {
             echo '<p class="muted">'
@@ -1529,7 +1535,7 @@ function view_render_admin_gallery_media_tab(array $model): void
     ];
     $html = '<div class="gallery-editor-media" data-admin-subtab-scope>';
     if (($model['upload_url'] ?? '') !== '') {
-        $html .= '<div class="gallery-media-upload-toolbar"><a class="button"'
+        $html .= '<div class="gallery-media-upload-toolbar"><a class="ui-button"'
             . ' href="' . e($model['upload_url']) . '"'
             . ' data-gallery-side-panel-link'
             . ' data-admin-side-panel-workflow="upload"'
@@ -1557,7 +1563,7 @@ function view_render_admin_gallery_media_tab(array $model): void
     $html .= '<input type="hidden" name="return_media_section" value="'
         . e($activeSection) . '" form="'
         . e($model['settings_form_id']) . '">';
-    $html .= '<div class="admin-subtabs gallery-editor-media-tabs"'
+    $html .= '<div class="admin-subtabs ui-tabs ui-tabs--nested gallery-editor-media-tabs"'
         . ' data-admin-subtabs role="tablist" aria-label="'
         . e(t('admin.gallery_editor.media_sections', 'Media sections'))
         . '">';
@@ -1571,7 +1577,7 @@ function view_render_admin_gallery_media_tab(array $model): void
             . '" aria-controls="' . $panelId . '" aria-selected="'
             . ($selected ? 'true' : 'false') . '" tabindex="'
             . ($selected ? '0' : '-1') . '" data-admin-media-section="'
-            . e($sectionKey) . '" class="'
+            . e($sectionKey) . '" class="ui-tabs__item '
             . ($selected ? 'is-active' : '') . '">'
             . e($section['label']) . '</button>';
     }
@@ -1582,7 +1588,7 @@ function view_render_admin_gallery_media_tab(array $model): void
         $controlId = $sectionKey === 'images'
             ? 'admin-edit-images-control' : $panelId . '-tab';
         $html .= '<section id="' . $panelId
-            . '" data-admin-subtab-panel aria-labelledby="' . $controlId
+            . '" role="tabpanel" data-admin-subtab-panel aria-labelledby="' . $controlId
             . '"' . ($selected ? '' : ' hidden') . '>'
             . $section['html'] . '</section>';
     }
@@ -1591,6 +1597,7 @@ function view_render_admin_gallery_media_tab(array $model): void
         'admin-edit-media',
         $html,
         $model['active'],
+        'ui-surface ui-surface--flat',
     );
 }
 
@@ -1606,7 +1613,7 @@ function view_render_admin_gallery_presentation(array $model): void
     $settings = $model['settings'];
     $form = 'admin-gallery-settings-' . $model['gallery_id'];
     echo
-        '<section class="gallery-presentation-settings"'
+        '<section class="gallery-presentation-settings ui-surface ui-surface--translucent"'
             . ' data-gallery-presentation data-gallery-presentation-editor>'
             . '<header><span class="music-icon" aria-hidden="true">'
             . view_music_control_icon('play')
@@ -1644,9 +1651,9 @@ function view_render_admin_gallery_presentation(array $model): void
             'transition' => 'lightbox.slideshow_transition_speed',
         ] as $key => $label) {
             echo
-                '<label class="gallery-presentation-setting"><span>'
+                '<label class="gallery-presentation-setting ui-field"><span class="ui-field__label">'
                     . e(t($label))
-                    . '</span><select name="gallery_presentation_'
+                    . '</span><select class="ui-field__control" name="gallery_presentation_'
                     . $key
                     . '" form="'
                     . $form
@@ -1665,18 +1672,18 @@ function view_render_admin_gallery_presentation(array $model): void
         }
     }
     echo
-        '<details class="admin-inline-help gallery-presentation-help">'
-            . '<summary aria-label="'
+        '<details class="ui-help gallery-presentation-help" data-gallery-media-widget>'
+            . '<summary class="ui-help__trigger" aria-label="'
             . e(t('presentation.link_help'))
             . '" title="'
             . e(t('presentation.link_help'))
-            . '">?</summary><div class="admin-inline-help-content"><p>'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel><p>'
             . e(t('presentation.link_help'))
             . '</p></div></details>'
             . '<div class="gallery-presentation-actions">';
     if ($model['ready']) {
         echo
-            '<button type="submit" class="music-icon" form="'
+            '<button type="submit" class="music-icon ui-button ui-button--quiet ui-button--icon" form="'
                 . $form
                 . '" title="'
                 . e(t('presentation.save'))
@@ -1688,7 +1695,7 @@ function view_render_admin_gallery_presentation(array $model): void
     }
     foreach (['play' => 'presentation.preview'] as $icon => $label) {
         echo
-            '<a class="music-icon" href="'
+            '<a class="music-icon ui-button ui-button--quiet ui-button--icon" href="'
                 . e($model['url'])
                 . '" data-presentation-preview'
                 . ($icon === 'play' ? ' target="_blank" rel="noopener"' : '')
@@ -1705,6 +1712,7 @@ function view_render_admin_gallery_presentation(array $model): void
             $model['url'],
             'editor-' . $model['gallery_id'],
             (string) ($model['csrf'] ?? ''),
+            true,
         )
             . '</div></section>';
 }
@@ -1763,7 +1771,7 @@ function view_render_admin_gallery_editor_notices(array $viewModel): void
     foreach ((array) ($viewModel['messages'] ?? []) as $message) {
         $message = (string) $message;
         if ($message !== '') {
-            echo '<div class="notice">' . e($message) . '</div>';
+            echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">' . e($message) . '</div>';
         }
     }
     echo (string) ($viewModel['migration_notice_html'] ?? '');
@@ -1831,10 +1839,12 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
     ];
 
     echo
-        '<details class="admin-simbrief-legacy-disclosure">'
-            . '<summary><span>'
+        '<details class="ui-disclosure admin-simbrief-legacy-disclosure">'
+            . '<summary class="ui-disclosure__summary"><span>'
             . e(t('admin.legacy_ofp.title', 'Legacy flight plan (OFP)'))
-            . '</span><span class="admin-simbrief-legacy-summary-status">'
+            . '</span><span class="ui-chip-badge admin-simbrief-legacy-summary-status" data-ui-state="'
+            . ($hasPdf ? 'positive' : ($occupied ? 'caution' : 'neutral'))
+            . '">'
             . e($hasPdf
                 ? t('admin.legacy_ofp.pdf_present', 'PDF attached')
                 : (
@@ -1843,20 +1853,16 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
                         : t('admin.legacy_ofp.upload_title', 'Upload OFP PDF')
                 ))
             . '</span></summary>'
-            . '<section class="admin-edit-card admin-simbrief-legacy-card" data-simbrief-legacy-panel aria-label="'
+            . '<section class="ui-disclosure__body admin-simbrief-legacy-card" data-simbrief-legacy-panel aria-label="'
             . e(t('admin.legacy_ofp.title', 'Legacy flight plan (OFP)'))
             . '">';
     echo
-        '<div class="admin-simbrief-legacy-header"><div><h3>'
-            . e(t('admin.legacy_ofp.title', 'Legacy flight plan (OFP)'))
-            . '</h3>';
-    echo
-        '<p class="muted">'
+        '<p class="ui-field__description">'
             . e(t(
                 'admin.legacy_ofp.description',
                 'Attach a saved PDF or prepare a new historical SimBrief dispatch for this gallery only. No bulk requests are made.',
             ))
-            . '</p></div></div>';
+            . '</p>';
 
     if ($hasPdf) {
         $provenanceLabels = [
@@ -1874,26 +1880,21 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             ),
         ];
         echo
-            '<p class="admin-simbrief-legacy-present">'
-                . e(t(
-                    'admin.legacy_ofp.pdf_present',
-                    'A valid PDF is attached to this gallery.',
-                ))
-                . ' <small>'
+            '<p class="ui-field__description admin-simbrief-legacy-present">'
                 . e(
                     $provenanceLabels[$provenance] ?? t(
                         'admin.legacy_ofp.provenance_unspecified',
                         'Existing attachment, origin not recorded',
                     ),
                 )
-                . '</small></p>';
+                . '</p>';
         echo '<div class="admin-simbrief-legacy-actions">';
         foreach ([
             'document' => ['pdf_view_url', 'admin.legacy_ofp.view'],
             'download' => ['pdf_download_url', 'admin.legacy_ofp.download'],
         ] as $icon => [$urlKey, $labelKey]) {
             echo
-                '<a class="music-icon" href="'
+                '<a class="ui-button ui-button--quiet ui-button--icon" href="'
                     . e((string) ($viewModel[$urlKey] ?? ''))
                     . '" aria-label="'
                     . e(t($labelKey))
@@ -1912,7 +1913,7 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
         echo '</div>';
     } elseif ($occupied) {
         echo
-            '<p class="admin-simbrief-legacy-warning">'
+            '<p class="ui-feedback ui-feedback--notice admin-simbrief-legacy-warning" data-ui-state="warning">'
                 . e(t(
                     'admin.legacy_ofp.pdf_invalid',
                     'A PDF file exists but failed validation. It will not be served; repair requires explicit replacement.',
@@ -1920,7 +1921,7 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(
                     !empty($prefill['has_snapshot'])
                         ? t(
@@ -1957,24 +1958,20 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
         );
     echo
         '<div class="admin-simbrief-legacy-actions"><button type="button"'
-            . ' class="music-icon" data-simbrief-dispatch-open title="'
-            . e($reviewLabel)
-            . '" aria-label="'
-            . e($reviewLabel)
-            . '">'
+            . ' class="ui-button ui-button--secondary" data-simbrief-dispatch-open>'
             . view_music_control_icon('document')
-            . '</button></div>';
-    echo '<p class="muted">' . e($reviewHelp) . '</p>';
+            . '<span>' . e($reviewLabel) . '</span></button></div>';
+    echo '<p class="ui-field__description">' . e($reviewHelp) . '</p>';
 
     $uploadAction = $occupied ? 'replace_pdf' : 'upload_pdf';
     if ($hasPdf) {
         echo
-            '<details class="admin-simbrief-legacy-replace"><summary>'
+            '<details class="ui-disclosure admin-simbrief-legacy-replace"><summary class="ui-disclosure__summary">'
                 . e(t(
                     'admin.legacy_ofp.replace_toggle',
                     'Replace existing OFP PDF (separate action)',
                 ))
-                . '</summary>';
+                . '</summary><div class="ui-disclosure__body">';
     } else {
         echo
             '<h4>'
@@ -2000,16 +1997,16 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             . e($uploadAction)
             . '">';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.legacy_ofp.choose_pdf', 'Select PDF (maximum 25 MiB)'))
-            . '<input type="file" name="simbrief_ofp_pdf" accept=".pdf,application/pdf" required></label>';
+            . '</span><input class="ui-field__control" type="file" name="simbrief_ofp_pdf" accept=".pdf,application/pdf" required></label>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t(
                 'admin.legacy_ofp.origin_label',
                 'Origin of the uploaded PDF (record only)',
             ))
-            . '<select name="ofp_provenance">';
+            . '</span><select class="ui-field__control" name="ofp_provenance">';
     echo
         '<option value="retrospective_user_generated">'
             . e(t(
@@ -2025,14 +2022,14 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             ))
             . '</option></select></label>';
     echo
-        '<p class="muted">'
+        '<p class="ui-field__description">'
             . e(t(
                 'admin.legacy_ofp.provenance_only',
                 'This selector only records where the uploaded PDF came from; it does not generate or download one. To create a new plan, use the SimBrief button above, download the PDF there, then select that file here.',
             ))
             . '</p>';
     echo
-        '<p class="muted">'
+        '<p class="ui-field__description">'
             . e(t(
                 'admin.legacy_ofp.not_original',
                 'A newly generated OFP is not the original flight-day plan. Weather, NOTAMs, AIRAC, fuel and routing may differ.',
@@ -2040,7 +2037,7 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             . '</p>';
     if ($occupied) {
         echo
-            '<label class="checkbox-label"><input type="checkbox" name="confirm_replace" value="1" required> '
+            '<label class="checkbox-label admin-simbrief-legacy-consent"><input type="checkbox" name="confirm_replace" value="1" required> '
                 . e(t(
                     'admin.legacy_ofp.confirm_replace',
                     'I confirm I want to replace the existing PDF. This does not modify the saved SimBrief JSON or gallery details.',
@@ -2051,28 +2048,25 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
         ? t('admin.legacy_ofp.replace_button', 'Confirm PDF replacement')
         : t('admin.legacy_ofp.upload_button', 'Attach PDF to this gallery');
     echo
-        '<div class="admin-simbrief-legacy-actions"><button type="submit"'
-            . ' class="music-icon" title="'
-            . e($uploadLabel)
-            . '" aria-label="'
-            . e($uploadLabel)
-            . '">'
+        '<div class="admin-simbrief-legacy-actions"><button type="submit" class="ui-button'
+            . ($occupied ? ' ui-button--danger' : ' ui-button--secondary') . '">'
             . view_music_control_icon('upload')
-            . '</button></div><output role="status" aria-live="polite" data-simbrief-ofp-upload-status></output></form>';
+            . '<span>' . e($uploadLabel) . '</span></button></div>'
+            . '<output class="ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-simbrief-ofp-upload-status></output></form>';
     if ($hasPdf) {
-        echo '</details>';
+        echo '</div></details>';
     }
 
     // The same review workflow remains available when a valid PDF is present.
     // JavaScript mounts a cloned native dialog inside the drawer root or body.
     echo '<template data-simbrief-dispatch-template>';
     echo
-        '<dialog class="admin-simbrief-dispatch-dialog" data-simbrief-dispatch-dialog aria-labelledby="admin-simbrief-dispatch-title-'
+        '<dialog class="ui-dialog admin-simbrief-dispatch-dialog" data-simbrief-dispatch-dialog aria-labelledby="admin-simbrief-dispatch-title-'
             . $galleryId
             . '">';
-    echo '<form method="dialog" data-simbrief-dispatch-form>';
+    echo '<form class="ui-dialog__body" method="dialog" data-simbrief-dispatch-form>';
     echo
-        '<header><h2 id="admin-simbrief-dispatch-title-'
+        '<header class="ui-dialog__header"><h2 class="ui-dialog__title" id="admin-simbrief-dispatch-title-'
             . $galleryId
             . '">'
             . e(t(
@@ -2089,7 +2083,7 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             . $galleryId
             . ')</p>';
     echo
-        '<p class="admin-simbrief-legacy-warning">'
+        '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
             . e(t(
                 'admin.legacy_ofp.historical_warning',
                 'This creates a new retrospective flight plan. Historical dates may be unsupported or adjusted by SimBrief. Current weather, AIRAC, routing, NOTAMs and fuel will not match the original flight day.',
@@ -2145,8 +2139,8 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
             . ($key === 'date' ? ' admin-simbrief-dispatch-field-date' : '');
         echo
             '<label class="'
-                . $fieldClass
-                . '"><span>'
+            . $fieldClass . ' ui-field'
+                . '"><span class="ui-field__label">'
                 . e($label)
                 . ($required !== '' ? ' *' : '')
                 . '</span>';
@@ -2155,25 +2149,25 @@ function view_render_admin_simbrief_legacy_panel(array $viewModel): void
                 . e($key)
                 . '" type="'
                 . $inputType
-                . '" value="'
+                . '" class="ui-field__control" value="'
                 . e($value)
                 . '" autocomplete="off"'
                 . $attributes
                 . $required
                 . '>';
         echo
-            '<small>'
+            '<small class="ui-field__description">'
                 . e($sourceLabels[$source] ?? $sourceLabels['missing'])
                 . '</small></label>';
     }
     echo
-        '</div><output class="admin-simbrief-dispatch-error" role="alert" data-simbrief-dispatch-error></output>';
+        '</div><output class="ui-feedback admin-simbrief-dispatch-error" data-ui-state="error" role="alert" data-simbrief-dispatch-error></output>';
     echo
-        '<footer><button type="button" class="button secondary" data-simbrief-dispatch-cancel>'
+        '<footer class="ui-dialog__actions"><button type="button" class="ui-button ui-button--secondary" data-simbrief-dispatch-cancel>'
             . e(t('admin.legacy_ofp.cancel', 'Cancel / Back'))
             . '</button>';
     echo
-        '<button type="submit" class="button" data-simbrief-dispatch-confirm>'
+        '<button type="submit" class="ui-button" data-simbrief-dispatch-confirm>'
             . e(t(
                 'admin.legacy_ofp.confirm_dispatch',
                 'Open SimBrief Dispatch',
@@ -2226,7 +2220,7 @@ function view_render_admin_gallery_image_rows(
                     )
             );
         echo
-            '<tr data-admin-image-order-row data-image-id="'
+            '<tr class="ui-table__row" data-admin-image-order-row data-image-id="'
                 . $imageId
                 . '" data-image-name="'
                 . e($relativePath)
@@ -2234,13 +2228,13 @@ function view_render_admin_gallery_image_rows(
                 . e((string) ($image['capture_date'] ?? ''))
                 . '" data-image-created-at="'
                 . e((string) ($image['created_at'] ?? ''))
-                . '"><td class="admin-image-order-cell"><span class="admin-image-drag-handle" data-admin-image-drag-handle role="button" tabindex="0" aria-label="'
+                . '"><td class="admin-image-order-cell ui-table__cell"><button type="button" class="admin-image-drag-handle ui-button ui-button--quiet ui-button--icon" data-admin-image-drag-handle aria-label="'
                 . e((string) ($image['move_aria'] ?? ''))
                 . '" title="'
                 . e((string) ($labels['drag_title'] ?? ''))
-                . '">↕</span></td>';
+                . '">↕</button></td>';
         echo
-            '<td class="admin-image-thumbnail-cell"><div class="admin-image-thumbnail"><button type="button" class="admin-image-preview-button" data-admin-image-preview data-preview-src="'
+            '<td class="admin-image-thumbnail-cell ui-table__cell"><div class="admin-image-thumbnail"><button type="button" class="admin-image-preview-button" data-admin-image-preview data-preview-src="'
                 . e((string) ($image['preview_url'] ?? ''))
                 . '" data-preview-name="'
                 . e($relativePath)
@@ -2274,11 +2268,13 @@ function view_render_admin_gallery_image_rows(
                 )
                 . '"><span aria-hidden="true">✓</span></label></div></td>';
         echo
-            '<td data-admin-image-name-cell title="'
+            '<td class="ui-table__cell" data-admin-image-name-cell title="'
                 . e($relativePath)
                 . '"><span class="admin-image-filename">'
                 . e($relativePath)
-                . '</span></td><td class="admin-image-actions-cell"><div class="admin-image-row-actions"><span data-admin-image-visibility-cell>';
+                . '</span></td><td class="admin-image-actions-cell ui-table__cell"><div class="admin-image-row-actions ui-table__actions" role="group" aria-label="'
+                . e((string) ($labels['actions'] ?? 'Actions'))
+                . '"><span data-admin-image-visibility-cell>';
         view_render_public_admin_visibility_menu([
             'image_bulk' => true,
             'entity_id' => $imageId,
@@ -2287,7 +2283,7 @@ function view_render_admin_gallery_image_rows(
             'visibility' => (string) ($image['visibility'] ?? 'unpublished'),
         ]);
         echo
-            '</span><span data-admin-image-cover-cell><button type="submit" class="public-admin-card-action-button admin-image-cover-button'
+            '</span><span data-admin-image-cover-cell><button type="submit" class="admin-image-cover-button ui-button ui-button--quiet ui-button--icon'
                 . ($isCover ? ' is-cover' : '')
                 . ($isMultiCover ? ' is-cover-multi' : '')
                 . '" name="action" value="cover:'
@@ -2318,6 +2314,7 @@ function view_render_admin_gallery_image_rows(
                 . ($isCover ? '★' : '☆')
                 . '</span></button></span>';
         view_render_public_image_admin_edit_link([
+            'image_bulk' => true,
             'name' => $relativePath,
             'url' => (string) ($image['edit_url'] ?? ''),
             'panel_url' => (string) ($image['panel_url'] ?? ''),
@@ -2339,7 +2336,7 @@ function view_render_admin_gallery_image_rows(
 function view_render_admin_gallery_images_loading(array $viewModel): void
 {
     echo
-        '<div class="admin-images-preload" data-gallery-images-preload data-gallery-id="'
+        '<div class="admin-images-preload ui-progress" data-ui-state="preparing" data-gallery-images-preload data-gallery-id="'
             . $viewModel['gallery_id']
             . '" data-total="'
             . $viewModel['total']
@@ -2352,15 +2349,15 @@ function view_render_admin_gallery_images_loading(array $viewModel): void
         echo ' data-label-' . e($key) . '="' . e($label) . '"';
     }
     echo
-        '><div class="admin-images-preload-track" role="progressbar" aria-label="'
+        '><progress class="ui-progress__bar ui-progress__bar--compact" data-images-preload-bar max="100" aria-label="'
             . e($viewModel['labels']['preparing'])
-            . '" aria-valuemin="0" aria-valuemax="100"><span data-images-preload-fill></span></div>';
+            . '"></progress>';
     echo
-        '<small data-images-preload-status>'
+        '<small class="ui-progress__label" data-images-preload-status>'
             . e($viewModel['labels']['preparing'])
             . '</small><span class="visually-hidden" role="status" aria-live="polite" data-images-preload-announcement></span>';
     echo
-        '<button type="button" class="secondary" data-images-preload-retry hidden>'
+        '<button type="button" class="ui-button ui-button--secondary" data-images-preload-retry hidden>'
             . e($viewModel['labels']['retry'])
             . '</button></div>';
 }

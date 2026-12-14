@@ -39,6 +39,8 @@ $publicEntrypointSource = (string) file_get_contents($root
     . '/public/assets/public-gallery.js');
 $authenticatedEntrypointSource = (string) file_get_contents($root
     . '/public/assets/gallery.js');
+$mountedPanelSource = (string) file_get_contents($root
+    . '/public/assets/gallery-modules/admin-side-panel.js');
 $assetRendererSource = (string) file_get_contents($root
     . '/app/helpers_page_rendering.php');
 $layoutSource = (string) file_get_contents($root . '/app/views/layout.php');
@@ -208,13 +210,17 @@ foreach ([
 lightbox_zoom_integration_assert(
     str_contains(
         $publicEntrypointSource,
-        'lightbox-deferred.js?v=20261213-fullscreen-presentation-v1',
+        'lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
     )
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261213-fullscreen-presentation-v1',
+            'lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
+        )
+        && str_contains(
+            $mountedPanelSource,
+            'lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
         ),
-    'Anonymous and authenticated browser entrypoints must invalidate the deferred lightbox cache together.',
+    'Public entrypoints and mounted panel refresh must share the same deferred lightbox module.',
 );
 lightbox_zoom_integration_assert(
     substr_count($layoutSource, "gallery-modules/lightbox-zoom-model.js'")

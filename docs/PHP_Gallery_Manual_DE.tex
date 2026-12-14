@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.12.7}
-\newcommand{\manualdate}{13.~Dezember~2026}
+\newcommand{\version}{1.12.8}
+\newcommand{\manualdate}{14.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -5063,7 +5063,9 @@ Formulare funktionieren ohne JavaScript.
 
 Mit JavaScript werden Abschnitte beim Öffnen geladen und direkt gespeichert.
 Eine feste Speicherleiste zeigt geänderte Einstellungen und bietet Speichern
-oder Zurücksetzen des Entwurfs. Erweiterte Zusammenfassungen bleiben
+oder Zurücksetzen des Entwurfs. Der Abschnitt zeigt eine bestätigte Speicherung
+direkt an. Bei ungewissem Ergebnis bleibt der Entwurf verfügbar. Prüfen Sie die
+aktuellen Einstellungen vor einem neuen Versuch. Erweiterte Zusammenfassungen bleiben
 eingeklappt. Adress- oder Administrationssprachänderungen bieten einen
 ausdrücklichen Link zur neuen Adresse oder Sprache. Das Dashboard zeigt zuerst
 seine Oberfläche und lädt Übersichtssummen oder die Galerieliste bei Bedarf;
@@ -5506,6 +5508,13 @@ wiederholen serverseitige Zuordnungsprüfungen. Aktuelle Sammelaktionen umfassen
   \item fotoeigenen NSFW-Schutz bei bekanntem Schema ein- oder ausschalten;
   \item Vorschaubilder für ausgewählte Fotos erstellen.
 \end{itemize}
+
+Im Verschiebedialog wählen Sie eine vorhandene oder eine neue Zielgalerie.
+Eine vorhandene Galerie lässt sich nach Titel oder Pfad suchen. Die gewählten
+Fotos bleiben bis zur Bestätigung ausgewählt. Escape oder Abbrechen schließt
+den Dialog und setzt den Fokus auf das auslösende Bedienelement zurück.
+Die Statusanzeige unterscheidet die Wartezeit auf den Server vom bestätigten
+Ergebnis.
 
 Die Fotoreihenfolge lässt sich durch Ziehen des Zeilengriffs ändern; sortiert
 werden kann nach Dateiname oder EXIF-Aufnahmedatum. Fotos ohne Aufnahmedatum
@@ -7516,6 +7525,13 @@ Lightbox-Vorgaben, GPS-Präsentation, Favoritennavigation und öffentliche
 Vorschaubilddarstellung. Einstellungen verwenden normalisierte skalare Werte
 oder gezielte Dienstmodelle.
 
+Öffnen Sie \ui{Admin > Design > Komponentenbibliothek}, um interaktive Beispiele
+der gemeinsamen Bedienelemente auszuprobieren. Der Katalog verwendet das aktive
+Theme und bietet helle und dunkle Vorschauen. Probieren Sie Registerkarten,
+Seitenlinks, Brotkrumennavigation, Zeilenaktionen sowie Vorschläge und das Entfernen
+von Schlagwörtern aus. Die Beispiele speichern keine Einstellungen und
+ändern keine Galeriedaten.
+
 Die Unterkarte \ui{Animationen} legt die Öffnungs- und Schließdauer für das
 öffentliche Informationsfenster auf Galeriekarten und das Admin-Seitenpanel
 fest. Beide Werte liegen zwischen 0 und 800~ms; 0 deaktiviert die jeweilige
@@ -8199,7 +8215,9 @@ sind.
 Während des Vorgangs zeigt der Dialog den Gesamtfortschritt, übertragene und
 gesamte Quelldaten, abgeschlossene Dateien, den aktuellen Dateinamen und die
 aktuelle Phase. Er unterscheidet die Übertragung der Quelldateien, die
-ZIP-Finalisierung und die Übergabe an den Browser. Nach Abschluss nennt er den
+ZIP-Finalisierung und die Übergabe an den Browser. Bei der Vorbereitung und
+Finalisierung zeigt er die aktuelle Phase. Der Prozentwert gibt die gemessene
+Übertragung an. Nach Abschluss nennt er den
 Archivnamen, die Dateianzahl, das übertragene Datenvolumen und den
 Abschlussstatus. Wenn der Browser die Datei übernimmt, kann der Dialog nicht
 bestätigen, dass sie auf dem Datenträger gespeichert wurde; prüfen Sie den

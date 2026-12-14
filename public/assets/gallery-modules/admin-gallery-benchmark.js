@@ -94,20 +94,25 @@ function boundedDatasetInteger(element, name, fallback, min, max) {
  *
  * @param {HTMLElement} panel Benchmark root element.
  * @param {string} message Status message.
- * @param {number} percent Progress percent.
+ * @param {number|null} percent Confirmed run progress, or null until measurable.
+ * @param {'preparing'|'transferring'|'confirming'|'complete'|'failed'} [phase='transferring'] Visible lifecycle phase.
  * @returns {void} Updates progress visibility, value and status text.
  */
-function updateBenchmarkStatus(panel, message, percent) {
+function updateBenchmarkStatus(panel, message, percent, phase = 'transferring') {
     const progress = benchmarkPanelElement(panel, '[data-gallery-benchmark-progress]');
     const progressBar = benchmarkPanelElement(panel, '[data-gallery-benchmark-progress-bar]');
     const status = benchmarkPanelElement(panel, '[data-gallery-benchmark-status]');
     if (progress) {
         progress.hidden = false;
+        progress.dataset.uiState = phase;
     }
     if (progressBar instanceof HTMLProgressElement) {
-        progressBar.value = Math.max(0, Math.min(100, percent));
+        progressBar.hidden = phase === 'failed';
+        if (percent === null) progressBar.removeAttribute('value');
+        else progressBar.value = Math.max(0, Math.min(100, percent));
     }
     if (status) {
+        status.dataset.uiState = phase === 'failed' ? 'error' : (phase === 'complete' ? 'success' : 'working');
         status.textContent = message;
     }
 }
@@ -1119,7 +1124,7 @@ async function runGalleryBenchmark(panel) {
     }
     startButton.disabled = true;
     let downloadUrl = '';
-    updateBenchmarkStatus(panel, `Starting benchmark diagnostics ${BENCHMARK_DIAGNOSTICS_VERSION}...`, 0);
+    updateBenchmarkStatus(panel, `Starting benchmark diagnostics ${BENCHMARK_DIAGNOSTICS_VERSION}...`, null, 'preparing');
     try {
         const started = await postBenchmarkJson(startUrl, {
             csrf_token: csrfToken,
@@ -1144,12 +1149,12 @@ async function runGalleryBenchmark(panel) {
             clearBenchmarkMediaContextCookie();
             const frameUrl = buildBenchmarkFrameUrl(publicUrl, token, runIndex);
             const frameResult = await loadBenchmarkFrame(frame, frameUrl, BENCHMARK_FRAME_LOAD_TIMEOUT_MILLISECONDS);
-            updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: collecting baseline browser timing...`, percentBefore + (20 / effectiveRunsTotal));
+            updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: collecting baseline browser timing...`, percentBefore);
             const browserPayload = await collectBenchmarkBrowserTiming(frame, frameResult.elapsedMs);
-            updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: exercising lightbox lifecycle...`, percentBefore + (35 / effectiveRunsTotal));
+            updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: exercising lightbox lifecycle...`, percentBefore);
             browserPayload.lightbox_scenario = await runBenchmarkLightboxScenario(frame, publicUrl, token, runIndex, staticProbeUrl, phpProbeUrl);
             clearBenchmarkMediaContextCookie();
-            updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: saving browser timing...`, percentBefore + (50 / effectiveRunsTotal));
+            updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: saving browser timing...`, percentBefore, 'confirming');
             const saved = await postBenchmarkJson(browserUrl, {
                 csrf_token: csrfToken,
                 token,
@@ -1160,12 +1165,12 @@ async function runGalleryBenchmark(panel) {
             updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal} complete.`, (runIndex / effectiveRunsTotal) * 100);
         }
         enableBenchmarkDownload(panel, downloadUrl);
-        updateBenchmarkStatus(panel, 'Benchmark complete. Download log is now enabled.', 100);
+        updateBenchmarkStatus(panel, 'Benchmark complete. Download log is now enabled.', 100, 'complete');
     } catch (error) {
         if (downloadUrl) {
             enableBenchmarkDownload(panel, downloadUrl);
         }
-        updateBenchmarkStatus(panel, error instanceof Error ? error.message : String(error), 100);
+        updateBenchmarkStatus(panel, error instanceof Error ? error.message : String(error), null, 'failed');
     } finally {
         clearBenchmarkMediaContextCookie();
         startButton.disabled = false;

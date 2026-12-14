@@ -1,0 +1,72 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-feedback.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Present qualified feedback and notices in the active Theme.
+ * Responsibilities:
+ *   - Keep routine feedback inline and contextual warnings discernible.
+ *   - Pair notice foreground and surface, including legacy notice markup.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+
+.ui-feedback,
+.notice {
+    color: var(--ui-text);
+    overflow-wrap: anywhere;
+}
+
+.ui-feedback {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.ui-feedback:is([data-ui-state="saved"], [data-ui-state="success"]) {
+    --feedback-indicator: var(--ui-feedback-positive);
+}
+
+.ui-feedback:is(
+    [data-ui-state="unsaved"], [data-ui-state="uncertain"],
+    [data-ui-state="warning"], [data-ui-state="decision"]
+),
+.notice.is-alert {
+    --feedback-indicator: var(--ui-feedback-caution);
+}
+
+.ui-feedback[data-ui-state="error"],
+.notice:is(.error, .is-error) {
+    --feedback-indicator: var(--ui-danger);
+}
+
+.ui-feedback:not(.ui-feedback--notice):is(
+    [data-ui-state="uncertain"], [data-ui-state="warning"],
+    [data-ui-state="error"], [data-ui-state="decision"]
+) {
+    border-inline-start: 2px solid var(--feedback-indicator);
+    padding-inline-start: 0.5rem;
+}
+
+.ui-feedback--notice,
+.notice {
+    padding: 0.5rem 0.75rem;
+    background: var(--ui-surface-subtle);
+    border: 1px solid var(--ui-border);
+    border-inline-start: 3px solid var(--feedback-indicator, var(--ui-border));
+    border-radius: var(--ui-control-radius);
+}
+
+.notice { margin-block-end: 1rem; }
+
+.ui-feedback[hidden],
+.notice[hidden] { display: none; }
+
+@media (forced-colors: active) {
+    .ui-feedback--notice,
+    .notice {
+        background: Canvas;
+        border-color: CanvasText;
+        color: CanvasText;
+    }
+}

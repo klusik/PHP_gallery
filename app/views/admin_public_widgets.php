@@ -47,11 +47,11 @@ function view_public_widget_select(
         ucwords(str_replace('_', ' ', $name)),
     );
     echo
-        '<label for="public-widget-'
+        '<label class="ui-field" for="public-widget-'
             . e($name)
-            . '">'
+            . '"><span class="ui-field__label">'
             . e($label)
-            . '<select id="public-widget-'
+            . '</span><select class="ui-field__control" id="public-widget-'
             . e($name)
             . '" name="'
             . e($name)
@@ -102,7 +102,7 @@ function view_render_admin_public_widgets(array $model): void
         : 0;
 
     echo
-        '<section class="panel public-widgets-heading"><p class="admin-kicker">'
+        '<section class="public-widgets-heading ui-surface ui-surface--translucent"><p class="admin-kicker">'
             . e(t('admin.widgets.kicker', 'Appearance / Widgets'))
             . '</p>';
     echo
@@ -117,32 +117,32 @@ function view_render_admin_public_widgets(array $model): void
             ))
             . '</p>';
     echo
-        '<nav class="bulk-row"><a class="button secondary" href="'
+        '<nav class="public-widgets-actions"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($model['theme_url'] ?? ''))
             . '">'
             . e(t('admin.widgets.back_theme', 'Back to Theme'))
             . '</a>';
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e((string) ($model['settings_url'] ?? ''))
             . '">'
             . e(t('admin.widgets.settings', 'Appearance settings'))
             . '</a>';
     echo
-        '<a class="button" href="'
+        '<a class="ui-button" href="'
             . e((string) ($model['new_url'] ?? ''))
             . '">'
             . e(t('admin.widgets.add', 'Add widget'))
             . '</a></nav></section>';
     if ((string) ($model['notice'] ?? '') !== '') {
         echo
-            '<p class="success" role="status">'
+            '<p class="ui-feedback" data-ui-state="success" role="status">'
                 . e((string) $model['notice'])
                 . '</p>';
     }
     if ((string) ($model['error'] ?? '') !== '') {
         echo
-            '<p class="error" role="alert" data-widget-error-field="'
+            '<p class="ui-feedback" data-ui-state="error" role="alert" data-widget-error-field="'
                 . e((string) ($model['error_field'] ?? ''))
                 . '">'
                 . e((string) $model['error'])
@@ -150,7 +150,7 @@ function view_render_admin_public_widgets(array $model): void
     }
     echo '<div class="public-widgets-workspace" data-public-widgets-admin>';
     echo
-        '<section class="panel public-widgets-list"><h2>'
+        '<section class="public-widgets-list ui-surface ui-surface--translucent"><h2>'
             . e(t('admin.widgets.existing', 'Existing widgets'))
             . '</h2>';
     if ($rows === []) {
@@ -162,7 +162,7 @@ function view_render_admin_public_widgets(array $model): void
                 ))
                 . '</p>';
     } else {
-        echo '<ol class="public-widgets-items">';
+        echo '<ol class="public-widgets-items ui-list">';
         foreach ($rows as $row) {
             $rowId = (string) ($row['widget_id'] ?? '');
             $name = trim((string) ($row['title'] ?? '')) ?: t(
@@ -171,7 +171,7 @@ function view_render_admin_public_widgets(array $model): void
             );
             $status = (string) ($row['status'] ?? 'draft');
             echo
-                '<li><a'
+                '<li><a class="ui-list__row"'
                     . ($rowId === $id ? ' aria-current="page"' : '')
                     . ' href="'
                     . e((string) ($row['edit_url'] ?? ''))
@@ -196,19 +196,20 @@ function view_render_admin_public_widgets(array $model): void
                     . e($url)
                     . '" method="post" class="public-widgets-order-form">'
                     . $csrf
-                    . '<fieldset><legend>'
+                    . '<fieldset class="ui-surface ui-surface--subtle"><legend>'
                     . e(t('admin.widgets.reorder', 'Widget order'))
                     . '</legend>';
             foreach ($rows as $index => $row) {
                 $pos = (int) $index;
                 echo
-                    '<label>'
+                    '<label class="ui-field"><span class="ui-field__label">'
                         . e(
                             trim((string) ($row['title'] ?? '')) ?: t(
                                 'admin.widgets.untitled',
                                 'Untitled widget',
                             ),
-                        );
+                        )
+                        . '</span>';
                 echo
                     '<input type="hidden" name="ordering['
                         . $pos
@@ -222,21 +223,21 @@ function view_render_admin_public_widgets(array $model): void
                         . (int) ($row['revision'] ?? 0)
                         . '">';
                 echo
-                    '<input type="number" name="ordering['
+                    '<input class="ui-field__control" type="number" name="ordering['
                         . $pos
                         . '][sort_order]" min="0" max="10000" value="'
                         . ($pos * 10)
                         . '" required></label>';
             }
             echo
-                '</fieldset><button type="submit" name="widget_action" value="reorder">'
+                '</fieldset><button class="ui-button" type="submit" name="widget_action" value="reorder">'
                     . e(t('admin.widgets.save_order', 'Save order'))
                     . '</button></form>';
         }
     }
     echo '</section>';
     echo
-        '<section class="panel public-widgets-editor"><h2>'
+        '<section class="public-widgets-editor ui-surface ui-surface--translucent"><h2>'
             . e(
                 $editing
                     ? t('admin.widgets.edit', 'Edit widget')
@@ -377,13 +378,13 @@ function view_render_admin_public_widgets(array $model): void
             . $revision
             . '">';
     echo
-        '<label for="public-widget-title">'
+        '<label class="ui-field" for="public-widget-title"><span class="ui-field__label">'
             . e(t('admin.widgets.field.title', 'Title (optional)'))
-            . '<input id="public-widget-title" name="title" type="text" maxlength="180" value="'
+            . '</span><input class="ui-field__control" id="public-widget-title" name="title" type="text" maxlength="180" value="'
             . e(view_public_widget_field($draft['title'] ?? ''))
             . '"></label>';
     echo
-        '<label for="public-widget-content">'
+        '<div class="ui-field"><label class="ui-field__label" for="public-widget-content">'
             . e(t('admin.widgets.field.content_md', 'Formatted text and links'))
             . '</label><div class="public-widgets-toolbar" role="toolbar" aria-label="'
             . e(t('admin.widgets.toolbar', 'Formatting tools'))
@@ -397,23 +398,23 @@ function view_render_admin_public_widgets(array $model): void
         'link' => 'Link',
     ] as $command => $fallback) {
         echo
-            '<button type="button" class="secondary" data-widget-format="'
+            '<button type="button" class="ui-button ui-button--secondary" data-widget-format="'
                 . e($command)
                 . '">'
                 . e(t('admin.widgets.toolbar.' . $command, $fallback))
                 . '</button>';
     }
     echo
-        '</div><textarea id="public-widget-content" name="content_md" data-widget-source maxlength="16384" rows="11">'
+        '</div><textarea class="ui-field__control" id="public-widget-content" name="content_md" data-widget-source aria-describedby="public-widget-markdown-help" maxlength="16384" rows="11">'
             . e(view_public_widget_field($draft['content_md'] ?? ''))
             . '</textarea>';
     echo
-        '<p class="muted">'
+        '<p class="ui-field__description" id="public-widget-markdown-help">'
             . e(t(
                 'admin.widgets.markdown_help',
                 'Supports headings, bold, italic, lists and custom-text Markdown links. HTML and scripts cannot run.',
             ))
-            . '</p>';
+            . '</p></div>';
     view_public_widget_select('status', $draft['status'] ?? 'draft', [
         'draft' => t('admin.widgets.state.draft', 'Draft'),
         'published' => t('admin.widgets.state.published', 'Published'),
@@ -433,7 +434,7 @@ function view_render_admin_public_widgets(array $model): void
         ],
     );
     echo
-        '<fieldset data-widget-flow-controls><legend>'
+        '<fieldset class="ui-surface ui-surface--subtle" data-widget-flow-controls><legend>'
             . e(t('admin.widgets.flow_heading', 'In-page location'))
             . '</legend>';
     view_public_widget_select(
@@ -450,7 +451,7 @@ function view_render_admin_public_widgets(array $model): void
         ],
     );
     echo
-        '</fieldset><fieldset data-widget-floating-controls><legend>'
+        '</fieldset><fieldset class="ui-surface ui-surface--subtle" data-widget-floating-controls><legend>'
             . e(t(
                 'admin.widgets.floating_heading',
                 'Floating anchor and coordinates',
@@ -473,15 +474,16 @@ function view_render_admin_public_widgets(array $model): void
     );
     foreach (['x_permille', 'y_permille'] as $axis) {
         echo
-            '<label for="public-widget-'
+            '<label class="ui-field" for="public-widget-'
                 . $axis
-                . '">'
+                . '"><span class="ui-field__label">'
                 . e(t(
                     'admin.widgets.field.' . $axis,
                     strtoupper(substr($axis, 0, 1)) . ' (0 to 1000)',
-                ));
+                ))
+                . '</span>';
         echo
-            '<input id="public-widget-'
+            '<input class="ui-field__control" id="public-widget-'
                 . $axis
                 . '" name="'
                 . $axis
@@ -495,11 +497,11 @@ function view_render_admin_public_widgets(array $model): void
         'sort_order' => [0, 10000, 0, 'Order within position'],
     ] as $field => $spec) {
         echo
-            '<label for="public-widget-'
+            '<label class="ui-field" for="public-widget-'
                 . e($field)
-                . '">'
+                . '"><span class="ui-field__label">'
                 . e(t('admin.widgets.field.' . $field, $spec[3]))
-                . '<input id="public-widget-'
+                . '</span><input class="ui-field__control" id="public-widget-'
                 . e($field)
                 . '" type="number" name="'
                 . e($field)
@@ -532,7 +534,7 @@ function view_render_admin_public_widgets(array $model): void
         ],
     );
     echo
-        '<div class="public-widgets-actions"><button type="submit" name="widget_action" value="'
+        '<div class="public-widgets-actions"><button class="ui-button" type="submit" name="widget_action" value="'
             . ($editing ? 'save' : 'create')
             . '">'
             . e(
@@ -542,18 +544,18 @@ function view_render_admin_public_widgets(array $model): void
             )
             . '</button>';
     echo
-        '<button type="submit" class="secondary" name="widget_action" value="preview" formnovalidate>'
+        '<button type="submit" class="ui-button ui-button--secondary" name="widget_action" value="preview" formnovalidate>'
             . e(t('admin.widgets.preview_action', 'Preview without saving'))
             . '</button>';
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--quiet" data-widget-discard href="'
             . e((string) ($model['discard_url'] ?? ''))
             . '">'
             . e(t('admin.widgets.discard', 'Discard unsaved changes'))
             . '</a></div>';
     if ($editing) {
         echo
-            '<div class="public-widgets-danger"><button type="submit" name="widget_action" value="duplicate" class="secondary" formnovalidate>'
+            '<div class="public-widgets-danger"><button type="submit" name="widget_action" value="duplicate" class="ui-button ui-button--secondary" formnovalidate>'
                 . e(t(
                     'admin.widgets.duplicate',
                     'Duplicate saved version as draft',
@@ -567,7 +569,7 @@ function view_render_admin_public_widgets(array $model): void
                 ))
                 . '</label>';
         echo
-            '<button type="submit" name="widget_action" value="delete" class="secondary" formnovalidate>'
+            '<button type="submit" name="widget_action" value="delete" class="ui-button ui-button--danger" formnovalidate>'
                 . e(t('admin.widgets.delete', 'Delete'))
                 . '</button></div>';
     }
@@ -629,6 +631,6 @@ function view_render_admin_public_widgets(array $model): void
             ))
             . '</p>';
     echo
-        '<p role="status" data-widget-theme-status></p><div class="public-widgets-theme-frame-wrap" data-widget-theme-frame-wrap hidden></div></section>';
+        '<p class="ui-feedback" role="status" data-ui-state="info" data-widget-theme-status hidden></p><div class="public-widgets-theme-frame-wrap" data-widget-theme-frame-wrap hidden></div></section>';
     echo '</section></div>';
 }

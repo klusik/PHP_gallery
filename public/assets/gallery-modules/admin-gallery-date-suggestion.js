@@ -32,7 +32,7 @@
  *   2026-09-02
  */
 
-import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import { i18nForElement } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Selector for the explicit button that applies an EXIF date suggestion.

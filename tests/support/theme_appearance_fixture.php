@@ -59,7 +59,7 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
-    /** Resolve labels and placeholders without loading dictionaries or configuration.
+    /** Resolve labels and placeholders from an optional fixture dictionary.
      * @param string $key Translation identifier.
      * @param string|array<string,string|int> $fallback English fallback or interpolation arguments.
      * @param array<string,string|int> $parameters Placeholder values.
@@ -70,6 +70,8 @@ namespace Gallery\Services {
         string|array $fallback = '',
         array $parameters = [],
     ): string {
+        $dictionary = $GLOBALS['themeFixtureDictionary'] ?? [];
+        $fallback = $dictionary[$key] ?? $fallback;
         if (!is_string($fallback))
             return $key;
         foreach ($parameters as $name => $value)
@@ -271,6 +273,7 @@ namespace {
                 'slot_label' => 'Shortcut ' . ($index + 1),
                 'selected_type' => $type,
                 'picker_html' => \Gallery\Views\view_render_gallery_search_picker([
+                    'canonical_ui' => true,
                     'field_name' => 'theme_favorite_gallery_ids[]',
                     'picker_id' => $id,
                     'list_id' => $id . '-list',

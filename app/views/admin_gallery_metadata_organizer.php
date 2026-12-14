@@ -48,11 +48,11 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
             ))
             . '</h2>';
     echo
-        '<details class="admin-inline-help"><summary aria-label="'
+        '<details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.metadata_organizer.kicker', 'Metadata organizer'))
             . '" title="'
             . e(t('admin.metadata_organizer.kicker', 'Metadata organizer'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.metadata_organizer.description',
                 'Builds a draft from capture dates already stored in the database. The preview does not scan files or move anything. Applying the draft creates or reuses child galleries and then physically moves the originals and generated derivatives.',
@@ -61,7 +61,7 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
 
     if (empty($viewModel['schema_ready'])) {
         echo
-            '<section class="panel"><p class="muted">'
+            '<section class="ui-feedback ui-feedback--notice" data-ui-state="warning"><p>'
                 . e(t(
                     'admin.metadata_organizer.schema_unavailable',
                     'Metadata organizer requires scanned EXIF capture-date data in the image database.',
@@ -77,13 +77,13 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
     $errorMessage = (string) ($viewModel['error_message'] ?? '');
 
     if ($errorMessage !== '') {
-        echo '<div class="notice">' . e($errorMessage) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">' . e($errorMessage) . '</div>';
     }
 
     echo
         '<div class="admin-metadata-organizer" data-admin-metadata-organizer data-admin-metadata-organizer-gallery-id="'
             . $galleryId
-            . '"><section class="panel admin-metadata-organizer-settings">';
+            . '"><section class="admin-metadata-organizer-settings ui-surface ui-surface--translucent">';
     echo
         '<form method="get" action="'
             . e((string) ($viewModel['preview_action_url'] ?? ''))
@@ -98,12 +98,12 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
             . $galleryId
             . '"><input type="hidden" name="tab" value="admin-edit-organizer"><input type="hidden" name="metadata_organizer_preview" value="1">';
     echo
-        '<div class="admin-metadata-organizer-control"><div class="admin-metadata-organizer-label"><label for="metadata-organizer-primary">'
+        '<div class="admin-metadata-organizer-control ui-field"><div class="admin-metadata-organizer-label"><label class="ui-field__label" for="metadata-organizer-primary">'
             . e(t(
                 'admin.metadata_organizer.primary_grouping',
                 'Primary grouping',
             ))
-            . '</label><details class="admin-inline-help"><summary aria-label="'
+            . '</label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'admin.metadata_organizer.primary_grouping',
                 'Primary grouping',
@@ -113,21 +113,21 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
                 'admin.metadata_organizer.primary_grouping',
                 'Primary grouping',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.metadata_organizer.primary_help',
                 'Phase 1 groups by EXIF capture date. GPS/place grouping will use the same draft model later.',
             ))
-            . '</div></details></div><select id="metadata-organizer-primary" name="primary_grouping"><option value="date" selected>'
+            . '</div></details></div><select class="ui-field__control" id="metadata-organizer-primary" name="primary_grouping"><option value="date" selected>'
             . e(t('admin.metadata_organizer.group_by_date', 'Date'))
             . '</option></select></div>';
     echo
-        '<div class="admin-metadata-organizer-control"><div class="admin-metadata-organizer-label"><label for="metadata-organizer-secondary">'
+        '<div class="admin-metadata-organizer-control ui-field"><div class="admin-metadata-organizer-label"><label class="ui-field__label" for="metadata-organizer-secondary">'
             . e(t(
                 'admin.metadata_organizer.secondary_grouping',
                 'Secondary grouping',
             ))
-            . '</label><details class="admin-inline-help"><summary aria-label="'
+            . '</label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'admin.metadata_organizer.secondary_grouping',
                 'Secondary grouping',
@@ -137,12 +137,12 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
                 'admin.metadata_organizer.secondary_grouping',
                 'Secondary grouping',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.metadata_organizer.secondary_help',
                 'Prepared for future date plus location or location plus date grouping.',
             ))
-            . '</div></details></div><select id="metadata-organizer-secondary" name="secondary_grouping"><option value="none" selected>'
+            . '</div></details></div><select class="ui-field__control" id="metadata-organizer-secondary" name="secondary_grouping"><option value="none" selected>'
             . e(t('admin.metadata_organizer.secondary_none', 'None'))
             . '</option><option value="location" disabled>'
             . e(t(
@@ -151,18 +151,18 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
             ))
             . '</option></select></div>';
     echo
-        '<div class="admin-metadata-organizer-control"><div class="admin-metadata-organizer-label"><label for="metadata-organizer-min-date">'
+        '<div class="admin-metadata-organizer-control ui-field"><div class="admin-metadata-organizer-label"><label class="ui-field__label" for="metadata-organizer-min-date">'
             . e(t('admin.metadata_organizer.min_date', 'Minimum EXIF date'))
-            . '</label><details class="admin-inline-help"><summary aria-label="'
+            . '</label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.metadata_organizer.min_date', 'Minimum EXIF date'))
             . '" title="'
             . e(t('admin.metadata_organizer.min_date', 'Minimum EXIF date'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.metadata_organizer.min_date_help',
                 'Photos before this date are ignored, useful for unset camera clocks.',
             ))
-            . '</div></details></div><input id="metadata-organizer-min-date" type="date" name="min_date" value="'
+            . '</div></details></div><input class="ui-field__control" id="metadata-organizer-min-date" type="date" name="min_date" value="'
             . e(
                 (string) (
                     $options['min_date']
@@ -172,18 +172,18 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
             )
             . '"></div>';
     echo
-        '<div class="admin-metadata-organizer-control"><div class="admin-metadata-organizer-label"><label for="metadata-organizer-max-date">'
+        '<div class="admin-metadata-organizer-control ui-field"><div class="admin-metadata-organizer-label"><label class="ui-field__label" for="metadata-organizer-max-date">'
             . e(t('admin.metadata_organizer.max_date', 'Maximum EXIF date'))
-            . '</label><details class="admin-inline-help"><summary aria-label="'
+            . '</label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.metadata_organizer.max_date', 'Maximum EXIF date'))
             . '" title="'
             . e(t('admin.metadata_organizer.max_date', 'Maximum EXIF date'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.metadata_organizer.max_date_help',
                 'Photos after this date are ignored.',
             ))
-            . '</div></details></div><input id="metadata-organizer-max-date" type="date" name="max_date" value="'
+            . '</div></details></div><input class="ui-field__control" id="metadata-organizer-max-date" type="date" name="max_date" value="'
             . e(
                 (string) (
                     $options['max_date']
@@ -193,15 +193,17 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
             )
             . '"></div>';
     echo
-        '<div class="admin-metadata-organizer-actions"><button type="submit" class="secondary" data-admin-metadata-organizer-preview-button>'
+        '<div class="admin-metadata-organizer-actions"><button type="submit" class="ui-button ui-button--secondary" data-admin-metadata-organizer-preview-button>'
             . e(t('admin.metadata_organizer.preview_button', 'Preview draft'))
             . '</button></div></form>';
     echo
-        '<div class="thumbnail-progress admin-metadata-organizer-progress" data-admin-metadata-organizer-progress hidden><progress class="thumbnail-progress-bar" value="0" max="100" data-admin-metadata-organizer-progress-bar></progress><p class="muted" data-admin-metadata-organizer-progress-text></p></div><pre class="admin-metadata-organizer-log" data-admin-metadata-organizer-log hidden></pre></section>';
+        '<div class="ui-progress ui-surface ui-surface--subtle admin-metadata-organizer-progress" data-ui-state="ready" data-admin-metadata-organizer-progress hidden><progress class="ui-progress__bar" max="100" aria-label="'
+            . e(t('admin.metadata_organizer.title', 'Metadata Organizer'))
+            . '" data-admin-metadata-organizer-progress-bar></progress><p class="ui-progress__label" role="status" data-admin-metadata-organizer-progress-text></p></div><pre class="admin-metadata-organizer-log" data-admin-metadata-organizer-log hidden></pre></section>';
 
     if (!$previewRequested || !$plan) {
         echo
-            '<section class="panel admin-metadata-organizer-results" data-admin-metadata-organizer-results><p class="muted">'
+            '<section class="admin-metadata-organizer-results ui-surface ui-surface--translucent" data-admin-metadata-organizer-results><p class="muted">'
                 . e(t(
                     'admin.metadata_organizer.preview_prompt',
                     'Choose the date boundaries and preview the draft before applying any move.',
@@ -212,7 +214,7 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
 
     $groups = (array) ($plan['groups'] ?? []);
     echo
-        '<section class="panel admin-metadata-organizer-results" data-admin-metadata-organizer-results><h3>'
+        '<section class="admin-metadata-organizer-results ui-surface ui-surface--translucent" data-admin-metadata-organizer-results><h3>'
             . e(t('admin.metadata_organizer.preview_title', 'Draft structure'))
             . '</h3>';
     echo
@@ -249,16 +251,16 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
     }
 
     echo
-        '<div class="admin-metadata-organizer-table-wrap"><table><thead><tr><th>'
+        '<div class="admin-metadata-organizer-table-wrap"><table class="ui-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t(
                 'admin.metadata_organizer.target_gallery',
                 'Target subgallery',
             ))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.metadata_organizer.status', 'Status'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.metadata_organizer.photos', 'Photos'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.metadata_organizer.sample', 'Sample'))
             . '</th></tr></thead><tbody>';
     foreach ($groups as $group) {
@@ -272,15 +274,15 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
                 'New gallery will be created',
             );
         echo
-            '<tr><td><strong>'
+            '<tr class="ui-table__row"><td class="ui-table__cell"><strong>'
                 . e((string) ($group['title'] ?? ''))
                 . '</strong><br><span class="muted">'
                 . e((string) ($group['date'] ?? ''))
-                . '</span></td><td>'
+                . '</span></td><td class="ui-table__cell">'
                 . e($status)
-                . '</td><td>'
+                . '</td><td class="ui-table__cell">'
                 . (int) ($group['image_count'] ?? 0)
-                . '</td><td>'
+                . '</td><td class="ui-table__cell">'
                 . e((string) ($group['sample'] ?? ''))
                 . '</td></tr>';
     }
@@ -321,7 +323,7 @@ function view_render_admin_gallery_metadata_organizer_panel(array $viewModel): v
             ))
             . '</label>';
     echo
-        '<div class="admin-edit-gallery-savebar"><button type="submit" data-admin-metadata-organizer-apply-button>'
+        '<div class="admin-edit-gallery-savebar"><button type="submit" class="ui-button ui-button--danger" data-admin-metadata-organizer-apply-button>'
             . e(t(
                 'admin.metadata_organizer.apply_button',
                 'Apply draft and move photos',

@@ -17,6 +17,7 @@
  * Notes:
  *   - Keep comments and docstrings intact when modifying this file.
  */
+
 /*
  * admin-theme-editor.css
  * Theme editor layout styles.
@@ -418,8 +419,6 @@
     box-sizing: border-box;
     margin: 0;
     padding: 8px;
-    border-radius: 10px;
-    box-shadow: 0 4px 20px rgb(24 34 48 / 15%);
 }
 
 .admin-theme-save-hint {
@@ -485,21 +484,6 @@
     gap: 6px;
 }
 
-.admin-page .theme-appearance-workspace .theme-appearance-settings .admin-subtab {
-    min-height: 34px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--admin-muted-text, #52616f);
-    font-size: 0.88rem;
-    box-shadow: none;
-}
-
-.admin-page .theme-appearance-workspace .theme-appearance-settings .admin-subtab[aria-selected="true"],
-.admin-page .theme-appearance-workspace .theme-appearance-settings .admin-subtab:hover {
-    border-color: var(--admin-brand-border, #9ec3e6);
-    background: var(--admin-brand-soft, #e8f2fb);
-    color: var(--admin-brand, #315d9f);
-}
 
 .admin-page .theme-appearance-workspace .admin-subtab-panel {
     gap: 16px;
@@ -651,55 +635,6 @@
     text-align: center;
 }
 
-.theme-color-row [data-theme-color-hex][aria-invalid="true"] {
-    border-color: var(--admin-danger, #a33a2f);
-}
-
-.theme-appearance-help {
-    position: static;
-    flex-shrink: 0;
-    font-size: 0.82rem;
-    font-weight: 400;
-}
-
-.theme-appearance-help > summary {
-    display: grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 50%;
-    color: var(--admin-muted-text, #52616f);
-    cursor: pointer;
-    list-style: none;
-}
-
-.theme-appearance-help > summary::-webkit-details-marker {
-    display: none;
-}
-
-.theme-appearance-help > p {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 30;
-    width: min(260px, 100%);
-    box-sizing: border-box;
-    margin: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 7px;
-    background: var(--admin-surface, #fff);
-    color: var(--admin-muted-text, #52616f);
-    box-shadow: 0 4px 14px rgb(24 34 48 / 12%);
-    line-height: 1.45;
-}
-
-.theme-appearance-help summary:focus-visible {
-    outline: 2px solid var(--admin-brand, #315d9f);
-    outline-offset: 2px;
-}
-
 /* Sliders and precise inputs keep the existing bounded values in compact rows. */
 .admin-page .theme-appearance-workspace .theme-appearance-slider-row {
     position: relative;
@@ -790,7 +725,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-.theme-motion-control-value .button {
+.theme-motion-control-value .ui-button {
     flex: 0 0 auto;
 }
 
@@ -1178,9 +1113,6 @@
         grid-column: auto;
     }
 
-    .theme-appearance-help > p {
-        width: min(220px, 100%);
-    }
 }
 
 @media (max-width: 460px) {
@@ -1236,4 +1168,119 @@
     .theme-advanced-control { grid-template-columns: minmax(0, 1fr) 4.5rem; }
     .theme-advanced-control > button { grid-column: 2; }
     .theme-advanced-control > select { grid-column: 1 / -1; }
+}
+
+/* Catalog layout and disposable preview palettes. Shared rules render the controls. */
+.admin-component-catalog {
+    display: grid;
+    gap: 8px;
+}
+
+.component-catalog-header,
+.component-catalog-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+}
+
+.component-catalog-header h1,
+.component-catalog-family h2,
+.component-catalog-intro {
+    margin: 0;
+}
+
+.component-catalog-header h1 { font-size: 1.25rem; }
+.component-catalog-family h2 { font-size: 1rem; }
+
+.component-catalog-samples {
+    columns: 22rem;
+    column-gap: 24px;
+    padding: 8px;
+    background: var(--paper);
+    color: var(--ui-text);
+}
+
+.component-catalog-samples[data-catalog-palette="light"] {
+    color-scheme: light;
+    --paper: #f5f2eb;
+    --panel: #fffaf0;
+    --field: #fffdf8;
+    --ink: #202124;
+    --muted: #585e69;
+    --line: #ded4c2;
+    --accent: #a5481c;
+    --accent-dark: #713414;
+}
+
+.component-catalog-samples[data-catalog-palette="dark"] {
+    color-scheme: dark;
+    --paper: #131b23;
+    --panel: #1c2834;
+    --field: #17212b;
+    --ink: #eef4fa;
+    --muted: #b6c4d2;
+    --line: #495c6d;
+    --accent: #9dc9ed;
+    --accent-dark: #c4e3fa;
+}
+
+.component-catalog-family {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    align-content: start;
+    break-inside: avoid;
+    margin-block-end: 16px;
+}
+
+.component-catalog-stack { display: grid; gap: 8px; }
+
+.component-catalog-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 8px;
+    align-items: start;
+}
+
+.component-catalog-choice {
+    min-height: var(--ui-control-height);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.component-catalog-photo {
+    display: grid;
+    position: relative;
+    isolation: isolate;
+    align-items: end;
+    justify-items: start;
+    min-height: 7rem;
+    padding: 8px;
+}
+
+.component-catalog-photo img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: -1;
+}
+
+.component-catalog-notes { margin: 0; }
+.component-catalog-notes dd { margin: 0 0 6px; }
+.component-catalog-family pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .component-catalog-choice { min-height: var(--ui-touch-height); }
+}
+
+@supports not selector(:popover-open) {
+    .component-catalog-family [popover] { display: none; }
 }

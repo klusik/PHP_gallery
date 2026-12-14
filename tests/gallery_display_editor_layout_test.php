@@ -282,7 +282,7 @@ namespace {
     display_editor_assert(
         str_contains($imagesHtml, 'data-gallery-preference-editor="admin-gallery-settings-42"')
             && str_contains($imagesHtml, 'name="preference" value="newest_uploads_first"')
-            && str_contains($imagesHtml, '<noscript><button type="submit">'),
+            && str_contains($imagesHtml, '<noscript><button class="ui-button" type="submit">'),
         'Images must submit the same preference through its own guarded fallback form.',
     );
 
@@ -417,7 +417,7 @@ namespace {
         !str_contains($html, 'flight_route_text')
             && str_contains(
                 $html,
-                'class="admin-inline-help-content">Hide GPS coordinates.</div>',
+                'class="ui-help__panel" data-gallery-media-panel>Hide GPS coordinates.</div>',
             ),
         'Rare tools or their on-demand explanations are missing, or the route remained in Display.',
     );

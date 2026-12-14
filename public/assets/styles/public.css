@@ -159,8 +159,8 @@ button.is-update-pending {
 
 /* Panels, cards, and gallery grids */
 
-.hero,
-.panel,
+.hero:where(:not(.ui-surface)),
+.panel:where(:not(.ui-surface)),
 .gallery-card,
 .image-card {
     background: rgba(255, 250, 240, 0.88);
@@ -168,8 +168,8 @@ button.is-update-pending {
     box-shadow: 0 12px 34px rgba(54, 38, 20, 0.08);
 }
 
-.hero,
-.panel {
+.hero:where(:not(.ui-surface)),
+.panel:where(:not(.ui-surface)) {
     padding: clamp(1rem, 3vw, 2rem);
     margin-bottom: 1rem;
     border-radius: var(--radius, 16px);
@@ -461,9 +461,9 @@ label {
     font-weight: 700;
 }
 
-input:where(:not([type="submit"]):not([type="button"])),
-textarea,
-select {
+input:where(:not([type="submit"], [type="button"], .ui-field__control)),
+textarea:where(:not(.ui-field__control)),
+select:where(:not(.ui-field__control)) {
     width: 100%;
     padding: 0.6rem;
     border: 1px solid var(--line);
@@ -472,7 +472,7 @@ select {
     font: inherit;
     border-radius: var(--radius, 16px);
 }
-textarea {
+textarea:where(:not(.ui-field__control)) {
     min-height: 8rem;
 }
 input[type="checkbox"] {
@@ -485,100 +485,58 @@ input[type="checkbox"] {
     accent-color: var(--accent);
 }
 
-/* Tags */
+.viewer-auth-surface {
+    display: grid;
+    gap: .6rem;
+    max-inline-size: 32rem;
+    margin-inline: auto;
+}
 
+.viewer-auth-surface > :is(h1, p) {
+    margin: 0;
+}
+
+.viewer-auth-surface .form-grid > button {
+    justify-self: start;
+}
+
+.viewer-login-remember,
+.viewer-confirm-delete {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    justify-self: start;
+    min-height: var(--ui-control-height);
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .viewer-login-remember,
+    .viewer-confirm-delete {
+        min-height: var(--ui-touch-height);
+    }
+}
+
+/* Tag list layout remains feature-owned; chip appearance lives in ui-chip.css. */
 .tag-list {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.35rem;
+    gap: var(--ui-chip-public-gap, 0.35rem);
     margin: 0.5rem 0;
 }
-.gallery-card > .tag-list {
-    padding: 0 1rem 1rem;
-}
+.gallery-card > .tag-list { padding: 0 1rem 1rem; }
 .tag-list-label {
     color: var(--muted);
     font-size: 0.9rem;
     font-weight: 700;
 }
-.tag {
-    color: var(--accent-dark);
-    border: 1px solid var(--line);
-    background: rgba(255, 253, 248, 0.75);
-    border-radius: var(--radius, 16px);
-    padding: 0.15rem 0.5rem;
-    font-size: 0.9rem;
-    text-decoration: none;
-}
-
-.tag:hover,
-.tag:focus {
-    border-color: var(--accent-dark);
-    background: var(--panel);
-}
-/* Enhanced admin tag editor. */
-.tag-input-editor {
-    display: grid;
-    gap: 0.45rem;
-}
-
-.tag-selected-pills,
-.tag-suggestions {
+.tag-input-editor { display: grid; gap: 0.45rem; }
+.tag-selected-pills, .tag-suggestions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.35rem;
 }
-
-.tag-selected-pills[hidden],
-.tag-suggestions[hidden] {
-    display: none;
-}
-
-.tag-selected-pill,
-.tag-suggestions button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    max-width: 100%;
-    padding: 0.24rem 0.62rem;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--panel);
-    color: var(--accent-dark);
-    font-size: 0.9rem;
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-}
-
-.tag-selected-pill {
-    border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
-    background: color-mix(in srgb, var(--accent) 13%, var(--panel));
-    font-weight: 700;
-}
-
-.tag-selected-pill-remove {
-    font-size: 1rem;
-    line-height: 1;
-    opacity: 0.72;
-}
-
-.tag-suggestions {
-    margin-top: 0.05rem;
-    padding: 0.45rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius, 16px);
-    background: rgba(255, 255, 255, 0.82);
-    box-shadow: 0 14px 36px rgba(47, 59, 79, 0.12);
-}
-
-.tag-selected-pill:hover,
-.tag-selected-pill:focus,
-.tag-suggestions button:hover,
-.tag-suggestions button:focus {
-    border-color: var(--accent-dark);
-    background: color-mix(in srgb, var(--accent) 18%, var(--panel));
-}
+.tag-selected-pills[hidden], .tag-suggestions[hidden] { display: none; }
 
 /* Tables and admin thumbnails */
 
@@ -604,24 +562,6 @@ td {
     object-fit: cover;
     border-radius: var(--radius, 16px);
 }
-.notice {
-    padding: 0.75rem 1rem;
-    background: #fff3cd;
-    border: 1px solid #e3c46d;
-    margin-bottom: 1rem;
-    border-radius: var(--radius, 16px);
-}
-.notice.is-alert {
-    border-color: #b45309;
-    background: #fff4e6;
-    box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.18) inset;
-}
-.notice.is-alert .inline-action-form button {
-    border-color: #9a3412;
-    background: #d97706;
-    color: #fffdf8;
-}
-
 /* Keeps the thumbnail maintenance warning readable while giving the admin a small temporary-dismiss action. */
 .admin-thumbnail-maintenance-notice {
     display: flex;
@@ -658,19 +598,18 @@ td {
     margin: 0 0 0.5rem;
     font-size: 1rem;
 }
-.support-matrix {
+.support-matrix:where(:not(.ui-table)) {
     width: auto;
     border-collapse: collapse;
     font-size: 0.9rem;
 }
 
-.support-matrix th,
-.support-matrix td {
+.support-matrix:where(:not(.ui-table)) :is(th, td) {
     padding: 0.35rem 0.55rem;
     border-bottom: 1px solid var(--line);
     text-align: center;
 }
-.support-matrix th[scope="row"] {
+.support-matrix:where(:not(.ui-table)) th[scope="row"] {
     text-align: left;
     font-weight: 700;
 }
@@ -691,41 +630,10 @@ td {
 .thumbnail-progress {
     width: 100%;
     margin: 0 0 1rem;
+    display: grid;
+    gap: 0.35rem;
 }
-.thumbnail-progress-bar {
-    display: block;
-    width: 100%;
-    height: var(--thumbnail-progress-height, 0.75rem);
-    overflow: hidden;
-    border: 1px solid var(--line);
-    background: var(--field);
-    border-radius: var(--radius, 16px);
-    appearance: none;
-}
-.thumbnail-progress-bar::-webkit-progress-bar {
-    background: var(--field);
-}
-.thumbnail-progress-bar::-webkit-progress-value {
-    background: var(--accent);
-    transition: inline-size 0.2s ease;
-}
-.thumbnail-progress-bar::-moz-progress-bar {
-    background: var(--accent);
-}
-.thumbnail-progress-bar--compact {
-    --thumbnail-progress-height: 4px;
-    min-height: 4px;
-    border-width: 0;
-    border-radius: 999px;
-}
-@media (prefers-reduced-motion: reduce) {
-    .thumbnail-progress-bar--compact::-webkit-progress-value {
-        transition: none;
-    }
-}
-.thumbnail-progress p {
-    margin: 0.35rem 0 0;
-}
+.thumbnail-progress[hidden] { display: none; }
 .upload-progress-metrics {
     font-size: 0.92rem;
 }
@@ -765,7 +673,7 @@ td {
 .upload-progress-metric[data-metric-state="complete"] .upload-progress-metric-value::after {
     content: " ✓";
 }
-.upload-progress-metric .thumbnail-progress-bar--compact {
+.upload-progress-metric :is(.ui-progress__bar--compact, .thumbnail-progress-bar--compact) {
     grid-column: 1 / -1;
     width: 100%;
     margin-top: 0.12rem;
@@ -1100,6 +1008,9 @@ td {
     left: 0;
     display: none;
     gap: 0.3rem;
+}
+
+.public-admin-visibility-options:where(:not(.ui-surface)) {
     padding: 0.35rem;
     border: 1px solid color-mix(in srgb, var(--panel) 44%, transparent);
     border-radius: var(--radius, 16px);
@@ -1118,7 +1029,7 @@ td {
     margin: 0;
 }
 
-.public-admin-visibility-option {
+.public-admin-visibility-option:where(:not(.ui-tabs__item)) {
     display: inline-grid;
     place-items: center;
     width: 2rem;
@@ -1131,9 +1042,7 @@ td {
     cursor: pointer;
 }
 
-.public-admin-visibility-option:hover,
-.public-admin-visibility-option:focus-visible,
-.public-admin-visibility-option.is-current {
+.public-admin-visibility-option:where(:not(.ui-tabs__item)):is(:hover, :focus-visible, .is-current) {
     border-color: color-mix(in srgb, var(--panel) 62%, transparent);
     background: color-mix(in srgb, var(--accent) 72%, transparent);
     outline: none;
@@ -1823,7 +1732,7 @@ button:disabled,
     align-items: center;
 }
 
-.gallery-search-picker-field input[type="text"] {
+.gallery-search-picker-field input[type="text"]:where(:not(.ui-field__control)) {
     width: 100%;
     min-height: 2.75rem;
     padding-right: 2.5rem;
@@ -1833,12 +1742,12 @@ button:disabled,
     color: var(--text, #1e2a3a);
 }
 
-.gallery-search-picker-field input[type="text"]:focus {
+.gallery-search-picker-field input[type="text"]:where(:not(.ui-field__control)):focus {
     outline: 3px solid color-mix(in srgb, var(--accent, #3b82f6) 24%, transparent);
     border-color: color-mix(in srgb, var(--accent-dark, #1d4ed8) 56%, var(--line, #cad5e0));
 }
 
-.gallery-search-picker-clear {
+.gallery-search-picker-clear:where(:not(.ui-button)) {
     position: absolute;
     right: 0.35rem;
     width: 1.85rem;
@@ -1855,8 +1764,8 @@ button:disabled,
     cursor: pointer;
 }
 
-.gallery-search-picker-clear:hover,
-.gallery-search-picker-clear:focus-visible {
+.gallery-search-picker-clear:where(:not(.ui-button)):hover,
+.gallery-search-picker-clear:where(:not(.ui-button)):focus-visible {
     background: var(--accent, #3b82f6);
     color: #ffffff;
 }
@@ -1871,6 +1780,9 @@ button:disabled,
     max-height: min(22rem, 60vh);
     overflow: auto;
     padding: 0.35rem;
+}
+
+.gallery-search-picker-menu:where(:not(.ui-surface)) {
     border: 1px solid color-mix(in srgb, var(--accent-dark, #1d4ed8) 28%, var(--line, #cad5e0));
     border-radius: min(var(--radius, 16px), 14px);
     background: var(--panel, #ffffff);
@@ -1899,6 +1811,10 @@ button:disabled,
 .gallery-search-picker-option.is-active {
     background: color-mix(in srgb, var(--accent, #3b82f6) 14%, transparent);
     color: var(--accent-dark, #1d4ed8);
+}
+
+.gallery-search-picker-menu.ui-surface .gallery-search-picker-option {
+    color: var(--ui-text);
 }
 
 .gallery-search-picker-option-title {
@@ -2786,39 +2702,6 @@ body.gallery-download-modal-open {
     overflow: hidden;
 }
 
-/* Type: CSS lengths. Units: rem, vw and dvh.
- * Scope: native download dialog geometry and content spacing.
- * Consumers: physical and Smart Gallery download dialog.
- * Rationale: 32rem bounds desktop width, viewport-relative edges retain room
- * on small screens, and the same panel scrolls when translated details grow.
- */
-.gallery-download-dialog {
-    width: min(32rem, calc(100vw - 2rem));
-    max-width: none;
-    max-height: calc(100dvh - 2rem);
-    margin: auto;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-}
-
-.gallery-download-dialog[hidden] {
-    display: none;
-}
-
-.gallery-download-panel {
-    box-sizing: border-box;
-    max-height: calc(100dvh - 2rem);
-    overflow: auto;
-    overscroll-behavior: contain;
-    padding: clamp(0.75rem, 2vw, 1rem);
-}
-
-.gallery-download-panel h2 {
-    margin: 0;
-}
-
 .gallery-download-current,
 .gallery-download-warning,
 .gallery-download-files-more {
@@ -2887,7 +2770,6 @@ body.gallery-download-modal-open {
     flex: 0 1 auto;
     min-width: 0;
     max-width: 45%;
-    color: var(--muted);
     font-size: 0.8rem;
     font-variant-numeric: tabular-nums;
     text-align: end;
@@ -2895,10 +2777,7 @@ body.gallery-download-modal-open {
 }
 
 .gallery-download-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
+    margin-block-start: 0;
     margin-inline-start: auto;
 }
 
@@ -2922,18 +2801,6 @@ body.gallery-download-modal-open {
 .gallery-download-action {
     gap: 0.4rem;
     white-space: normal;
-}
-
-@media (max-width: 640px) {
-    .gallery-download-dialog {
-        width: calc(100vw - 1rem);
-        max-height: calc(100dvh - 1rem);
-    }
-
-    .gallery-download-panel {
-        max-height: calc(100dvh - 1rem);
-        padding: 0.75rem;
-    }
 }
 
 @media (max-width: 640px), (pointer: coarse) {

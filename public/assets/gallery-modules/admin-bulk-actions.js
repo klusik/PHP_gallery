@@ -303,11 +303,9 @@ export function setupGalleryBulkDeleteConfirmation() {
 
 
 /**
- * Handle setup image bulk move fields.
+ * Bind the Admin move panel to the current photo selection and destination.
  *
- * Used by browser-side gallery behavior.
- *
- * @return {string} Text result for the caller.
+ * @return {void} Updates the owned native form without changing its submission contract.
  */
 export function setupImageBulkMoveFields() {
     document.querySelectorAll('[data-admin-image-bulk-form]').forEach((form) => {
@@ -460,16 +458,15 @@ export function setupImageBulkMoveFields() {
                     return;
                 }
                 const stepName = step.dataset.adminImageMoveStep || '';
-                const isTargetReady = hasAction;
-                const isConfirmReady = hasAction && hasTarget;
                 const active = (stepName === 'action' && !hasAction)
                     || (stepName === 'target' && hasAction && !hasTarget)
-                    || (stepName === 'confirm' && isConfirmReady)
-                    || (stepName === 'complete' && false);
+                    || (stepName === 'confirm' && hasAction && hasTarget);
                 const complete = (stepName === 'action' && hasAction)
-                    || (stepName === 'target' && isTargetReady && hasTarget);
+                    || (stepName === 'target' && hasAction && hasTarget);
                 step.classList.toggle('is-active', active);
                 step.classList.toggle('is-complete', complete);
+                if (active) step.setAttribute('aria-current', 'step');
+                else step.removeAttribute('aria-current');
             });
 
             updateTargetVisibility();
@@ -509,6 +506,7 @@ export function setupImageBulkMoveFields() {
                 }
                 moveAction = '';
                 updateMoveState();
+                openButton.focus({preventScroll: true});
             });
         });
 

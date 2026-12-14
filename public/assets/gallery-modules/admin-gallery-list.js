@@ -30,7 +30,7 @@
  *   2026-12-12
  */
 
-import { i18n, setGalleryRowHiddenReason } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n, setGalleryRowHiddenReason } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import { createTableDragGhost, createTableDragPlaceholder, moveTableDragGhostY } from './admin-table-drag-ghost.js?v=20260519-drag-ghost-v1-20261203-r1';
 import { dispatchPublicPhotoMove, highlightPublicPhotoDropTarget, publicPhotoDropTargetAtPoint, publicPhotoDropTargetGalleryId, publicPhotoImageIdsFromItems, setPublicPhotoDropTargetsActive } from './public-photo-drop-actions.js?v=20260519-public-photo-drop-v1-20261203-r1';
 
@@ -339,7 +339,7 @@ export function setupAdminGalleryTree() {
             }
             const toggle = document.createElement('button');
             toggle.type = 'button';
-            toggle.className = 'tree-toggle';
+            toggle.className = 'tree-toggle ui-button ui-button--quiet ui-button--icon';
             toggle.dataset.galleryToggle = galleryId;
             syncTogglePresentation(toggle, row);
             existingSpacer?.remove();
@@ -631,6 +631,8 @@ export function setupAdminGalleryReordering() {
         }
         status.textContent = message;
         status.dataset.state = state;
+        status.dataset.uiState = state === 'dragging' ? 'working'
+            : state === 'filtered' || state === 'idle' ? 'info' : state;
     }
 
         /**

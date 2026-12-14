@@ -28,28 +28,6 @@
     border-color: rgba(190, 40, 40, 0.35);
 }
 
-.admin-log-table-wrap {
-    overflow-x: auto;
-}
-
-.admin-log-table th a {
-    color: inherit;
-    text-decoration: none;
-}
-
-.admin-log-table th a:hover,
-.admin-log-table th a:focus-visible {
-    text-decoration: underline;
-}
-
-.admin-log-pagination {
-    margin: 0.75rem 0;
-}
-
-[data-admin-log-live-state] {
-    min-width: 7rem;
-}
-
 .nsfw-stage {
     align-items: stretch;
     background: rgba(0, 0, 0, 0.08);
@@ -77,210 +55,148 @@
     max-width: 18rem;
 }
 
-/* Refines the admin account screen into readable profile and recovery panels. */
-.account-settings-page {
+/* Keep standalone credentials usable and each action close to its form. */
+.admin-auth-surface {
     display: grid;
-    gap: 1rem;
+    gap: .6rem;
+    max-inline-size: 32rem;
+    margin-inline: auto;
 }
 
-/* Keeps the page title, help text, and recovery state visible before the forms. */
-.account-settings-hero {
+.admin-auth-surface > :is(h1, p) {
+    margin: 0;
+}
+
+.admin-auth-surface .form-grid > button {
+    justify-self: start;
+}
+
+/* Place the account sections side by side where each form remains readable. */
+.account-settings-page,
+.account-settings-hero,
+.account-settings-card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem);
-    gap: 1rem;
-    align-items: stretch;
-    padding: 1rem;
-    border: 1px solid #dcdcde;
-    border-radius: 8px;
-    background: linear-gradient(135deg, #ffffff, #f6f7f7);
+    align-content: start;
+    gap: .75rem;
+    min-inline-size: 0;
+}
+
+.account-settings-hero h1,
+.account-settings-hero p,
+.account-settings-card-header h2,
+.account-settings-card-header p {
+    margin: 0;
 }
 
 .account-settings-kicker {
-    margin: 0 0 0.35rem;
-    color: #646970;
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    color: var(--ui-text-muted);
+    font-size: .78rem;
 }
 
-.account-settings-hero h1 {
-    margin-bottom: 0.35rem !important;
-}
-
-/* Shows whether password reset is usable without forcing the admin to inspect every field. */
 .account-settings-status {
-    display: grid;
-    gap: 0.2rem;
-    align-content: center;
-    padding: 0.9rem;
-    border: 1px solid #dcdcde;
-    border-left-width: 4px;
-    border-radius: 8px;
-    background: #ffffff;
-}
-
-.account-settings-status.is-ready {
-    border-left-color: #008a20;
-}
-
-.account-settings-status.is-incomplete {
-    border-left-color: #d63638;
-}
-
-.account-settings-status-label {
-    color: #646970;
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-.account-settings-status strong {
-    font-size: 1.05rem;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .25rem .4rem;
 }
 
 .account-settings-status small {
-    color: #646970;
-    line-height: 1.35;
+    flex-basis: 100%;
 }
 
-/* Places profile and recovery configuration next to each other on wider admin screens. */
-.account-settings-grid {
+.account-settings-grid,
+.account-settings-two-column {
     display: grid;
-    grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
     align-items: start;
-}
-
-.account-settings-card {
-    display: grid;
-    gap: 1rem;
-    padding: 1rem;
-    border: 1px solid #dcdcde;
-    border-radius: 8px;
-    background: #ffffff;
-}
-
-.account-settings-card-header {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    padding-bottom: 0.85rem;
-    border-bottom: 1px solid #dcdcde;
-}
-
-.account-settings-card-header h2 {
-    margin-bottom: 0.35rem !important;
-}
-
-.account-settings-form label {
-    display: grid;
-    gap: 0.35rem;
-    font-weight: 600;
-}
-
-.account-settings-form input,
-.account-settings-form select {
-    width: 100%;
+    gap: .75rem;
 }
 
 .account-settings-two-column {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.8rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 
-.account-settings-help {
-    margin: 0;
-    color: #646970;
-    font-size: 0.92rem;
-    line-height: 1.45;
-}
-
-.account-settings-callout,
-.account-settings-readiness {
-    padding: 0.75rem 0.85rem;
-    border: 1px solid #c3c4c7;
-    border-left: 4px solid #2271b1;
-    border-radius: 6px;
-    background: #f6f7f7;
-    line-height: 1.45;
+.account-settings-card code {
+    overflow-wrap: anywhere;
 }
 
 .account-settings-toggle {
-    display: flex !important;
-    gap: 0.65rem !important;
-    align-items: flex-start !important;
-    padding: 0.8rem;
-    border: 1px solid #dcdcde;
-    border-radius: 6px;
-    background: #f6f7f7;
+    display: flex;
+    align-items: center;
+    justify-self: start;
+    gap: .5rem;
+    min-block-size: var(--ui-control-height);
+    max-inline-size: 100%;
 }
 
 .account-settings-toggle input {
-    flex: 0 0 auto;
-    margin-top: 0.2rem !important;
+    flex: none;
 }
 
 .account-settings-toggle span {
     display: grid;
-    gap: 0.15rem;
+    gap: .15rem;
 }
 
 .account-settings-toggle small {
-    color: #646970;
+    color: var(--ui-text-muted);
     font-weight: 400;
-    line-height: 1.35;
 }
 
-.account-settings-details {
-    padding: 0.85rem;
-    border: 1px solid #dcdcde;
-    border-radius: 6px;
-    background: #fbfbfc;
+/* Diagnostics keeps this status hook until its operational workspace migration. */
+.account-settings-readiness:where(:not(.ui-feedback)) {
+    padding: .5rem .75rem;
+    border-inline-start: 2px solid var(--ui-border);
+    color: var(--ui-text);
+    background: var(--ui-surface-subtle);
 }
 
-.account-settings-details summary {
-    cursor: pointer;
-    font-weight: 700;
+.account-settings-details > .ui-disclosure__body {
+    display: grid;
+    gap: .5rem;
 }
 
-.account-settings-details > * + * {
-    margin-top: 0.8rem;
-}
-
-.account-settings-actions {
+.account-settings-actions,
+.account-settings-test-form,
+.admin-support-link-row {
     display: flex;
-    justify-content: flex-start;
-    padding-top: 0.25rem;
-}
-
-.account-settings-test-form {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    align-items: center;
-    padding: 0.85rem;
-    border: 1px dashed #c3c4c7;
-    border-radius: 6px;
-    background: #f6f7f7;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem;
 }
 
 .account-settings-test-form p {
-    margin: 0.25rem 0 0;
+    margin-block: .25rem 0;
 }
 
-@media (max-width: 900px) {
-    .account-settings-hero,
-    .account-settings-grid,
-    .account-settings-two-column {
-        grid-template-columns: 1fr;
-    }
+.admin-support-link-row > .ui-field {
+    flex: 1 1 16rem;
+}
 
-    .account-settings-test-form {
-        align-items: stretch;
-        flex-direction: column;
+.admin-support-grants,
+.mobile-webdav-token-table {
+    max-inline-size: 100%;
+    overflow-x: auto;
+}
+
+.mobile-webdav-workspace {
+    display: grid;
+    gap: .75rem;
+    min-inline-size: 0;
+}
+
+.mobile-webdav-heading > :is(h1, p) {
+    margin: 0;
+}
+
+.mobile-webdav-credentials code,
+.mobile-webdav-token-table code {
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .account-settings-toggle {
+        min-block-size: var(--ui-touch-height);
     }
 }
 
@@ -329,17 +245,6 @@
     overflow: hidden;
 }
 
-.image-stage > .image-meta-overlay .tag {
-    padding: 0.1rem 0.42rem;
-    border-color: var(--accent);
-    border-radius: var(--radius, 16px);
-    background: var(--panel);
-    color: var(--accent-dark);
-    font-size: 0.76rem;
-    line-height: 1.35;
-    white-space: nowrap;
-}
-
 /* Gives the metadata overlay more room on narrow screens where the vote badge is less likely to overlap. */
 @media (max-width: 520px) {
     .image-stage > .image-meta-overlay {
@@ -350,76 +255,21 @@
 
 /* Gives the Theme editor the same calm workspace rhythm as the Dashboard tabs. */
 
-.account-openai-settings-card .account-settings-readiness.is-ready {
-    border-left-color: #008a20;
-}
-
-.account-openai-settings-card .account-settings-readiness.is-incomplete {
-    border-left-color: #d63638;
-}
-
-.account-settings-key-status {
-    margin: 0;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid #dcdcde;
-    border-radius: 6px;
-    background: #fbfbfc;
-    color: #1d2327;
-}
-
-.account-settings-compact-toggle {
-    padding: 0.65rem;
-}
-
-/* Presents the curated OpenAI model choices without requiring users to know model ids. */
-.account-openai-model-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 0.75rem;
-    margin: 0.15rem 0 0;
-}
-
+/* Keep model metadata compact and allow long identifiers to wrap. */
 .account-openai-model-card {
     display: grid;
-    gap: 0.45rem;
-    align-content: start;
-    padding: 0.75rem;
-    border: 1px solid #dcdcde;
-    border-radius: 8px;
-    background: #fbfbfc;
-}
-
-.account-openai-model-card.is-selected {
-    border-color: #2271b1;
-    background: #f0f6fc;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
 }
 
 .account-openai-model-card div {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-}
-
-.account-openai-model-card code {
-    padding: 0.08rem 0.35rem;
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.06);
-    font-size: 0.78rem;
-}
-
-.account-openai-model-card span {
-    justify-self: start;
-    padding: 0.12rem 0.5rem;
-    border-radius: 999px;
-    background: rgba(34, 113, 177, 0.12);
-    color: #135e96;
-    font-size: 0.75rem;
-    font-weight: 700;
+    align-items: baseline;
+    gap: .3rem;
 }
 
 .account-openai-model-card p {
+    grid-column: 1 / -1;
     margin: 0;
-    color: #50575e;
-    line-height: 1.45;
 }

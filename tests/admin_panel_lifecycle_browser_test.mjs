@@ -20,6 +20,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
+import {stage3Expression} from './support/stage3_rendered_contract.mjs';
+
 /** Absolute repository root used only to read first-party browser assets. */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -260,6 +262,14 @@ try {
                         await writeFile(path.join(evidenceDirectory, name), Buffer.from(screenshot, 'base64'));
                     }
                     await waitForCapture('fixtureProgressCaptureReady');
+                    const main = '[data-mounted-browser-upload-progress] > .ui-progress';
+                    assert.deepEqual(await evaluate(stage3Expression(main, {
+                        family: 'progress', state: 'confirming', mode: 'indeterminate',
+                    })), [], 'dynamically mounted upload confirms without measured progress');
+                    assert.deepEqual(await evaluate(stage3Expression(
+                        '[data-mounted-browser-upload-progress] [data-thumbnail-progress-text]',
+                        {family: 'feedback', state: 'waiting', notice: true},
+                    )), [], 'upload waits for server acknowledgment');
                     if (evidenceDirectory) {
                         const originalViewport = await evaluate('({width: innerWidth, height: innerHeight})');
                         await setViewport(uploadProgressDesktopViewport);

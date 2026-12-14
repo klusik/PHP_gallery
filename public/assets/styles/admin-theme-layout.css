@@ -55,21 +55,6 @@
     gap: 6px;
 }
 
-.admin-page .admin-theme-form .theme-layout-workspace .admin-subtab {
-    min-height: 34px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--admin-muted-text, #52616f);
-    font-size: 0.88rem;
-    box-shadow: none;
-}
-
-.admin-page .admin-theme-form .theme-layout-workspace .admin-subtab[aria-selected="true"],
-.admin-page .admin-theme-form .theme-layout-workspace .admin-subtab:hover {
-    border-color: var(--admin-brand-border, #9ec3e6);
-    background: var(--admin-brand-soft, #e8f2fb);
-    color: var(--admin-brand, #315d9f);
-}
 
 .admin-page .theme-layout-workspace .admin-subtab-panel {
     padding: 0;
@@ -92,9 +77,6 @@
     min-width: 0;
     margin: 0;
     padding: 12px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 8px;
-    background: var(--admin-surface, #fff);
 }
 
 .theme-layout-card > legend {
@@ -203,33 +185,14 @@
     gap: 4px;
 }
 
-.theme-layout-shortcut .gallery-search-picker-field input[type="text"] {
-    min-height: 34px;
-    margin: 0;
-    border-radius: 5px;
-    font-size: 0.85rem;
+.theme-layout-shortcut .gallery-search-picker-field {
+    gap: .25rem;
 }
 
 .theme-layout-shortcut .gallery-search-picker-help,
 .theme-layout-shortcut .gallery-search-picker > a {
     font-size: 0.75rem;
     line-height: 1.35;
-}
-
-.admin-page .admin-theme-form .theme-layout-workspace .gallery-search-picker-clear {
-    min-height: 24px;
-    min-width: 24px;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    background: transparent;
-    color: var(--admin-muted-text, #52616f);
-    box-shadow: none;
-}
-
-.admin-page .admin-theme-form .theme-layout-workspace .gallery-search-picker-clear:hover {
-    background: var(--admin-brand-soft, #e8f2fb);
-    color: var(--admin-brand, #315d9f);
 }
 
 .theme-layout-slider-row {
@@ -297,26 +260,9 @@
     min-width: 0;
 }
 
-.theme-layout-workspace .theme-appearance-help {
-    position: relative;
-    display: inline-block;
-    vertical-align: middle;
-}
 
-.theme-layout-workspace .theme-appearance-help > p {
-    width: 240px;
-    max-width: min(240px, calc(100vw - 48px));
-    text-align: left;
-}
 
-.theme-layout-label .theme-appearance-help {
-    position: static;
-}
 
-.theme-layout-label .theme-appearance-help > p {
-    width: min(240px, 100%);
-    max-width: 100%;
-}
 
 .theme-layout-details {
     min-width: 0;
@@ -420,7 +366,6 @@
 }
 .admin-page .theme-count-badge-mode select {
     width: 100%;
-    min-height: 34px;
 }
 .admin-page .theme-count-badge-icons {
     display: inline-flex;

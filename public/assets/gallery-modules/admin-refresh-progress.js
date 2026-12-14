@@ -30,17 +30,7 @@
  *   2026-06-11
  */
 
-import { escapeHtmlAttribute, escapeHtmlText, i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
-
-/**
- * Upper bound used by the discovery progress element's percentage scale.
- * Type: number.
- * Units: percent.
- * Scope: one Admin gallery discovery progress indicator.
- * Consumers: setDiscoveryProgress().
- * Rationale: match the native progress element's normalized range. Value: 100.
- */
-const DISCOVERY_PROGRESS_MAX_PERCENT = 100;
+import { escapeHtmlAttribute, escapeHtmlText, i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Attach Ajax gallery discovery behavior to the dashboard card and discovery page.
@@ -80,7 +70,7 @@ async function runAdminGalleryDiscovery(container, options) {
     const endpoint = discoveryEndpoint(container);
     const csrfToken = discoveryCsrfToken(container);
     if (!endpoint || !csrfToken) {
-        setDiscoveryProgress(container, 0, 0, 0, 0, 0, i18n('admin.galleries.discovery_failed', 'Gallery discovery failed.'));
+        setDiscoveryProgress(container, i18n('admin.galleries.discovery_failed', 'Gallery discovery failed.'), {phase: 'failed'});
         return;
     }
 
@@ -99,6 +89,7 @@ async function runAdminGalleryDiscovery(container, options) {
 
     let payload = null;
     let redirected = false;
+    setDiscoveryProgress(container, i18n('admin.galleries.discovery_running', 'Scanning gallery folders...'));
     try {
         const existingToken = container.dataset.jobToken || '';
         payload = existingToken
@@ -124,7 +115,7 @@ async function runAdminGalleryDiscovery(container, options) {
         renderDiscoveryResults(container, payload);
     } catch (error) {
         const message = error instanceof Error ? error.message : i18n('admin.galleries.discovery_failed', 'Gallery discovery failed.');
-        setDiscoveryProgress(container, 0, 0, 0, 0, 0, message);
+        setDiscoveryProgress(container, message, {phase: 'failed'});
     } finally {
         if (!redirected) {
             buttons.forEach((button) => {
@@ -214,40 +205,46 @@ async function postDiscoveryAction(endpoint, csrfToken, action, jobToken) {
  * @return {void} Maps server progress fields into the discovery progress controls.
  */
 function setDiscoveryProgressFromPayload(container, payload) {
-    const percent = Number(payload?.percent || 0);
     const processed = Number(payload?.processed_directories || 0);
     const total = Number(payload?.discovered_directories || 0);
     const candidates = Number(payload?.candidate_count || 0);
     const metadataOnly = Number(payload?.metadata_only_count || 0);
     const message = String(payload?.message || i18n('admin.galleries.discovery_running', 'Scanning gallery folders...'));
-    setDiscoveryProgress(container, percent, processed, total, candidates, metadataOnly, message);
+    const failed = payload?.ok === false || ['error', 'missing'].includes(payload?.status);
+    const phase = failed ? 'failed' : (payload?.done === true ? 'complete' : (total > 0 ? 'transferring' : 'preparing'));
+    setDiscoveryProgress(container, message, {processed, total, candidates, metadataOnly, phase});
 }
 
 /**
  * Update the discovery progress controls.
  *
  * @param {HTMLElement} container Form or panel that owns the progress UI.
- * @param {number} percent Completion estimate.
- * @param {number} processed Number of scanned directories.
- * @param {number} total Number of discovered directories.
- * @param {number} candidates Number of discovered folders requiring review.
- * @param {number} metadataOnly Number of metadata-only folders ignored after completion.
  * @param {string} message Human-readable progress message.
+ * @param {{processed?:number,total?:number,candidates?:number,metadataOnly?:number,phase?:'preparing'|'transferring'|'complete'|'failed'}} [snapshot={}] Measured directory counts and observed scan state.
  * @return {void} Updates the discovery progress bar, message, and folder counts.
  */
-function setDiscoveryProgress(container, percent, processed, total, candidates, metadataOnly, message) {
+function setDiscoveryProgress(container, message, snapshot = {}) {
+    const {processed = 0, total = 0, candidates = 0, metadataOnly = 0, phase = 'preparing'} = snapshot;
     const progress = ensureDiscoveryProgress(container);
     progress.hidden = false;
+    progress.dataset.uiState = phase;
 
     const bar = progress.querySelector('[data-admin-discovery-progress-bar]');
     if (bar instanceof HTMLProgressElement) {
-        bar.max = DISCOVERY_PROGRESS_MAX_PERCENT;
-        bar.value = Math.max(0, Math.min(DISCOVERY_PROGRESS_MAX_PERCENT, percent));
+        bar.hidden = phase === 'failed';
+        bar.setAttribute('aria-label', message);
+        if (phase === 'complete' || total > 0) {
+            bar.max = Math.max(1, total);
+            bar.value = phase === 'complete' ? bar.max : Math.min(Math.max(0, processed), total);
+        } else {
+            bar.removeAttribute('value');
+        }
     }
 
     const status = progress.querySelector('[data-admin-discovery-status]');
     if (status) {
-        status.textContent = message;
+        status.dataset.uiState = phase === 'failed' ? 'error' : (phase === 'complete' ? 'success' : 'working');
+        if (status.textContent !== message) status.textContent = message;
     }
 
     const counts = progress.querySelector('[data-admin-discovery-counts]');
@@ -276,10 +273,12 @@ function ensureDiscoveryProgress(container) {
     }
 
     progress = document.createElement('div');
-    progress.className = 'thumbnail-progress';
+    progress.className = 'ui-progress ui-surface ui-surface--subtle';
     progress.dataset.adminDiscoveryProgress = 'true';
     progress.hidden = true;
-    progress.innerHTML = '<progress class="thumbnail-progress-bar" max="100" value="0" data-admin-discovery-progress-bar></progress><p class="muted" data-admin-discovery-status></p><p class="muted" data-admin-discovery-counts></p>';
+    progress.innerHTML = '<progress class="ui-progress__bar" data-admin-discovery-progress-bar></progress>'
+        + '<p class="ui-progress__label ui-feedback ui-feedback--notice" role="status" aria-atomic="true" data-ui-state="info" data-admin-discovery-status></p>'
+        + '<p class="ui-progress__value" data-admin-discovery-counts></p>';
     container.append(progress);
     return progress;
 }

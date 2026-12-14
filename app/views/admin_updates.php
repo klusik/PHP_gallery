@@ -38,7 +38,6 @@ declare(strict_types=1);
 namespace Gallery\Views;
 
 use function Gallery\Core\e;
-use function Gallery\Core\render_admin_tab_panel;
 use function Gallery\Core\render_admin_tabs;
 use function Gallery\Services\t;
 
@@ -322,7 +321,7 @@ function view_render_update_patch_notes_fragment(array $patchNotesModel): string
     echo '<div class="patch-notes-fragment-inner">';
     if (!empty($patchNotesData['error'])) {
         echo
-            '<p class="muted patch-notes-source-note">'
+            '<p class="patch-notes-source-note ui-feedback" data-ui-state="warning">'
                 . e(t(
                     'admin.updates.patch_notes_remote_failed',
                     'GitHub patch notes could not be loaded, showing bundled notes if available. Error: {error}',
@@ -331,7 +330,7 @@ function view_render_update_patch_notes_fragment(array $patchNotesModel): string
                 . '</p>';
     } else {
         echo
-            '<p class="muted patch-notes-source-note">'
+            '<p class="patch-notes-source-note ui-feedback" data-ui-state="info">'
                 . e(t(
                     'admin.updates.patch_notes_source_value',
                     'Source: {source}, branch: {branch}',
@@ -350,7 +349,7 @@ function view_render_update_patch_notes_fragment(array $patchNotesModel): string
     ) {
         // $selectedEntry stores the parsed release notes for the currently displayed version.
         $selectedEntry = (array) $patchNotesVersions[$selectedPatchVersion];
-        echo '<article class="patch-notes-content">';
+        echo '<article class="patch-notes-content ui-surface ui-surface--subtle">';
         echo
             '<h3>'
                 . e(
@@ -376,7 +375,7 @@ function view_render_update_patch_notes_fragment(array $patchNotesModel): string
         echo '</article>';
     } else {
         echo
-            '<p class="muted patch-notes-source-note">'
+            '<p class="patch-notes-source-note ui-feedback" data-ui-state="info">'
                 . e(t(
                     'admin.updates.patch_notes_unavailable',
                     'No patch notes are available yet.',
@@ -401,7 +400,7 @@ function view_render_update_job_card(
     bool $installerEnabled,
     string $csrfHtml,
 ): void {
-    echo '<section class="admin-update-job" data-update-job-scope';
+    echo '<section class="admin-update-job ui-surface ui-surface--subtle" data-update-job-scope';
     if ($job === null) {
         echo ' hidden></section>';
         return;
@@ -421,23 +420,31 @@ function view_render_update_job_card(
             )
             . '">';
     $progress = (array) ($job['progress'] ?? []);
-    $percent = isset($progress['percent'])
-        ? (int) $progress['percent']
-        : (int) ($job['stage_percent'] ?? 0);
+    $status = (string) ($job['status'] ?? '');
+    $progressState = match (true) {
+        !empty($job['retry_at']) => 'retrying',
+        !empty($job['runtime_waiting']), !empty($job['replacement_waiting']), $status === 'paused' => 'waiting',
+        $status === 'completed' => 'complete',
+        in_array($status, ['failed', 'cancelled'], true) => 'failed',
+        default => 'preparing',
+    };
+    $observed = $progress['percent'] ?? $job['stage_percent'] ?? null;
+    $percent = is_numeric($observed) && !in_array($progressState, ['waiting', 'retrying', 'failed'], true)
+        ? max(0, min(100, (int) $observed))
+        : null;
+    echo '<div class="admin-update-job-heading"><div><p class="admin-kicker">Resumable update job</p>'
+        . '<h3 data-update-job-title>'
+        . e((string) ($job['display_title'] ?? $job['stage_label'] ?? ''))
+        . '</h3></div><strong data-update-job-percent'
+        . ($percent === null ? ' hidden' : '') . '>'
+        . ($percent === null ? '' : (string) $percent . '%') . '</strong></div>';
+    echo '<div class="admin-update-job-progress ui-progress" data-ui-state="' . e($progressState)
+        . '"><progress class="ui-progress__bar" data-update-job-progress max="100" aria-label="'
+        . e(t('admin.updates.status', 'Status')) . '"'
+        . ($percent === null ? '' : ' value="' . (string) $percent . '"')
+        . '></progress></div>';
     echo
-        '<div class="admin-update-job-heading"><div><p class="admin-kicker">Resumable update job</p><h3 data-update-job-title>'
-            . e((string) ($job['display_title'] ?? $job['stage_label'] ?? ''))
-            . '</h3></div><strong data-update-job-percent>'
-            . e((string) max(0, min(100, $percent)))
-            . '%</strong></div>';
-    echo
-        '<div class="admin-update-job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'
-            . e((string) $percent)
-            . '"><span data-update-job-progress style="width:'
-            . e((string) max(0, min(100, $percent)))
-            . '%"></span></div>';
-    echo
-        '<p class="muted" data-update-job-message>'
+        '<p class="ui-feedback" data-ui-state="working" data-update-job-message>'
             . e(
                 !empty($job['retry_at'])
                     ? t('admin.updates.job_automatic_retry_at', [
@@ -449,11 +456,11 @@ function view_render_update_job_card(
             )
             . '</p>';
     echo
-        '<details class="admin-update-job-details"><summary>'
+        '<details class="admin-update-job-details ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t('admin.updates.status', 'Status'))
             . ' · <code data-update-job-code>'
             . e((string) ($job['id'] ?? ''))
-            . '</code></summary><p class="muted"><strong data-update-job-stage-label>'
+            . '</code></summary><div class="ui-disclosure__body"><p class="muted"><strong data-update-job-stage-label>'
             . e(t('admin.updates.job_stage_label', 'Stage'))
             . ':</strong> <span data-update-job-stage>'
             . e((string) ($job['stage_label'] ?? ''))
@@ -466,28 +473,28 @@ function view_render_update_job_card(
             . '</p><p class="muted" data-update-job-retry-reference'
             . (empty($job['retry_at']) ? ' hidden' : '') . '>'
             . e((string) ($job['error']['reference'] ?? ''))
-            . '</p></details>';
+            . '</p></div></details>';
     if (empty($job['retry_at']) && !empty($job['error']) && is_array($job['error'])) {
         echo
-            '<div class="notice" data-update-job-error>'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" data-update-job-error>'
                 . e((string) ($job['error']['message'] ?? 'Update failed.'))
                 . ' Reference: <code>'
                 . e((string) ($job['error']['reference'] ?? ''))
                 . '</code></div>';
     } else {
-        echo '<div class="notice" data-update-job-error hidden></div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" data-update-job-error hidden></div>';
     }
     $warnings = (array) ($job['integrity_warnings'] ?? []);
-    echo '<div class="notice" data-update-job-warnings'
+    echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="warning" data-update-job-warnings'
         . ($warnings === [] ? ' hidden' : '') . '>'
         . e(t('admin.updates.integrity_warnings')) . ' '
         . e(implode(', ', $warnings)) . '</div>';
     echo
-        '<div class="notice" data-update-job-complete'
+        '<div class="ui-feedback ui-feedback--notice" data-ui-state="success" data-update-job-complete'
             . ((string) ($job['status'] ?? '') === 'completed' ? '' : ' hidden')
             . '>' . e(t('admin.updates.job_completed_title')) . '</div>';
     echo
-        '<div class="notice" data-update-job-cancelled'
+        '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" data-update-job-cancelled'
             . ((string) ($job['status'] ?? '') === 'cancelled' ? '' : ' hidden')
             . '>' . e(t('admin.updates.job_cancelled_title')) . '</div>';
     echo '<div data-update-job-actions>';
@@ -495,7 +502,7 @@ function view_render_update_job_card(
         echo '<form method="post" class="inline-action-form" data-update-job-form data-update-manual-deployment>'
             . $csrfHtml
             . '<input type="hidden" name="update_action" value="reset_updater">'
-            . '<button type="submit" class="button secondary">'
+            . '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t('admin.updates.manual_deployment_title')) . '</button></form>';
     }
     if ($installerEnabled && in_array($job['status'] ?? '', ['running', 'paused'], true)) {
@@ -505,7 +512,7 @@ function view_render_update_job_card(
             . e((string) ($job['id'] ?? ''))
             . '"><input type="hidden" name="update_action" value="'
             . ($paused ? 'job_resume' : 'job_pause')
-            . '"><button type="submit" class="button secondary">'
+            . '"><button type="submit" class="ui-button ui-button--secondary">'
             . e(t($paused ? 'admin.updates.resume' : 'admin.updates.pause'))
             . '</button></form>';
     }
@@ -526,7 +533,7 @@ function view_render_update_job_card(
                 . e((string) ($job['id'] ?? ''))
                 . '">';
         echo
-            '<button type="submit" class="button secondary">'
+            '<button type="submit" class="ui-button ui-button--secondary">'
                 . e(
                     (string) ($job['status'] ?? '') === 'failed'
                         ? t('admin.updates.job_retry', 'Try to continue')
@@ -545,7 +552,7 @@ function view_render_update_job_card(
                 . e((string) ($job['id'] ?? ''))
                 . '">';
         echo
-            '<button type="submit" class="button secondary">Cancel prepared update</button>';
+            '<button type="submit" class="ui-button ui-button--secondary">Cancel prepared update</button>';
         echo '</form>';
     }
     if ($installerEnabled && !empty($job['can_rollback'])) {
@@ -558,7 +565,7 @@ function view_render_update_job_card(
                 . e((string) ($job['id'] ?? ''))
                 . '">';
         echo
-            '<button type="submit" class="button secondary">Rollback application files</button>';
+            '<button type="submit" class="ui-button ui-button--secondary">Rollback application files</button>';
         echo '</form>';
     }
     echo '</div>';
@@ -599,15 +606,17 @@ function view_render_update_release_summary(array $viewModel): void
         !empty($status['update_available']) => t('admin.updates.update_available', 'Update available'),
         default => t('admin.updates.current'),
     };
-    // $updateStateClass stores a neutral class name for update state styling.
-    $updateStateClass = !empty($status['error']) && !$discoveryDeferred
-        ? 'is-warning'
-        : (!empty($status['update_available']) ? 'is-attention' : 'is-ok');
+    $updateState = match (true) {
+        $discoveryDeferred || $discoveryState === 'unknown' => 'waiting',
+        !empty($status['error']) => 'warning',
+        !empty($status['update_available']) => 'decision',
+        default => 'info',
+    };
 
     echo '<div class="admin-update-release-heading">';
     echo
-        '<div class="admin-update-state '
-            . e($updateStateClass)
+        '<div class="admin-update-state ui-feedback" data-ui-state="'
+            . e($updateState)
             . '"><p class="admin-kicker">'
             . e(t('admin.updates.status_kicker', 'Release status'))
             . '</p><h2>'
@@ -619,7 +628,7 @@ function view_render_update_release_summary(array $viewModel): void
             . e($updateUrl)
             . '" class="inline-action-form" data-update-check-form>'
             . $csrfHtml
-            . '<input type="hidden" name="update_action" value="force_check"><button type="submit" class="button secondary" title="'
+            . '<input type="hidden" name="update_action" value="force_check"><button type="submit" class="ui-button ui-button--secondary" title="'
             . e(t(
                 'admin.updates.force_check_hint',
                 'Bypass the local one-hour cache and ask GitHub now. GitHub rate-limit headers are still recorded and respected after the response.',
@@ -637,12 +646,12 @@ function view_render_update_release_summary(array $viewModel): void
                 . e($updateUrl)
                 . '" class="inline-action-form" data-update-job-form>'
                 . $csrfHtml
-                . '<input type="hidden" name="update_action" value="stable_update"><button type="submit" class="is-update-pending">'
+                . '<input type="hidden" name="update_action" value="stable_update"><button type="submit" class="ui-button">'
                 . e(t('admin.updates.update_button'))
                 . '</button></form>';
     }
     echo
-        '<a class="button secondary" href="#admin-update-tab-notes">'
+        '<a class="ui-button ui-button--secondary" href="#admin-update-tab-notes">'
             . e(t('admin.updates.patch_notes_title', 'Patch notes'))
             . '</a>';
     echo '</div></div>';
@@ -698,235 +707,83 @@ function view_render_update_release_summary(array $viewModel): void
 function view_render_update_patch_notes_viewer(array $viewModel): string
 {
     $status = (array) ($viewModel['status'] ?? []);
-    $patchNotesModel = (array) ($viewModel['patch_notes_model'] ?? []);
-    $patchNotesVersions = (array) ($patchNotesModel['versions'] ?? []);
-    $selectedPatchVersion = (string) (
-        $patchNotesModel['selected_version'] ?? ''
-    );
-    $installedVersion = (string) ($viewModel['installed_version'] ?? '');
+    $patchNotes = (array) ($viewModel['patch_notes_model'] ?? []);
+    $versions = (array) ($patchNotes['versions'] ?? []);
+    $selected = (string) ($patchNotes['selected_version'] ?? '');
+    $installed = (string) ($viewModel['installed_version'] ?? '');
+    $latest = empty($status['error']) ? (string) ($status['latest_version'] ?? '') : '';
     $urls = (array) ($viewModel['urls'] ?? []);
+
+    // Keep the installed version history grouped by its main minor stream.
+    $groups = [];
+    foreach ($versions as $version => $entry) {
+        $version = (string) $version;
+        $group = preg_match('/^(\d+\.\d+)(?:\.\d+)?(?:[-+].*)?$/', $version, $match)
+            ? $match[1]
+            : $version;
+        $groups[$group][$version] = (array) $entry;
+    }
+
     ob_start();
-    echo
-        '<details class="patch-notes-viewer" data-patch-notes-viewer data-error-text="'
-            . e(t('admin.updates.patch_notes_load_failed'))
-            . '" data-fragment-url="'
-            . e((string) ($urls['patch_notes_fragment'] ?? ''))
-            . '" open>';
-    echo
-        '<summary><span>'
-            . e(t('admin.updates.patch_notes_title', 'Patch notes'))
-            . '</span><small>'
-            . e(t(
-                'admin.updates.patch_notes_summary',
-                'Show release notes from GitHub',
-            ))
-            . '</small></summary>';
-    // $patchVersionGroups stores release-note versions grouped by the main minor stream.
-    $patchVersionGroups = [];
-    foreach ($patchNotesVersions as $version => $entry) {
-        $versionString = (string) $version;
-        $groupKey = $versionString;
-        if (preg_match(
-            '/^(\d+\.\d+)(?:\.\d+)?(?:[-+].*)?$/',
-            $versionString,
-            $match,
-        )) {
-            $groupKey = (string) $match[1];
-        }
-        if (!isset($patchVersionGroups[$groupKey])) {
-            $patchVersionGroups[$groupKey] = [];
-        }
-        $patchVersionGroups[$groupKey][$versionString] = (array) $entry;
-    }
-    $selectedPatchEntry = (array) (
-        $patchNotesVersions[$selectedPatchVersion] ?? []
-    );
-    $selectedPatchLabel = (string) (
-        $selectedPatchEntry['title']
-        ?? 'Version ' . $selectedPatchVersion
-    );
-    if (!empty($selectedPatchEntry['released_label'])) {
-        $selectedPatchLabel .=
-            ' · ' . (string) $selectedPatchEntry['released_label'];
-    }
-    echo '<div class="patch-notes-toolbar">';
-    echo
-        '<form method="get" class="patch-notes-select-form" data-patch-notes-form>';
-    echo '<input type="hidden" name="page" value="admin_update">';
-    echo
-        '<input type="hidden" name="patch_version" value="'
-            . e($selectedPatchVersion)
-            . '" data-patch-notes-input>';
-    echo
-        '<label class="patch-notes-picker-label" for="patch-notes-picker-button">'
-            . e(t(
-                'admin.updates.patch_notes_version_label',
-                'Displayed version',
-            ))
-            . '</label>';
-    echo '<div class="patch-notes-picker" data-patch-notes-picker>';
-    echo
-        '<button type="button" id="patch-notes-picker-button" class="patch-notes-picker-button" data-patch-notes-picker-button aria-haspopup="listbox" aria-expanded="false">';
-    echo
-        '<span data-patch-notes-picker-text>'
-            . e($selectedPatchLabel)
-            . '</span>';
-    echo
-        '<span class="patch-notes-picker-chevron" aria-hidden="true">&#9662;</span>';
-    echo '</button>';
-    echo
-        '<div class="patch-notes-picker-menu" data-patch-notes-picker-menu role="listbox" aria-label="'
-            . e(t(
-                'admin.updates.patch_notes_version_label',
-                'Displayed version',
-            ))
+    echo '<details class="patch-notes-viewer ui-disclosure" data-patch-notes-viewer'
+        . ' data-error-text="' . e(t('admin.updates.patch_notes_load_failed'))
+        . '" data-fragment-url="' . e((string) ($urls['patch_notes_fragment'] ?? ''))
+        . '" open><summary class="ui-disclosure__summary"><span>'
+        . e(t('admin.updates.patch_notes_title', 'Patch notes'))
+        . '</span><small class="muted">'
+        . e(t('admin.updates.patch_notes_summary', 'Show release notes from GitHub'))
+        . '</small></summary><div class="ui-disclosure__body">';
+    echo '<div class="patch-notes-toolbar"><form method="get" class="patch-notes-select-form"'
+        . ' data-patch-notes-form action="' . e((string) ($urls['update'] ?? ''))
+        . '#admin-update-tab-notes"><input type="hidden" name="page" value="admin_update">';
+    echo '<div class="ui-field"><label class="ui-field__label" for="patch-notes-version">'
+        . e(t('admin.updates.patch_notes_version_label', 'Displayed version'))
+        . '</label><select class="ui-field__control" id="patch-notes-version"'
+        . ' name="patch_version" data-patch-notes-select data-patch-notes-input'
+        . ($groups === [] ? ' disabled' : '') . '>';
+    foreach ($groups as $minor => $entries) {
+        echo '<optgroup label="'
+            . e(t('admin.updates.version_label', 'Version {version}', ['version' => (string) $minor]))
             . '">';
-    foreach ($patchVersionGroups as $groupVersion => $groupEntries) {
-        $groupCount = count($groupEntries);
-        echo '<div class="patch-notes-version-group">';
-        echo '<div class="patch-notes-version-heading">';
-        echo
-            '<span>' . e(t('admin.updates.version_label', 'Version {version}', [
-                'version' => (string) $groupVersion,
-            ])) . '</span>';
-        echo
-            '<small>'
-                . e(t(
-                    $groupCount === 1
-                        ? 'admin.updates.patch_notes_one_release'
-                        : 'admin.updates.patch_notes_release_count',
-                    $groupCount === 1 ? '1 release' : '{count} releases',
-                    ['count' => (string) $groupCount],
-                ))
-                . '</small>';
-        echo '</div>';
-        foreach ($groupEntries as $version => $entry) {
-            $isSelected = (string) $version === $selectedPatchVersion;
-            $isInstalled = (string) $version === $installedVersion;
-            $isLatest =
-                empty($status['error'])
-                && !empty($status['latest_version'])
-                && (string) $version === (string) $status['latest_version'];
-            $itemClass =
-                'patch-notes-version-option'
-                . ($isSelected ? ' is-selected' : '')
-                . ($isInstalled ? ' is-installed' : '')
-                . ($isLatest ? ' is-latest' : '');
-            $optionLabel = (string) (
-                $entry['title'] ?? t(
-                    'admin.updates.version_label',
-                    'Version {version}',
-                    ['version' => (string) $version],
-                )
-            );
+        foreach ($entries as $version => $entry) {
+            $version = (string) $version;
+            $labels = [(string) ($entry['title'] ?? 'Version ' . $version)];
             if (!empty($entry['released_label'])) {
-                $optionLabel .= ' · ' . (string) $entry['released_label'];
+                $labels[] = (string) $entry['released_label'];
             }
-            echo
-                '<button type="button" class="'
-                    . e($itemClass)
-                    . '" role="option" aria-selected="'
-                    . ($isSelected ? 'true' : 'false')
-                    . '" data-patch-version="'
-                    . e((string) $version)
-                    . '" data-patch-label="'
-                    . e($optionLabel)
-                    . '">';
-            echo
-                '<span class="patch-notes-version-number">'
-                    . e((string) $version)
-                    . '</span>';
-            echo '<span class="patch-notes-version-meta">';
-            if (!empty($entry['released_label'])) {
-                echo
-                    '<small>'
-                        . e((string) $entry['released_label'])
-                        . '</small>';
+            if ($version === $installed) {
+                $labels[] = t('admin.updates.patch_notes_installed_badge', 'Installed');
             }
-            if ($isInstalled) {
-                echo
-                    '<small>'
-                        . e(t(
-                            'admin.updates.patch_notes_installed_badge',
-                            'Installed',
-                        ))
-                        . '</small>';
+            if ($version === $latest) {
+                $labels[] = t('admin.updates.patch_notes_latest_badge', 'Latest');
             }
-            if ($isLatest) {
-                echo
-                    '<small>'
-                        . e(t(
-                            'admin.updates.patch_notes_latest_badge',
-                            'Latest',
-                        ))
-                        . '</small>';
-            }
-            echo '</span>';
-            echo '</button>';
+            echo '<option value="' . e($version) . '"'
+                . ($version === $selected ? ' selected' : '')
+                . '>' . e(implode(' · ', $labels)) . '</option>';
         }
-        echo '</div>';
+        echo '</optgroup>';
     }
-    echo '</div>';
-    echo '</div>';
-    echo
-        '<select class="patch-notes-native-select" data-patch-notes-select aria-hidden="true" tabindex="-1">';
-    foreach ($patchNotesVersions as $version => $entry) {
-        // $selected stores the native select state for the currently displayed patch notes version.
-        $selected = (string) $version === $selectedPatchVersion
-            ? ' selected'
-            : '';
-        echo
-            '<option value="'
-                . e((string) $version)
-                . '"'
-                . $selected
-                . '>'
-                . e((string) ($entry['title'] ?? 'Version ' . $version))
-                . '</option>';
-    }
-    echo '</select>';
-    echo
-        '<button type="submit" class="button secondary">'
-            . e(t('admin.updates.patch_notes_show_button', 'Show'))
-            . '</button>';
-    echo '</form>';
+    echo '</select></div><button type="submit" class="ui-button ui-button--secondary"'
+        . ($groups === [] ? ' disabled' : '') . '>'
+        . e(t('admin.updates.patch_notes_show_button', 'Show')) . '</button></form>';
     echo '<div class="patch-notes-shortcuts">';
     if (!empty($viewModel['installed_patch_url'])) {
-        echo
-            '<a class="button secondary" href="'
-                . e((string) $viewModel['installed_patch_url'])
-                . '" data-patch-version="'
-                . e($installedVersion)
-                . '">'
-                . e(t(
-                    'admin.updates.patch_notes_current_button',
-                    'Installed version',
-                ))
-                . '</a>';
+        echo '<a class="ui-button ui-button--quiet" href="'
+            . e((string) $viewModel['installed_patch_url'])
+            . '" data-patch-version="' . e($installed) . '">'
+            . e(t('admin.updates.patch_notes_current_button', 'Installed version'))
+            . '</a>';
     }
-    if (
-        !empty($viewModel['pending_patch_url'])
-        && !empty($status['latest_version'])
-    ) {
-        echo
-            '<a class="button is-update-pending" href="'
-                . e((string) $viewModel['pending_patch_url'])
-                . '" data-patch-version="'
-                . e((string) $status['latest_version'])
-                . '">'
-                . e(t(
-                    'admin.updates.patch_notes_pending_button',
-                    'Pending update notes',
-                ))
-                . '</a>';
+    if (!empty($viewModel['pending_patch_url']) && !empty($status['latest_version'])) {
+        echo '<a class="ui-button ui-button--quiet" href="'
+            . e((string) $viewModel['pending_patch_url'])
+            . '" data-patch-version="' . e((string) $status['latest_version']) . '">'
+            . e(t('admin.updates.patch_notes_pending_button', 'Pending update notes'))
+            . '</a>';
     }
-    echo '</div>';
-    echo '</div>';
-    echo
-        '<div class="patch-notes-fragment" data-patch-notes-fragment aria-live="polite">';
-    echo view_render_update_patch_notes_fragment($patchNotesModel);
-    echo '</div>';
-    echo '</details>';
+    echo '</div></div><div class="patch-notes-fragment" data-patch-notes-fragment aria-live="polite">'
+        . view_render_update_patch_notes_fragment($patchNotes)
+        . '</div></div></details>';
     return (string) ob_get_clean();
 }
 
@@ -943,12 +800,12 @@ function view_render_update_api_status(array $viewModel): string
     $githubProjectUrl = (string) ($viewModel['github_project_url'] ?? '');
     ob_start();
     echo
-        '<details class="admin-update-diagnostics"><summary>'
+        '<details class="admin-update-diagnostics ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t('admin.updates.github_api_title', 'Rate-limit status'))
             . ' · '
             . e($repository)
-            . '</summary><div class="admin-update-diagnostics-content">';
-    echo '<article class="admin-update-card admin-update-repository">';
+            . '</summary><div class="admin-update-diagnostics-content ui-disclosure__body">';
+    echo '<article class="ui-surface ui-surface--subtle admin-update-card admin-update-repository">';
     echo
         '<div><p class="admin-kicker">'
             . e(t('admin.updates.repository'))
@@ -963,13 +820,13 @@ function view_render_update_api_status(array $viewModel): string
             ))
             . '</p>';
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e($githubProjectUrl)
             . '" target="_blank" rel="noopener noreferrer">'
             . e(t('admin.updates.open_github'))
             . '</a>';
     echo '</article>';
-    echo '<article class="admin-update-card">';
+    echo '<article class="ui-surface ui-surface--subtle admin-update-card">';
     echo
         '<div><p class="admin-kicker">'
             . e(t('admin.updates.github_api_kicker', 'GitHub API policy'))
@@ -1042,7 +899,7 @@ function view_render_update_api_status(array $viewModel): string
             . e((string) ($githubApiStatus['last_status'] ?? ''))
             . (
                 !empty($githubApiStatus['last_from_cache'])
-                    ? ' <span class="tag">'
+                    ? ' <span class="ui-chip-badge" data-ui-state="neutral">'
                     . e(t(
                         'admin.updates.github_api_cache_hit',
                         'served from local ETag cache',
@@ -1105,6 +962,7 @@ function view_render_admin_update_page(array $viewModel): void
             . e(t('admin.updates.job_cancelled_title', 'Update cancelled'))
             . '"';
     foreach ([
+        'progress-label' => 'status',
         'runs-label' => 'job_runs_label',
         'runs-hint' => 'job_runs_hint',
         'stage-label' => 'job_stage_label',
@@ -1125,7 +983,7 @@ function view_render_admin_update_page(array $viewModel): void
     }
     echo '>';
     echo
-        '<section class="hero admin-update-hero"><div><p class="admin-kicker">'
+        '<header class="admin-update-hero"><div><p class="admin-kicker">'
             . e(t('admin.updates.kicker', 'Application maintenance'))
             . '</p><h1>'
             . e(t('admin.updates.title'))
@@ -1136,19 +994,20 @@ function view_render_admin_update_page(array $viewModel): void
             ))
             . '</p></div><nav class="nav">';
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['admin'] ?? ''))
             . '">'
             . e(t('admin.common.back_to_dashboard'))
             . '</a>';
-    echo '</nav></section>';
+    echo '</nav></header>';
 
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
+            . e($notice) . '</div>';
     }
     if ($error !== null) {
         echo
-            '<div class="notice">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
                 . e(t('admin.updates.failed_value', [
                     'error' => (string) $error,
                 ]))
@@ -1173,7 +1032,7 @@ function view_render_admin_update_page(array $viewModel): void
     ], 'admin-update-tab-status');
 
     ob_start();
-    echo '<div class="admin-update-workspace">';
+    echo '<div class="admin-update-workspace ui-surface ui-surface--translucent">';
     echo
         '<div data-update-release-summary data-update-status-url="'
             . e((string) ($urls['status_fragment'] ?? ''))
@@ -1181,19 +1040,19 @@ function view_render_admin_update_page(array $viewModel): void
     view_render_update_release_summary($viewModel);
     echo '</div>';
     echo
-        '<p class="muted" data-update-status-error hidden>'
+        '<p class="ui-feedback" data-ui-state="error" data-update-status-error hidden>'
             . e(t(
                 'admin.updates.refresh_status_failed',
                 'Could not refresh the release status.',
             ))
-            . ' <button type="button" class="button secondary" data-update-status-refresh>'
+            . ' <button type="button" class="ui-button ui-button--secondary" data-update-status-refresh>'
             . e(t('admin.updates.refresh_status_retry', 'Refresh status'))
             . '</button></p>';
     view_render_update_job_card($activeUpdateJob, $installerEnabled, $csrfHtml);
     echo '</div>';
     if (!empty($githubApiStatus['wait']['active'])) {
         echo
-            '<p class="notice"><strong>'
+            '<p class="ui-feedback" data-ui-state="waiting"><strong>'
                 . e(t('admin.updates.github_api_waiting', 'Waiting'))
                 . ':</strong> '
                 . e(t(
@@ -1207,7 +1066,7 @@ function view_render_admin_update_page(array $viewModel): void
                 ))
                 . '</p>';
     }
-    echo '<article class="admin-update-card admin-update-automatic">';
+    echo '<article class="ui-surface ui-surface--subtle admin-update-card admin-update-automatic">';
     echo
         '<div><p class="admin-kicker">'
             . e(t('admin.updates.autoupdate_kicker', 'Automatic updates'))
@@ -1342,7 +1201,7 @@ function view_render_admin_update_page(array $viewModel): void
     echo
         '<input type="hidden" name="update_action" value="autoupdate_settings">';
     echo
-        '<label class="checkbox-row"><input type="checkbox" name="application_autoupdate_enabled" value="1"'
+        '<label class="admin-update-preference"><input type="checkbox" class="ui-switch" name="application_autoupdate_enabled" value="1"'
             . (!empty($autoupdateStatus['enabled']) ? ' checked' : '')
             . '> <span>'
             . e(t(
@@ -1351,12 +1210,13 @@ function view_render_admin_update_page(array $viewModel): void
             ))
             . '</span></label>';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="update-interval">'
             . e(t(
                 'admin.updates.autoupdate_interval_label',
                 'Check for updates every',
             ))
-            . '</span> <select name="application_autoupdate_interval_seconds" required>';
+            . '</label><select class="ui-field__control" id="update-interval"'
+            . ' name="application_autoupdate_interval_seconds" required>';
     foreach ($intervalOptions as $seconds => $minutes) {
         echo
             '<option value="'
@@ -1371,9 +1231,9 @@ function view_render_admin_update_page(array $viewModel): void
                 ))
                 . '</option>';
     }
-    echo '</select></label>';
+    echo '</select></div>';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t('admin.common.save', 'Save'))
             . '</button>';
     echo '</form>';
@@ -1381,7 +1241,7 @@ function view_render_admin_update_page(array $viewModel): void
     echo
         '<input type="hidden" name="update_action" value="autoupdate_dry_run">';
     echo
-        '<button type="submit" class="button secondary" title="'
+        '<button type="submit" class="ui-button ui-button--secondary" title="'
             . e(t(
                 'admin.updates.autoupdate_dry_run_hint',
                 'Run a metadata-only check now. This updates the last check diagnostics but never installs files.',
@@ -1398,7 +1258,7 @@ function view_render_admin_update_page(array $viewModel): void
             . view_render_update_api_status($viewModel)
             . '</div>';
     $statusHtml = (string) ob_get_clean();
-    render_admin_tab_panel('admin-update-tab-status', $statusHtml, true);
+    view_render_admin_tab_panel('admin-update-tab-status', $statusHtml, true, 'ui-surface ui-surface--flat');
 
     ob_start();
     echo
@@ -1427,7 +1287,7 @@ function view_render_admin_update_page(array $viewModel): void
             . view_render_update_patch_notes_viewer($viewModel)
             . '</div>';
     $patchNotesHtml = (string) ob_get_clean();
-    render_admin_tab_panel('admin-update-tab-notes', $patchNotesHtml, false);
+    view_render_admin_tab_panel('admin-update-tab-notes', $patchNotesHtml, false, 'ui-surface ui-surface--flat');
 
     ob_start();
     echo
@@ -1451,18 +1311,18 @@ function view_render_admin_update_page(array $viewModel): void
     view_render_update_job_card($activeUpdateJob, $installerEnabled, $csrfHtml);
     echo '<div class="admin-maintenance-grid admin-update-tools-grid">';
     if ($installerEnabled) {
-        echo '<article class="admin-maintenance-card admin-update-tool-card"><strong>'
+        echo '<article class="ui-surface ui-surface--subtle admin-update-tool-card"><strong>'
             . e(t('admin.updates.manual_deployment_title'))
             . '</strong><p class="muted">'
             . e(t('admin.updates.manual_deployment_hint'))
             . '</p><form method="post" data-update-job-form data-update-manual-deployment>'
             . $csrfHtml
             . '<input type="hidden" name="update_action" value="finish_manual_deployment">'
-            . '<button type="submit" class="button secondary">'
+            . '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t('admin.updates.manual_deployment_title'))
             . '</button></form></article>';
         echo
-            '<article class="admin-maintenance-card admin-update-tool-card"><strong>'
+            '<article class="ui-surface ui-surface--subtle admin-update-tool-card"><strong>'
                 . e(t('admin.updates.beta_build'))
                 . '</strong><span>'
                 . e(t('admin.updates.version_commit_help'))
@@ -1472,18 +1332,18 @@ function view_render_admin_update_page(array $viewModel): void
                 . $csrfHtml;
         echo '<input type="hidden" name="update_action" value="beta_install">';
         echo
-            '<label>'
+            '<div class="ui-field"><label class="ui-field__label" for="update-beta-code">'
                 . e(t('admin.updates.beta_code'))
-                . '<input name="beta_commit" value="'
+                . '</label><input id="update-beta-code" class="ui-field__control" name="beta_commit" value="'
                 . e($betaCommit)
-                . '" placeholder="abcdef1234567890"></label>';
+                . '" placeholder="abcdef1234567890"></div>';
         echo
-            '<button type="submit">'
+            '<button type="submit" class="ui-button">'
                 . e(t('admin.updates.install_beta'))
                 . '</button>';
         echo '</form></article>';
         echo
-            '<article class="admin-maintenance-card admin-update-tool-card"><strong>'
+            '<article class="ui-surface ui-surface--subtle admin-update-tool-card"><strong>'
                 . e(t('admin.updates.restore_stable'))
                 . '</strong><span>'
                 . e(t('admin.updates.restore_stable_help'))
@@ -1494,13 +1354,13 @@ function view_render_admin_update_page(array $viewModel): void
         echo
             '<input type="hidden" name="update_action" value="beta_revert">';
         echo
-            '<button type="submit" class="button secondary">'
+            '<button type="submit" class="ui-button ui-button--secondary">'
                 . e(t('admin.updates.restore_stable'))
                 . '</button>';
         echo '</form></article>';
     } else {
         echo
-            '<article class="admin-maintenance-card admin-update-tool-card"><strong>'
+            '<article class="ui-surface ui-surface--subtle admin-update-tool-card"><strong>'
                 . e(t(
                     'admin.features.built_in_update_installer.label',
                     'Built-in Update Installer',
@@ -1510,14 +1370,14 @@ function view_render_admin_update_page(array $viewModel): void
                     'admin.features.built_in_update_installer.disabled_action',
                     'The built-in update installer is disabled in Admin > Features. Read-only update checks remain available.',
                 ))
-                . '</span><a class="button secondary" href="'
+                . '</span><a class="ui-button ui-button--secondary" href="'
                 . e((string) ($urls['features'] ?? ''))
                 . '">'
                 . e(t('admin.features.title', 'Features'))
                 . '</a></article>';
     }
     echo
-        '<article class="admin-maintenance-card admin-update-tool-card"><strong>'
+        '<article class="ui-surface ui-surface--subtle admin-update-tool-card"><strong>'
             . e(t(
                 'admin.updates.malformed_root_cleanup_title',
                 'Clean misplaced deployment files',
@@ -1532,7 +1392,7 @@ function view_render_admin_update_page(array $viewModel): void
     echo
         '<input type="hidden" name="update_action" value="cleanup_malformed_root_files">';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t(
                 'admin.updates.malformed_root_cleanup_button',
                 'Run misplaced file cleanup',
@@ -1541,13 +1401,13 @@ function view_render_admin_update_page(array $viewModel): void
     echo '</form></article>';
     if ($installerEnabled) {
         echo
-            '<article class="admin-maintenance-card admin-update-tool-card is-danger"><strong>'
+            '<article class="ui-surface ui-surface--subtle admin-update-tool-card is-danger"><strong>'
                 . e(t('admin.updates.clean_reinstall_title'))
                 . '</strong><span>'
                 . e(t('admin.updates.clean_reinstall_description'))
                 . '</span>';
         echo
-            '<form method="post" class="form-grid danger-zone" data-update-job-form>'
+            '<form method="post" class="form-grid" data-update-job-form>'
                 . $csrfHtml;
         echo
             '<input type="hidden" name="update_action" value="clean_reinstall">';
@@ -1556,17 +1416,18 @@ function view_render_admin_update_page(array $viewModel): void
                 . t('admin.updates.clean_reinstall_protected')
                 . '</p>';
         echo
-            '<label>'
+            '<div class="ui-field"><label class="ui-field__label" for="update-reinstall-confirm">'
                 . e(t('admin.updates.confirm_reinstall_label'))
-                . '<input name="clean_reinstall_confirm" autocomplete="off" placeholder="REINSTALL"></label>';
+                . '</label><input id="update-reinstall-confirm" class="ui-field__control"'
+                . ' name="clean_reinstall_confirm" autocomplete="off" placeholder="REINSTALL"></div>';
         echo
-            '<button type="submit" class="button danger">'
+            '<button type="submit" class="ui-button ui-button--danger">'
                 . e(t('admin.updates.clean_reinstall_button'))
                 . '</button>';
         echo '</form></article>';
     }
     echo
-        '<article class="admin-maintenance-card admin-update-tool-card"><strong>'
+        '<article class="ui-surface ui-surface--subtle admin-update-tool-card"><strong>'
             . e(t(
                 'admin.updates.runtime_diagnostics_card_title',
                 'Runtime diagnostics',
@@ -1576,13 +1437,13 @@ function view_render_admin_update_page(array $viewModel): void
                 'admin.updates.runtime_diagnostics_card_help',
                 'Inspect PHP, GD, Imagick, and image format support on this host.',
             ))
-            . '</span><a class="button secondary" href="'
+            . '</span><a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['diagnostics'] ?? ''))
             . '">'
             . e(t('admin.updates.open_diagnostics', 'Open diagnostics'))
             . '</a></article>';
     echo '</div>';
     $advancedHtml = (string) ob_get_clean();
-    render_admin_tab_panel('admin-update-tab-advanced', $advancedHtml, false);
+    view_render_admin_tab_panel('admin-update-tab-advanced', $advancedHtml, false, 'ui-surface ui-surface--flat');
     echo '</div>';
 }

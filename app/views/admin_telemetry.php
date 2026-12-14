@@ -164,17 +164,17 @@ function view_render_telemetry_photo_table(
 ): void {
     if ($rows === []) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t('admin.telemetry.no_data_yet', 'No telemetry data yet.'))
                 . '</p>';
         return;
     }
     echo
-        '<table><thead><tr><th>'
+        '<table class="ui-table telemetry-summary-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t('admin.telemetry.photo', 'Photo'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.telemetry.gallery', 'Gallery'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e($valueLabel)
             . '</th></tr></thead><tbody>';
     foreach ($rows as $row) {
@@ -187,7 +187,7 @@ function view_render_telemetry_photo_table(
         if (!empty($row['preview_url'])) {
             $previewLabel = t('admin.gallery_editor.preview', 'Preview')
                 . ' ' . (string) ($row['filename'] ?? '');
-            $photo = '<span class="telemetry-photo-target"><button type="button" class="telemetry-photo-preview"'
+            $photo = '<span class="telemetry-photo-target"><button type="button" class="ui-button ui-button--icon ui-button--quiet telemetry-photo-preview"'
                 . ' data-admin-image-preview data-preview-src="'
                 . e((string) $row['preview_url']) . '" data-preview-name="'
                 . e((string) ($row['filename'] ?? ''))
@@ -202,11 +202,11 @@ function view_render_telemetry_photo_table(
                 . e((string) $row['gallery_url']) . '">' . $gallery . '</a>';
         }
         echo
-            '<tr><td>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                 . $photo
-                . '</td><td>'
+                . '</th><td class="ui-table__cell">'
                 . $gallery
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 // Opens are discrete counts; time averages retain two decimals.
                 . e(number_format((float) ($row[$valueKey] ?? 0), $valueKey === 'photo_views' ? 0 : 2))
                 . '</td></tr>';
@@ -233,22 +233,22 @@ function view_render_telemetry_key_value_table(
 ): void {
     if ($rows === []) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t('admin.telemetry.no_data_yet', 'No telemetry data yet.'))
                 . '</p>';
         return;
     }
     echo
-        '<table><thead><tr><th>'
+        '<table class="ui-table telemetry-summary-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e($keyLabel)
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e($valueLabel)
             . '</th></tr></thead><tbody>';
     foreach ($rows as $row) {
         echo
-            '<tr><td>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                 . e((string) ($row[$keyColumn] ?? ''))
-                . '</td><td>'
+                . '</th><td class="ui-table__cell ui-table__numeric">'
                 . e((string) ($row[$valueColumn] ?? ''))
                 . '</td></tr>';
     }
@@ -289,14 +289,16 @@ function view_render_telemetry_preference(
         . e($model['settings_action_url']) . '" data-telemetry-preference>'
         . $model['csrf_html']
         . '<input type="hidden" name="telemetry_preference" value="' . e($key) . '">'
-        . '<input type="hidden" name="telemetry_tab" value="' . e($tab) . '">'
-        . '<label for="' . e($id) . '" title="' . e($factory) . '">';
-    if (!$checkbox) {
-        echo '<span>' . e($label) . '</span>';
+        . '<input type="hidden" name="telemetry_tab" value="' . e($tab) . '">';
+    if ($checkbox) {
+        echo '<label class="telemetry-switch-label" for="' . e($id) . '" title="' . e($factory) . '">';
+    } else {
+        echo '<div class="ui-field telemetry-number-field"><label class="ui-field__label" for="' . e($id)
+            . '" title="' . e($factory) . '">' . e($label) . '</label>';
     }
     echo '<input id="' . e($id) . '" data-telemetry-input name="' . e($key)
         . '" type="' . ($checkbox ? 'checkbox' : 'number')
-        . ($checkbox ? '" class="ui-switch' : '')
+        . '" class="' . ($checkbox ? 'ui-switch' : 'ui-field__control')
         . '" title="' . e($factory) . '" aria-description="' . e($factory) . '"';
     if ($checkbox) {
         echo ' value="1"' . ($field['current'] === '1' ? ' checked' : '');
@@ -310,13 +312,16 @@ function view_render_telemetry_preference(
     echo empty($field['available']) ? ' disabled' : '';
     echo '>';
     if ($checkbox) {
-        echo '<span>' . e($label) . '</span>';
+        echo '<span>' . e($label) . '</span></label>';
+    } else {
+        echo '</div>';
     }
-    echo '</label>';
-    view_render_admin_dashboard_compact_help($id . '-help', $label, [$hint]);
-    echo '<button type="submit" data-telemetry-save>'
+    view_render_admin_dashboard_compact_help($id . '-help', $label, [$hint], true);
+    echo '<button type="submit" class="ui-button ui-button--secondary" data-telemetry-save'
+        . (empty($field['available']) ? ' disabled' : '') . '>'
         . e(t('admin.common.save', 'Save')) . '</button>'
-        . '<span data-telemetry-feedback role="status" aria-live="polite">'
+        . '<span class="ui-feedback" data-ui-state="' . (empty($field['available']) ? 'warning' : 'info')
+        . '" data-telemetry-feedback role="status" aria-live="polite">'
         . (empty($field['available'])
             ? e(t('admin.telemetry.settings_unavailable', 'Stored preferences are unavailable.')) : '')
         . '</span>'
@@ -349,22 +354,24 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
             'Save could not be verified. Reload the saved state before trying again.')) . '"'
         . ' data-reload-label="' . e(t('admin.telemetry.reload_saved', 'Reload saved state')) . '"'
         . ' data-enabled-label="' . e(t('admin.common.enabled', 'Enabled')) . '"'
-        . ' data-disabled-label="' . e(t('admin.common.disabled', 'Disabled')) . '">';
+        . ' data-disabled-label="' . e(t('admin.common.disabled', 'Disabled')) . '"'
+        . ' data-unknown-label="' . e(t('admin.common.unknown', 'Unknown')) . '">';
     echo '<header class="telemetry-toolbar"><h1>'
         . e(t('admin.telemetry.title', 'Anonymous telemetry')) . '</h1>';
     view_render_admin_dashboard_compact_help('telemetry-about',
         t('admin.telemetry.title', 'Anonymous telemetry'), [
             t('admin.telemetry.description', 'Local, privacy-safe usage and performance statistics for tuning the gallery.'),
             t('admin.telemetry.collector_note', 'The public browser collector uses a neutral first-party endpoint to avoid false positives from privacy filters that block asset or route names containing telemetry.'),
-        ]);
-    echo '<span class="telemetry-collection-state">'
+        ], true);
+    echo '<span class="ui-feedback telemetry-collection-state" data-ui-state="'
+        . ($viewModel['schema_ready'] ? 'info' : 'warning') . '" aria-live="polite">'
         . e(t('admin.telemetry.public_telemetry_is', 'Public telemetry is')) . ' <strong data-telemetry-public-status>'
         . e(!$viewModel['schema_ready'] ? t('admin.common.unknown', 'Unknown') : ($viewModel['public_enabled']
             ? t('admin.common.enabled', 'Enabled')
             : t('admin.common.disabled', 'Disabled'))) . '</strong></span></header>';
     if (!$viewModel['schema_ready']) {
-        echo '<section class="telemetry-group"><h2>'
-            . e($viewModel['schema_title']) . '</h2><p>'
+        echo '<section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
+            . e($viewModel['schema_title']) . '</h2><p class="ui-feedback" data-ui-state="warning">'
             . e($viewModel['schema_message']) . '</p></section></div>';
         render_footer();
         return;
@@ -375,15 +382,16 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
         'storage' => t('admin.telemetry.tab_storage', 'History and maintenance'),
         'reports' => t('admin.telemetry.tab_reports', 'Reports'),
     ];
-    echo '<nav class="telemetry-tabs" aria-label="' . e($viewModel['page_title']) . '">';
+    echo '<nav class="ui-tabs ui-tabs--nested telemetry-tabs" aria-label="' . e($viewModel['page_title'])
+        . '"><div class="ui-tabs__list">';
     foreach ($tabs as $tab => $label) {
-        echo '<a href="' . e($viewModel['tab_urls'][$tab])
+        echo '<a class="ui-tabs__item" href="' . e($viewModel['tab_urls'][$tab])
             . '" data-telemetry-tab="' . e($tab)
             . '" id="telemetry-tab-' . e($tab) . '"'
             . ($viewModel['active_tab'] === $tab ? ' aria-current="page"' : '')
             . '>' . e($label) . '</a>';
     }
-    echo '</nav>';
+    echo '</div></nav>';
     foreach ($tabs as $tab => $label) {
         echo '<section id="telemetry-panel-' . e($tab)
             . '" data-telemetry-panel="' . e($tab)
@@ -395,7 +403,7 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
             view_render_admin_dashboard_compact_help('telemetry-overview-help', $label, [
                 t('admin.telemetry.overview_help', 'Historical totals remain available when collection is paused. A session is anonymous; photo time is capped by the configured viewing limit.'),
                 t('admin.telemetry.daily_help', 'Bars show retained daily observations, with a separate scale for each metric. Hover for exact values or open Daily detail. Missing or expired days are not filled with zeros. Image bytes exclude downloads.'),
-            ]);
+            ], true);
             if (!empty($viewModel['trend_rows'])) {
                 $dates = $viewModel['trend_rows'];
                 echo '<span class="telemetry-date-range"><time datetime="'
@@ -413,30 +421,30 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
             }
             echo '</div>';
             if (!empty($viewModel['trend_rows'])) {
-                echo '<details class="telemetry-daily-details"><summary>'
+                echo '<details class="ui-disclosure telemetry-daily-details"><summary class="ui-disclosure__summary">'
                     . e(t('admin.telemetry.daily_detail', 'Daily detail'))
-                    . '</summary><table class="telemetry-daily-table"><caption>'
+                    . '</summary><div class="ui-disclosure__body"><table class="ui-table telemetry-daily-table" role="table"><caption>'
                     . e(t('admin.telemetry.daily_help', 'Bars show retained daily observations, with a separate scale for each metric. Hover for exact values or open Daily detail. Missing or expired days are not filled with zeros. Image bytes exclude downloads.'))
-                    . '</caption><thead><tr><th scope="col">'
+                    . '</caption><thead role="rowgroup"><tr role="row"><th class="ui-table__heading" scope="col" role="columnheader">'
                     . e(t('admin.telemetry.date', 'Date')) . '</th>';
                 foreach ($viewModel['metrics'] as $metric) {
-                    echo '<th scope="col">' . e($metric['label']) . '</th>';
+                    echo '<th class="ui-table__heading" scope="col" role="columnheader">' . e($metric['label']) . '</th>';
                 }
-                echo '</tr></thead><tbody>';
+                echo '</tr></thead><tbody role="rowgroup">';
                 foreach ($viewModel['trend_rows'] as $row) {
-                    echo '<tr><th scope="row">' . e($row['date']) . '</th>';
+                    echo '<tr class="ui-table__row" role="row"><th class="ui-table__row-heading" scope="row" role="rowheader">' . e($row['date']) . '</th>';
                     foreach ($row['values'] as $index => $value) {
-                        echo '<td data-label="'
+                        echo '<td class="ui-table__cell" role="cell" data-label="'
                             . e($viewModel['metrics'][$index]['label']) . '">'
                             . e($value) . '</td>';
                     }
                     echo '</tr>';
                 }
-                echo '</tbody></table></details>';
+                echo '</tbody></table></div></details>';
             }
             view_render_telemetry_tables($viewModel['tables']);
         } elseif ($tab === 'collection') {
-            echo '<div class="telemetry-groups"><section class="telemetry-group"><h2>'
+            echo '<div class="telemetry-groups"><section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
                 . e(t('admin.telemetry.group_collection', 'Collection')) . '</h2>';
             foreach ([
                 ['telemetry_enabled', 'collect_master', 'Telemetry subsystem', 'help_master', 'Pause collection without deleting history or changing the other preferences.'],
@@ -449,12 +457,12 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
                     t('admin.telemetry.' . $labelKey, $fallback),
                     t('admin.telemetry.' . $hintKey, $hint), $tab);
             }
-            echo '</section><section class="telemetry-group"><div class="telemetry-group-heading"><h2>'
+            echo '</section><section class="ui-surface telemetry-group"><div class="ui-surface ui-surface--subtle telemetry-group-heading"><h2>'
                 . e(t('admin.telemetry.group_privacy', 'Privacy')) . '</h2>';
             view_render_admin_dashboard_compact_help('telemetry-privacy-help',
                 t('admin.telemetry.privacy_status', 'Privacy status'), [
                     t('admin.telemetry.privacy_text', 'This subsystem does not store raw IP addresses, raw browser user-agent strings, raw referrer URLs, names, email addresses, account identifiers, request bodies, or exact locations.'),
-                ]);
+                ], true);
             echo '</div>';
             view_render_telemetry_preference($viewModel, 'telemetry_respect_dnt',
                 t('admin.telemetry.collect_dnt', 'Respect Do Not Track'),
@@ -462,19 +470,19 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
             view_render_telemetry_preference($viewModel, 'telemetry_admin_excluded',
                 t('admin.telemetry.collect_exclude_admins', 'Exclude signed-in admins'),
                 t('admin.telemetry.admin_excluded_help'), $tab);
-            echo '<p class="telemetry-note" data-telemetry-admin-status'
+            echo '<p class="ui-feedback telemetry-note" data-ui-state="info" data-telemetry-admin-status'
                 . (!$viewModel['admin_excluded'] ? ' hidden' : '') . '>'
                 . e(t('admin.telemetry.admin_excluded_strong')) . '</p>';
-            echo '<a class="telemetry-related-link" href="' . e($viewModel['settings_url']) . '">'
+            echo '<a class="ui-button ui-button--quiet telemetry-related-link" href="' . e($viewModel['settings_url']) . '">'
                 . e(t('admin.telemetry.other_privacy_settings', 'Other site privacy settings')) . ' ↗</a>'
-                . '</section><section class="telemetry-group"><h2>'
+                . '</section><section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
                 . e(t('admin.telemetry.group_view_time', 'Photo viewing time')) . '</h2>';
             view_render_telemetry_preference($viewModel, 'telemetry_max_photo_view_seconds',
                 t('admin.telemetry.view_limit', 'Counted seconds per photo'),
                 t('admin.telemetry.max_photo_view_time_hint', 'When someone opens a photo, we only count the first part of that session. If they leave the tab open for a long time, we stop counting after this limit so one forgotten tab does not make the numbers look bigger than real use.'), $tab);
             echo '</section></div>';
         } elseif ($tab === 'storage') {
-            echo '<div class="telemetry-groups"><section class="telemetry-group"><h2>'
+            echo '<div class="telemetry-groups"><section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
                 . e(t('admin.telemetry.group_history', 'Usage history')) . '</h2>';
             foreach ([
                 ['telemetry_raw_retention_days', 'retention_raw', 'Detailed events, days', 'raw_event_retention_hint', 'Detailed events are the largest records and support recent troubleshooting.'],
@@ -485,25 +493,25 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
                     t('admin.telemetry.' . $labelKey, $fallback),
                     t('admin.telemetry.' . $hintKey, $hint), $tab);
             }
-            echo '</section><section class="telemetry-group"><h2>'
+            echo '</section><section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
                 . e(t('admin.telemetry.group_database', 'Database diagnostics')) . '</h2>';
             view_render_telemetry_preference($viewModel, 'telemetry_database_retention_days',
                 t('admin.telemetry.retention_database', 'SQL diagnostics, days'),
                 t('admin.telemetry.database_retention_hint', 'SQL query fingerprints are short-lived diagnostics. This independent retention does not shorten usage history.'), $tab);
-            echo '</section><section class="telemetry-group"><div class="telemetry-group-heading"><h2>'
+            echo '</section><section class="ui-surface telemetry-group"><div class="ui-surface ui-surface--subtle telemetry-group-heading"><h2>'
                 . e(t('admin.telemetry.group_maintenance', 'Maintenance')) . '</h2>';
             view_render_admin_dashboard_compact_help('telemetry-maintenance-help',
                 t('admin.telemetry.group_maintenance', 'Maintenance'), [
                     t('admin.telemetry.maintenance_help', 'Combine detailed events into summaries and remove records past their retention limits. This action changes stored telemetry; opening this tab does not run it.'),
-                ]);
+                ], true);
             echo '</div><form method="post" action="' . e($viewModel['maintenance_url'])
-                . '">' . $viewModel['csrf_html'] . '<button type="submit">'
+                . '">' . $viewModel['csrf_html'] . '<button type="submit" class="ui-button">'
                 . e(t('admin.telemetry.run_rollup_purge', 'Run rollup and purge now'))
                 . '</button></form></section></div>';
         } else {
-            echo '<div class="telemetry-groups"><section class="telemetry-group"><h2>'
+            echo '<div class="telemetry-groups"><section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
                 . e(t('admin.telemetry.group_reports', 'HTML reports')) . '</h2>'
-                . '<p class="telemetry-note">'
+                . '<p class="ui-feedback telemetry-note" data-ui-state="info">'
                 . e(t('admin.telemetry.report_help', 'Open a standalone report in a new tab. Classification describes observed traffic; unclassified traffic stays separate.'))
                 . '</p>';
             foreach ([
@@ -512,15 +520,15 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
                 'bot' => t('admin.telemetry.export_bot_traffic', 'Export bot-classified'),
                 'unknown' => t('admin.telemetry.export_unknown_traffic', 'Export unclassified'),
             ] as $segment => $reportLabel) {
-                echo '<a class="telemetry-report-link" target="_blank" rel="noopener" href="'
+                echo '<a class="ui-button ui-button--quiet telemetry-report-link" target="_blank" rel="noopener" href="'
                     . e($viewModel['export_urls'][$segment]) . '">'
                     . e($reportLabel) . ' <span aria-hidden="true">↗</span></a>';
             }
-            echo '</section><section class="telemetry-group"><h2>'
+            echo '</section><section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
                 . e(t('admin.telemetry.group_tools', 'Related tools')) . '</h2>'
-                . '<a class="telemetry-report-link" href="' . e($viewModel['logs_url']) . '">'
+                . '<a class="ui-button ui-button--quiet telemetry-report-link" href="' . e($viewModel['logs_url']) . '">'
                 . e(t('admin.telemetry.operational_logs', 'Operational logs')) . ' ↗</a>'
-                . '<p class="telemetry-note">'
+                . '<p class="ui-feedback telemetry-note" data-ui-state="info">'
                 . e(t('admin.telemetry.logs_help', 'Open the separate Logs page for operational events and maintenance failures.'))
                 . '</p></section></div>';
         }
@@ -552,7 +560,7 @@ function view_render_telemetry_tables(array $tables): void
         ['top_photos', 'top_viewed_photos', 'Top viewed photos', 'photo_views', 'views', 'Views'],
         ['longest_photos', 'longest_viewed_photos', 'Longest viewed photos', 'avg_view_seconds', 'average_capped_seconds', 'Average capped seconds'],
     ] as [$key, $headingKey, $heading, $metric, $metricKey, $metricLabel]) {
-        echo '<section class="telemetry-group"><h2>'
+        echo '<section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
             . e(t('admin.telemetry.' . $headingKey, $heading)) . '</h2>';
         view_render_telemetry_photo_table($tables[$key] ?? [], $metric,
             t('admin.telemetry.' . $metricKey, $metricLabel));
@@ -562,7 +570,7 @@ function view_render_telemetry_tables(array $tables): void
         ['browser_mix', 'browser_family', 'sessions', 'browser_mix', 'Browser mix', 'browser', 'Browser', 'sessions', 'Sessions'],
         ['cache_mix', 'cache_result', 'events', 'cache_events', 'Cache events', 'cache_result', 'Cache result', 'events', 'Events'],
     ] as [$key, $keyColumn, $valueColumn, $headingKey, $heading, $keyLabel, $keyFallback, $valueLabel, $valueFallback]) {
-        echo '<section class="telemetry-group"><h2>'
+        echo '<section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
             . e(t('admin.telemetry.' . $headingKey, $heading)) . '</h2>';
         view_render_telemetry_key_value_table($tables[$key] ?? [],
             $keyColumn, $valueColumn, t('admin.telemetry.' . $keyLabel, $keyFallback),
@@ -585,10 +593,10 @@ function view_render_admin_telemetry_maintenance(array $viewModel): void
     echo
         '<div class="admin-telemetry-page" data-telemetry-workspace><header class="telemetry-toolbar"><h1>'
             . e($title)
-            . '</h1><a class="telemetry-related-link" href="'
+            . '</h1><a class="ui-button ui-button--quiet telemetry-related-link" href="'
             . e($viewModel['back_url']) . '">'
             . e(t('admin.telemetry.back_to_telemetry', 'Back to telemetry'))
-            . '</a></header><p class="telemetry-note">'
+            . '</a></header><p class="ui-feedback telemetry-note" data-ui-state="info">'
             . e(
                 (string) (
                     $viewModel['status_message'] ?? t(
@@ -599,11 +607,11 @@ function view_render_admin_telemetry_maintenance(array $viewModel): void
             )
             . '</p>';
     echo
-        '<details class="telemetry-group"><summary>'
+        '<details class="ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t('admin.telemetry.result', 'Result'))
-            . '</summary><pre class="telemetry-maintenance-result">'
+            . '</summary><div class="ui-disclosure__body"><pre class="telemetry-maintenance-result">'
             . e((string) ($viewModel['result_json'] ?? ''))
-            . '</pre></details></div>';
+            . '</pre></div></details></div>';
     render_footer();
 }
 

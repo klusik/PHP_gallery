@@ -21,8 +21,8 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    color: #17202a;
-    background: #e7e9ed;
+    color: var(--ui-text);
+    background: var(--panel);
     border: 0;
 }
 
@@ -66,11 +66,6 @@
     max-height: calc(100dvh - 1rem);
     padding: .45rem;
     overflow: auto;
-    color: #17202a;
-    background: #fff;
-    border: 1px solid rgb(15 23 42 / 18%);
-    border-radius: .7rem;
-    box-shadow: 0 3px 16px rgb(15 23 42 / 18%);
     transform: translateX(-50%);
     overscroll-behavior: contain;
 }
@@ -87,7 +82,7 @@
     justify-content: center;
     gap: .35rem;
     padding: .35rem;
-    border-top: 1px solid rgb(15 23 42 / 18%);
+    border-top: 1px solid var(--ui-border);
 }
 
 .theme-visual-editor-exit-prompt[hidden] {
@@ -110,44 +105,7 @@
     white-space: nowrap;
 }
 
-.theme-visual-editor-draft-status {
-    color: #475569;
-}
-
-.theme-visual-editor-button {
-    min-height: 2.15rem;
-    padding: .35rem .6rem;
-    color: #17202a;
-    font: inherit;
-    font-size: .8rem;
-    line-height: 1.2;
-    background: #f8fafc;
-    border: 1px solid #cbd5e1;
-    border-radius: .45rem;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-.theme-visual-editor-button:hover:not(:disabled) {
-    background: #eef2f7;
-}
-
-.theme-visual-editor-button[aria-pressed="true"] {
-    color: #fff;
-    background: #334155;
-    border-color: #334155;
-}
-
-.theme-visual-editor-button:focus-visible {
-    outline: 3px solid #2563eb;
-    outline-offset: 2px;
-}
-
-.theme-visual-editor-button:disabled {
-    color: #64748b;
-    cursor: default;
-    opacity: .65;
-}
+.theme-visual-editor-button { white-space: normal; }
 
 .theme-visual-editor-theme-controls {
     display: inline-flex;
@@ -155,10 +113,7 @@
     gap: .3rem;
     margin: 0;
     padding: .15rem .3rem;
-    color: #334155;
     font-size: .72rem;
-    border: 1px solid #cbd5e1;
-    border-radius: .4rem;
 }
 
 .theme-visual-editor-theme-controls[hidden] {
@@ -193,7 +148,6 @@
 
 .theme-visual-editor-theme-controls select {
     max-width: 8rem;
-    min-height: 1.9rem;
 }
 
 .theme-visual-editor-theme-controls input[type="range"] {
@@ -203,7 +157,6 @@
 
 .theme-visual-editor-theme-controls input[type="number"] {
     width: 4rem;
-    min-height: 1.9rem;
 }
 
 .theme-visual-editor-theme-controls output {
@@ -214,7 +167,6 @@
 .theme-visual-editor-background-value-warning {
     flex-basis: 100%;
     max-width: min(34rem, 88vw);
-    color: #92400e;
     font-size: .75rem;
     text-align: center;
 }
@@ -238,9 +190,6 @@
     gap: .25rem .65rem;
     margin-block: .65rem;
     padding: .65rem;
-    border: 1px solid #cbd5e1;
-    border-radius: .5rem;
-    background: #f8fafc;
 }
 
 .theme-visual-editor-background-review > p {
@@ -294,11 +243,6 @@
     max-height: min(50vh, 30rem);
     padding: .7rem;
     overflow: auto;
-    color: #17202a;
-    background: #fff;
-    border: 1px solid #cbd5e1;
-    border-radius: .6rem;
-    box-shadow: 0 4px 18px rgb(15 23 42 / 20%);
     overscroll-behavior: contain;
 }
 
@@ -342,20 +286,6 @@
     font-weight: 650;
 }
 
-.theme-visual-editor-properties select,
-.theme-visual-editor-property input[type="text"] {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: 2rem;
-    padding: .35rem;
-    color: #17202a;
-    background: #fff;
-    border: 1px solid #94a3b8;
-    border-radius: .35rem;
-    font: inherit;
-    font-size: .8rem;
-}
-
 .theme-visual-editor-property-controls {
     display: grid;
     gap: .45rem;
@@ -368,8 +298,6 @@
     min-width: 0;
     margin: 0;
     padding: .45rem;
-    border: 1px solid #dbe2ea;
-    border-radius: .4rem;
 }
 
 .theme-visual-editor-property legend {
@@ -389,9 +317,9 @@
     width: 2.35rem;
     height: 2rem;
     padding: .1rem;
-    background: #fff;
-    border: 1px solid #94a3b8;
-    border-radius: .35rem;
+    background: var(--ui-field-bg);
+    border: 1px solid var(--ui-field-border);
+    border-radius: var(--ui-control-radius);
 }
 
 .theme-visual-editor-opacity {
@@ -418,7 +346,6 @@
 
 .theme-visual-editor-warning {
     margin: .35rem 0;
-    color: #9a3412;
     font-size: .75rem;
 }
 
@@ -435,7 +362,6 @@
 .theme-visual-editor-follow-message {
     display: block;
     margin-block: .35rem;
-    color: #9a3412;
     font-size: .8rem;
 }
 
@@ -446,10 +372,11 @@
     max-width: min(22rem, calc(100vw - 1rem));
     padding: .3rem .5rem;
     overflow-wrap: anywhere;
-    color: #fff;
+    color: var(--ui-text);
+    background: var(--ui-surface-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-control-radius);
     font: 12px sans-serif;
-    background: #17202a;
-    border-radius: .35rem;
     pointer-events: none;
 }
 

@@ -54,7 +54,7 @@ function view_render_admin_log_page_heading(array $viewModel): void
     $maintenance = $activeSection === 'maintenance';
 
     echo
-        '<section class="hero' . ($maintenance ? ' admin-log-archive-page-heading' : '') . '"><h1>'
+        '<section class="ui-surface admin-log-page-heading' . ($maintenance ? ' admin-log-archive-page-heading' : '') . '"><h1>'
             . e((string) ($maintenance
                 ? ($labels['section_maintenance'] ?? 'Maintenance & archives')
                 : ($labels['title'] ?? 'Admin log')))
@@ -64,14 +64,14 @@ function view_render_admin_log_page_heading(array $viewModel): void
     }
     echo '<nav class="nav">';
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['admin'] ?? ''))
             . '">'
             . e((string) ($labels['back_to_dashboard'] ?? 'Back to dashboard'))
             . '</a>';
     if (!empty($viewModel['telemetry_enabled'])) {
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e((string) ($urls['telemetry'] ?? ''))
                 . '">'
                 . e(
@@ -98,12 +98,12 @@ function view_render_admin_log_section_tabs(array $viewModel): void
     $activeSection = (string) ($viewModel['active_section'] ?? 'logs');
 
     echo
-        '<nav class="admin-subtabs admin-log-section-tabs" aria-label="'
+        '<nav class="ui-tabs ui-tabs--nested admin-subtabs admin-log-section-tabs" aria-label="'
             . e((string) ($labels['sections_aria'] ?? 'Admin log sections'))
             . '">';
-    echo '<div class="admin-subtab-list">';
+    echo '<div class="admin-subtab-list ui-tabs__list">';
     echo
-        '<a class="admin-subtab'
+        '<a class="admin-subtab ui-tabs__item'
             . ($activeSection === 'logs' ? ' is-active' : '')
             . '" href="'
             . e((string) ($urls['logs'] ?? ''))
@@ -113,7 +113,7 @@ function view_render_admin_log_section_tabs(array $viewModel): void
             . e((string) ($labels['section_logs'] ?? 'Logs'))
             . '</a>';
     echo
-        '<a class="admin-subtab'
+        '<a class="admin-subtab ui-tabs__item'
             . ($activeSection === 'maintenance' ? ' is-active' : '')
             . '" href="'
             . e((string) ($urls['maintenance'] ?? ''))
@@ -137,7 +137,7 @@ function view_render_admin_log_section_tabs(array $viewModel): void
  */
 function view_render_admin_log_empty(string $message): string
 {
-    return '<p>' . e($message) . '</p>';
+    return '<p class="ui-feedback" data-ui-state="info">' . e($message) . '</p>';
 }
 
 /**
@@ -279,12 +279,12 @@ function view_render_admin_logs_live(array $viewModel): void
     $notice = (string) ($viewModel['notice'] ?? '');
 
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">' . e($notice) . '</div>';
     }
 
     $exportJobs = array_values((array) ($viewModel['export_jobs'] ?? []));
     if ($exportJobs !== []) {
-        echo '<section class="panel admin-log-export-jobs"><h2>'
+        echo '<section class="ui-surface admin-log-export-jobs"><h2>'
             . e((string) ($labels['complete_exports'] ?? 'Complete TXT exports'))
             . '</h2><ul>';
         foreach ($exportJobs as $job) {
@@ -316,17 +316,17 @@ function view_render_admin_logs_live(array $viewModel): void
     }
 
     echo
-        '<section class="panel admin-log-filters-panel"><div class="admin-log-filters-header"><h2>'
+        '<section class="ui-surface admin-log-filters-panel"><div class="admin-log-filters-header"><h2>'
             . e((string) ($labels['filters'] ?? 'Filters'))
-            . '</h2><div class="admin-log-filters-header-actions"><a class="button secondary" href="'
+            . '</h2><div class="admin-log-filters-header-actions"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['export_all_zip'] ?? ''))
             . '">'
             . e((string) ($labels['export_all_zip'] ?? 'Export all logs ZIP'))
-            . '</a><a class="button secondary" href="'
+            . '</a><a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['export_diagnostic'] ?? ''))
             . '">'
             . e((string) ($labels['export_diagnostic'] ?? 'Download diagnostic summary'))
-            . '</a><span class="admin-log-filter-state" data-admin-log-live-state aria-live="polite"></span></div></div><form method="get" action="'
+            . '</a><span class="ui-feedback admin-log-filter-state" data-ui-state="info" data-admin-log-live-state aria-live="polite"></span></div></div><form method="get" action="'
             . e((string) ($urls['index'] ?? ''))
             . '" class="admin-log-filter-grid" data-admin-log-filter-form data-admin-log-live-url="'
             . e((string) ($urls['live'] ?? ''))
@@ -357,9 +357,9 @@ function view_render_admin_logs_live(array $viewModel): void
             . e((string) ($labels['filter_scope'] ?? 'Log scope'))
             . '</legend><div class="admin-log-control-grid">';
     echo
-        '<label class="admin-log-filter-control"><span>'
+        '<div class="ui-field admin-log-filter-control"><label class="ui-field__label" for="admin-log-category">'
             . e((string) ($labels['category'] ?? 'Category'))
-            . '</span><select name="category" data-admin-log-live-filter><option value="">'
+            . '</label><select class="ui-field__control" id="admin-log-category" name="category" data-admin-log-live-filter><option value="">'
             . e((string) ($labels['all_categories'] ?? 'All categories'))
             . '</option>';
     foreach ($categoryOptions as $value => $label) {
@@ -372,11 +372,11 @@ function view_render_admin_logs_live(array $viewModel): void
                 . e((string) $label)
                 . '</option>';
     }
-    echo '</select></label>';
+    echo '</select></div>';
     echo
-        '<label class="admin-log-filter-control"><span>'
+        '<div class="ui-field admin-log-filter-control"><label class="ui-field__label" for="admin-log-time-order">'
             . e((string) ($labels['time_order'] ?? 'Time order'))
-            . '</span><select name="time_sort" data-admin-log-live-filter><option value="desc"'
+            . '</label><select class="ui-field__control" id="admin-log-time-order" name="time_sort" data-admin-log-live-filter><option value="desc"'
             . ($timeSort === 'desc' ? ' selected' : '')
             . '>'
             . e((string) ($labels['newest_first'] ?? 'Newest first'))
@@ -384,11 +384,11 @@ function view_render_admin_logs_live(array $viewModel): void
             . ($timeSort === 'asc' ? ' selected' : '')
             . '>'
             . e((string) ($labels['oldest_first'] ?? 'Oldest first'))
-            . '</option></select></label>';
+            . '</option></select></div>';
     echo
-        '<label class="admin-log-filter-control"><span>'
+        '<div class="ui-field admin-log-filter-control"><label class="ui-field__label" for="admin-log-grouping">'
             . e((string) ($labels['grouping'] ?? 'Grouping'))
-            . '</span><select name="grouped" data-admin-log-live-filter><option value="1"'
+            . '</label><select class="ui-field__control" id="admin-log-grouping" name="grouped" data-admin-log-live-filter><option value="1"'
             . ($grouped ? ' selected' : '')
             . '>'
             . e((string) ($labels['group_similar'] ?? 'Group similar events'))
@@ -396,11 +396,11 @@ function view_render_admin_logs_live(array $viewModel): void
             . (!$grouped ? ' selected' : '')
             . '>'
             . e((string) ($labels['show_individual'] ?? 'Show individual rows'))
-            . '</option></select></label>';
+            . '</option></select></div>';
     echo
-        '<label class="admin-log-filter-control"><span>'
+        '<div class="ui-field admin-log-filter-control"><label class="ui-field__label" for="admin-log-page-size">'
             . e((string) ($labels['per_page'] ?? 'Rows per page'))
-            . '</span><select name="per_page" data-admin-log-live-filter>';
+            . '</label><select class="ui-field__control" id="admin-log-page-size" name="per_page" data-admin-log-live-filter>';
     foreach ($pageSizeOptions as $option) {
         $optionValue = (int) $option;
         echo
@@ -412,20 +412,20 @@ function view_render_admin_logs_live(array $viewModel): void
                 . $optionValue
                 . '</option>';
     }
-    echo '</select></label>';
+    echo '</select></div>';
     echo '</div></fieldset>';
     echo
-        '<details class="admin-log-severity-disclosure"><summary><span class="admin-log-severity-trigger-label">'
+        '<details class="ui-disclosure admin-log-severity-disclosure"><summary class="ui-disclosure__summary"><span class="admin-log-severity-trigger-label">'
             . e((string) ($labels['severity'] ?? 'Severity'))
-            . '<span class="admin-log-severity-count'
-            . ($selectedSeverities === [] ? ' is-empty' : '')
-            . '">'
+            . '<span class="ui-chip ui-chip--metadata admin-log-severity-count" aria-hidden="true"'
+            . ($selectedSeverities === [] ? ' hidden' : '')
+            . '>'
             . e((string) count($selectedSeverities))
             . '</span></span><span class="admin-log-severity-summary" data-admin-log-severity-summary>'
             . e((string) ($viewModel['severity_summary'] ?? ''))
             . '</span></summary>';
     echo
-        '<fieldset class="admin-log-severity-filter admin-log-filter-group" data-admin-log-severity-filter data-all-text="'
+        '<div class="ui-disclosure__body"><fieldset class="admin-log-severity-filter admin-log-filter-group" data-admin-log-severity-filter data-all-text="'
             . e(
                 (string) (
                     $labels['severity_filter_all_summary']
@@ -444,16 +444,14 @@ function view_render_admin_logs_live(array $viewModel): void
             . '</legend>';
     echo '<input type="hidden" name="severity_filter_submitted" value="1">';
     echo
-        '<p class="admin-log-filter-help">'
+        '<p class="ui-feedback admin-log-filter-help" data-ui-state="info">'
             . e((string) ($labels['severity_filter_hint'] ?? ''))
             . '</p>';
     echo '<div class="admin-log-severity-options">';
     foreach ($severityOptions as $value => $label) {
         $valueString = (string) $value;
         echo
-            '<label class="admin-log-severity-choice is-'
-                . e($valueString)
-                . '"><input class="admin-log-severity-checkbox" type="checkbox" name="severities[]" value="'
+            '<label class="admin-log-severity-choice"><input type="checkbox" name="severities[]" value="'
                 . e($valueString)
                 . '"'
                 . (
@@ -466,7 +464,7 @@ function view_render_admin_logs_live(array $viewModel): void
                 . '</span></label>';
     }
     echo
-        '</div><a class="button secondary" href="'
+        '</div><a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['reset_severity'] ?? ''))
             . '">'
             . e(
@@ -474,26 +472,26 @@ function view_render_admin_logs_live(array $viewModel): void
                     $labels['reset_severity_filter'] ?? 'Reset severity filter'
                 ),
             )
-            . '</a></fieldset></details>';
+            . '</a></fieldset></div></details>';
     echo '</div>';
     echo '<div class="admin-log-filter-footer">';
     echo
-        '<label class="admin-log-filter-control admin-log-search-control"><span>'
+        '<div class="ui-field admin-log-filter-control admin-log-search-control"><label class="ui-field__label" for="admin-log-search">'
             . e((string) ($labels['search'] ?? 'Search'))
-            . '</span><input name="q" value="'
+            . '</label><input class="ui-field__control" id="admin-log-search" name="q" value="'
             . e($query)
             . '" placeholder="'
             . e((string) ($labels['search_placeholder'] ?? ''))
-            . '" autocomplete="off" data-admin-log-live-search></label>';
+            . '" autocomplete="off" data-admin-log-live-search></div>';
     echo
-        '<div class="admin-log-filter-actions"><button type="submit">'
+        '<div class="admin-log-filter-actions"><button type="submit" class="ui-button">'
             . e((string) ($labels['apply_filters'] ?? 'Apply filters'))
             . '</button></div>';
     echo '</div>';
     echo '</form></section>';
 
     echo
-        '<section class="panel" data-admin-log-results><div class="admin-log-results-header"><h2>'
+        '<section class="ui-surface" data-admin-log-results><div class="admin-log-results-header"><h2>'
             . e((string) ($labels['entries'] ?? 'Entries'))
             . ' <span class="muted" data-admin-log-count>('
             . e($countText)
@@ -501,15 +499,15 @@ function view_render_admin_logs_live(array $viewModel): void
     echo $paginationHtml;
     echo '</div>';
     echo
-        '<div class="admin-log-export-toolbar" data-admin-log-export-toolbar data-export-url="'
+        '<div class="ui-surface ui-surface--subtle admin-log-export-toolbar" data-admin-log-export-toolbar data-export-url="'
             . e((string) ($urls['export_text'] ?? ''))
             . '" data-labels="'
             . e((string) json_encode($labels, JSON_UNESCAPED_UNICODE))
             . '">';
     echo
-        '<label class="admin-log-export-scope"><span class="admin-log-sr-only">'
+        '<div class="ui-field admin-log-export-scope"><label class="ui-field__label visually-hidden" for="admin-log-export-scope">'
             . e($labels['export_scope'])
-            . '</span><select name="export_scope" form="admin-log-bulk-form" data-admin-log-export-scope>';
+            . '</label><select class="ui-field__control" id="admin-log-export-scope" name="export_scope" form="admin-log-bulk-form" data-admin-log-export-scope>';
     foreach ([
         ['selected', 'selected'],
         ['page', 'this_page'],
@@ -523,9 +521,9 @@ function view_render_admin_logs_live(array $viewModel): void
                 . '</option>';
     }
     echo
-        '</select></label><span class="admin-log-selection-count" data-admin-log-selection-count aria-live="polite"></span>';
+        '</select></div><span class="ui-feedback admin-log-selection-count" data-ui-state="info" data-admin-log-selection-count aria-live="polite"></span>';
     echo
-        '<button type="button" class="admin-log-icon-button secondary" data-admin-log-copy-selection hidden title="'
+        '<button type="button" class="ui-button ui-button--quiet ui-button--icon" data-admin-log-copy-selection hidden title="'
             . e($labels['copy_logs'])
             . '" aria-label="'
             . e($labels['copy_logs'])
@@ -535,7 +533,7 @@ function view_render_admin_logs_live(array $viewModel): void
     echo
         '<button type="submit" form="admin-log-bulk-form" formaction="'
             . e((string) ($urls['export_text'] ?? ''))
-            . '" formtarget="_blank" class="admin-log-icon-button secondary" data-admin-log-save-selection title="'
+            . '" formtarget="_blank" class="ui-button ui-button--quiet ui-button--icon" data-admin-log-save-selection title="'
             . e($labels['save_logs'])
             . '" aria-label="'
             . e($labels['save_logs'])
@@ -545,7 +543,7 @@ function view_render_admin_logs_live(array $viewModel): void
     echo
         '<button type="submit" name="complete_export" value="1" form="admin-log-bulk-form" formaction="'
             . e((string) ($urls['export_text'] ?? ''))
-            . '" class="button secondary" data-admin-log-save-selection title="'
+            . '" class="ui-button ui-button--secondary" data-admin-log-save-selection title="'
             . e((string) ($labels['complete_export'] ?? 'Queue complete TXT export'))
             . '">'
             . e((string) ($labels['complete_export'] ?? 'Queue complete TXT export'))
@@ -553,7 +551,7 @@ function view_render_admin_logs_live(array $viewModel): void
     echo
         '<button type="submit" name="diagnostic" value="selection" form="admin-log-bulk-form" formaction="'
             . e((string) ($urls['export_text'] ?? ''))
-            . '" formtarget="_blank" class="admin-log-icon-button secondary" data-admin-log-save-selection title="'
+            . '" formtarget="_blank" class="ui-button ui-button--quiet ui-button--icon" data-admin-log-save-selection title="'
             . e((string) ($labels['save_diagnostic'] ?? 'Save diagnostic summary'))
             . '" aria-label="'
             . e((string) ($labels['save_diagnostic'] ?? 'Save diagnostic summary'))
@@ -561,7 +559,7 @@ function view_render_admin_logs_live(array $viewModel): void
             . view_render_admin_log_icon('save')
             . '</button>';
     echo
-        '<span class="admin-log-export-state" data-admin-log-export-state role="status"></span>';
+        '<span class="ui-feedback admin-log-export-state" data-ui-state="info" data-admin-log-export-state role="status"></span>';
     foreach ([
         'category' => $category,
         'q' => $query,
@@ -594,11 +592,11 @@ function view_render_admin_logs_live(array $viewModel): void
     }
     echo '<div class="admin-log-table-wrap">';
     echo
-        '<table class="admin-log-table"><thead><tr><th><input type="checkbox" data-admin-log-select-page disabled aria-label="'
+        '<table class="ui-table admin-log-table" role="table"><thead role="rowgroup"><tr role="row"><th class="ui-table__heading" scope="col" role="columnheader"><input type="checkbox" data-admin-log-select-page disabled aria-label="'
             . e($labels['select_page'])
             . '" title="'
             . e($labels['select_page'])
-            . '"></th><th><a href="'
+            . '"></th><th class="ui-table__heading" scope="col" role="columnheader"><a class="ui-button ui-button--quiet" href="'
             . e((string) ($urls['time_sort'] ?? ''))
             . '" data-admin-log-time-sort-link data-next-sort="'
             . e((string) ($viewModel['next_time_sort'] ?? 'asc'))
@@ -606,21 +604,21 @@ function view_render_admin_logs_live(array $viewModel): void
             . e((string) ($labels['when'] ?? 'When'))
             . ' '
             . e((string) ($viewModel['time_sort_symbol'] ?? '↓'))
-            . '</a></th><th>'
+            . '</a></th><th class="ui-table__heading" scope="col" role="columnheader">'
             . e((string) ($labels['instances'] ?? 'Instances'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col" role="columnheader">'
             . e((string) ($labels['severity'] ?? 'Severity'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col" role="columnheader">'
             . e((string) ($labels['category'] ?? 'Category'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col" role="columnheader">'
             . e((string) ($labels['event'] ?? 'Event'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col" role="columnheader">'
             . e((string) ($labels['message'] ?? 'Message'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col" role="columnheader">'
             . e((string) ($labels['by'] ?? 'By'))
-            . '</th><th><span class="admin-log-sr-only">'
+            . '</th><th class="ui-table__heading" scope="col" role="columnheader"><span class="visually-hidden">'
             . e($labels['export_scope'])
-            . '</span></th></tr></thead><tbody data-admin-log-tbody>';
+            . '</span></th></tr></thead><tbody role="rowgroup" data-admin-log-tbody>';
     echo $rowsHtml;
     echo
         '</tbody></table></div><form id="admin-log-bulk-form" method="post" action="'
@@ -634,9 +632,9 @@ function view_render_admin_logs_live(array $viewModel): void
             ))
             . '">';
     echo
-        '<div class="bulk-row"><label>'
+        '<div class="bulk-row"><div class="ui-field"><label class="ui-field__label" for="admin-log-bulk-status">'
             . e((string) ($labels['bulk_set_selected'] ?? 'Bulk set selected'))
-            . '<select name="status">';
+            . '</label><select class="ui-field__control" id="admin-log-bulk-status" name="status">';
     foreach ($statusOptions as $value => $label) {
         echo
             '<option value="'
@@ -646,7 +644,7 @@ function view_render_admin_logs_live(array $viewModel): void
                 . '</option>';
     }
     echo
-        '</select></label><button type="submit" name="action" value="bulk" title="'
+        '</select></div><button type="submit" class="ui-button" name="action" value="bulk" title="'
             . e((string) ($labels['bulk_grouping_hint'] ?? ''))
             . '">'
             . e((string) ($labels['apply_to_selected'] ?? 'Apply to selected'))
@@ -687,7 +685,7 @@ function view_render_admin_log_export_actions(
     $copy = $labels[$group ? 'copy_group' : 'copy'] ?? 'Copy log';
     $save = $labels[$group ? 'save_group' : 'save'] ?? 'Save log';
     return (
-        '<span class="admin-log-row-actions"><button type="button" class="admin-log-icon-button secondary" data-admin-log-copy-url="'
+        '<div class="ui-table__actions admin-log-row-actions" role="group"><button type="button" class="ui-button ui-button--quiet ui-button--icon" data-admin-log-copy-url="'
             . e($url)
             . '"'
             . ($group ? ' data-admin-log-copy-group="1"' : '')
@@ -698,7 +696,7 @@ function view_render_admin_log_export_actions(
             . '">'
             . view_render_admin_log_icon('copy')
             . '</button>'
-            . '<a class="admin-log-icon-button secondary" href="'
+            . '<a class="ui-button ui-button--quiet ui-button--icon" href="'
             . e($url)
             . '" download target="_blank" rel="noopener" data-admin-log-save-url="'
             . e($url)
@@ -708,7 +706,7 @@ function view_render_admin_log_export_actions(
             . e($save)
             . '">'
             . view_render_admin_log_icon('save')
-            . '</a></span>'
+            . '</a></div>'
     );
 }
 
@@ -809,9 +807,14 @@ function view_render_admin_log_table_rows(
         $createdAtLabel = (string) ($entry['created_at'] ?? '');
         $severity = (string) ($entry['severity'] ?? $entry['level'] ?? 'info');
 
-        echo '<tr data-admin-log-row>';
+        $severityState = match ($severity) {
+            'warning' => 'caution',
+            'error', 'critical' => 'danger',
+            default => 'neutral',
+        };
+        echo '<tr class="ui-table__row" role="row" data-admin-log-row>';
         echo
-            '<td><input type="checkbox" name="log_ids[]" value="'
+            '<td class="ui-table__cell" role="cell"><input type="checkbox" name="log_ids[]" value="'
                 . e((string) ($entry['selection_value'] ?? ''))
                 . '" form="admin-log-bulk-form" data-export-token="'
                 . e((string) ($entry['export_token'] ?? ''))
@@ -823,30 +826,30 @@ function view_render_admin_log_table_rows(
                 )
                 . '"></td>';
         echo
-            '<td data-admin-log-created-at title="'
+            '<td class="ui-table__cell" role="cell" data-admin-log-created-at title="'
                 . e($firstCreatedAt . ' – ' . $latestCreatedAt)
                 . '">'
                 . e($createdAtLabel)
                 . '</td>';
         echo
-            '<td><span class="admin-log-instance-count" title="'
+            '<td class="ui-table__cell" role="cell"><span class="ui-chip ui-chip--metadata admin-log-instance-count" title="'
                 . e((string) ($labels['group_count'] ?? 'Grouped entries'))
                 . '">'
                 . $groupCount
                 . '</span></td>';
         echo
-            '<td><span class="log-severity log-severity-'
-                . e($severity)
+            '<td class="ui-table__cell" role="cell"><span class="ui-chip-badge" data-ui-state="'
+                . $severityState
                 . '">'
                 . e($severity)
                 . '</span></td>';
-        echo '<td>' . e((string) ($entry['category'] ?? 'other')) . '</td>';
+        echo '<td class="ui-table__cell" role="cell">' . e((string) ($entry['category'] ?? 'other')) . '</td>';
         echo
-            '<td><details class="log-entry-details"><summary><code>'
+            '<td class="ui-table__cell" role="cell"><details class="ui-disclosure log-entry-details"><summary class="ui-disclosure__summary"><code>'
                 . e((string) ($entry['event_key'] ?? ''))
                 . '</code></summary>';
         echo
-            '<div class="admin-log-detail-body"><div class="log-detail-actions">'
+            '<div class="ui-disclosure__body admin-log-detail-body"><div class="log-detail-actions">'
                 . view_render_admin_log_export_actions(
                     (string) ($entry['single_export_url'] ?? ''),
                     $labels,
@@ -918,13 +921,13 @@ function view_render_admin_log_table_rows(
         echo '</dl>';
         if ($groupCount > 1 && !empty($entry['members_url'])) {
             echo
-                '<details class="log-context admin-log-group-members" data-admin-log-group-members data-admin-log-group-members-url="'
+                '<details class="ui-disclosure admin-log-group-members" data-admin-log-group-members data-admin-log-group-members-url="'
                     . e((string) $entry['members_url'])
                     . '" data-admin-log-group-total="'
                     . e((string) $groupCount)
                     . '">';
             echo
-                '<summary>'
+                '<summary class="ui-disclosure__summary">'
                     . e(
                         (string) (
                             $labels['all_instances'] ?? 'All grouped instances'
@@ -934,19 +937,19 @@ function view_render_admin_log_table_rows(
                     . e((string) $groupCount)
                     . ')</summary>';
             echo
-                '<div data-admin-log-group-members-list><p class="muted">'
+                '<div class="ui-disclosure__body"><div data-admin-log-group-members-list><p class="muted">'
                     . e((string) ($labels['instances_lazy_hint'] ?? ''))
                     . '</p></div>';
             echo
-                '<div class="log-detail-actions"><button type="button" class="button secondary" data-admin-log-group-members-more hidden>'
+                '<div class="log-detail-actions"><button type="button" class="ui-button ui-button--secondary" data-admin-log-group-members-more hidden>'
                     . e(
                         (string) (
                             $labels['load_more_instances']
                             ?? 'Load more instances'
                         ),
                     )
-                    . '</button><span class="muted" data-admin-log-group-members-state aria-live="polite"></span></div>';
-            echo '</details>';
+                    . '</button><span class="ui-feedback" data-ui-state="info" data-admin-log-group-members-state aria-live="polite"></span></div>';
+            echo '</div></details>';
         }
         echo '<code>' . e((string) ($entry['event_key'] ?? '')) . '</code>';
         if (!empty($entry['subject_type']) || !empty($entry['subject_id'])) {
@@ -959,7 +962,7 @@ function view_render_admin_log_table_rows(
         }
         echo '</div></details></td>';
         echo
-            '<td><span class="admin-log-message">'
+            '<td class="ui-table__cell" role="cell"><span class="admin-log-message">'
                 . e((string) ($entry['message'] ?? ''))
                 . '</span>';
         if (
@@ -976,20 +979,20 @@ function view_render_admin_log_table_rows(
         }
         if (!empty($entry['context_pretty_json'])) {
             echo
-                '<details class="log-context admin-log-context"><summary title="'
+                '<details class="ui-disclosure admin-log-context"><summary class="ui-disclosure__summary" title="'
                     . e((string) ($labels['details'] ?? 'Details'))
                     . '" aria-label="'
                     . e((string) ($labels['details'] ?? 'Details'))
                     . '">'
                     . view_render_admin_log_icon('details')
-                    . '</summary><div class="admin-log-detail-body"><pre>'
+                    . '</summary><div class="ui-disclosure__body admin-log-detail-body"><pre>'
                     . e((string) $entry['context_pretty_json'])
                     . '</pre></div></details>';
         }
         echo '</td>';
-        echo '<td>' . e((string) ($entry['username'] ?? '')) . '</td>';
+        echo '<td class="ui-table__cell" role="cell">' . e((string) ($entry['username'] ?? '')) . '</td>';
         echo
-            '<td>'
+            '<td class="ui-table__cell" role="cell">'
                 . view_render_admin_log_export_actions(
                     (string) ($entry['export_url'] ?? ''),
                     $labels,
@@ -1057,7 +1060,7 @@ function view_render_admin_log_archive_panel(array $viewModel): void
     $pollState = (string) ($viewModel['archive_poll'] ?? 'idle');
 
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">' . e($notice) . '</div>';
     }
 
     echo '<div class="admin-log-archive-workspace" data-archive-workspace'
@@ -1080,16 +1083,16 @@ function view_render_admin_log_archive_panel(array $viewModel): void
             . '</dt><dd data-archive-metric="' . e($key) . '">'
             . e((string) ($metricValue ?? $labels['unknown'] ?? 'Unknown')) . '</dd></div>';
     }
-    echo '</dl><p class="admin-log-maintenance-note" data-archive-maintenance-note>'
+    echo '</dl><p class="ui-feedback admin-log-maintenance-note" data-ui-state="info" data-archive-maintenance-note>'
         . e((string) ($viewModel['maintenance_note'] ?? '')) . '</p>';
     $policy = is_array($viewModel['policy'] ?? null) ? $viewModel['policy'] : [];
     view_render_admin_log_archive_policy($policy, false);
     echo '</div>';
-    echo '<section class="panel admin-log-archive-files">';
+    echo '<section class="ui-surface admin-log-archive-files">';
     echo
         '<div class="admin-log-archive-files-header"><div><h2 id="admin-log-archive-list-title">'
             . e((string) ($labels['files_title'] ?? 'Archived logs'))
-            . '</h2><p class="admin-log-archive-inventory" data-archive-inventory aria-busy="'
+            . '</h2><p class="ui-feedback admin-log-archive-inventory" data-ui-state="info" data-archive-inventory aria-busy="'
             . (!empty($viewModel['inventory_busy']) ? 'true' : 'false') . '">'
             . '<span data-archive-inventory-label aria-live="polite" aria-atomic="true">' . e($inventoryLabel) . '</span>'
             . '<span class="admin-log-archive-activity" data-archive-activity aria-hidden="true"></span>'
@@ -1098,23 +1101,23 @@ function view_render_admin_log_archive_panel(array $viewModel): void
     echo '<div class="admin-log-archive-toolbar">';
     if ((string) ($search['action_url'] ?? '') !== '') {
         echo '<div class="admin-log-archive-desktop-search">';
-        view_render_admin_log_archive_search($search, $labels);
+        view_render_admin_log_archive_search($search, $labels, 'admin-log-archive-date');
         echo '</div>';
         $dateLabel = (string) ($labels['search_date'] ?? 'Archive date');
-        echo '<details class="admin-log-archive-search-disclosure admin-log-archive-mobile"'
-            . ' data-admin-log-archive-details data-archive-date-filter><summary title="' . e($dateLabel) . '">'
+        echo '<details class="ui-disclosure admin-log-archive-search-disclosure admin-log-archive-mobile"'
+            . ' data-admin-log-archive-details data-archive-date-filter><summary class="ui-disclosure__summary" title="' . e($dateLabel) . '">'
             . view_admin_menu_icon('calendar') . '<span class="visually-hidden">' . e($dateLabel) . '</span>';
         if ((string) ($search['value'] ?? '') !== '') {
             echo '<span>' . e((string) $search['value']) . '</span>';
         }
         echo '</summary>';
-        view_render_admin_log_archive_search($search, $labels);
+        view_render_admin_log_archive_search($search, $labels, 'admin-log-archive-date-mobile', true);
         echo '</details>';
     }
     echo '<div class="admin-log-archive-desktop-pagination" data-archive-pagination>'
         . (string) ($viewModel['pagination_html'] ?? '') . '</div>';
     echo '<div class="admin-log-archive-new-results-slot" data-archive-show-results-slot>'
-        . '<button type="button" class="admin-log-archive-new-results" data-archive-show-results hidden>'
+        . '<button type="button" class="ui-button ui-button--secondary admin-log-archive-new-results" data-archive-show-results hidden>'
         . '<span class="admin-log-archive-mobile">' . view_admin_menu_icon('update') . '</span>'
         . e((string) ($labels['show_new_results'] ?? 'New archives are available'))
         . '</button></div></div>';
@@ -1135,21 +1138,26 @@ function view_render_admin_log_archive_panel(array $viewModel): void
  *
  * @param array{action_url?:string,value?:string,clear_url?:string} $search Filter route, current date or prefix and reset URL.
  * @param array{search_date?:string,search_placeholder?:string,search?:string,clear_search?:string} $labels Localized form copy.
+ * @param string $id Document-local field identity for this responsive form.
+ * @param bool $mobile Whether the form is shown inside the mobile disclosure.
  * @return void Emits the server-backed GET form.
  */
-function view_render_admin_log_archive_search(array $search, array $labels): void
+function view_render_admin_log_archive_search(array $search, array $labels, string $id, bool $mobile = false): void
 {
     $value = $search['value'] ?? '';
     $clearUrl = $search['clear_url'] ?? '';
     echo '<form method="get" action="' . e($search['action_url'] ?? '')
-        . '" class="admin-log-archive-search"><input type="hidden" name="page" value="admin_logs">'
-        . '<input type="hidden" name="section" value="maintenance"><label><span>'
-        . e($labels['search_date'] ?? 'Find date') . '</span><input type="text" name="archive_date" placeholder="'
+        . '" class="admin-log-archive-search'
+        . ($mobile ? ' ui-surface ui-surface--elevated' : '')
+        . '"><input type="hidden" name="page" value="admin_logs">'
+        . '<input type="hidden" name="section" value="maintenance"><div class="ui-field"><label class="ui-field__label" for="'
+        . e($id) . '">' . e($labels['search_date'] ?? 'Find date') . '</label><input class="ui-field__control" id="'
+        . e($id) . '" type="text" name="archive_date" placeholder="'
         . e($labels['search_placeholder'] ?? 'YYYY, YYYY-MM or YYYY-MM-DD') . '" value="'
-        . e($value) . '"></label><button type="submit" class="secondary">'
+        . e($value) . '"></div><button type="submit" class="ui-button ui-button--secondary">'
         . e($labels['search'] ?? 'Find') . '</button>';
     if ($value !== '' && $clearUrl !== '') {
-        echo '<a href="' . e($clearUrl) . '">' . e($labels['clear_search'] ?? 'Clear') . '</a>';
+        echo '<a class="ui-button ui-button--quiet" href="' . e($clearUrl) . '">' . e($labels['clear_search'] ?? 'Clear') . '</a>';
     }
     echo '</form>';
 }
@@ -1169,17 +1177,17 @@ function view_render_admin_log_archive_results(array $viewModel): string
     ob_start();
     if ($items === []) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e((string) ($viewModel['empty_message'] ?? 'Archive availability is being checked.'))
                 . '</p>';
     } else {
         echo
-            '<div class="admin-log-table-wrap"><table class="admin-log-archive-table" role="table" aria-labelledby="admin-log-archive-list-title"><thead role="rowgroup"><tr role="row">';
-        echo '<th scope="col" role="columnheader">' . e((string) ($labels['date'] ?? 'Date')) . '</th>';
-        echo '<th scope="col" role="columnheader">' . e((string) ($labels['records'] ?? 'Records')) . '</th>';
-        echo '<th scope="col" role="columnheader">' . e((string) ($labels['zip_size'] ?? 'ZIP size')) . '</th>';
-        echo '<th scope="col" role="columnheader">' . e((string) ($labels['created'] ?? 'Created')) . '</th>';
-        echo '<th scope="col" role="columnheader">' . e((string) ($labels['actions'] ?? 'Actions')) . '</th>';
+            '<div class="admin-log-table-wrap"><table class="ui-table admin-log-archive-table" role="table" aria-labelledby="admin-log-archive-list-title"><thead role="rowgroup"><tr role="row">';
+        echo '<th class="ui-table__heading" scope="col" role="columnheader">' . e((string) ($labels['date'] ?? 'Date')) . '</th>';
+        echo '<th class="ui-table__heading" scope="col" role="columnheader">' . e((string) ($labels['records'] ?? 'Records')) . '</th>';
+        echo '<th class="ui-table__heading" scope="col" role="columnheader">' . e((string) ($labels['zip_size'] ?? 'ZIP size')) . '</th>';
+        echo '<th class="ui-table__heading" scope="col" role="columnheader">' . e((string) ($labels['created'] ?? 'Created')) . '</th>';
+        echo '<th class="ui-table__heading" scope="col" role="columnheader">' . e((string) ($labels['actions'] ?? 'Actions')) . '</th>';
         echo '</tr></thead><tbody role="rowgroup">';
         foreach ($items as $item) {
             if (!is_array($item)) {
@@ -1198,8 +1206,8 @@ function view_render_admin_log_archive_results(array $viewModel): string
                 : ($labels['download_zip'] ?? 'Download ZIP'));
             $moreLabel = (string) ($labels['more_actions'] ?? 'More actions');
             echo
-                '<tr role="row" id="archive-' . e($date) . '" data-archive-row data-archive-key="' . e($date) . '">'
-                    . '<td class="admin-log-archive-day" role="cell">'
+                '<tr class="ui-table__row" role="row" id="archive-' . e($date) . '" data-archive-row data-archive-key="' . e($date) . '">'
+                    . '<th class="ui-table__row-heading admin-log-archive-day" scope="row" role="rowheader">'
                     . '<strong class="admin-log-archive-desktop">' . e($date) . '</strong>'
                     . '<a class="admin-log-archive-mobile admin-log-archive-date-link" data-archive-focus-key="date-'
                     . e($date) . '" target="_blank" rel="noopener" href="' . e((string) ($item['html_url'] ?? ''))
@@ -1216,34 +1224,34 @@ function view_render_admin_log_archive_results(array $viewModel): string
             if (!empty($item['segmented'])) {
                 echo view_render_admin_log_archive_day_segments($item, $labels);
             }
-            echo '</td>';
-            echo '<td class="admin-log-archive-desktop" role="cell">' . e($records) . '</td>';
-            echo '<td class="admin-log-archive-desktop" role="cell">' . e($size) . '</td>';
-            echo '<td class="admin-log-archive-desktop" role="cell">' . e($created) . '</td>';
-            echo '<td role="cell" data-label="' . e((string) ($labels['actions'] ?? 'Actions'))
-                . '"><div class="admin-log-archive-actions">';
+            echo '</th>';
+            echo '<td class="ui-table__cell admin-log-archive-desktop" role="cell">' . e($records) . '</td>';
+            echo '<td class="ui-table__cell admin-log-archive-desktop" role="cell">' . e($size) . '</td>';
+            echo '<td class="ui-table__cell admin-log-archive-desktop" role="cell">' . e($created) . '</td>';
+            echo '<td class="ui-table__cell" role="cell" data-label="' . e((string) ($labels['actions'] ?? 'Actions'))
+                . '"><div class="ui-table__actions admin-log-archive-actions" role="group">';
             echo
-                '<a class="button secondary admin-log-archive-desktop" data-archive-focus-key="open-'
+                '<a class="ui-button ui-button--secondary admin-log-archive-desktop" data-archive-focus-key="open-'
                     . e($date) . '" target="_blank" rel="noopener" href="'
                     . e((string) ($item['html_url'] ?? ''))
                     . '">' . e($openLabel)
                     . '</a>';
             echo
-                '<a class="button secondary admin-log-archive-download" data-archive-focus-key="download-'
+                '<a class="ui-button ui-button--secondary admin-log-archive-download" data-archive-focus-key="download-'
                     . e($date) . '" href="'
                     . e((string) ($item['download_url'] ?? ''))
                     . '" title="' . e($downloadLabel) . '" aria-label="' . e($downloadLabel . ': ' . $date) . '">'
                     . '<span class="admin-log-archive-mobile">' . view_render_admin_log_icon('save') . '</span>'
                     . '<span class="admin-log-archive-control-label">' . e($downloadLabel) . '</span>'
                     . '</a>';
-            echo '<details class="admin-log-archive-more" data-admin-log-archive-details data-archive-key="'
+            echo '<details class="ui-disclosure admin-log-archive-more" data-admin-log-archive-details data-archive-key="'
                 . e($date) . '"'
                 . (!empty($item['details_open']) ? ' open' : '')
-                . ' aria-label="' . e($moreLabel . ': ' . $date) . '"><summary data-archive-focus-key="more-'
+                . ' aria-label="' . e($moreLabel . ': ' . $date) . '"><summary class="ui-disclosure__summary" data-archive-focus-key="more-'
                 . e($date) . '" title="' . e($moreLabel) . '">'
                 . '<span class="admin-log-archive-mobile">' . view_admin_menu_icon('more') . '</span>'
                 . '<span class="admin-log-archive-control-label">' . e($moreLabel) . '</span>'
-                . '</summary><div class="admin-log-archive-more-panel" data-archive-more-panel>';
+                . '</summary><div class="ui-disclosure__body ui-surface ui-surface--elevated admin-log-archive-more-panel" data-archive-more-panel>';
             if (!empty($item['segment_url'])) {
                 echo '<a class="admin-log-archive-mobile" href="' . e((string) $item['segment_url']) . '">'
                     . e((string) ($item['segment_count_label'] ?? $labels['parts'] ?? 'Parts')) . '</a>';
@@ -1264,7 +1272,7 @@ function view_render_admin_log_archive_results(array $viewModel): string
                     . '<label class="admin-log-archive-delete-confirm"><input type="checkbox" name="confirm_archive_delete" value="1" required><span>'
                     . e((string) ($item['delete_confirmation'] ?? $labels['confirm_delete'] ?? 'Permanently delete this archive'))
                     . '</span></label>'
-                    . '<button type="submit" class="secondary danger">'
+                    . '<button type="submit" class="ui-button ui-button--danger">'
                     . e((string) ($labels['delete'] ?? 'Delete'))
                     . '</button></form>';
             }
@@ -1293,11 +1301,11 @@ function view_render_admin_log_archive_day_segments(array $item, array $labels):
     }
     $date = (string) ($item['date'] ?? '');
     ob_start();
-    echo '<details class="admin-log-archive-segments" data-admin-log-archive-segments data-archive-key="'
+    echo '<details class="ui-disclosure admin-log-archive-segments" data-admin-log-archive-segments data-archive-key="'
         . e($date) . '"' . (!empty($item['segments_open']) ? ' open' : '')
-        . '><summary>'
+        . '><summary class="ui-disclosure__summary">'
         . e((string) ($item['segment_count_label'] ?? $labels['parts'] ?? 'Parts'))
-        . '</summary><ul>';
+        . '</summary><div class="ui-disclosure__body"><ul>';
     foreach ($segments as $segment) {
         if (!is_array($segment)) {
             continue;
@@ -1343,6 +1351,6 @@ function view_render_admin_log_archive_day_segments(array $item, array $labels):
     } else {
         echo '</ul>';
     }
-    echo '</details>';
+    echo '</div></details>';
     return (string) ob_get_clean();
 }

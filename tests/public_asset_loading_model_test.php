@@ -168,11 +168,33 @@ assert_public_asset_contains(
     'anonymous public styles include shared switch presentation',
 );
 
+$sharedUiStyles = [
+    'assets/styles/ui-tokens.css',
+    'assets/styles/ui-field.css',
+    'assets/styles/ui-surface.css',
+    'assets/styles/ui-help.css',
+    'assets/styles/ui-disclosure.css',
+    'assets/styles/ui-feedback.css',
+    'assets/styles/ui-progress.css',
+    'assets/styles/ui-dialog.css',
+    'assets/styles/ui-chip.css',
+    'assets/styles/ui-tabs.css',
+    'assets/styles/ui-table.css',
+];
+foreach ([$anonymousPublicStyles, shared_layout_admin_stylesheet_files()] as $styles) {
+    assert_public_asset_same(
+        $sharedUiStyles,
+        array_slice($styles, 1, count($sharedUiStyles)),
+        'shared UI tokens and components follow base CSS in both layouts',
+    );
+}
+
 foreach (shared_layout_admin_stylesheet_files() as $styleFile) {
     if (in_array(
         $styleFile,
         [
             'assets/styles/base.css',
+            ...$sharedUiStyles,
             'assets/styles/public.css',
             'assets/styles/lightbox.css',
             'assets/styles/utilities.css',

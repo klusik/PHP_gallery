@@ -49,10 +49,13 @@ function view_render_admin_upload_clipboard_hint(
 ): void
 {
     if ($showHelp) {
+        $helpId = $panelMode ? 'admin-upload-panel-clipboard-help' : 'admin-upload-page-clipboard-help';
         echo
-            '<details class="admin-inline-help gallery-upload-help"><summary aria-label="'
+            '<details class="gallery-upload-help ui-help"><summary class="ui-help__trigger" aria-label="'
                 . e(t('admin.upload.help', 'Upload help'))
-                . '">?</summary><div class="admin-inline-help-content"><p>'
+                . '" aria-controls="' . $helpId
+                . '">?</summary><div class="ui-help__panel" id="'
+                . $helpId . '"><p>'
                 . e(t('admin.upload.media_files_help'))
                 . '</p><p>'
                 . e(t(
@@ -64,7 +67,7 @@ function view_render_admin_upload_clipboard_hint(
                 . '</p></div></details>';
     }
     echo
-        '<p class="muted" role="status" data-gallery-upload-selection-status data-added="'
+        '<p class="ui-feedback" data-ui-state="info" role="status" data-gallery-upload-selection-status data-added="'
             . e(t(
                 'admin.upload.clipboard_added',
                 'Added {count} clipboard image(s). Submit the form to upload.',
@@ -144,7 +147,7 @@ function view_render_admin_upload_clipboard_hint(
             ),
         ];
         echo
-            '<div class="gallery-upload-queue" data-gallery-upload-preview hidden';
+            '<div class="gallery-upload-queue ui-surface ui-surface--subtle" data-gallery-upload-preview hidden';
         foreach ($labels as $key => $translation) {
             echo ' data-' . $key . '="' . e((string) $translation) . '"';
         }
@@ -168,7 +171,7 @@ function view_render_admin_icloud_source(): void
         'private-required',
         'start',
     ];
-    echo '<details class="admin-side-panel-field-wide" data-icloud-source';
+    echo '<details class="admin-side-panel-field-wide ui-disclosure" data-icloud-source';
     foreach ($labels as $label) {
         echo
             ' data-'
@@ -177,21 +180,22 @@ function view_render_admin_icloud_source(): void
                 . e(t('admin.icloud.' . str_replace('-', '_', $label)))
                 . '"';
     }
-    echo '><summary>' . e(t('admin.icloud.title')) . '</summary>';
+    echo '><summary class="ui-disclosure__summary">' . e(t('admin.icloud.title'))
+        . '</summary><div class="ui-disclosure__body">';
     echo
-        '<label><span>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.icloud.url'))
-            . '</span><input type="url" maxlength="2048" data-icloud-url autocomplete="off" spellcheck="false"></label>';
+            . '</span><input class="ui-field__control" type="url" maxlength="2048" data-icloud-url autocomplete="off" spellcheck="false"></label>';
     echo '<p class="muted">' . e(t('admin.icloud.import_help')) . '</p>';
     echo
-        '<button type="button" class="button primary" data-icloud-validate data-icloud-import>'
+        '<button type="button" class="ui-button" data-icloud-validate data-icloud-import>'
             . e(t('admin.icloud.start'))
             . '</button> ';
     echo
-        '<button type="button" class="button secondary" data-icloud-clear>'
+        '<button type="button" class="ui-button ui-button--secondary" data-icloud-clear>'
             . e(t('admin.icloud.clear'))
             . '</button>';
-    echo '<p role="status" aria-live="polite" data-icloud-status></p>';
+    echo '<p class="ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-icloud-status></p>';
     echo
         '<div data-icloud-guidance hidden><p data-icloud-product="photos-link">'
             . e(t('admin.icloud.link_help'))
@@ -201,9 +205,9 @@ function view_render_admin_icloud_source(): void
             . e(t('admin.icloud.album_help'))
             . '</p>';
     echo
-        '</div><details data-icloud-help><summary>'
+        '</div><details class="ui-disclosure" data-icloud-help><summary class="ui-disclosure__summary">'
             . e(t('admin.icloud.more_options'))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
         '<p>'
             . e(t('admin.icloud.unavailable_help'))
@@ -211,21 +215,21 @@ function view_render_admin_icloud_source(): void
             . e(t('admin.icloud.privacy'))
             . '</p>';
     echo
-        '<button type="button" class="button secondary" data-icloud-open hidden>'
+        '<button type="button" class="ui-button ui-button--secondary" data-icloud-open hidden>'
             . e(t('admin.icloud.open'))
-            . '</button></details> ';
+            . '</button></div></details> ';
     echo
-        '<button type="button" data-icloud-cancel hidden>'
+        '<button type="button" class="ui-button ui-button--secondary" data-icloud-cancel hidden>'
             . e(t('admin.icloud.cancel'))
             . '</button>';
     echo
-        '<button type="submit" data-icloud-retry hidden>'
+        '<button type="submit" class="ui-button" data-icloud-retry hidden>'
             . e(t('admin.icloud.retry'))
             . '</button>';
     echo
         '<noscript><p>'
             . e(t('admin.icloud.no_js'))
-            . '</p></noscript></details>';
+            . '</p></noscript></div></details>';
 }
 
 /**
@@ -239,20 +243,21 @@ function view_render_admin_upload_page(array $viewModel): void
     $title = (string) ($viewModel['title'] ?? '');
     render_header($title);
     echo
-        '<section class="hero"><h1>'
+        '<section class="hero ui-surface ui-surface--flat"><h1>'
             . e($title)
-            . '</h1><nav class="nav"><a class="button secondary" href="'
+            . '</h1><nav class="nav"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['dashboard_url'] ?? ''))
             . '">'
             . e((string) ($viewModel['dashboard_label'] ?? ''))
-            . '</a><a class="button secondary" href="'
+            . '</a><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['new_gallery_url'] ?? ''))
             . '">'
             . e((string) ($viewModel['new_gallery_label'] ?? ''))
             . '</a></nav></section>';
     foreach ((array) ($viewModel['notices'] ?? []) as $notice) {
         if ((string) $notice !== '') {
-            echo '<div class="notice">' . e((string) $notice) . '</div>';
+            echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">'
+                . e((string) $notice) . '</div>';
         }
     }
     echo (string) ($viewModel['support_html'] ?? '');
@@ -290,7 +295,8 @@ function view_render_admin_upload_side_panel(array $viewModel): void
     }
     foreach ((array) ($viewModel['notices'] ?? []) as $notice) {
         if ((string) $notice !== '') {
-            echo '<div class="notice">' . e((string) $notice) . '</div>';
+            echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">'
+                . e((string) $notice) . '</div>';
         }
     }
     echo (string) ($viewModel['form_html'] ?? '');
@@ -301,29 +307,32 @@ function view_render_admin_upload_side_panel(array $viewModel): void
 /**
  * Render the controller-prepared browser upload toggle.
  *
- * @param array{disabled?:bool,class_name?:string,encoded_config?:string}
+ * @param array{disabled?:bool,class_name?:string,encoded_config?:string,help_id:string}
  *     $viewModel Prepared browser capability and encoded processing settings.
  * @return void Emit the enabled or disabled browser-preparation checkbox.
  */
 function view_render_admin_upload_browser_checkbox(array $viewModel): void
 {
     $disabled = !empty($viewModel['disabled']);
+    $label = t(
+        'admin.upload.browser_client_upload_label',
+        'Prepare thumbnails and ZIP batches in this browser',
+    );
     echo
         '<label class="'
             . e((string) ($viewModel['class_name'] ?? 'browser-upload-toggle'))
-            . '"><input type="checkbox" name="browser_client_upload" value="1" data-browser-upload-toggle data-browser-upload-config="'
+            . '"><input class="ui-switch" type="checkbox" name="browser_client_upload" value="1" data-browser-upload-toggle data-browser-upload-config="'
             . e((string) ($viewModel['encoded_config'] ?? '{}'))
             . '"'
             . ($disabled ? '' : ' checked')
             . ($disabled ? ' disabled' : '')
             . '> <span>'
-            . e(t(
-                'admin.upload.browser_client_upload_label',
-                'Prepare thumbnails and ZIP batches in this browser',
-            ))
-            . '</span></label><details class="admin-inline-help"><summary aria-label="'
-            . e(t('admin.upload.browser_client_upload_label'))
-            . '">?</summary><div class="admin-inline-help-content"><p>'
+            . e($label)
+            . '</span></label><details class="ui-help"><summary class="ui-help__trigger" aria-label="'
+            . e($label)
+            . '" aria-controls="' . e($viewModel['help_id'])
+            . '">?</summary><div class="ui-help__panel" id="'
+            . e($viewModel['help_id']) . '"><p>'
             . e(t(
                 'admin.upload.browser_client_upload_help',
                 'Checked by default. When selected photos are present, browser-side processing is strict: preparation failures stop the upload instead of silently switching thumbnail generation to PHP. Uncheck this option to use the standard server-side path.',
@@ -367,8 +376,7 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
         . '"';
     if ($panelMode) {
         echo
-            '<section class="admin-side-panel-card'
-                . ' admin-side-panel-upload-card">'
+            '<section class="admin-side-panel-card admin-side-panel-upload-card ui-surface ui-surface--translucent">'
                 . '<form method="post" action="'
                 . e((string) ($viewModel['action_url'] ?? ''))
                 . '" enctype="multipart/form-data" class="admin-side-panel-form"'
@@ -381,7 +389,7 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
         echo '<input type="hidden" name="panel" value="1">';
     } else {
         echo
-            '<section class="panel"><h2>'
+            '<section class="panel ui-surface ui-surface--translucent"><h2>'
                 . e(t(
                     'admin.upload.upload_existing_title',
                     'Upload into existing gallery',
@@ -414,15 +422,15 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
                 . '</strong></div>';
     } else {
         echo
-            '<label'
+            '<label class="ui-field'
                 . (
                     $panelMode
-                        ? ' class="admin-side-panel-field admin-side-panel-field-wide"'
+                        ? ' admin-side-panel-field admin-side-panel-field-wide'
                         : ''
                 )
-                . '><span>'
+                . '"><span class="ui-field__label">'
                 . e(t('admin.upload.gallery', 'Gallery'))
-                . '</span><select name="gallery_id" required>'
+                . '</span><select class="ui-field__control" name="gallery_id" required>'
                 . (string) ($viewModel['gallery_options_html'] ?? '')
                 . '</select></label>';
     }
@@ -441,9 +449,9 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
             . e($existingGalleryAccept)
             . '" multiple></label>';
     view_render_admin_upload_clipboard_hint($panelMode, false);
-    echo '<details class="gallery-upload-advanced"><summary>'
+    echo '<details class="gallery-upload-advanced ui-disclosure"><summary class="ui-disclosure__summary">'
         . e(t('pdf.upload.advanced', 'Advanced'))
-        . '</summary><div class="gallery-upload-advanced-content">';
+        . '</summary><div class="gallery-upload-advanced-content ui-disclosure__body">';
     if ($pdfEnabled) {
         echo
             '<div class="gallery-upload-pdf-options"'
@@ -451,7 +459,7 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
                 . e(t('pdf.documents', 'Documents / PDFs'))
                 . '</h4><div data-gallery-upload-pdf-advanced>';
         echo
-            '<label><input type="checkbox" name="pdf_convert_pages" value="1"'
+            '<label><input class="ui-switch" type="checkbox" name="pdf_convert_pages" value="1"'
                 . ' data-gallery-upload-pdf-convert> <span>'
                 . e(t(
                     'pdf.upload.convert_pages',
@@ -466,9 +474,9 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
                 ))
                 . '</p>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t('pdf.destination', 'PNG page destination'))
-                . '<select name="pdf_target_mode" data-gallery-upload-pdf-target>'
+                . '</span><select class="ui-field__control" name="pdf_target_mode" data-gallery-upload-pdf-target>'
                 . '<option value="child">'
                 . e(t('pdf.private_child', 'Create private subgallery'))
                 . '</option><option value="append">'
@@ -476,9 +484,9 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
                     'pdf.append',
                     'Append after the last photo in this gallery',
                 ))
-                . '</option></select></label><label>'
+                . '</option></select></label><label class="ui-field"><span class="ui-field__label">'
                 . e(t('pdf.dpi', 'PDF page rendering resolution (DPI)'))
-                . '<select name="pdf_dpi" data-gallery-upload-pdf-dpi>';
+                . '</span><select class="ui-field__control" name="pdf_dpi" data-gallery-upload-pdf-dpi>';
         foreach ([96, 150, 200, 300, 600, 1200, 2400] as $dpi) {
             $selected = $dpi === (int) ($viewModel['pdf_render_dpi'] ?? 150);
             echo
@@ -491,7 +499,7 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
                     . ' DPI</option>';
         }
         echo
-            '</select><span class="muted">'
+            '</select><span class="ui-field__description">'
                 . e(t(
                     'pdf.dpi_help',
                     'Higher DPI increases dimensions, memory, upload size and'
@@ -503,7 +511,7 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
     echo
         '<label'
             . ($panelMode ? ' class="admin-side-panel-thumbnail-toggle"' : '')
-            . '><input type="checkbox" name="create_thumbnails" value="1" checked> <span>'
+            . '><input class="ui-switch" type="checkbox" name="create_thumbnails" value="1" checked> <span>'
             . e(t(
                 'admin.upload.create_thumbnails_after_upload',
                 'Create optimized thumbnails after upload',
@@ -513,12 +521,12 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
     echo '</div></details>';
     if ($panelMode) {
         echo
-            '<div class="admin-side-panel-actions"><button type="submit" class="button primary" data-gallery-panel-submit data-gallery-upload-submit>'
+            '<div class="admin-side-panel-actions"><button type="submit" class="ui-button" data-gallery-panel-submit data-gallery-upload-submit>'
                 . e(t('admin.upload.upload_images', 'Upload'))
                 . '</button></div>';
     } else {
         echo
-            '<button type="submit" data-gallery-upload-submit>'
+            '<button type="submit" class="ui-button" data-gallery-upload-submit>'
                 . e(t('admin.upload.upload_images', 'Upload'))
                 . '</button>';
     }
@@ -538,7 +546,7 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
     $panelMode = !empty($viewModel['panel_mode']);
     if (!$panelMode) {
         echo
-            '<section class="panel"><h2>'
+            '<section class="panel ui-surface ui-surface--translucent"><h2>'
                 . e(t(
                     'admin.upload.create_and_upload_title',
                     'Create gallery and upload photos',
@@ -565,7 +573,7 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
         view_render_admin_icloud_source();
         view_render_admin_upload_clipboard_hint();
         echo
-            '<label><input type="checkbox" name="create_thumbnails" value="1" checked> '
+            '<label><input class="ui-switch" type="checkbox" name="create_thumbnails" value="1" checked> '
                 . e(t(
                     'admin.upload.create_thumbnails_after_upload',
                     'Create optimized thumbnails after upload',
@@ -573,7 +581,7 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
                 . '</label>';
         echo (string) ($viewModel['browser_checkbox_html'] ?? '');
         echo
-            '<button type="submit" data-gallery-upload-submit>'
+            '<button type="submit" class="ui-button" data-gallery-upload-submit>'
                 . e(t(
                     'admin.upload.create_gallery_and_upload',
                     'Create gallery and upload',
@@ -593,7 +601,7 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
             . (string) ($viewModel['csrf_html'] ?? '');
     echo '<input type="hidden" name="upload_mode" value="new">';
     echo (string) ($viewModel['gallery_fields_html'] ?? '');
-    echo '<div class="admin-side-panel-card admin-side-panel-upload-card">';
+    echo '<div class="admin-side-panel-card admin-side-panel-upload-card ui-surface ui-surface--translucent">';
     echo
         '<div class="admin-side-panel-card-heading"><div><p class="admin-kicker">'
             . e(t('admin.upload.optional_photos', 'Optional photos'))
@@ -619,7 +627,7 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
     view_render_admin_icloud_source();
     view_render_admin_upload_clipboard_hint($panelMode);
     echo
-        '<label class="admin-side-panel-thumbnail-toggle"><input type="checkbox" name="create_thumbnails" value="1" checked> <span>'
+        '<label class="admin-side-panel-thumbnail-toggle"><input class="ui-switch" type="checkbox" name="create_thumbnails" value="1" checked> <span>'
             . e(t(
                 'admin.upload.create_thumbnails_after_upload',
                 'Create optimized thumbnails after upload',
@@ -628,7 +636,7 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
     echo (string) ($viewModel['browser_checkbox_html'] ?? '');
     echo '</div>';
     echo
-        '<div class="admin-side-panel-actions"><button type="submit" class="button primary" data-gallery-panel-submit data-gallery-upload-submit>'
+        '<div class="admin-side-panel-actions"><button type="submit" class="ui-button" data-gallery-panel-submit data-gallery-upload-submit>'
             . e(t('admin.upload.create_gallery', 'Create gallery'))
             . '</button><p class="muted">'
             . e(t(

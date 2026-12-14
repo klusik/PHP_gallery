@@ -36,6 +36,15 @@ const adminI18nCatalogs = new Map();
 const adminI18nLoads = new Map();
 
 /**
+ * Define the upper bound of a measured native Admin progress percentage.
+ * Type: integer. Units: percent. Scope: Admin progress bars.
+ * Consumers: thumbnail progress and PDF conversion receipts.
+ * Rationale: A complete percentage has a stable maximum of 100.
+ * @type {number}
+ */
+export const ADMIN_PROGRESS_PERCENT_MAX = 100;
+
+/**
  * Return a translated browser string with simple placeholder replacement.
  *
  * @param {string} key Translation key emitted by the server.
@@ -279,9 +288,14 @@ export function ensureThumbnailProgress(form) {
 export function createThumbnailProgress() {
     // Variable `progress` stores this steps working value.
     const progress = document.createElement('div');
-    progress.className = 'thumbnail-progress';
+    progress.className = 'thumbnail-progress ui-surface ui-surface--subtle';
     progress.dataset.thumbnailProgress = 'true';
-    progress.innerHTML = '<progress class="thumbnail-progress-bar" data-thumbnail-progress-fill value="0" max="100"></progress><p class="muted" data-thumbnail-progress-text></p><p class="muted upload-progress-metrics" data-upload-progress-metrics hidden></p><div class="upload-progress-log" data-upload-progress-log hidden></div>';
+    progress.innerHTML = '<div class="ui-progress" data-ui-state="ready">'
+        + '<progress class="ui-progress__bar" data-thumbnail-progress-fill max="'
+        + ADMIN_PROGRESS_PERCENT_MAX + '" hidden></progress></div>'
+        + '<p class="ui-feedback ui-feedback--notice" data-thumbnail-progress-text role="status" aria-atomic="true" data-ui-state="info"></p>'
+        + '<p class="muted upload-progress-metrics" data-upload-progress-metrics hidden></p>'
+        + '<div class="upload-progress-log" data-upload-progress-log hidden></div>';
     return progress;
 }
 
@@ -297,15 +311,16 @@ export function createThumbnailProgress() {
  * @param {number} created Number of files created.
  * @param {number} skipped Number of existing files skipped.
  * @param {string} label Label value.
+ * @param {'transferring'|'complete'|'failed'} [phase='transferring'] Observed job outcome or current work.
+ * @param {boolean} [warning=false] Whether an acknowledged job finished with file warnings.
  * @return {void} Updates the progress meter and status line from the supplied counts.
  */
-export function updateThumbnailProgress(progress, processed, total, created, skipped, label) {
-    progress.hidden = false;
-    // Variable `percent` stores this steps working value.
-    const percent = total > 0 ? Math.round((processed / total) * 100) : 100;
-    progress.querySelector('[data-thumbnail-progress-fill]').value = percent;
-    progress.querySelector('[data-thumbnail-progress-text]').textContent =
-        `${label} ${processed}/${total} images checked, ${created} files created, ${skipped} existing files skipped.`;
+export function updateThumbnailProgress(progress, processed, total, created, skipped, label, phase = 'transferring', warning = false) {
+    const percent = total > 0 ? Math.round((processed / total) * 100) : null;
+    const feedback = phase === 'failed' ? 'error' : (phase === 'complete' ? (warning ? 'warning' : 'success') : 'working');
+    updateBasicProgress(progress, phase === 'complete' ? 100 : percent,
+        `${label} ${processed}/${total} images checked, ${created} files created, ${skipped} existing files skipped.`,
+        phase === 'transferring' && percent === null ? 'preparing' : phase, feedback);
 }
 
 // Function `updateBasicProgress` executes this focused behavior.
@@ -315,14 +330,26 @@ export function updateThumbnailProgress(progress, processed, total, created, ski
  * Used by browser-side gallery behavior.
  *
  * @param {HTMLElement} progress Thumbnail progress surface.
- * @param {number} percent Progress percentage, clamped to 0 through 100.
- * @param {string} label Label value.
- * @return {void} Updates the progress meter and its summary text.
+ * @param {number|null} percent Measured percentage, or null until a value is known.
+ * @param {string} label Accessible meter label and visible status.
+ * @param {'preparing'|'transferring'|'confirming'|'complete'|'retrying'|'failed'|'waiting'} [phase='transferring'] Current workflow phase.
+ * @param {'working'|'waiting'|'success'|'warning'|'recovering'|'error'|'uncertain'} [feedback='working'] Status presentation.
+ * @return {void} Updates the meter and its existing live summary.
  */
-export function updateBasicProgress(progress, percent, label) {
+export function updateBasicProgress(progress, percent, label, phase = 'transferring', feedback = 'working') {
     progress.hidden = false;
-    progress.querySelector('[data-thumbnail-progress-fill]').value = Math.max(0, Math.min(100, percent));
-    progress.querySelector('[data-thumbnail-progress-text]').textContent = label;
+    const meter = progress.querySelector('[data-thumbnail-progress-fill]');
+    const message = progress.querySelector('[data-thumbnail-progress-text]');
+    if (meter.parentElement?.classList.contains('ui-progress')) meter.parentElement.dataset.uiState = phase;
+    meter.hidden = phase === 'failed';
+    if (percent === null) meter.removeAttribute('value');
+    else {
+        meter.max = ADMIN_PROGRESS_PERCENT_MAX;
+        meter.value = Math.max(0, Math.min(ADMIN_PROGRESS_PERCENT_MAX, percent));
+    }
+    meter.setAttribute('aria-label', label);
+    if (message.classList.contains('ui-feedback')) message.dataset.uiState = feedback;
+    if (message.textContent !== label) message.textContent = label;
 }
 
 

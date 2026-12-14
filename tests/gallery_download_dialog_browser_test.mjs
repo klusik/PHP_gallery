@@ -16,6 +16,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
+import {stage3Contrast, stage3Expression} from './support/stage3_rendered_contract.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const browser = process.argv[2];
 const php = process.argv[3] || process.env.PHP_BINARY || 'php';
@@ -30,6 +32,11 @@ if (!browser || browser === 'disabled') {
  *   two local JSON requests, render assertions, screenshot capture, and cleanup.
  */
 const fixtureDeadlineMs = 20000;
+/** WCAG 2.2 AA minimum for normal-size download dialog text.
+ * Type: number. Units: luminance ratio. Scope: enabled actions and archive metadata.
+ * Consumers: public download dialog browser regression. Rationale: keep measured text readable in both Themes.
+ */
+const minimumDialogContrast = 4.5;
 /** Representative CSS viewport set for the public download dialog.
  * Type: Array<{width:number,height:number}>. Units: CSS pixels.
  * Scope: Chromium rendered regression. Consumers: runHeadlessBrowserFixture().
@@ -138,9 +145,9 @@ const regularFixtureTotalBytes = Object.values(fixtureFileBytes).reduce((sum, si
  */
 const heldSourcePrefixBytes = 3;
 
-const renderedDialog = execFileSync(php, [
+const {dialog: renderedDialog, stylesheets} = JSON.parse(execFileSync(php, [
     path.join(root, 'tests/support/gallery_download_dialog_render_fixture.php'),
-], {encoding: 'utf8', windowsHide: true});
+], {encoding: 'utf8', windowsHide: true}));
 const defaultManifest = {
     ok: true,
     filename: 'gallery.zip',
@@ -165,31 +172,13 @@ const startPayload = {
     capability_transport: {type: 'header', header: 'X-PHP-Gallery-Download-Capability'},
 };
 const routes = new Map([
-    ['/assets/base.css', 'public/assets/styles/base.css'],
-    ['/assets/public.css', 'public/assets/styles/public.css'],
-    ['/assets/buttons.css', 'public/assets/styles/ui-button.css'],
-    ['/assets/lightbox.css', 'public/assets/styles/lightbox.css'],
-    ['/assets/shared.css', 'public/assets/styles/public-shared.css'],
-    ['/assets/widgets.css', 'public/assets/styles/public-content-widgets.css'],
-    ['/assets/utilities.css', 'public/assets/styles/utilities.css'],
-    ['/assets/styles.css', 'public/assets/styles.css'],
-    ['/assets/breadcrumbs.css', 'public/assets/styles/breadcrumbs.css'],
-    ['/assets/switch.css', 'public/assets/styles/ui-switch.css'],
+    ...stylesheets.map(file => ['/' + file, 'public/' + file]),
     ['/download.js', 'public/assets/gallery-modules/gallery-download.js'],
     ['/zip-stream-writer.js', 'public/assets/gallery-modules/zip-stream-writer.js'],
 ]);
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/assets/base.css">
-<link rel="stylesheet" href="/assets/public.css">
-<link rel="stylesheet" href="/assets/buttons.css">
-<link rel="stylesheet" href="/assets/lightbox.css">
-<link rel="stylesheet" href="/assets/shared.css">
-<link rel="stylesheet" href="/assets/widgets.css">
-<link rel="stylesheet" href="/assets/utilities.css">
-<link rel="stylesheet" href="/assets/styles.css">
-<link rel="stylesheet" href="/assets/breadcrumbs.css">
-<link rel="stylesheet" href="/assets/switch.css"></head><body>
+${stylesheets.map(file => '<link rel="stylesheet" href="/' + file + '">').join('\n')}</head><body>
 <main><form><button class="button" type="submit" data-gallery-download
 data-gallery-download-start-url="/start" data-gallery-download-title="Test gallery">Download</button></form></main>
 ${renderedDialog}
@@ -374,6 +363,12 @@ try {
                         await evaluate("document.querySelector('[data-gallery-download]').click()");
                     }
                     await waitFor("!document.querySelector('[data-download-summary]').hidden");
+                    assert.deepEqual(await evaluate(stage3Expression('[data-gallery-download-dialog]', {
+                        family: 'dialog', modal: true, hidden: false,
+                    })), [], 'download ready dialog');
+                    assert.deepEqual(await evaluate(stage3Expression('[data-download-status]', {
+                        family: 'feedback', state: 'decision',
+                    })), [], 'download decision feedback');
                     const ready = await evaluate(`(() => {
                         const dialog=document.querySelector('[data-gallery-download-dialog]');
                         const button=name=>dialog.querySelector('[data-download-'+name+']');
@@ -414,8 +409,8 @@ try {
                                     summaryHeight:summaryRect.height,
                                     footerWidth:footerRect.width,contentsWidth:contentsRect.width};
                             })(),
-                            panelBg:getComputedStyle(dialog.querySelector('.gallery-download-panel')).backgroundColor,
-                            foreground:getComputedStyle(dialog.querySelector('.gallery-download-panel')).color};
+                            panelBg:getComputedStyle(dialog).backgroundColor,
+                            foreground:getComputedStyle(dialog).color};
                     })()`);
                     assert.equal(ready.open, true);
                     assert.equal(ready.title, 'Test gallery');
@@ -444,12 +439,34 @@ try {
                     assert.equal(ready.foreground, 'rgb(20, 32, 45)');
                     await captureScreenshot({fullPage:false});
                     await evaluate("window.setFixtureTheme('dark')");
+                    assert.deepEqual(await evaluate(stage3Expression('[data-gallery-download-dialog]', {
+                        family: 'dialog', modal: true,
+                    })), [], 'download dialog in dark Theme');
                     const darkTheme = await evaluate(`(() => ({
-                        foreground:getComputedStyle(document.querySelector('.gallery-download-panel')).color,
-                        background:getComputedStyle(document.querySelector('.gallery-download-panel')).backgroundColor
+                        foreground:getComputedStyle(document.querySelector('[data-gallery-download-dialog]')).color,
+                        background:getComputedStyle(document.querySelector('[data-gallery-download-dialog]')).backgroundColor
                     }))()`);
                     assert.equal(darkTheme.foreground, 'rgb(240, 244, 248)');
                     assert.notEqual(darkTheme.background, ready.panelBg);
+                    const darkAction = await evaluate(`(() => {
+                        const button = getComputedStyle(document.querySelector('[data-download-start]'));
+                        return (${stage3Contrast})(button.color, button.backgroundColor);
+                    })()`);
+                    assert.ok(darkAction.opaque && darkAction.contrast >= minimumDialogContrast,
+                        'Save ZIP remains readable in the dark Theme');
+                    for (const palette of ['dark', 'light']) {
+                        await evaluate(`window.setFixtureTheme(${JSON.stringify(palette)})`);
+                        const descriptions = await evaluate(`(() => {
+                            const measure = ${stage3Contrast};
+                            const dialog = document.querySelector('[data-gallery-download-dialog]');
+                            const background = getComputedStyle(dialog).backgroundColor;
+                            return [...dialog.querySelectorAll('[data-download-filename-caption], [data-download-facts] dt')]
+                                .map(node => measure(getComputedStyle(node).color, background));
+                        })()`);
+                        assert.ok(descriptions.length > 0 && descriptions.every(({opaque, contrast}) =>
+                            opaque && contrast >= minimumDialogContrast),
+                        `Download filename and metadata labels remain readable in the ${palette} Theme`);
+                    }
                     await evaluate("window.setFixtureTheme('light')");
                     await evaluate("document.querySelector('[data-download-contents] summary').focus()");
                     let keyboardBodyIntermission = false;
@@ -638,6 +655,9 @@ try {
                     await waitFor("!document.querySelector('[data-download-start]').hidden");
                     await evaluate("document.querySelector('[data-download-start]').click()");
                     await waitFor('window.__finalizeStarted === true');
+                    assert.deepEqual(await evaluate(stage3Expression('[data-download-progress-wrap]', {
+                        family: 'progress', state: 'confirming', mode: 'indeterminate', hidden: false,
+                    })), [], 'download finalization stays indeterminate');
                     const finalizing = await evaluate(`(() => ({
                         start:document.querySelector('[data-download-start]').hidden,
                         retry:document.querySelector('[data-download-retry]').hidden,

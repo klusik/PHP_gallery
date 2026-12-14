@@ -323,7 +323,7 @@ assert.ok(!updateSource.includes('HTMLFormElement.prototype.submit'));
 
 const entry = await readFile(path.join(root, 'public/assets/gallery.js'), 'utf8');
 assert.ok(entry.includes('admin-settings-search.js?v=20261002-settings-workspace-v1-20261203-r1'));
-assert.ok(entry.includes('admin-navdata-panel.js?v=20261002-navdata-layout-v1-20261203-r1'));
+assert.ok(entry.includes('admin-navdata-panel.js?v=20261214-stage5b-qualification-r3'));
 assert.ok(entry.includes('admin-gallery-title-completion.js?v=20260920-gallery-title-completion-policy-v4-20261203-r1'));
 assert.match(entry, /admin-operations\.js\?v=[^'"\s]+/);
 const operations = await readFile(path.join(directory, 'admin-operations.js'), 'utf8');

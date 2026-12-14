@@ -152,14 +152,17 @@ async function refreshAdminTrashPanel(panel, message, isError = false, focusName
     if (status instanceof HTMLElement && message) {
         status.hidden = false;
         status.textContent = message;
-        status.classList.toggle('error', isError);
+        status.dataset.uiState = isError ? 'error' : 'success';
     }
     panel.replaceWith(replacement);
     setupAdminTrashHelp(replacement);
     if (focusName) {
         const form = replacement.querySelector('[data-admin-trash-settings-form]');
         const feedback = form?.querySelector('[data-admin-trash-settings-status]');
-        if (feedback) feedback.textContent = message;
+        if (feedback) {
+            feedback.textContent = message;
+            feedback.dataset.uiState = message ? 'saved' : 'info';
+        }
         if (form) form.dataset.saveState = message ? 'saved' : 'idle';
         form?.querySelector(`input[name="${CSS.escape(focusName)}"]`)?.focus();
         if (status) status.hidden = true;
@@ -177,9 +180,11 @@ async function refreshAdminTrashPanel(panel, message, isError = false, focusName
 function showAdminTrashSettingsFailure(form, message, state, focusName) {
     form.dataset.saveState = state;
     const feedback = form.querySelector('[data-admin-trash-settings-status]');
+    feedback.dataset.uiState = state === 'unknown' ? 'uncertain' : 'error';
     feedback.textContent = message;
     const reload = document.createElement('button');
     reload.type = 'button';
+    reload.className = 'ui-button ui-button--quiet';
     reload.textContent = form.dataset.reloadLabel;
     reload.addEventListener('click', async () => {
         reload.disabled = true;
@@ -207,6 +212,7 @@ async function saveAdminTrashSettings(form, focusName) {
     setAdminTrashPanelBusy(panel, true);
     form.dataset.saveState = 'saving';
     const feedback = form.querySelector('[data-admin-trash-settings-status]');
+    feedback.dataset.uiState = 'saving';
     feedback.textContent = form.dataset.savingLabel;
     form.setAttribute('aria-busy', 'true');
     try {
@@ -273,7 +279,7 @@ function setupAdminTrashHelp(root) {
         if (!panel?.id || !summary) continue;
         const trigger = document.createElement('button');
         trigger.type = 'button';
-        trigger.className = 'admin-trash-help-trigger';
+        trigger.className = 'admin-trash-help-trigger ui-help__trigger';
         trigger.textContent = '?';
         trigger.setAttribute('aria-label', summary.getAttribute('aria-label'));
         trigger.setAttribute('aria-controls', panel.id);

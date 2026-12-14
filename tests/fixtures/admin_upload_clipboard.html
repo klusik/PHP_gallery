@@ -11,6 +11,10 @@ License: MIT License (see LICENSE file in repository)
 -->
 <html lang="en"><meta charset="utf-8"><title>Disposable clipboard upload fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-progress.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-dialog.css">
 <link rel="stylesheet" href="/public/assets/styles/public.css">
 <link rel="stylesheet" href="/public/assets/styles/admin.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-layout.css">
@@ -22,8 +26,8 @@ License: MIT License (see LICENSE file in repository)
 <pre id="results">BROWSER PENDING</pre>
 <script type="module">
 import {setupGalleryUploadProgress} from '/public/assets/gallery-modules/admin-side-panel.js';
-import {clipboardUploadFiles} from '/public/assets/gallery-modules/admin-upload-selection.js?v=20261008-issue118-v3';
-import {allowGalleryUploadQueueTransition} from '/public/assets/gallery-modules/admin-upload-preview.js?v=20261029-manual-zip-v1-20261203-r1';
+import {clipboardUploadFiles} from '/public/assets/gallery-modules/admin-upload-selection.js?v=20261214-stage5b-r1';
+import {allowGalleryUploadQueueTransition} from '/public/assets/gallery-modules/admin-upload-preview.js?v=20261214-stage5b-qualification-r3';
 import {browserUploadZipSelected} from '/public/assets/gallery-modules/admin-browser-upload.js';
 let assertions = 0;
 const posts = [], completions = [];
@@ -239,9 +243,16 @@ try {
     check(paste(panelBody, [named]).defaultPrevented && dynamicInput.files.length === 1, 'Pasting after clear starts a fresh queue');
     let guardedTransition = false;
     check(!allowGalleryUploadQueueTransition(panel, () => { guardedTransition = true; }), 'Leaving with unsent screenshots requires a choice');
-    check(panel.querySelector('[data-gallery-upload-queue-discard-prompt]'), 'Drawer shows explicit unsent-selection warning');
-    panel.querySelector('[data-gallery-upload-queue-discard-prompt] button').click();
-    check(!guardedTransition && dynamicInput.files.length === 1, 'Keep editing retains the current FileList');
+    const discardPrompt = panel.querySelector('[data-gallery-upload-queue-discard-prompt]');
+    const keepEditing = discardPrompt?.querySelector('button');
+    check(discardPrompt?.matches('dialog.ui-dialog:modal')
+        && discardPrompt.querySelector('.ui-dialog__title')?.id === discardPrompt.getAttribute('aria-labelledby')
+        && discardPrompt.querySelector('.ui-dialog__description')?.id === discardPrompt.getAttribute('aria-describedby'),
+    'Drawer shows the named native modal with the unsent-selection description');
+    check(keepEditing === document.activeElement, 'The safe choice receives initial focus');
+    keepEditing.click();
+    check(!discardPrompt.isConnected && !guardedTransition && dynamicInput.files.length === 1,
+        'Keep editing dismisses the modal and retains the current FileList');
     dynamicInput.focus();
     check(!allowGalleryUploadQueueTransition(panel, () => { guardedTransition = true; }), 'Reopening discard is guarded');
     panel.querySelector('[data-gallery-upload-queue-discard-prompt] button').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
@@ -424,7 +435,7 @@ try {
     const compactBarHeight = Number.parseFloat(getComputedStyle(metric('prepared').querySelector('[data-upload-metric-bar]')).height);
     check(compactBarHeight >= 3 && compactBarHeight <= 4,
         'Prepared-upload native bars use the shared 3–4 CSS-pixel compact variant: ' + compactBarHeight);
-    const mainBar = preparedForm.closest('.admin-side-panel-dialog')?.querySelector('.thumbnail-progress-bar:not(.thumbnail-progress-bar--compact)');
+    const mainBar = preparedForm.closest('.admin-side-panel-dialog')?.querySelector('[data-thumbnail-progress-fill]');
     check(mainBar && Number.parseFloat(getComputedStyle(mainBar).height) > compactBarHeight,
         'Existing main progressbar remains visually dominant over secondary native bars');
     check(metric('uploaded').querySelector('[data-upload-metric-value]').textContent === '0/1'
@@ -439,6 +450,10 @@ try {
     await until(() => Array.from(preparedForm.querySelectorAll('button')).some(button => !button.hasAttribute('data-upload-queue-action') && !button.disabled), 'Prepared transport failure restores retry controls');
     check(metric('uploaded').querySelector('[data-upload-metric-value]').textContent === '0/1',
         'Failed server processing never advances logical uploaded count');
+    const uncertainFeedback = preparedForm.querySelector('.ui-feedback[data-ui-state="uncertain"]');
+    check(uncertainFeedback?.textContent.includes('Keep this form and its original fields/files')
+        && mainBar.parentElement.dataset.uiState === 'waiting' && !mainBar.hasAttribute('value'),
+        'Unconfirmed prepared upload retains exact retry guidance and indeterminate progress');
     check(metrics.getBoundingClientRect().height === metricsHeight,
         'Failure status does not shift the metric panel height: ' + metricsHeight + ' → ' + metrics.getBoundingClientRect().height);
     responseStatus = 200;

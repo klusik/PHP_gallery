@@ -31,7 +31,7 @@
  *   2026-05-12
  */
 
-import { adminI18nScopeReady, i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import { adminI18nScopeReady, i18nForElement } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Attribute marking a native date input already wrapped by this enhancement.
@@ -182,7 +182,23 @@ function openNativeDatePicker(input) {
  * @return {string} SVG icon markup.
  */
 function calendarIconMarkup() {
-    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 1 1 2 0v1h1.25A2.75 2.75 0 0 1 22 6.75v11.5A2.75 2.75 0 0 1 19.25 21H4.75A2.75 2.75 0 0 1 2 18.25V6.75A2.75 2.75 0 0 1 4.75 4H6V3a1 1 0 0 1 1-1Zm12.25 8.5H4v7.75c0 .69.56 1.25 1.25 1.25h14c.69 0 1.25-.56 1.25-1.25V10.5ZM4.75 5.5c-.69 0-1.25.56-1.25 1.25V9h17V6.75c0-.69-.56-1.25-1.25-1.25H18v1a1 1 0 1 1-2 0v-1H8v1a1 1 0 0 1-2 0v-1H4.75Z"/></svg>';
+    return '<svg class="admin-menu-icon" viewBox="0 0 24 24" aria-hidden="true" '
+        + 'focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" '
+        + 'stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" '
+        + 'width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>';
+}
+
+/**
+ * Reflect date input availability on the shortcuts next to it.
+ * @param {HTMLInputElement} input Original native date input.
+ * @return {void} Updates shortcut availability within the same widget.
+ */
+function syncDateActions(input) {
+    const wrapper = input.closest(`.${WRAPPER_CLASS}`);
+    const disabled = input.disabled || input.readOnly;
+    wrapper?.querySelectorAll('button').forEach(button => {
+        button.disabled = disabled;
+    });
 }
 
 /**
@@ -205,32 +221,36 @@ function enhanceDateInput(input) {
     const wrapper = document.createElement('span');
     wrapper.className = WRAPPER_CLASS;
 
-    const opener = document.createElement('button');
-    opener.type = 'button';
-    opener.className = 'admin-date-picker-trigger';
-    opener.setAttribute('aria-label', i18nForElement(input, 'admin.date_picker.open', 'Open calendar'));
-    opener.innerHTML = calendarIconMarkup();
+    // Keep the browser's own indicator when it cannot open a programmatic picker.
+    if (typeof input.showPicker === 'function') {
+        const opener = document.createElement('button');
+        opener.type = 'button';
+        opener.className = 'ui-button ui-button--quiet ui-button--icon admin-date-picker-trigger';
+        opener.setAttribute('aria-label', i18nForElement(input, 'admin.date_picker.open', 'Open calendar'));
+        opener.innerHTML = calendarIconMarkup();
+        opener.addEventListener('click', () => openNativeDatePicker(input));
+        wrapper.appendChild(opener);
+    }
 
     const todayButton = document.createElement('button');
     todayButton.type = 'button';
-    todayButton.className = 'button secondary admin-date-picker-action';
+    todayButton.className = 'ui-button ui-button--secondary admin-date-picker-action';
     todayButton.textContent = i18nForElement(input, 'admin.date_picker.today', 'Today');
 
     const clearButton = document.createElement('button');
     clearButton.type = 'button';
-    clearButton.className = 'button secondary admin-date-picker-action';
+    clearButton.className = 'ui-button ui-button--secondary admin-date-picker-action';
     clearButton.textContent = i18nForElement(input, 'admin.date_picker.delete', 'Delete');
 
     input.parentNode.insertBefore(wrapper, input);
-    wrapper.appendChild(opener);
     wrapper.appendChild(input);
     wrapper.appendChild(todayButton);
     wrapper.appendChild(clearButton);
 
     input.setAttribute(ENHANCED_ATTRIBUTE, '1');
-    input.classList.add('admin-date-picker-input');
+    input.classList.add('ui-field__control', 'admin-date-picker-input');
+    syncDateActions(input);
 
-    opener.addEventListener('click', () => openNativeDatePicker(input));
     todayButton.addEventListener('click', () => {
         input.value = todayInputValue();
         input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -264,7 +284,7 @@ function enhanceDateInputsInRoot(root) {
 /**
  * Initializes the reusable admin date picker enhancement.
  *
- * The mutation observer is intentionally narrow and only reacts to added nodes.
+ * Observe inserted controls and availability edits to existing date inputs.
  * This covers side-panel content that is injected after the initial page boot.
  * @param {ParentNode} root DOM root to scan before observing future additions.
  * @return {void} Enhances the root and installs the shared observer once.
@@ -276,6 +296,14 @@ export function setupAdminDatePickers(root = document) {
 
     const observer = new MutationObserver((mutations) => {
         mutations.forEach((mutation) => {
+            if (mutation.type === 'attributes') {
+                const input = mutation.target;
+                if (input instanceof HTMLInputElement
+                    && input.getAttribute(ENHANCED_ATTRIBUTE) === '1') {
+                    syncDateActions(input);
+                }
+                return;
+            }
             mutation.addedNodes.forEach((node) => {
                 if (!(node instanceof HTMLElement)) {
                     return;
@@ -294,6 +322,7 @@ export function setupAdminDatePickers(root = document) {
     });
 
     observer.observe(document.body, {
+        attributeFilter: ['disabled', 'readonly'],
         childList: true,
         subtree: true,
     });

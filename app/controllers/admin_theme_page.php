@@ -306,6 +306,7 @@ function render_admin_theme_page(
     view_render_admin_theme_page([
         'grid_reset_notice' => $gridResetNotice,
         'settings_url' => admin_settings_url('appearance'),
+        'components_url' => url_for('admin_theme', ['components' => '1']),
         'csrf_html' => csrf_field(),
         'override_csrf_html' => csrf_field(),
         'tabs' => [
@@ -338,6 +339,10 @@ function render_admin_theme_page(
             'custom_css' => $customCssHtml,
         ],
         'labels' => [
+            'components_catalog' => t(
+                'admin.components.title',
+                'Component Library',
+            ),
             'title' => t('admin.theme.title', 'Theme'),
             'description' => t(
                 'admin.theme.description',

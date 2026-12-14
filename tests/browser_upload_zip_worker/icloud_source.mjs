@@ -207,10 +207,13 @@ for (const suffix of ['', '_CZ', '_DE', '_SV']) {
     for (const required of ['64~MiB', '4~MiB', '2~GiB', 'ZIP64', 'IndexedDB', 'OPFS', 'HEIC/HEIF/DNG/RAW', 'MP4/MOV']) assert.ok(section.includes(required));
 }
 const view = await readFile(new URL('../../app/views/admin_uploads.php', import.meta.url), 'utf8');
-const urlTag = view.match(/<input type="url"[^>]+data-icloud-url[^>]*>/)?.[0];
-assert.ok(urlTag && !urlTag.includes('name='), 'Source URLs must not be successful form controls');
+const urlTag = view.match(/<input\b[^>]*\bdata-icloud-url(?=[\s>])[^>]*>/)?.[0];
+assert.ok(urlTag && /\stype="url"/.test(urlTag) && !/\sname\s*=/.test(urlTag),
+    'Source URLs are native URL fields and must not be successful form controls');
 assert.match(view, /type="button"[^>]*data-icloud-import/, 'The automatic action is a visible source control, not the manual-export button');
-assert.match(view, /<details data-icloud-help>[\s\S]*data-icloud-open[^]*<\/details>/, 'Manual export stays in the closed secondary disclosure');
+const manualExport = view.match(/<details\b([^>]*\bdata-icloud-help(?=[\s>])[^>]*)>([\s\S]*?)<\/details>/);
+assert.ok(manualExport && !/\sopen(?=[\s=>]|$)/.test(manualExport[1]) && manualExport[2].includes('data-icloud-open'),
+    'Manual export stays in the closed secondary disclosure');
 const panel = await readFile(new URL('../../public/assets/gallery-modules/admin-side-panel.js', import.meta.url), 'utf8');
 assert.match(panel, /runBrowserGalleryUpload\(form, progress, operation, cloudSignal\)/);
 assert.match(panel, /not\(\[data-icloud-cancel\]\)/, 'Cancellation stays enabled while submit controls are pending');

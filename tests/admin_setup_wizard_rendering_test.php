@@ -700,7 +700,7 @@ namespace {
     admin_setup_wizard_render_assert(
         str_contains(
             $summaryHtml,
-            'value="back" class="secondary" formnovalidate',
+            'value="back" class="ui-button ui-button--secondary" formnovalidate',
         ),
         'Summary Back must not require approval.',
     );

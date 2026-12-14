@@ -31,7 +31,7 @@
  *   2026-05-24
  */
 
-import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import { i18nForElement } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Attach SimBrief draft-generation behavior to admin editor controls.
@@ -332,6 +332,7 @@ function setSimbriefStatus(tool, message, failed) {
     }
     status.textContent = message;
     status.classList.toggle('is-error', failed);
+    status.dataset.uiState = failed ? 'error' : 'info';
 }
 
 /**
@@ -494,7 +495,7 @@ function handleLegacyOfpDispatchConfirm(event) {
  * Upload one PDF through its dedicated CSRF-protected admin editor action.
  *
  * No gallery settings or photo upload fields are serialized. The selected
- * panel is refreshed in place, including when hosted by the side drawer.
+ * panel and its summary status are refreshed in place in the page or drawer.
  *
  * @param {SubmitEvent} event Gallery-scoped PDF form submission.
  * @returns {Promise<void>} Validated AJAX attachment outcome.
@@ -505,21 +506,27 @@ async function handleLegacyOfpPdfUpload(event) {
     event.preventDefault();
     if (form.dataset.pending === '1') return;
     const status = form.querySelector('[data-simbrief-ofp-upload-status]');
+    const report = (message, state) => {
+        if (!status) return;
+        status.textContent = message;
+        status.dataset.uiState = state;
+    };
     const file = form.querySelector('input[name="simbrief_ofp_pdf"]');
     const button = form.querySelector('button[type="submit"]');
     if (!(file instanceof HTMLInputElement) || !file.files?.length) {
-        if (status) status.textContent = i18nForElement(form, 'admin.legacy_ofp.invalid_upload', 'Select a PDF of up to 25 MiB and check PHP upload limits.');
+        report(i18nForElement(form, 'admin.legacy_ofp.invalid_upload', 'Select a PDF of up to 25 MiB and check PHP upload limits.'), 'error');
         return;
     }
     if (file.files[0].size > 26214400) {
-        if (status) status.textContent = i18nForElement(form, 'admin.legacy_ofp.invalid_upload', 'Select a PDF of up to 25 MiB and check PHP upload limits.');
+        report(i18nForElement(form, 'admin.legacy_ofp.invalid_upload', 'Select a PDF of up to 25 MiB and check PHP upload limits.'), 'error');
         return;
     }
     const data = new FormData(form);
     data.set('ajax', '1');
+    const focusOwnedByUpload = form.contains(document.activeElement);
     form.dataset.pending = '1';
     if (button instanceof HTMLButtonElement) button.disabled = true;
-    if (status) status.textContent = i18nForElement(form, 'admin.legacy_ofp.uploading', 'Attaching PDF to the selected gallery...');
+    report(i18nForElement(form, 'admin.legacy_ofp.uploading', 'Attaching PDF to the selected gallery...'), 'working');
     try {
         const response = await fetch(form.action, {
             method: 'POST', body: data, credentials: 'same-origin',
@@ -535,15 +542,27 @@ async function handleLegacyOfpPdfUpload(event) {
             holder.innerHTML = result.panel_html;
             const updated = holder.querySelector('[data-simbrief-legacy-panel]');
             if (updated) {
+                const summary = card.closest('.admin-simbrief-legacy-disclosure')?.querySelector(':scope > summary');
+                const currentBadge = summary?.querySelector('.admin-simbrief-legacy-summary-status');
+                const nextBadge = holder.querySelector('.admin-simbrief-legacy-summary-status');
+                const active = document.activeElement;
+                const restoreFocus = card.contains(active)
+                    || (focusOwnedByUpload && active === document.body);
                 card.replaceWith(updated);
+                if (currentBadge && nextBadge) currentBadge.replaceWith(nextBadge);
                 const nextStatus = updated.querySelector('[data-simbrief-ofp-upload-status]');
-                if (nextStatus) nextStatus.textContent = String(result.message || '');
+                if (nextStatus) {
+                    nextStatus.textContent = String(result.message || '');
+                    nextStatus.dataset.uiState = 'success';
+                }
+                if (restoreFocus) summary?.focus({preventScroll: true});
                 return;
             }
         }
-        if (status) status.textContent = String(result.message || '');
+        report(String(result.message || ''), 'success');
     } catch (failure) {
-        if (status) status.textContent = failure instanceof Error ? failure.message : i18nForElement(form, 'admin.legacy_ofp.upload_failed', 'The PDF could not be attached.');
+        report(failure instanceof Error ? failure.message
+            : i18nForElement(form, 'admin.legacy_ofp.upload_failed', 'The PDF could not be attached.'), 'error');
     } finally {
         form.dataset.pending = '0';
         if (button instanceof HTMLButtonElement) button.disabled = false;

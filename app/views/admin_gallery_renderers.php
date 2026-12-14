@@ -99,7 +99,7 @@ function view_render_weighted_tag_suggestions_attribute(array $payload): string
 /**
  * Render a bounded destination picker and a real no-JavaScript ID fallback.
  *
- * @param array<string,mixed> $viewModel Prepared selection, rows, labels and URLs.
+ * @param array<string,mixed> $viewModel Prepared selection, rows, labels, URLs and optional canonical UI presentation.
  * @return string Escaped picker markup.
  */
 function view_render_gallery_search_picker(array $viewModel): string
@@ -109,6 +109,7 @@ function view_render_gallery_search_picker(array $viewModel): string
     $listId = (string) ($viewModel['list_id'] ?? $pickerId . '-list');
     $hiddenValue = (string) ($viewModel['hidden_value'] ?? '');
     $inputValue = (string) ($viewModel['input_value'] ?? '');
+    $canonicalUi = !empty($viewModel['canonical_ui']);
     $html =
         '<div class="gallery-search-picker" data-gallery-search-picker data-search-url="'
         . e((string) ($viewModel['search_url'] ?? ''))
@@ -149,7 +150,9 @@ function view_render_gallery_search_picker(array $viewModel): string
     $html .=
         '<input id="'
         . e($pickerId)
-        . '" type="text" value="'
+        . '"'
+        . ($canonicalUi ? ' class="ui-field__control"' : '')
+        . ' type="text" value="'
         . e($inputValue)
         . '" placeholder="'
         . e((string) ($viewModel['placeholder'] ?? ''))
@@ -157,13 +160,17 @@ function view_render_gallery_search_picker(array $viewModel): string
         . e($listId)
         . '" data-gallery-search-picker-input>';
     $html .=
-        '<button type="button" class="gallery-search-picker-clear" data-gallery-search-picker-clear aria-label="'
+        '<button type="button" class="gallery-search-picker-clear'
+        . ($canonicalUi ? ' ui-button ui-button--quiet ui-button--icon' : '')
+        . '" data-gallery-search-picker-clear aria-label="'
         . e((string) ($viewModel['clear_label'] ?? ''))
         . '">&#215;</button></div>';
     $html .=
         '<div id="'
         . e($listId)
-        . '" class="gallery-search-picker-menu" role="listbox" data-gallery-search-picker-menu hidden>';
+        . '" class="gallery-search-picker-menu'
+        . ($canonicalUi ? ' ui-surface ui-surface--elevated' : '')
+        . '" role="listbox" data-gallery-search-picker-menu hidden>';
     if (!empty($viewModel['allow_root'])) {
         $html .=
             '<button id="'
@@ -198,7 +205,9 @@ function view_render_gallery_search_picker(array $viewModel): string
     }
     $html .= '</div><p role="status" aria-live="polite" class="gallery-search-picker-empty" data-gallery-search-picker-status hidden></p>';
     $html .=
-        '<button type="button" data-gallery-search-picker-more hidden>'
+        '<button type="button"'
+        . ($canonicalUi ? ' class="ui-button ui-button--secondary"' : '')
+        . ' data-gallery-search-picker-more hidden>'
         . e((string) ($viewModel['more_label'] ?? ''))
         . '</button>';
     $html .=
@@ -215,7 +224,9 @@ function view_render_gallery_search_picker(array $viewModel): string
         $html .=
             '<noscript><p>'
             . e((string) ($viewModel['fallback_label'] ?? ''))
-            . '</p><input type="number" step="1" min="'
+            . '</p><input type="number"'
+            . ($canonicalUi ? ' class="ui-field__control"' : '')
+            . ' step="1" min="'
             . (!empty($viewModel['allow_root']) ? '0' : '1')
             . '" name="'
             . e($fieldName)

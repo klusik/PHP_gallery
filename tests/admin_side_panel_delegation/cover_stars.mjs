@@ -40,17 +40,17 @@ assert.match(source, /settingsForm\?\.elements\.namedItem\('cover_image_id'\)/,
 assert.match(source, /php-gallery:side-panel-success/);
 assert.match(source, /aria-pressed/);
 assert.match(sharedButtonStyles,
-    /\.admin-page button,/,
-    'The visual fixture must retain the shared Admin button baseline.');
+    /\.admin-page button:where\(:not\(\.ui-help__trigger\)\),\s*\.admin-page input\[type="submit"\],/,
+    'Ordinary Admin buttons and submit inputs must retain their shared baseline while help owns its trigger.');
 assert.match(sharedButtonStyles,
     /#admin-edit-images \.admin-image-row-actions \.public-admin-card-action-button\s*\{/,
     'Image-row actions must use the shared borderless contextual variant.');
 assert.match(sidePanelStyles,
-    /#admin-edit-images \.admin-image-row-actions \.admin-image-cover-button\.is-cover\s*\{[^}]*background:\s*#fff4c2/s,
-    'The scoped Images owner must out-rank the generic Admin button rule for the exclusive gold state.');
+    /#admin-edit-images \.admin-image-row-actions \.admin-image-cover-button\.is-cover\s*\{[^}]*color:\s*var\(--ui-feedback-caution\);[^}]*background:\s*color-mix\([^;]+var\(--ui-surface-bg\)\)/s,
+    'The scoped Images owner must pair the exclusive cover with the Theme caution and surface roles.');
 assert.match(sidePanelStyles,
-    /#admin-edit-images \.admin-image-row-actions \.admin-image-cover-button\.is-cover-multi\s*\{[^}]*background:\s*#dbeafe/s,
-    'The scoped Images owner must out-rank the generic Admin button rule for accumulated pale-blue state.');
+    /#admin-edit-images \.admin-image-row-actions \.admin-image-cover-button\.is-cover-multi\s*\{[^}]*color:\s*var\(--ui-focus-ring\)/s,
+    'The scoped Images owner must give accumulated covers their separate Theme accent.');
 const panelSource = readFileSync(new URL('../../public/assets/gallery-modules/admin-side-panel.js', import.meta.url), 'utf8');
 const controllerSource = readFileSync(new URL('../../app/controllers/admin_galleries_edit_actions.php', import.meta.url), 'utf8');
 const bulkSource = readFileSync(new URL('../../app/controllers/admin_images_bulk.php', import.meta.url), 'utf8');

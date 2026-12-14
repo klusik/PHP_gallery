@@ -464,15 +464,15 @@ function view_render_admin_maintenance_center_page(array $model): void
     );
     render_header($pageTitle);
     echo
-        '<section class="hero admin-maintenance-center-hero"><div><div class="maintenance-center-title-row"><h1>'
+        '<section class="ui-surface ui-surface--translucent admin-maintenance-center-hero"><div><div class="maintenance-center-title-row"><h1>'
             . e($pageTitle)
-            . '</h1><details class="admin-inline-help"><summary aria-label="'
+            . '</h1><details class="ui-help" data-maintenance-help><summary class="ui-help__trigger" aria-label="'
             . e($pageTitle)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel">'
             . e($pageHelp)
             . '</div></details></div></div>';
     echo
-        '<nav class="nav maintenance-center-navigation"><a class="button secondary" title="'
+        '<nav class="nav maintenance-center-navigation"><a class="ui-button ui-button--icon ui-button--quiet" title="'
             . e(t('admin.storage.tab_database_maintenance', 'DB maintenance'))
             . '" aria-label="'
             . e(t('admin.storage.tab_database_maintenance', 'DB maintenance'))
@@ -480,7 +480,7 @@ function view_render_admin_maintenance_center_page(array $model): void
             . e((string) ($model['storage_maintenance_url'] ?? ''))
             . '">'
             . view_admin_menu_icon('maintenance')
-            . '</a><a class="button secondary" title="'
+            . '</a><a class="ui-button ui-button--icon ui-button--quiet" title="'
             . e(t('admin.common.dashboard', 'Dashboard'))
             . '" aria-label="'
             . e(t('admin.common.dashboard', 'Dashboard'))
@@ -506,7 +506,7 @@ function view_render_admin_maintenance_center_page(array $model): void
 
     if (!$available) {
         echo
-            '<section class="panel notice warning"><h2>'
+            '<section class="ui-feedback ui-feedback--notice maintenance-center-availability" data-ui-state="warning"><h2>'
                 . e(t(
                     'admin.maintenance_center.unavailable_title',
                     'Maintenance Center storage is not ready',
@@ -523,7 +523,7 @@ function view_render_admin_maintenance_center_page(array $model): void
 
     if ($blockedByOtherJob && is_array($installationBlocker)) {
         echo
-            '<section class="panel notice warning"><h2>'
+            '<section class="ui-feedback ui-feedback--notice maintenance-center-availability" data-ui-state="warning"><h2>'
                 . e($strings['other_job_active'])
                 . '</h2><p>'
                 . e(t(
@@ -582,23 +582,23 @@ function view_render_admin_maintenance_center_page(array $model): void
             . view_maintenance_center_json($strings)
             . '</script>';
 
-    echo '<section class="panel maintenance-center-status-card">';
+    echo '<section class="ui-surface ui-surface--translucent maintenance-center-status-card">';
     echo
-        '<div class="maintenance-center-status-heading"><div><h2 data-maintenance-status-title>'
+        '<div class="maintenance-center-status-heading"><div><h2 id="maintenance-center-status" data-maintenance-status-title>'
             . e(
                 $job !== null
                     ? (string) ($job['status'] ?? '')
                     : $strings['idle'],
             )
-            . '</h2></div><span class="maintenance-center-status-badge" data-maintenance-status-badge>'
+            . '</h2></div><span class="maintenance-center-status-badge ui-chip-badge" data-ui-state="neutral" data-maintenance-status-badge>'
             . e($job !== null ? (string) ($job['status'] ?? '') : 'idle')
-            . '</span><div class="nav maintenance-center-actions" data-maintenance-actions></div></div>';
+            . '</span><div class="maintenance-center-actions ui-progress__actions" data-maintenance-actions></div></div>';
     echo
-        '<div class="maintenance-center-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-maintenance-progress-shell><span data-maintenance-progress-bar></span></div>';
+        '<div class="maintenance-center-progress ui-progress" data-ui-state="ready" data-maintenance-progress-shell hidden><progress class="ui-progress__bar" max="100" aria-labelledby="maintenance-center-status" data-maintenance-progress-bar></progress></div>';
     echo
-        '<div class="maintenance-center-progress-meta"><strong data-maintenance-progress-percent>0%</strong><span data-maintenance-progress-label></span></div>';
+        '<div class="maintenance-center-progress-meta" hidden><strong class="ui-progress__value" data-maintenance-progress-percent></strong><span class="ui-progress__label" data-maintenance-progress-label></span></div>';
     echo
-        '<div class="maintenance-center-current"><span>'
+        '<div class="maintenance-center-current" hidden><span>'
             . e(t('admin.maintenance_center.current_phase', 'Current phase'))
             . ': <strong data-maintenance-current-phase>—</strong></span><span>'
             . e(t('admin.maintenance_center.current_task', 'Current task'))
@@ -606,33 +606,33 @@ function view_render_admin_maintenance_center_page(array $model): void
             . e(t('admin.maintenance_center.current_subtask', 'Subtask'))
             . ': <strong data-maintenance-current-subtask></strong></span></div>';
     echo
-        '<p class="muted maintenance-center-cancel-note" data-maintenance-cancel-note hidden>'
+        '<p class="ui-feedback maintenance-center-cancel-note" data-ui-state="info" data-maintenance-cancel-note hidden>'
             . e($strings['cancel_note'])
             . '</p>';
     echo
-        '<div class="notice warning" data-maintenance-browser-error hidden></div>';
+        '<div class="ui-feedback ui-feedback--notice" data-ui-state="uncertain" role="status" data-maintenance-browser-error hidden></div>';
 
     echo
-        '<section class="panel" data-maintenance-report hidden><div class="maintenance-center-section-heading"><div><h2>'
+        '<section class="ui-surface ui-surface--flat" data-maintenance-report hidden><div class="maintenance-center-section-heading"><div><h2>'
             . e($strings['result_title'])
             . '</h2></div></div><div class="metric-grid" data-maintenance-report-metrics></div><div data-maintenance-report-details></div></section>';
 
     echo
-        '<details class="maintenance-center-review" data-maintenance-review hidden><summary><strong>'
+        '<details class="maintenance-center-review ui-disclosure" data-maintenance-review hidden><summary class="ui-disclosure__summary"><strong>'
             . e($strings['review_title'])
-            . '</strong><span class="maintenance-center-review-summary" data-maintenance-selection-summary></span></summary><div class="maintenance-center-review-content"><div class="maintenance-center-plan-toolbar"><details class="admin-inline-help"><summary aria-label="'
+            . '</strong><span class="maintenance-center-review-summary" data-maintenance-selection-summary></span></summary><div class="maintenance-center-review-content ui-disclosure__body"><div class="maintenance-center-plan-toolbar"><details class="ui-help" data-maintenance-help><summary class="ui-help__trigger" aria-label="'
             . e($strings['selection_help'])
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel">'
             . e($strings['selection_help'])
-            . '<div class="maintenance-center-plan-totals" data-maintenance-plan-totals></div><details class="maintenance-center-automatic" data-maintenance-automatic hidden><summary>'
+            . '<div class="maintenance-center-plan-totals" data-maintenance-plan-totals></div><details class="maintenance-center-automatic ui-disclosure" data-maintenance-automatic hidden><summary class="ui-disclosure__summary">'
             . e($strings['automatic_checks'])
-            . '</summary><div data-maintenance-automatic-tasks></div></details></div></details></div><div data-maintenance-plan-warnings></div><div class="maintenance-center-task-tabs" data-maintenance-task-tabs role="tablist" aria-label="'
+            . '</summary><div class="ui-disclosure__body" data-maintenance-automatic-tasks></div></details></div></details></div><div data-maintenance-plan-warnings></div><div class="maintenance-center-task-tabs ui-tabs ui-tabs--nested" data-maintenance-task-tabs role="tablist" aria-label="'
             . e($strings['review_title'])
-            . '"></div><div class="maintenance-center-task-panels" data-maintenance-task-panels></div><div class="maintenance-center-full-optimize" data-maintenance-full-optimize-wrap hidden><label><input class="ui-switch" type="checkbox" role="switch" data-maintenance-full-optimize> <span>'
+            . '"></div><div class="maintenance-center-task-panels" data-maintenance-task-panels></div><div class="maintenance-center-full-optimize ui-surface ui-surface--subtle" data-maintenance-full-optimize-wrap hidden><label><input class="ui-switch" type="checkbox" role="switch" data-maintenance-full-optimize> <span>'
             . e($strings['full_optimize_short'])
-            . '</span></label><details class="admin-inline-help"><summary aria-label="'
+            . '</span></label><details class="ui-help" data-maintenance-help><summary class="ui-help__trigger" aria-label="'
             . e($strings['full_optimize'])
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content"><p>'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel"><p>'
             . e($strings['full_optimize'])
             . '</p><p>'
             . e($strings['large_table_warning'])
@@ -641,16 +641,16 @@ function view_render_admin_maintenance_center_page(array $model): void
 
     echo '<section class="maintenance-center-lower-grid">';
     echo
-        '<details class="panel maintenance-center-activity-panel"><summary><h2>'
+        '<details class="maintenance-center-activity-panel ui-disclosure"><summary class="ui-disclosure__summary"><h2>'
             . e($strings['recent_activity'])
-            . '</h2></summary><ol class="maintenance-center-activity" data-maintenance-activity><li class="muted">'
+            . '</h2></summary><ol class="maintenance-center-activity ui-disclosure__body" data-maintenance-activity><li class="muted">'
             . e(t(
                 'admin.maintenance_center.no_activity',
                 'No maintenance activity yet.',
             ))
             . '</li></ol></details>';
     echo
-        '<article class="panel"><h2>'
+        '<article class="ui-surface ui-surface--translucent maintenance-center-diagnostics"><h2>'
             . e(t(
                 'admin.maintenance_center.diagnostics',
                 'Warnings and errors',

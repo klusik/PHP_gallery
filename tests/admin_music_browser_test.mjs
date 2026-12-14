@@ -53,15 +53,12 @@ const markup = execFileSync(
     [fixturePath],
     {encoding: 'utf8', windowsHide: true, timeout: PHP_RENDER_TIMEOUT_MS},
 );
+const styles = JSON.parse(execFileSync(phpBinary, [fixturePath, '--styles'], {
+    encoding: 'utf8', windowsHide: true, timeout: PHP_RENDER_TIMEOUT_MS,
+}));
 const page = String.raw`<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/public/assets/styles/base.css">
-<link rel="stylesheet" href="/public/assets/styles/public.css">
-<link rel="stylesheet" href="/public/assets/styles/ui-button.css">
-<link rel="stylesheet" href="/public/assets/styles/admin.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-layout.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-dashboard.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-music.css">
+${styles.map(file => '<link rel="stylesheet" href="/public/' + file + '">').join('\n')}
 <style>
 /* Model theme values normally prepared by the installed gallery settings. */
 body.admin-page {
@@ -89,10 +86,10 @@ body.admin-page {
 }
 .admin-music { max-width: none; }
 </style>
-</head><body class="admin-page"><pre id="results"></pre><main id="mount">${markup}</main>
+</head><body class="admin-page" data-ui-theme-scope><pre id="results"></pre><main id="mount">${markup}</main>
 <script type="module">
-import {setupAdminMusic} from '/public/assets/gallery-modules/admin-music.js?v=20261102-album-song-edit-20261203-r1';
-import {setupAdminTabsInRoot} from '/public/assets/gallery-modules/admin-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
+import {setupAdminMusic} from '/public/assets/gallery-modules/admin-music.js?v=20261214-stage5b-qualification-r3';
+import {setupAdminTabsInRoot} from '/public/assets/gallery-modules/admin-tabs.js?v=20261214-stage5b-qualification-r3';
 import {setupGalleryMusicPlayback} from '/public/assets/gallery-modules/gallery-music-player.js?v=20261102-repeat-modes-v1';
 import {normalizeAdminMutationEnvelope} from '/public/assets/gallery-modules/admin-mutation-completion.js?v=20261016-three-state-covers-v1-20261203-r1';
 const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -905,6 +902,12 @@ try {
                 'Mutation lost its protected same-origin canonical request.');
             if (body.get('action') === 'album_upload') {
                 uploadWrites++;
+                const progress = document.querySelector('[data-admin-music-upload-progress]');
+                const bar = progress?.querySelector('progress.ui-progress__bar');
+                check(progress?.dataset.uiState === 'transferring' && !progress.hidden
+                    && bar?.getAttribute('aria-label') && bar.max === 2
+                    && bar.value === uploadWrites - 1,
+                    'Native album upload progress must count acknowledged originals only.');
                 check(body.getAll('music_files[]').length === 1
                     && body.get('upload_count') === '1',
                     'Album uploads must send one original per multipart request.');
@@ -1641,6 +1644,8 @@ try {
         && root.querySelectorAll('.admin-music-upload-results li').length === 2
         && root.querySelector('[data-admin-music-upload-status]').textContent
             .includes('Processed files: 2')
+        && root.querySelector('[data-admin-music-upload-status]').dataset.uiState === 'success'
+        && root.querySelector('[data-admin-music-upload-progress]').hidden
         && root.querySelector('#admin-music-tab-albums').hidden === false
         && location.href === beforeUploadUrl,
         'Upload completion must retain original bytes, fresh revisions, results, album tab and URL.');

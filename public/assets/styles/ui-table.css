@@ -1,0 +1,124 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-table.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Present compact tables, related lists and their action groups.
+ * Responsibilities:
+ *   - Pair row text with Theme surfaces in default, hover and selected states.
+ *   - Leave column widths, sorting and item selection with each feature.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+
+.ui-table {
+    width: 100%;
+    border: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    color: var(--ui-text);
+    background: var(--ui-surface-bg);
+}
+
+/* Type: spacing. Units: rem. Scope: data cells and related list rows.
+ * Consumers: table headings/cells and list links. Values: .375rem and .5rem.
+ * Rationale: fit compact records without crowding controls or long labels. */
+.ui-table__heading,
+.ui-table__row-heading,
+.ui-table__cell,
+.ui-table :is(.ui-table__heading, .ui-table__row-heading, .ui-table__cell),
+:is(.ui-list__row, .ui-list__group) {
+    padding: .375rem .5rem;
+    border: 0;
+    border-bottom: 1px solid var(--ui-border);
+    color: var(--ui-text);
+    vertical-align: middle;
+}
+
+.ui-table .ui-table__heading {
+    text-align: start;
+    background: var(--ui-surface-subtle);
+    font-weight: 650;
+    line-height: 1.3;
+}
+
+.ui-table__row-heading {
+    text-align: start;
+    font-weight: 650;
+}
+
+.ui-table .ui-table__numeric,
+.ui-list__numeric {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+}
+
+.ui-table__row:last-child > :is(.ui-table__row-heading, .ui-table__cell),
+.ui-list > li:last-child > :is(.ui-list__row, .ui-list__group) { border-bottom-color: transparent; }
+
+.ui-table__row:hover > :is(.ui-table__row-heading, .ui-table__cell),
+.ui-list__row:hover,
+.ui-list__group:focus-within {
+    background: var(--ui-surface-subtle);
+}
+
+.ui-table__row:has(
+    > :is(.ui-table__row-heading, .ui-table__cell) > input[type="checkbox"]:checked,
+    > :is(.ui-table__row-heading, .ui-table__cell) > label > input[type="checkbox"]:checked,
+    > :is(.ui-table__row-heading, .ui-table__cell) input[type="checkbox"][data-ui-table-selection]:checked
+)
+    > :is(.ui-table__row-heading, .ui-table__cell),
+.ui-list__row:is([aria-current="true"], [aria-current="page"]) {
+    background: var(--ui-surface-subtle);
+    box-shadow: inset 0 -2px var(--ui-focus-ring);
+}
+
+.ui-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+:is(.ui-list__row, .ui-list__group) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .4rem;
+    min-width: 0;
+    min-height: var(--ui-control-height);
+    box-sizing: border-box;
+    /* A linked record's secondary labels can wrap inside the control target. */
+    padding-block: .2rem;
+    line-height: 1.35;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.ui-list__row:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: -2px;
+}
+
+.ui-table__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+    :is(.ui-list__row, .ui-list__group) { min-height: var(--ui-touch-height); }
+}
+
+@media (forced-colors: active) {
+    .ui-table__row:has(
+        > :is(.ui-table__row-heading, .ui-table__cell) > input[type="checkbox"]:checked,
+        > :is(.ui-table__row-heading, .ui-table__cell) > label > input[type="checkbox"]:checked,
+        > :is(.ui-table__row-heading, .ui-table__cell) input[type="checkbox"][data-ui-table-selection]:checked
+    )
+        > :is(.ui-table__row-heading, .ui-table__cell),
+    .ui-list__row:is([aria-current="true"], [aria-current="page"]) {
+        border-bottom-color: Highlight;
+        border-bottom-style: double;
+    }
+    .ui-list__row:focus-visible { outline-color: Highlight; }
+}

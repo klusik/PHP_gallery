@@ -37,7 +37,7 @@ declare(strict_types=1);
 
 namespace Gallery\Controllers;
 
-use function Gallery\Core\render_admin_tab_panel;
+use function Gallery\Views\view_render_admin_tab_panel;
 use function Gallery\Services\schema_inspection_is_unknown;
 use function Gallery\Services\gallery_share_token_for_admin;
 use function Gallery\Services\nsfw_guard_schema_status;
@@ -263,9 +263,10 @@ function admin_edit_gallery_render_access_tab(
             ),
         ],
     ]);
-    render_admin_tab_panel(
+    view_render_admin_tab_panel(
         'admin-edit-access',
         (string) ob_get_clean(),
         $activeEditTab === 'admin-edit-access',
+        'ui-surface ui-surface--flat',
     );
 }

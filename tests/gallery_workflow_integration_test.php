@@ -782,9 +782,14 @@ try {
     $stage = 'consistency report and selected repair';
     $consistencyRoute = '/index.php?page=admin_gallery_consistency';
     $center = $admin->request('/index.php?page=admin_maintenance_center');
-    check($center['status'] === 200
-        && str_contains($center['body'], 'class="maintenance-center-tabs"')
-        && str_contains($center['body'], 'tab=consistency'),
+    $centerDocument = new DOMDocument();
+    check($center['status'] === 200 && @$centerDocument->loadHTML($center['body']),
+        'Maintenance Center must return an HTML page.');
+    $centerXPath = new DOMXPath($centerDocument);
+    $centerTabs = $centerXPath->query('//nav[contains(concat(" ", normalize-space(@class), " "), " maintenance-center-tabs ")]')->item(0);
+    check($centerTabs instanceof DOMElement
+        && $centerXPath->query('.//a[@aria-current="page"][contains(@href, "page=admin_maintenance_center")]', $centerTabs)->length === 1
+        && $centerXPath->query('.//a[contains(@href, "tab=consistency")]', $centerTabs)->length === 1,
         'Maintenance Center must expose native installation/consistency tabs.');
     $toolsTab = $admin->request(
         '/index.php?page=admin_maintenance_center&tab=tools&maintenance_tab=media',

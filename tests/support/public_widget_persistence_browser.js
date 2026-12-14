@@ -473,7 +473,7 @@ async () => {
         reopenedDraftForm = reopenedDraftDocument.querySelector('[data-public-widget-editor]');
         expect(savedWidgetFormMatches(reopenedDraftForm, 'draft', 'flow')
             && await readWidgetStateHash() === savedDraftStateHash);
-        const discardLink = reopenedDraftForm.querySelector('a.button.secondary[href]');
+        const discardLink = reopenedDraftForm.querySelector('a[data-widget-discard][href]');
         const discardUrl = new URL(discardLink?.getAttribute('href') || '', location.href);
         expect(discardLink && discardUrl.origin === location.origin
             && discardUrl.searchParams.get('id') === createdWidgetId);

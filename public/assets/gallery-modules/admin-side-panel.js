@@ -30,29 +30,32 @@
  *   2026-12-12
  */
 
-import { setupImageBulkMoveFields, confirmImageBulkSubmission } from './admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
+import { setupImageBulkMoveFields, confirmImageBulkSubmission } from './admin-bulk-actions.js?v=20261214-stage5-editor-r1';
 import { setupGallerySearchPickers } from './searchable-gallery-picker.js?v=20260519-gallery-picker-v1-20261203-r1';
 import { setupBackToTopButton, teardownBackToTopButton } from './back-to-top.js?v=20261023-compact-scroll-v2-20261203-r1';
-import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261213-fullscreen-presentation-v1';
-import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261212-photo-editor-save-v1';
+import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261214-stage5b-qualification-r3';
+import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261214-stage5b-qualification-r3';
 import { refreshPublicWidgetFloatingGeometry } from './public-content-widgets.js?v=20261023-discovery-clearance-v1';
-import { activateAdminTabInRoot, activeAdminTabId, setupAdminTabsInRoot } from './admin-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
+import { activateAdminTabInRoot, activeAdminTabId, setupAdminTabsInRoot } from './admin-tabs.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
-import { setupAdminImageReordering } from './admin-image-reordering.js?v=20261102-newest-order-v1-20261203-r1';
+import { setupAdminImageReordering } from './admin-image-reordering.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminGalleryImages, coverStarActionForState, applyCoverSelectionPresentation } from './admin-gallery-images.js?v=20261020-shift-range-v1';
-import { setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=20261212-photo-editor-save-v1';
-import { appendUploadProgressLog, escapeHtmlAttribute, escapeHtmlText, i18n, i18nForElement, loadAdminI18nScope, isThumbnailSubmission, thumbnailEndpoint, updateBasicProgress, updateThumbnailProgress, ensureThumbnailProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
-import { browserUploadRequested, browserUploadZipSelected, runBrowserGalleryUpload } from './admin-browser-upload.js?v=20261213-compact-upload-progress-v3';
-import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20261213-compact-upload-progress-v3';
-import { setupAdminSmartGalleries } from './admin-smart-galleries.js?v=20261021-smart-photo-tags-v2-20261203-r1';
+import { setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=20261214-stage5b-qualification-r3';
+import { appendUploadProgressLog, escapeHtmlAttribute, escapeHtmlText, i18n, i18nForElement, loadAdminI18nScope, isThumbnailSubmission, thumbnailEndpoint, updateBasicProgress, updateThumbnailProgress, ensureThumbnailProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261214-stage5b-qualification-r3';
+import {
+    browserUploadRequested, browserUploadZipSelected, configureBrowserUploadProgress,
+    runBrowserGalleryUpload, updateBrowserUploadPhase,
+} from './admin-browser-upload.js?v=20261214-stage5b-qualification-r3';
+import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20261214-stage5b-qualification-r3';
+import { setupAdminSmartGalleries } from './admin-smart-galleries.js?v=20261214-ui-stage5b-smart-rules-v1';
 import { completeAdminMutation, replaceOwnedPublicGalleryFragments } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {ADMIN_PANEL_MOTION_MS as adminSidePanelMotionDurationMs} from './admin-panel-policy.js?v=20261012-pdf-fields-v1';
 import {beginAdminPanelOpen, captureAdminPanelOwner, rememberAdminPanelMutation, adminPanelMutationOwner, combineAdminPanelGuards, activateAdminPanelModal, deactivateAdminPanel, focusAdminPanelContent, preserveAdminPanelFocus} from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
-import {prepareAdminPanelDrafts, allowAdminPanelTransition, adminPanelHasUnsavedText, submittedAdminPanelDraft, acknowledgeAdminPanelDraft, beginAdminPanelSave, acknowledgeAdminPanelSave} from './admin-panel-drafts.js?v=20261012-pdf-files-v1-20261203-r1';
-import {beginAdminOperation, adminOperationBody, finishAdminOperation, adminOperationIsRunning, adminOperationOwnsInput} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
+import {prepareAdminPanelDrafts, allowAdminPanelTransition, adminPanelHasUnsavedText, submittedAdminPanelDraft, acknowledgeAdminPanelDraft, beginAdminPanelSave, acknowledgeAdminPanelSave} from './admin-panel-drafts.js?v=20261214-stage5b-qualification-r3';
+import {beginAdminOperation, adminOperationBody, finishAdminOperation, adminOperationIsRunning, adminOperationOwnsInput} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {setupAdminGalleryGridControls} from './admin-gallery-grid-controls.js?v=20261003-grid-default-v1';
-import {setupGalleryUploadClipboard} from './admin-upload-selection.js?v=20261021-upload-media-v1';
-import {setupGalleryUploadPreviews, clearGalleryUploadQueue, allowGalleryUploadQueueTransition, hasPendingGalleryUploadQueue} from './admin-upload-preview.js?v=20261029-manual-zip-v1-20261203-r1';
+import {setupGalleryUploadClipboard} from './admin-upload-selection.js?v=20261214-stage5b-r1';
+import {setupGalleryUploadPreviews, clearGalleryUploadQueue, allowGalleryUploadQueueTransition, hasPendingGalleryUploadQueue} from './admin-upload-preview.js?v=20261214-stage5b-qualification-r3';
 
 /** Prevents duplicate full photo-editor POSTs while one canonical save is unresolved. */
 const pendingAdminImageEditorForms = new WeakSet();
@@ -267,12 +270,19 @@ async function runGalleryUpload(form) {
     });
     try {
         const cloudSignal = beginIcloudUpload(form);
+        const useIcloud = icloudUploadRequested(form);
+        const useBrowserUpload = browserUploadRequested(form);
+        const mountedBrowserUpload = useBrowserUpload && !useIcloud
+            && Boolean(form.closest('[data-admin-side-panel]'));
+        configureBrowserUploadProgress(progress, mountedBrowserUpload);
+        if (mountedBrowserUpload) {
+            updateBrowserUploadPhase(progress, 'preparing',
+                i18n('admin.browser_upload.preparing', 'Preparing images in the browser...'));
+        }
         // createThumbnails stores state or configuration for the gallery front-end flow.
         const createThumbnails = Boolean(form.querySelector('input[name="create_thumbnails"]')?.checked);
         // result stores state or configuration for the gallery front-end flow.
         let result;
-        const useIcloud = icloudUploadRequested(form);
-        const useBrowserUpload = browserUploadRequested(form);
         if (browserUploadZipSelected(form) && !useBrowserUpload) {
             throw new Error(i18n('admin.browser_upload.zip_browser_required', 'ZIP import requires the browser-assisted upload path and a compatible browser.'));
         }
@@ -297,9 +307,10 @@ async function runGalleryUpload(form) {
         if (createThumbnails) {
             const failed = Number(result.thumbnail_failed || 0);
             const message = failed > 0 ? i18n('admin.operations.upload_thumbnail_failed', 'Upload finished, but {count} thumbnail or DNG display derivative(s) failed.', {count: failed}) : i18n('admin.operations.upload_complete', 'Upload and thumbnail job complete.');
-            updateThumbnailProgress(progress, result.uploaded || 0, result.total_files || 0, result.thumbnails || 0, result.thumbnail_skipped || 0, message);
+            updateThumbnailProgress(progress, result.uploaded || 0, result.total_files || 0, result.thumbnails || 0,
+                result.thumbnail_skipped || 0, message, 'complete', failed > 0);
         } else {
-            updateBasicProgress(progress, 100, i18n('admin.operations.uploaded_scanning_complete', 'Uploaded {count} images. Scanning complete.', {count: result.uploaded || 0}));
+            updateBrowserUploadPhase(progress, 'complete', i18n('admin.operations.uploaded_scanning_complete', 'Uploaded {count} images. Scanning complete.', {count: result.uploaded || 0}));
         }
         // PDF-only attachment completion also belongs to its mounted upload drawer.
         if (isPanelPdfUploadCompletion(form, result)) {
@@ -319,7 +330,20 @@ async function runGalleryUpload(form) {
         }
         window.location.href = result.redirect_url || adminUrlWithParams({uploaded: result.uploaded || 0, scanned: result.scanned || 0, thumbnails: result.thumbnails || 0});
     } catch (error) {
-        updateBasicProgress(progress, 100, error.message || i18n('admin.operations.upload_failed', 'Upload failed.'));
+        if (!completed) {
+            const message = error.message || i18n('admin.operations.upload_failed', 'Upload failed.');
+            const unconfirmed = operation?.unresolved
+                && progress.hasAttribute('data-mounted-browser-upload-progress');
+            if (unconfirmed) {
+                const recovery = i18n(
+                    'admin.operation.client_unresolved',
+                    'An earlier create/upload intent is unresolved. Keep this form and its original fields/files, retry it after reauthentication if needed, or resolve its outcome before starting different work.',
+                );
+                updateBrowserUploadPhase(progress, 'waiting', `${message} ${recovery}`);
+            } else {
+                updateBrowserUploadPhase(progress, 'failed', message);
+            }
+        }
     } finally {
         finishAdminOperation(operation);
         form.classList.remove('is-uploading');
@@ -1277,7 +1301,7 @@ async function prepareAdminSidePanelLoadedContent(body, workflow, sourceUrl) {
     setupAdminPanelThumbnailBoundControls(body);
     setupTagSuggestions(body);
     if (workspace instanceof HTMLElement) {
-        const {setupAdminDatePickers} = await import('./admin-date-picker.js?v=20261023-publication-local-time-v2-20261203-r1');
+        const {setupAdminDatePickers} = await import('./admin-date-picker.js?v=20261214-stage5b-qualification-r3');
         if (!contentIsCurrent()) return;
         setupAdminDatePickers(body);
     }
@@ -3580,10 +3604,10 @@ async function runGalleryUploadFiles(form, progress, createThumbnails, operation
     }
 
     if (files.length === 0 && allowEmptyPanelGallery) {
-        updateBasicProgress(progress, 20, i18n('admin.side_panel.creating_gallery', 'Creating gallery...'));
+        updateBrowserUploadPhase(progress, 'confirming', i18n('admin.side_panel.creating_gallery', 'Creating gallery...'));
         const emptyResult = requireCanonicalUploadMutationResult(await sendGalleryUploadChunk(form, adminOperationBody(operation, 0, galleryUploadBaseBody(form)), /** Empty-gallery creation has no source-byte progress to display. @return {void} Intentionally leaves the existing creation status unchanged. */ () => {}));
         const emptyGalleryId = Number(emptyResult.gallery_id || 0);
-        updateBasicProgress(progress, 100, i18n('admin.side_panel.gallery_created', 'Gallery created.'));
+        updateBrowserUploadPhase(progress, 'complete', i18n('admin.side_panel.gallery_created', 'Gallery created.'));
         return {
             ...emptyResult,
             ok: true,
@@ -3679,7 +3703,12 @@ async function runGalleryUploadFiles(form, progress, createThumbnails, operation
             const ratio = Math.max(0, Math.min(1, event.loaded / event.total));
             progressState.currentFileUploadedBytes = Math.round(Number(file.size || 0) * ratio);
             progressState.uploadedBytes = uploadedBeforeFile + progressState.currentFileUploadedBytes;
-            updateBasicProgress(progress, Math.round((completedPart + currentPart) * 100), `Uploading ${humanIndex} of ${files.length}: ${file.name}`);
+            if (ratio === 1) {
+                updateBrowserUploadPhase(progress, 'confirming',
+                    i18n('admin.browser_upload.status_awaiting_ack', 'Waiting for server'));
+            } else {
+                updateBasicProgress(progress, Math.round((completedPart + currentPart) * 100), `Uploading ${humanIndex} of ${files.length}: ${file.name}`);
+            }
             updateUploadProgressMetrics(progress, classicUploadProgressMetrics(progressState));
         }));
         appendServerUploadEvents(progress, uploadResult.upload_events || []);

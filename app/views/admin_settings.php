@@ -56,19 +56,20 @@ function view_render_admin_settings_page(array $model): void
         ? $model['submitted_values']
         : [];
     $notice = trim((string) ($model['notice'] ?? ''));
+    $noticeState = ($model['notice_state'] ?? null) === 'saved' ? 'saved' : 'info';
     $sections = is_array($model['sections'] ?? null) ? $model['sections'] : [];
 
     render_header(t('admin.settings.page_title', 'Settings'));
     echo '<div class="admin-settings-page" data-admin-settings-workspace>';
     echo
-        '<header class="admin-settings-toolbar"><h1>'
+        '<header class="admin-settings-toolbar ui-surface ui-surface--translucent"><h1>'
             . e(t('admin.settings.title', 'Settings'))
             . '</h1>';
     view_render_admin_settings_search($sections, $registry);
     $wizard = (array) ($model['setup_wizard'] ?? []);
     if ((string) ($wizard['url'] ?? '') !== '') {
         echo
-            '<a class="button secondary admin-settings-wizard" href="'
+            '<a class="ui-button ui-button--secondary admin-settings-wizard" href="'
                 . e((string) $wizard['url'])
                 . '">'
                 . e(
@@ -82,15 +83,15 @@ function view_render_admin_settings_page(array $model): void
 
     // Settings owns its navigation so changes never affect other Admin tab groups.
     echo
-        '<nav class="admin-settings-navigation" data-admin-settings-navigation aria-label="'
+        '<nav class="ui-tabs admin-settings-navigation" data-admin-settings-navigation aria-label="'
             . e(t('admin.settings.sections_aria', 'Settings sections'))
             . '">';
     echo
-        '<label class="admin-settings-mobile-label" for="admin-settings-category">'
+        '<label class="admin-settings-mobile-label ui-field__label" for="admin-settings-category">'
             . e(t('admin.settings.workspace.category', 'Category'))
             . '</label>';
     echo
-        '<select class="admin-settings-mobile-select" id="admin-settings-category" data-admin-settings-category>';
+        '<select class="admin-settings-mobile-select ui-field__control" id="admin-settings-category" data-admin-settings-category>';
     foreach ($sections as $sectionId => $section) {
         echo
             '<option value="'
@@ -105,12 +106,12 @@ function view_render_admin_settings_page(array $model): void
                 . '</option>';
     }
     echo
-        '</select><div class="admin-tab-list" role="tablist" aria-orientation="vertical">';
+        '</select><div class="admin-tab-list ui-tabs__list" role="tablist" aria-orientation="vertical">';
     foreach ($sections as $sectionId => $section) {
         $panelId = (string) ($section['panel_id'] ?? 'settings-' . $sectionId);
         $isActive = $sectionId === $activeSection;
         echo
-            '<a class="admin-tab'
+            '<a class="admin-tab ui-tabs__item'
                 . ($isActive ? ' is-active' : '')
                 . '" id="'
                 . e($panelId . '-control')
@@ -131,7 +132,7 @@ function view_render_admin_settings_page(array $model): void
                     (string) $section['label_key'],
                     (string) $section['label'],
                 ))
-                . '</span><span class="admin-settings-draft-badge" data-admin-settings-draft-badge="'
+                . '</span><span class="admin-settings-draft-badge ui-chip-badge" data-admin-settings-draft-badge="'
                 . e($sectionId)
                 . '" hidden></span></a>';
     }
@@ -149,7 +150,7 @@ function view_render_admin_settings_page(array $model): void
             ),
         );
         echo
-            '<section class="panel admin-tab-panel admin-settings-section'
+            '<section class="ui-surface ui-surface--flat admin-tab-panel admin-settings-section'
                 . ($isActive ? ' is-active' : '')
                 . '" id="'
                 . e($panelId)
@@ -171,7 +172,9 @@ function view_render_admin_settings_page(array $model): void
                 ))
                 . '</p></div>';
         echo
-            '<div class="admin-settings-feedback" role="status" aria-live="polite" data-admin-settings-feedback'
+            '<div role="status" aria-atomic="true">'
+                . '<div class="admin-settings-feedback ui-feedback" data-admin-settings-feedback'
+                . ' data-ui-state="' . e($noticeState) . '"'
                 . (
                     $sectionId === $activeSection && $notice !== ''
                         ? ''
@@ -179,9 +182,9 @@ function view_render_admin_settings_page(array $model): void
                 )
                 . '>'
                 . ($sectionId === $activeSection ? e($notice) : '')
-                . '</div>';
+                . '</div></div>';
         if ($sectionId === $activeSection) {
-            view_render_admin_settings_error_summary($errors);
+            view_render_admin_settings_error_summary($errors, !empty($model['save_unconfirmed']));
         }
         echo '<div data-admin-settings-content>';
         view_render_admin_settings_section(
@@ -216,9 +219,7 @@ function view_render_admin_settings_search(
             . '">';
     echo '<div class="admin-settings-search-shell">';
     echo
-        '<span class="admin-settings-search-icon" aria-hidden="true">&#128269;</span>';
-    echo
-        '<input class="admin-settings-search-input" type="search" role="combobox" autocomplete="off" spellcheck="false" placeholder="'
+        '<input class="admin-settings-search-input ui-field__control" type="search" role="combobox" autocomplete="off" spellcheck="false" placeholder="'
             . e(t(
                 'admin.settings.search_placeholder',
                 'Search settings and tools...',
@@ -227,16 +228,16 @@ function view_render_admin_settings_search(
             . e(t('admin.settings.search_label', 'Search settings'))
             . '" aria-autocomplete="list" aria-controls="admin-settings-search-results" aria-expanded="false" data-admin-settings-search-input>';
     echo
-        '<button type="button" class="admin-settings-search-clear" aria-label="'
+        '<button type="button" class="admin-settings-search-clear ui-button ui-button--quiet ui-button--icon" aria-label="'
             . e(t('admin.settings.search_clear', 'Clear settings search'))
             . '" data-admin-settings-search-clear hidden>&times;</button>';
     echo '</div>';
     echo
-        '<div class="admin-settings-search-results" id="admin-settings-search-results" role="listbox" aria-label="'
+        '<div class="admin-settings-search-results ui-surface ui-surface--elevated" id="admin-settings-search-results" role="listbox" aria-label="'
             . e(t('admin.settings.search_results', 'Matching settings'))
             . '" data-admin-settings-search-results hidden>';
     echo
-        '<p class="admin-settings-search-status" role="status" aria-live="polite" data-admin-settings-search-status></p>';
+        '<p class="admin-settings-search-status ui-feedback" role="status" aria-live="polite" data-ui-state="info" data-admin-settings-search-status></p>';
     echo '<div class="admin-settings-search-list">';
     foreach ($registry as $id => $entry) {
         $sectionId = (string) ($entry['view_group'] ?? 'general');
@@ -335,14 +336,14 @@ function view_render_admin_settings_section(
                     'admin.settings.uploads.workflow_hint',
                     'Add photos from the gallery panel. Manage shared upload preferences and mobile connections here.',
                 ))
-                . '</p><a class="button secondary" href="'
+                . '</p><a class="ui-button ui-button--secondary" href="'
                 . e((string) ($pageModel['upload_workflow_url'] ?? ''))
                 . '">'
                 . e(t('admin.dashboard.open_galleries', 'Open galleries'))
                 . '</a></div>';
         if (is_array($pageModel['upload_support'] ?? null)) {
             echo
-                '<details class="admin-settings-upload-details"><summary>'
+                '<details class="admin-settings-upload-details ui-disclosure"><summary class="ui-disclosure__summary">'
                     . e(t('admin.upload.support_title', 'Upload support'))
                     . '</summary>';
             view_render_admin_upload_support_matrix(
@@ -372,6 +373,16 @@ function view_render_admin_settings_section(
                     'admin.settings.workspace.save_failed',
                     'Settings could not be saved. Your changes are still here; please try again.',
                 ))
+                . '" data-unconfirmed-label="'
+                . e(t(
+                    'admin.settings.workspace.save_unconfirmed',
+                    'The server did not confirm the save. Your changes are still here. Verify the current settings before retrying.',
+                ))
+                . '" data-refresh-failed-label="'
+                . e(t(
+                    'admin.settings.workspace.saved_view_stale',
+                    'Settings were saved. The displayed values could not be refreshed.',
+                ))
                 . '" data-address-label="'
                 . e(t(
                     'admin.settings.workspace.new_address',
@@ -389,7 +400,8 @@ function view_render_admin_settings_section(
                 . e($sectionId)
                 . '">';
         echo
-            '<div class="admin-settings-form-errors" role="alert" data-admin-settings-errors hidden></div>';
+            '<div class="admin-settings-form-errors ui-feedback ui-feedback--notice"'
+            . ' role="alert" data-ui-state="error" data-admin-settings-errors hidden></div>';
         $lastGroup = '';
         $groupDisclosure = false;
         foreach ($editable as $id => $entry) {
@@ -428,11 +440,11 @@ function view_render_admin_settings_section(
                         }
                     }
                     echo
-                        '<details class="admin-settings-upload-details" id="admin-settings-group-'
+                        '<details class="admin-settings-upload-details ui-disclosure" id="admin-settings-group-'
                             . e($editGroup)
                             . '"'
                             . ($groupHasErrors ? ' open' : '')
-                            . '><summary>'
+                            . '><summary class="ui-disclosure__summary">'
                             . e(t(
                                 'admin.settings.workspace.group.' . $editGroup,
                                 $groupLabel,
@@ -440,7 +452,9 @@ function view_render_admin_settings_section(
                             . '</summary>';
                 }
                 echo
-                    '<fieldset class="form-grid" data-settings-edit-group="'
+                    '<fieldset class="form-grid'
+                        . ($groupDisclosure ? '' : ' ui-surface ui-surface--translucent')
+                        . '" data-settings-edit-group="'
                         . e($editGroup)
                         . '"><legend>'
                         . e(t(
@@ -456,9 +470,9 @@ function view_render_admin_settings_section(
                     || isset($errors['public_language_selector_languages'])
                     || isset($errors['public_language_selector_design']);
                 echo
-                    '<details class="admin-settings-language-details" id="admin-setting-result-public_language_selector_design" data-admin-setting-target tabindex="-1"'
+                    '<details class="admin-settings-language-details ui-disclosure" id="admin-setting-result-public_language_selector_design" data-admin-setting-target tabindex="-1"'
                         . ($selectorHasError ? ' open' : '')
-                        . '><summary>'
+                        . '><summary class="ui-disclosure__summary">'
                         . e(view_admin_settings_entry_label($entry))
                         . ' <span class="muted" data-settings-language-status data-enabled-label="'
                         . e(t('admin.common.enabled', 'Enabled'))
@@ -537,11 +551,12 @@ function view_render_admin_settings_section(
         echo
             '</fieldset>'
                 . ($groupDisclosure ? '</details>' : '')
-                . '<div class="admin-settings-savebar" data-admin-settings-savebar><span role="status" aria-live="polite" data-admin-settings-changes>'
+                . '<div class="admin-settings-savebar ui-surface ui-surface--elevated" data-admin-settings-savebar>'
+                . '<span class="ui-feedback" role="status" data-ui-state="info" data-admin-settings-changes>'
                 . e(t('admin.settings.workspace.clean', 'No unsaved changes'))
-                . '</span><div><button type="button" class="secondary" data-admin-settings-reset hidden>'
+                . '</span><div><button type="button" class="ui-button ui-button--quiet" data-admin-settings-reset hidden>'
                 . e(t('admin.settings.workspace.reset', 'Revert changes'))
-                . '</button><button type="submit" data-admin-settings-save>'
+                . '</button><button type="submit" class="ui-button" data-admin-settings-save>'
                 . e(t('admin.settings.workspace.save', 'Save changes'))
                 . '</button></div></div></form>';
     }
@@ -617,19 +632,19 @@ function view_render_admin_settings_input(
     $describedBy = $helpId . ($error !== '' ? ' ' . $errorId : '');
 
     echo
-        '<div class="admin-settings-field'
+        '<div class="ui-field admin-settings-field'
             . ($error !== '' ? ' has-error' : '')
             . '" id="admin-setting-result-'
             . e($id)
             . '" data-admin-setting-target tabindex="-1"><div class="admin-settings-field-copy">';
     echo
-        '<label for="'
+        '<label class="ui-field__label" for="'
             . e($inputId)
             . '">'
             . e(view_admin_settings_entry_label($entry))
             . '</label>';
     echo
-        '<button type="button" class="admin-settings-help" popovertarget="'
+        '<button type="button" class="ui-help__trigger admin-settings-help" popovertarget="'
             . e($helpId)
             . '" aria-controls="'
             . e($helpId)
@@ -637,7 +652,7 @@ function view_render_admin_settings_input(
             . e(t('admin.settings.workspace.help_item', 'Help: {label}', [
                 'label' => view_admin_settings_entry_label($entry),
             ]))
-            . '">?</button><span popover class="admin-settings-help-panel" id="'
+            . '">?</button><span popover class="ui-help__panel admin-settings-help-panel" id="'
             . e($helpId)
             . '">'
             . e(view_admin_settings_entry_description($entry))
@@ -684,7 +699,7 @@ function view_render_admin_settings_input(
         echo
             '<input id="'
                 . e($inputId)
-                . '" type="number" name="settings['
+                . '" class="ui-field__control" type="number" name="settings['
                 . e($id)
                 . ']" value="'
                 . e((string) $current)
@@ -699,7 +714,7 @@ function view_render_admin_settings_input(
         echo
             '<select id="'
                 . e($inputId)
-                . '" name="settings['
+                . '" class="ui-field__control" name="settings['
                 . e($id)
                 . ']" aria-describedby="'
                 . e($describedBy)
@@ -733,7 +748,7 @@ function view_render_admin_settings_input(
         echo
             '<input id="'
                 . e($inputId)
-                . '" type="text" name="settings['
+                . '" class="ui-field__control" type="text" name="settings['
                 . e($id)
                 . ']" value="'
                 . e((string) $current)
@@ -746,7 +761,7 @@ function view_render_admin_settings_input(
                 . '>';
     }
     echo
-        '<span class="error" id="'
+        '<span class="ui-field__feedback" id="'
             . e($errorId)
             . '" data-admin-settings-field-error="'
             . e($id)
@@ -791,7 +806,7 @@ function view_render_admin_settings_summary_card(array $entry): void
     if ($url !== '') {
         $panelAttributes = view_admin_settings_panel_attributes($entry);
         echo
-            '<a class="admin-settings-edit-link" href="'
+            '<a class="admin-settings-edit-link ui-button ui-button--quiet" href="'
                 . e($url)
                 . '"'
                 . $panelAttributes
@@ -1013,9 +1028,10 @@ function view_admin_settings_option_label(string $id, string $value): string
  * Render the page-level validation error summary.
  *
  * @param array<string,mixed> $errors Validation errors.
+ * @param bool $unconfirmed Whether a write started without a confirmed result.
  * @return void Emit the page-level validation summary when errors exist.
  */
-function view_render_admin_settings_error_summary(array $errors): void
+function view_render_admin_settings_error_summary(array $errors, bool $unconfirmed = false): void
 {
     if ($errors === []) {
         return;
@@ -1036,7 +1052,9 @@ function view_render_admin_settings_error_summary(array $errors): void
         return;
     }
     echo
-        '<section class="panel notice error" role="alert" aria-labelledby="admin-settings-error-summary-title">';
+        '<section class="ui-feedback ui-feedback--notice"'
+        . ($unconfirmed ? ' data-ui-state="uncertain" role="status"' : ' data-ui-state="error" role="alert"')
+        . ' aria-labelledby="admin-settings-error-summary-title">';
     echo
         '<h2 id="admin-settings-error-summary-title">'
             . e(t(

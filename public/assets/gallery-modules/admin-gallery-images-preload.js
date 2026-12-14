@@ -128,8 +128,7 @@ export function startGalleryImagesPreload(widget, imagesPanel, ready) {
     observer.observe(widget.parentElement, {childList: true, subtree: true});
     const status = widget.querySelector('[data-images-preload-status]');
     const announcement = widget.querySelector('[data-images-preload-announcement]');
-    const bar = widget.querySelector('[role="progressbar"]');
-    const fill = widget.querySelector('[data-images-preload-fill]');
+    const bar = widget.querySelector('[data-images-preload-bar]');
     const retry = widget.querySelector('[data-images-preload-retry]');
     const tab = widget.parentElement.querySelector('[data-admin-tab-target="admin-edit-images"]');
     const initialEmpty = Number(widget.dataset.total) === 0 && Boolean(imagesPanel.querySelector('[data-admin-image-order-table]')) && !widget.dataset.preloadState;
@@ -140,10 +139,8 @@ export function startGalleryImagesPreload(widget, imagesPanel, ready) {
     let total = Number(widget.dataset.total);
     const progress = () => {
         if (!current()) return;
-        // Never report complete until end-of-list validation and resource settlement agree.
-        const percent = total > 0 ? Math.min(99, Math.floor(settledCount * 100 / total)) : 0;
-        bar.setAttribute('aria-valuenow', String(percent));
-        fill.style.width = percent + '%';
+        widget.dataset.uiState = 'transferring';
+        if (total > 0) bar.value = settledCount * 100 / total;
         status.textContent = widget.dataset.labelProgress.replace('{current}', String(settledCount)).replace('{total}', String(total));
         bar.setAttribute('aria-valuetext', status.textContent);
     };
@@ -157,13 +154,13 @@ export function startGalleryImagesPreload(widget, imagesPanel, ready) {
         retry.hidden = true;
         widget.hidden = false;
         widget.dataset.preloadState = 'loading';
+        widget.dataset.uiState = 'preparing';
         imagesPanel.inert = true;
         tab?.setAttribute('aria-disabled', 'true');
         tab?.setAttribute('tabindex', '-1');
         widget.dispatchEvent(new CustomEvent('php-gallery:images-loading', {bubbles: true}));
-        bar.removeAttribute('aria-valuenow');
+        bar.removeAttribute('value');
         bar.removeAttribute('aria-valuetext');
-        fill.style.width = '';
         status.textContent = widget.dataset.labelPreparing;
         announcement.textContent = '';
         let offset = 0;
@@ -233,6 +230,8 @@ export function startGalleryImagesPreload(widget, imagesPanel, ready) {
             if (!skipBatch && total > 0) {
                 // Seal the same inventory after the final thumbnail wave; a
                 // mutation during resource settlement must not unlock stale rows.
+                widget.dataset.uiState = 'confirming';
+                bar.removeAttribute('value');
                 const sealUrl = new URL(widget.dataset.endpoint, window.location.href);
                 sealUrl.searchParams.set('offset', String(total));
                 sealUrl.searchParams.set('revision', revision);
@@ -248,8 +247,8 @@ export function startGalleryImagesPreload(widget, imagesPanel, ready) {
             tab?.removeAttribute('aria-disabled');
             tab?.setAttribute('href', '#admin-edit-images');
             widget.dataset.preloadState = failures ? 'ready-with-errors' : 'ready';
-            bar.setAttribute('aria-valuenow', '100');
-            fill.style.width = '100%';
+            widget.dataset.uiState = 'complete';
+            bar.value = 100;
             status.textContent = failures ? widget.dataset.labelFailed.replace('{count}', String(failures)) : widget.dataset.labelReady;
             announcement.textContent = status.textContent;
             bar.setAttribute('aria-valuetext', status.textContent);
@@ -263,11 +262,12 @@ export function startGalleryImagesPreload(widget, imagesPanel, ready) {
         } catch (error) {
             if (!current() || controller.signal.aborted) return;
             widget.dataset.preloadState = 'error';
+            widget.dataset.uiState = 'failed';
             status.textContent = widget.dataset.labelError + (error instanceof Error && /^HTTP [0-9]{3}$/.test(error.message) ? ' (' + error.message + ')' : '');
             announcement.textContent = status.textContent;
             retry.hidden = false;
             bar.hidden = true;
-            bar.removeAttribute('aria-valuenow');
+            bar.removeAttribute('value');
             bar.removeAttribute('aria-valuetext');
         } finally {
             running = false;

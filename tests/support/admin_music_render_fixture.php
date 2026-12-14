@@ -71,6 +71,12 @@ namespace Gallery\Services {
 }
 
 namespace {
+    if (($argv[1] ?? '') === '--styles') {
+        require_once dirname(__DIR__, 2) . '/app/controllers/shared_layout.php';
+        echo json_encode(\Gallery\Controllers\shared_layout_admin_stylesheet_files(), JSON_THROW_ON_ERROR);
+        return;
+    }
+
     require_once dirname(__DIR__, 2) . '/app/views/admin_chrome.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_ui.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_music.php';

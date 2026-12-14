@@ -31,7 +31,7 @@
  *   2026-09-05
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 import {
     GALLERY_MIGRATION_DEFAULT_RECONNECT_SECONDS,
@@ -112,7 +112,7 @@ async function runGalleryMigration(form) {
     clearMigrationLog(form);
 
     try {
-        updateMigrationProgress(form, 0, i18n('admin.gallery_migration.preparing', 'Preparing migration...'));
+        updateMigrationProgress(form, null, i18n('admin.gallery_migration.preparing', 'Preparing migration...'), 'preparing');
         appendMigrationLog(form, i18n('admin.gallery_migration.connection_interval', 'Connection refresh interval: {seconds} seconds.', {seconds: reconnectSeconds}));
 
         const manifestAction = mode === 'source_push' ? 'push_manifest' : 'pull_manifest';
@@ -146,13 +146,13 @@ async function runGalleryMigration(form) {
             const packageDescriptor = packages[index] || {};
             const packageKeys = packageAssetKeys(packageDescriptor);
             if (packageKeys.length > 0 && packageKeys.every((key) => receivedAssetKeys.has(key))) {
-                updateMigrationProgress(form, Math.round(((index + 1) / Math.max(packages.length, 1)) * 95), i18n('admin.gallery_migration.skipping_package', 'Skipping already received ZIP package {current}/{total}...', {current: index + 1, total: packages.length}));
+                updateMigrationProgress(form, Math.round((index + 1) * 100 / packages.length), i18n('admin.gallery_migration.skipping_package', 'Skipping already received ZIP package {current}/{total}...', {current: index + 1, total: packages.length}));
                 appendMigrationLog(form, i18n('admin.gallery_migration.skipped_package', 'Skipped already received ZIP package {current}/{total}.', {current: index + 1, total: packages.length}));
                 continue;
             }
 
             const action = mode === 'source_push' ? 'push_package' : 'pull_package';
-            updateMigrationProgress(form, Math.round((index / Math.max(packages.length, 1)) * 95), i18n('admin.gallery_migration.transferring_package', 'Transferring ZIP package {current}/{total} ({assets} assets)...', {current: index + 1, total: packages.length, assets: packageKeys.length}));
+            updateMigrationProgress(form, Math.round(index * 100 / packages.length), i18n('admin.gallery_migration.transferring_package', 'Transferring ZIP package {current}/{total} ({assets} assets)...', {current: index + 1, total: packages.length, assets: packageKeys.length}));
             const transferResult = await transferPackageWithReconnect(form, mode, action, packageDescriptor, jobId, reconnectSeconds);
             collectReceivedAssetKeys(transferResult, receivedAssetKeys);
             if (Array.isArray(transferResult.asset_keys)) {
@@ -164,12 +164,13 @@ async function runGalleryMigration(form) {
             throw new Error(i18n('admin.gallery_migration.cancelled', 'Migration cancelled by user.'));
         }
         const completeAction = mode === 'source_push' ? 'push_complete' : 'pull_complete';
+        updateMigrationProgress(form, null, i18n('admin.gallery_migration.confirming', 'Confirming the migration with the target gallery…'), 'confirming');
         const completeResult = await postMigrationStep(form, completeAction, {job_id: jobId}, {timeoutSeconds: reconnectSeconds});
         if (mode === 'target_pull' && completeResult?.mutation && Array.isArray(completeResult?.contexts)) {
             localMutationResult = completeResult;
         }
         const fallbackTotal = Number(manifestResult?.counts?.assets || receivedAssetKeys.size || 0);
-        updateMigrationProgress(form, 100, i18n('admin.gallery_migration.complete', 'Migration complete. {received}/{total} assets received.', {received: completeResult.assets_received || receivedAssetKeys.size, total: completeResult.total_assets || fallbackTotal}));
+        updateMigrationProgress(form, 100, i18n('admin.gallery_migration.complete', 'Migration complete. {received}/{total} assets received.', {received: completeResult.assets_received || receivedAssetKeys.size, total: completeResult.total_assets || fallbackTotal}), 'complete');
         const completedMessage = i18n('admin.gallery_migration.completed_successfully', 'Migration completed successfully.');
         appendMigrationLog(form, completedMessage);
         if (mode === 'target_pull' && localMutationResult) {
@@ -183,7 +184,7 @@ async function runGalleryMigration(form) {
         }
     } catch (error) {
         const message = error instanceof Error ? error.message : i18n('admin.gallery_migration.failed', 'Migration failed.');
-        updateMigrationProgress(form, 100, message);
+        updateMigrationProgress(form, null, message, 'failed');
         appendMigrationLog(form, message);
         if (mode === 'target_pull' && localMutationResult) {
             dispatchGalleryMigrationMutationResult(form, localMutationResult, 'gallery-migration-partial', {
@@ -523,11 +524,12 @@ function sleep(milliseconds) {
  * Update one form progress bar.
  *
  * @param {HTMLFormElement} form Migration form.
- * @param {number} percent Percentage.
+ * @param {number|null} percent Confirmed package percentage, or null when progress is unknown.
  * @param {string} text Visible text.
+ * @param {string} [state] Current progress phase.
  * @return {void} Updates the progress bar and label when the progress element exists.
  */
-function updateMigrationProgress(form, percent, text) {
+function updateMigrationProgress(form, percent, text, state = 'transferring') {
     const progress = form.querySelector('[data-gallery-migration-progress]');
     if (!(progress instanceof HTMLElement)) {
         return;
@@ -535,8 +537,14 @@ function updateMigrationProgress(form, percent, text) {
     const bar = progress.querySelector('[data-gallery-migration-progress-fill]');
     const label = progress.querySelector('[data-gallery-migration-progress-text]');
     progress.hidden = false;
+    progress.dataset.uiState = state;
     if (bar instanceof HTMLProgressElement) {
-        bar.value = Math.max(0, Math.min(100, percent));
+        bar.hidden = state === 'failed';
+        if (percent === null) {
+            bar.removeAttribute('value');
+        } else {
+            bar.value = Math.max(0, Math.min(100, percent));
+        }
     }
     if (label instanceof HTMLElement) {
         label.textContent = text;

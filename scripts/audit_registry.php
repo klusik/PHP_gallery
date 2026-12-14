@@ -620,6 +620,14 @@ $registry = [
             'php_argument' => true,
             'timeout' => 60,
         ],
+        // Type: int. Units: seconds. Scope: one component library browser test.
+        // Consumers: browser-map. Value: 60. Rationale: render both light/desktop
+        // and dark/narrow journeys with screenshots and confined pilot documents.
+        'component_library_browser_test.mjs' => [
+            'browser' => true,
+            'php_argument' => true,
+            'timeout' => 60,
+        ],
         // Bound the production Display layout and isolated switch journey.
         // Type: int. Units: seconds. Scope: one disposable Chromium fixture.
         // Consumers: central browser suite. Value: 60.

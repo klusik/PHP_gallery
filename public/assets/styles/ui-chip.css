@@ -1,0 +1,178 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ *
+ * File: public/assets/styles/ui-chip.css
+ * Module Type: Stylesheet
+ *
+ * Purpose:
+ *   Define shared, compact metadata chips and status badges.
+ *
+ * Responsibilities:
+ *   - Style public links and read-only metadata chips
+ *   - Style removable Admin tag pills and autocomplete suggestions
+ *   - Keep component colors mapped to semantic Theme tokens
+ *
+ * Author:
+ *   Rudolf Klusal
+ *
+ * License: MIT License (see LICENSE file in repository)
+ */
+
+:root,
+:where([data-ui-theme-scope]) {
+    --ui-chip-public-bg: var(--field);
+    --ui-chip-public-text: var(--ui-text);
+    --ui-chip-public-border: var(--accent);
+    --ui-chip-public-radius: 999px;
+    --ui-chip-public-padding: .15rem .5rem;
+    --ui-chip-public-font-size: .9rem;
+    --ui-chip-public-line-height: 1.3;
+    /* A public override replaces spacing while each layout keeps its default. */
+    --ui-chip-public-gap: initial;
+    --ui-chip-public-hover-bg: var(--panel);
+    --ui-chip-public-hover-border: var(--accent-dark);
+    --ui-chip-public-focus: var(--ui-focus-ring);
+    --ui-chip-admin-bg: color-mix(in srgb, var(--accent) 10%, var(--panel));
+    --ui-chip-admin-text: var(--ink);
+    --ui-chip-admin-border: color-mix(in srgb, var(--ink) 22%, var(--panel));
+    --ui-chip-admin-hover-bg: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    --ui-chip-admin-surface: var(--panel);
+    --ui-chip-status-bg: var(--panel);
+    --ui-chip-status-text: var(--ink);
+    --ui-chip-status-border: color-mix(in srgb, var(--ink) 22%, var(--panel));
+}
+
+/* Type: chip typography and spacing. Units: rem and unitless line height.
+ * Scope: card, hero and photo tag previews.
+ * Consumers: public tag links, metadata and disclosure triggers in those rows.
+ * Values: .76rem text, .1rem .42rem padding, 1.35 line height.
+ * Rationale: match each preview row to its existing first-paint scrollbar cap. */
+:where([data-hero-tags-content], .public-photo-tag-footer) {
+    --ui-chip-public-font-size: .76rem;
+    --ui-chip-public-padding: .1rem .42rem;
+    --ui-chip-public-line-height: 1.35;
+}
+
+.ui-chip,
+.tag:where(:not(.ui-chip)) {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    gap: var(--ui-chip-public-gap, .35rem);
+    padding: var(--ui-chip-public-padding);
+    border: 1px solid var(--ui-chip-public-border);
+    border-radius: var(--ui-chip-public-radius);
+    background: var(--ui-chip-public-bg);
+    color: var(--ui-chip-public-text);
+    font-size: var(--ui-chip-public-font-size);
+    line-height: var(--ui-chip-public-line-height);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.ui-chip--link { color: var(--ui-chip-public-text); }
+.ui-chip:is(.ui-chip--link, .ui-chip--disclosure):is(:hover, :focus-visible) {
+    border-color: var(--ui-chip-public-hover-border);
+    background: var(--ui-chip-public-hover-bg);
+}
+.ui-chip--metadata { cursor: default; }
+.ui-chip--disclosure {
+    justify-content: center;
+    cursor: pointer;
+}
+.ui-chip--overflow { justify-content: center; min-width: 1.8rem; }
+.ui-chip[hidden] { display: none; }
+.ui-chip:focus-visible {
+    outline: 2px solid var(--ui-chip-public-focus);
+    outline-offset: 2px;
+}
+.ui-chip-pill:focus-visible,
+.ui-chip-suggestions__option:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
+
+.ui-chip-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    max-width: 100%;
+    min-height: var(--ui-control-height, 28px);
+    padding: .18rem .55rem;
+    border: 1px solid var(--ui-chip-admin-border);
+    border-radius: 999px;
+    background: var(--ui-chip-admin-bg);
+    color: var(--ui-chip-admin-text);
+    font: inherit;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+.ui-chip-pill:hover { background: var(--ui-chip-admin-hover-bg); }
+.ui-chip-pill__remove { opacity: .75; }
+
+.ui-chip-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    margin-top: .05rem;
+    padding: .45rem;
+    border: 1px solid var(--ui-chip-admin-border);
+    border-radius: var(--ui-control-radius, 8px);
+    background: var(--ui-chip-admin-surface);
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.ui-chip-suggestions[hidden] { display: none; }
+.ui-chip-suggestions__option {
+    min-height: var(--ui-control-height, 28px);
+    padding: .2rem .55rem;
+    border: 1px solid var(--ui-chip-admin-border);
+    border-radius: 999px;
+    background: var(--ui-chip-admin-bg);
+    color: var(--ui-chip-admin-text);
+    font: inherit;
+    cursor: pointer;
+}
+.ui-chip-suggestions__option:hover,
+.ui-chip-suggestions__option[aria-selected="true"] {
+    border-color: var(--ui-chip-admin-border);
+    background: var(--ui-chip-admin-hover-bg);
+}
+
+.ui-chip-badge,
+.admin-tab-badge:where(:not(.ui-chip-badge)) {
+    display: inline-flex;
+    align-items: center;
+    /* Passive labels fit on the text line without setting an action target. */
+    padding: .04rem .3rem;
+    border: 1px solid var(--ui-chip-status-border);
+    border-radius: 999px;
+    background: var(--ui-chip-status-bg);
+    color: var(--ui-chip-status-text);
+    font-size: .75rem;
+    line-height: 1.2;
+}
+.ui-chip-badge[data-ui-state="positive"] {
+    border-color: var(--ui-feedback-positive);
+}
+.ui-chip-badge[data-ui-state="caution"] {
+    border-color: var(--ui-feedback-caution);
+}
+.ui-chip-badge[data-ui-state="danger"] {
+    border-color: var(--ui-danger);
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .ui-chip-pill,
+    .ui-chip-suggestions__option { min-height: var(--ui-touch-height, 44px); }
+}
+
+@media (forced-colors: active) {
+    .ui-chip, .ui-chip-pill, .ui-chip-suggestions__option, .ui-chip-badge {
+        border-color: CanvasText;
+    }
+    .ui-chip:focus-visible, .ui-chip-pill:focus-visible,
+    .ui-chip-suggestions__option:focus-visible {
+        outline-color: Highlight;
+    }
+}

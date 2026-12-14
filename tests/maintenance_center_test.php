@@ -1247,7 +1247,7 @@ namespace {
     };
     $advancedDisclosureStart = strpos(
         $databaseMaintenanceViewSource,
-        '<details class="admin-database-section-disclosure admin-database-advanced-tools">',
+        '<details class="admin-database-section-disclosure admin-database-advanced-tools ui-disclosure"><summary class="ui-disclosure__summary">',
     );
     $cleanupPanelCall = $sourcePatternOffset(
         $databaseMaintenanceViewSource,
@@ -1285,7 +1285,7 @@ namespace {
         )
             && php_source_contains(
                 $databaseMaintenanceViewSource,
-                '<details class="admin-inline-help"><summary aria-label="',
+                '<details class="admin-database-help ui-help"><summary class="ui-help__trigger" aria-label="',
             ),
         'Advanced operation explanation must remain inside a keyboard-accessible native question-mark disclosure.',
     );
@@ -1370,7 +1370,7 @@ namespace {
     maintenance_center_test_assert(
         php_source_contains(
             $maintenanceViewSource,
-            '<details class="maintenance-center-review" data-maintenance-review',
+            '<details class="maintenance-center-review ui-disclosure" data-maintenance-review',
         )
             && php_source_contains(
                 $maintenanceViewSource,
@@ -1454,7 +1454,7 @@ namespace {
     maintenance_center_test_assert(
         php_source_contains(
             $javascriptSource,
-            "section.className = 'maintenance-center-report-detail'",
+            "section.className = 'maintenance-center-report-detail ui-disclosure'",
         )
             && php_source_contains(
                 $javascriptSource,
@@ -1465,6 +1465,15 @@ namespace {
                 'heading.textContent = `${title} (${formatNumber(entries.length)})`',
             ),
         'Completed report breakdowns must remain collapsed count-labeled disclosures.',
+    );
+    maintenance_center_test_assert(
+        php_source_contains(
+            $maintenanceViewSource,
+            '<progress class="ui-progress__bar" max="100" aria-labelledby="maintenance-center-status" data-maintenance-progress-bar>',
+        )
+            && php_source_contains($javascriptSource, 'progressBar.value = percent')
+            && php_source_contains($javascriptSource, "progressBar.removeAttribute('value')"),
+        'Maintenance Center exposes the measured server value through named native progress and leaves unknown work indeterminate.',
     );
 
     $dashboardSource = maintenance_center_test_source(

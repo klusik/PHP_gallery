@@ -60,7 +60,7 @@ function view_render_gallery_music_archive_toggle(
         . e($itemId)
         . '"><input type="hidden" name="archive_media_enabled" value="'
         . ($allowed ? '0' : '1')
-        . '"><button class="music-icon" type="submit" aria-label="'
+        . '"><button class="music-icon ui-button ui-button--icon ui-button--quiet" type="submit" aria-label="'
         . e($label) . '" title="' . e($label)
         . ($override ? ' (global/gallery override)' : '')
         . '" aria-pressed="' . ($allowed ? 'true' : 'false')
@@ -100,7 +100,9 @@ function view_render_gallery_music(array $model): void
         return;
     }
     echo
-        '<section class="gallery-music" data-gallery-music data-music-editor="'
+        '<section class="gallery-music'
+            . ($model['editor'] ? ' ui-surface ui-surface--translucent' : '')
+            . '" data-gallery-music data-music-editor="'
             . ($model['editor'] ? '1' : '0')
             . '" data-music-gallery="'
             . $model['gallery_id']
@@ -129,7 +131,8 @@ function view_render_gallery_music(array $model): void
             . '">';
     if ($model['error'] !== '') {
         if ($model['editor'])
-            echo '<p role="alert">' . e($model['error']) . '</p>';
+            echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+                . e($model['error']) . '</p>';
         echo '</section>';
         return;
     }
@@ -161,8 +164,8 @@ function view_render_gallery_music(array $model): void
                 . '><span>'
                 . e(t('music.default'))
                 . '</span></label>'
-                . '<output data-music-preference-status role="status"></output>'
-                . '<noscript><button type="submit" name="music_action"'
+                . '<output class="ui-feedback" data-ui-state="info" data-music-preference-status role="status"></output>'
+                . '<noscript><button type="submit" class="ui-button" name="music_action"'
                 . ' value="settings">'
                 . e(t('music.save_default'))
                 . '</button></noscript></form>';
@@ -176,16 +179,18 @@ function view_render_gallery_music(array $model): void
         $model['editor'],
         $headerControls,
     );
+    $warningClass = $model['editor'] ? ' ui-feedback ui-feedback--notice' : '';
+    $warningState = $model['editor'] ? ' data-ui-state="warning"' : '';
     if (!empty($model['over_limit'])) {
-        echo '<p class="gallery-music-warning" role="status">'
+        echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
             . e(t('music.over_limit_notice')) . '</p>';
     }
     if (!empty($model['partial'])) {
-        echo '<p class="gallery-music-warning" role="status">'
+        echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
             . e(t('music.partial_notice')) . '</p>';
     }
     if ((int) ($model['unavailable'] ?? 0) > 0) {
-        echo '<p class="gallery-music-warning" role="status">'
+        echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
             . e(t('music.unavailable_notice', '{count} assigned item(s) are currently unavailable.', [
                 'count' => (int) $model['unavailable'],
             ])) . '</p>';
@@ -197,18 +202,21 @@ function view_render_gallery_music(array $model): void
             . e(t('music.in_gallery')) . '</h4>';
     }
     echo
-        '<table class="gallery-music-table"><colgroup>'
+        '<table class="gallery-music-table' . ($model['editor'] ? ' ui-table' : '') . '"><colgroup>'
             . '<col class="gallery-music-title-column">'
             . '<col class="gallery-music-duration-column">'
             . '<col class="gallery-music-download-column">'
             . ($model['editor']
                 ? '<col class="gallery-music-order-column">' : '')
-            . '</colgroup><thead><tr><th scope="col">'
+            . '</colgroup><thead><tr><th scope="col"'
+            . ($model['editor'] ? ' class="ui-table__heading"' : '') . '>'
             . e(t('music.track'))
-            . '</th><th scope="col" class="gallery-music-duration">'
+            . '</th><th scope="col" class="gallery-music-duration'
+            . ($model['editor'] ? ' ui-table__heading ui-table__numeric' : '') . '">'
             . e(t('music.duration'))
             . '</th>';
-    echo '<th scope="col" class="gallery-music-download">'
+    echo '<th scope="col" class="gallery-music-download'
+        . ($model['editor'] ? ' ui-table__heading' : '') . '">'
         . '<span class="visually-hidden">'
         . e(t('music.download'))
         . '</span>';
@@ -232,15 +240,19 @@ function view_render_gallery_music(array $model): void
     }
     echo '</th>';
     if ($model['editor']) {
-        echo '<th scope="col"><span class="visually-hidden">'
+        echo '<th class="ui-table__heading" scope="col"><span class="visually-hidden">'
             . e(t('music.order')) . '</span></th>';
     }
-    echo '</tr></thead><tbody>';
+    echo '</tr></thead>';
     $sourcePositions = [];
     foreach (($model['sources'] ?? []) as $sourcePosition => $source) {
         $sourcePositions[$source['id']] = $sourcePosition;
     }
     $renderedSources = [];
+    $currentAlbumGroup = $model['editor'] ? null : '';
+    if (!$model['editor']) {
+        echo '<tbody>';
+    }
     foreach ($model['tracks'] as $position => $track) {
         $sourceId = (string) ($track['source_id'] ?? $track['id']);
         $source = null;
@@ -250,9 +262,12 @@ function view_render_gallery_music(array $model): void
                 break;
             }
         }
-        if ($model['editor'] && $source !== null
-            && $source['type'] === 'album'
-            && !isset($renderedSources[$sourceId])) {
+        $albumGroup = $model['editor'] && ($source['type'] ?? '') === 'album' ? $sourceId : '';
+        if ($albumGroup !== $currentAlbumGroup) {
+            echo $currentAlbumGroup === null ? '<tbody>' : '</tbody><tbody>';
+            $currentAlbumGroup = $albumGroup;
+        }
+        if ($albumGroup !== '' && !isset($renderedSources[$sourceId])) {
             $renderedSources[$sourceId] = true;
             $sourcePosition = (int) ($sourcePositions[$sourceId] ?? 0);
             echo '<tr class="gallery-music-source" data-music-source="'
@@ -281,7 +296,8 @@ function view_render_gallery_music(array $model): void
                 $disabled = ($action === 'previous' && $sourcePosition === 0)
                     || ($action === 'next'
                         && $sourcePosition === count($sourcePositions) - 1);
-                echo '<button type="submit" class="music-icon"'
+                echo '<button type="submit" class="music-icon ui-button ui-button--icon'
+                    . ($action === 'delete' ? ' ui-button--danger' : ' ui-button--quiet') . '"'
                     . ' name="music_action" value="' . e($action) . '"'
                     . ' title="' . e(t($labelKey)) . '" aria-label="'
                     . e(t($labelKey)) . '"'
@@ -305,14 +321,15 @@ function view_render_gallery_music(array $model): void
             $renderedSources[$sourceId] = true;
         }
         echo
-            '<tr data-music-track="'
+            '<tr' . ($model['editor'] ? ' class="ui-table__row"' : '') . ' data-music-track="'
                 . e($track['id'])
                 . ($model['editor'] && $source !== null
                     && $source['type'] === 'direct'
                     ? '" data-music-source="' . e($sourceId)
                     : '')
                 . '">'
-                . '<td><div class="music-track-line">'
+                . ($model['editor'] ? '<th class="ui-table__row-heading" scope="row">' : '<td>')
+                . '<div class="music-track-line">'
                 . '<button type="button" class="music-icon music-track-toggle"'
                 . ' data-music-action="toggle" data-music-track-id="'
                 . e($track['id'])
@@ -335,14 +352,20 @@ function view_render_gallery_music(array $model): void
                 . e($track['title'])
                 . '"><span data-music-title-text>'
                 . e($track['title'])
-                . '</span></span></div></td>'
-                . '<td class="gallery-music-duration" data-music-duration'
+                . '</span></span></div>' . ($model['editor'] ? '</th>' : '</td>')
+                . '<td class="gallery-music-duration'
+                . ($model['editor'] ? ' ui-table__cell ui-table__numeric' : '') . '" data-music-duration'
                 . ' data-music-src="'
                 . e($track['url'])
                 . '" title="'
                 . e(t('music.duration_unknown'))
                 . '">…';
-        echo '</td><td class="gallery-music-download">';
+        echo '</td><td class="gallery-music-download'
+            . ($model['editor'] ? ' ui-table__cell' : '') . '">';
+        if ($model['editor']) {
+            echo '<div class="ui-table__actions" role="group" aria-label="'
+                . e(t('music.download')) . '">';
+        }
         if ($model['editor'] && $source !== null
             && $source['type'] === 'direct') {
             view_render_gallery_music_form_start($model);
@@ -380,9 +403,10 @@ function view_render_gallery_music(array $model): void
                     . view_music_control_icon('download')
                     . '</a>';
         }
-        echo '</td>';
+        echo $model['editor'] ? '</div></td>' : '</td>';
         if ($model['editor']) {
-            echo '<td>';
+            echo '<td class="ui-table__cell"><div class="ui-table__actions" role="group" aria-label="'
+                . e(t('music.order')) . '">';
             if ($source !== null && $source['type'] === 'direct') {
                 $sourcePosition = (int) ($sourcePositions[$sourceId] ?? 0);
                 foreach ([
@@ -401,7 +425,8 @@ function view_render_gallery_music(array $model): void
                             && $sourcePosition === 0)
                         || ($action === 'next'
                             && $sourcePosition === count($sourcePositions) - 1);
-                    echo '<button type="submit" class="music-icon"'
+                    echo '<button type="submit" class="music-icon ui-button ui-button--icon'
+                        . ($action === 'delete' ? ' ui-button--danger' : ' ui-button--quiet') . '"'
                         . ' name="music_action" value="' . e($action) . '"'
                         . ' title="' . e(t($labelKey))
                         . '" aria-label="' . e(t($labelKey)) . '"'
@@ -413,8 +438,12 @@ function view_render_gallery_music(array $model): void
                 echo '<span class="visually-hidden">'
                     . e(t('music.order')) . '</span>';
             }
+            echo '</div></td>';
         }
         echo '</tr>';
+    }
+    if ($currentAlbumGroup !== null) {
+        echo '</tbody>';
     }
     if ($model['editor']) {
         foreach (($model['sources'] ?? []) as $sourcePosition => $source) {
@@ -422,7 +451,7 @@ function view_render_gallery_music(array $model): void
                 continue;
             }
             $sourceId = (string) $source['id'];
-            echo '<tr class="gallery-music-source" data-music-source="'
+            echo '<tbody><tr class="gallery-music-source" data-music-source="'
                 . e($sourceId) . '"><th scope="rowgroup" colspan="4">'
                 . '<div class="gallery-music-source-line">'
                 . '<span>' . e($source['title']) . '</span>'
@@ -447,7 +476,8 @@ function view_render_gallery_music(array $model): void
                 $disabled = ($action === 'previous' && $sourcePosition === 0)
                     || ($action === 'next'
                         && $sourcePosition === count($sourcePositions) - 1);
-                echo '<button type="submit" class="music-icon"'
+                echo '<button type="submit" class="music-icon ui-button ui-button--icon'
+                    . ($action === 'delete' ? ' ui-button--danger' : ' ui-button--quiet') . '"'
                     . ' name="music_action" value="' . e($action) . '"'
                     . ' title="' . e(t($labelKey)) . '" aria-label="'
                     . e(t($labelKey)) . '"'
@@ -464,16 +494,16 @@ function view_render_gallery_music(array $model): void
                 (string) $sourceId,
                 !empty($source['archive_in_zip']),
             );
-            echo '</div></th></tr>';
+            echo '</div></th></tr></tbody>';
         }
     }
-    echo '</tbody></table>';
+    echo '</table>';
     if ($model['editor'] && $model['tracks'] === []) {
-        echo '<p class="music-gallery-empty">'
+        echo '<p class="music-gallery-empty ui-feedback" data-ui-state="info">'
             . e(t('music.gallery_empty')) . '</p>';
     }
     if ($model['editor']) {
-        echo '</section></div><p class="gallery-music-status" data-music-status'
+        echo '</section></div><p class="gallery-music-status ui-feedback" data-ui-state="info" data-music-status'
             . ' role="status" aria-live="polite"></p>';
     }
     view_media_panel_end($model['editor']);
@@ -539,25 +569,26 @@ function view_render_gallery_music_assignment_picker(array $model): void
         . '" data-gallery-music-search>' . $model['csrf_html']
         . '<input type="hidden" name="id" value="'
         . $model['gallery_id'] . '">'
-        . '<label><span class="visually-hidden">'
+        . '<label class="ui-field"><span class="visually-hidden ui-field__label">'
         . e(t('music.search_catalog')) . '</span>'
-        . '<input type="search" name="music_query" maxlength="'
+        . '<input class="ui-field__control" type="search" name="music_query" maxlength="'
         . (int) ($model['query_limit'] ?? 0) . '" value="'
         . e((string) ($model['query'] ?? '')) . '"'
         . ' autocomplete="off" data-music-catalog-query></label>'
-        . '<button type="submit" class="music-icon" name="music_action"'
+        . '<button type="submit" class="music-icon ui-button ui-button--icon ui-button--quiet" name="music_action"'
         . ' value="choices" title="' . e(t('music.search_catalog'))
         . '" aria-label="' . e(t('music.search_catalog')) . '">'
         . view_music_control_icon('search') . '</button>'
-        . '<button type="button" class="music-icon" data-music-add-selected'
+        . '<button type="button" class="music-icon ui-button ui-button--icon ui-button--quiet" data-music-add-selected'
         . ' aria-label="' . e(t('music.add_selected')) . '" title="'
         . e(t('music.add_selected')) . '" disabled>'
         . view_music_control_icon('add')
-        . '<output data-music-selection-count data-label="{count}"'
-        . ' aria-live="polite"></output></button></form>'
+        . '<span class="ui-chip-badge" data-music-selection-count data-label="{count}"'
+        . ' aria-live="polite"></span></button></form>'
         . '<div data-music-catalog-results aria-live="polite">';
     if (($model['choices_error'] ?? '') !== '') {
-        echo '<p role="status">' . e($model['choices_error']) . '</p>';
+        echo '<p class="ui-feedback" data-ui-state="error" role="status">'
+            . e($model['choices_error']) . '</p>';
     }
     view_render_gallery_music_choice_rows($model, $choices);
     echo '</div></section>';
@@ -583,49 +614,49 @@ function view_render_gallery_music_choice_rows(
     array $choices,
 ): void {
     if ($choices['albums'] === [] && $choices['songs'] === []) {
-        echo '<p class="music-catalog-empty">'
+        echo '<p class="music-catalog-empty ui-feedback" data-ui-state="info">'
             . e(t('admin.music.empty')) . '</p>';
         return;
     }
     echo '<div data-gallery-music data-music-gallery="'
         . (int) $model['gallery_id'] . '" class="music-catalog-player">'
-        . '<table class="gallery-music-table music-catalog-table"><thead><tr>'
-        . '<th scope="col" class="music-catalog-select-cell"><span'
+        . '<table class="gallery-music-table music-catalog-table ui-table"><thead><tr>'
+        . '<th scope="col" class="music-catalog-select-cell ui-table__heading"><span'
         . ' class="visually-hidden">' . e(t('music.selection'))
-        . '</span></th><th scope="col">'
-        . e(t('music.track')) . '</th><th scope="col"><span'
+        . '</span></th><th class="ui-table__heading" scope="col">'
+        . e(t('music.track')) . '</th><th class="ui-table__heading" scope="col"><span'
         . ' class="visually-hidden">' . e(t('common.actions'))
         . '</span></th></tr></thead><tbody>';
     foreach ($choices['albums'] as $album) {
         $added = !empty($album['already_added']);
-        echo '<tr class="music-catalog-album-row"><td'
-            . ' class="music-catalog-select-cell"><input type="checkbox"'
+        echo '<tr class="music-catalog-album-row ui-table__row"><td'
+            . ' class="music-catalog-select-cell ui-table__cell"><input type="checkbox"'
             . ' data-music-catalog-select value="add_album:' . (int) $album['id']
             . '" aria-label="' . e(t('music.select_item', '', [
                 'title' => $album['title'],
             ])) . '"' . ($added ? ' disabled' : '') . '></td>'
-            . '<td><details class="music-catalog-album"'
+            . '<th class="ui-table__row-heading" scope="row"><details class="music-catalog-album ui-disclosure"'
             . ' data-music-catalog-album data-members-url="'
             . e($album['members_url']) . '" data-load-error="'
-            . e(t('music.catalog_load_error')) . '"><summary>'
+            . e(t('music.catalog_load_error')) . '"><summary class="ui-disclosure__summary">'
             . '<span class="music-catalog-album-icon">'
             . view_music_control_icon('copy') . '</span><span'
             . ' class="music-catalog-title">' . e($album['title'])
             . '</span><small>' . e(t('music.album_songs', '{count} songs', [
                 'count' => (int) $album['song_count'],
-            ])) . '</small></summary>';
+            ])) . '</small></summary><div class="ui-disclosure__body">';
         if ($album['path'] !== $album['title']) {
             echo '<small class="music-catalog-path">'
                 . e($album['path']) . '</small>';
         }
-        echo '<a class="music-catalog-browse" href="'
+        echo '<a class="music-catalog-browse ui-button ui-button--quiet" href="'
             . e($album['browse_url']) . '">'
             . e(t('admin.music.tab_albums')) . '</a>'
             . '<div data-music-album-results aria-live="polite"></div>'
-            . '<button type="button" class="music-catalog-more"'
+            . '<button type="button" class="music-catalog-more ui-button ui-button--quiet"'
             . ' data-music-album-more hidden>'
-            . e(t('pagination.next')) . '</button></details></td>'
-            . '<td class="music-catalog-actions">';
+            . e(t('pagination.next')) . '</button></div></details></th>'
+            . '<td class="music-catalog-actions ui-table__cell">';
         view_render_gallery_music_choice_form(
             $model,
             'add_album',
@@ -637,7 +668,7 @@ function view_render_gallery_music_choice_rows(
     }
     $tracks = [];
     if ($choices['albums'] !== [] && $choices['songs'] !== []) {
-        echo '<tr class="music-catalog-group"><th colspan="3" scope="rowgroup">'
+        echo '</tbody><tbody><tr class="music-catalog-group"><th colspan="3" scope="rowgroup">'
             . e(t('admin.music.tab_songs')) . '</th></tr>';
     }
     foreach ($choices['songs'] as $song) {
@@ -648,13 +679,13 @@ function view_render_gallery_music_choice_rows(
             'title' => (string) $song['title'],
             'url' => (string) $song['preview_url'],
         ];
-        echo '<tr data-music-catalog-song><td class="music-catalog-select-cell">'
+        echo '<tr class="ui-table__row" data-music-catalog-song><td class="music-catalog-select-cell ui-table__cell">'
             . '<input type="checkbox" data-music-catalog-select'
             . ' value="add_song:' . (int) $song['id']
             . '" aria-label="' . e(t('music.select_item', '', [
                 'title' => $song['title'],
             ])) . '"' . ($added ? ' disabled' : '')
-            . '></td><td><div class="music-track-line">';
+            . '></td><th class="ui-table__row-heading" scope="row"><div class="music-track-line">';
         echo '<button type="button" class="music-icon"'
             . ' data-music-action="toggle" data-music-track-id="'
             . e($trackId) . '" data-music-play-label="'
@@ -668,7 +699,7 @@ function view_render_gallery_music_choice_rows(
             . view_music_control_icon('stop') . '</span></button>'
             . '<span class="music-track-name" title="' . e($song['title'])
             . '"><span class="music-catalog-title">' . e($song['title'])
-            . '</span></span></div></td><td class="music-catalog-actions">';
+            . '</span></span></div></th><td class="music-catalog-actions ui-table__cell">';
         view_render_gallery_music_choice_form(
             $model,
             'add_song',
@@ -728,7 +759,7 @@ function view_render_gallery_music_choice_form(
         . $selectionId . '">'
         . '<input type="hidden" name="catalog_revision" value="'
         . e((string) ($model['choices']['revision'] ?? '')) . '">'
-        . '<button type="submit" class="music-icon" name="music_action" value="'
+        . '<button type="submit" class="music-icon ui-button ui-button--icon ui-button--quiet" name="music_action" value="'
         . e($action) . '" title="' . e($label) . '" aria-label="'
         . e($label . ': ' . $title) . '"'
         . ($alreadyAdded ? ' disabled' : '') . '>'
@@ -780,7 +811,7 @@ function view_render_music_download_toggle(bool $allowed, bool $all): void
         '<input type="hidden" name="music_download_enabled" value="'
             . ($allowed ? '0' : '1')
             . '">'
-            . '<button type="submit" class="music-icon" name="music_action"'
+            . '<button type="submit" class="music-icon ui-button ui-button--icon ui-button--quiet" name="music_action"'
             . ' value="'
             . ($all ? 'download_all' : 'download')
             . '"'

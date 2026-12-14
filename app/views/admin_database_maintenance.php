@@ -61,12 +61,12 @@ function view_render_admin_database_maintenance_panel(
 ): void {
     if ($report === null || empty($report['ok'])) {
         echo
-            '<section class="panel admin-database-maintenance-summary"><div class="admin-database-report-header"><p class="muted">'
+            '<section class="ui-surface ui-surface--translucent admin-database-maintenance-summary"><div class="admin-database-report-header"><p class="muted">'
                 . e(t(
                     'admin.database_maintenance.no_report',
                     'No database audit report is cached yet. Use Update all to refresh it; inspection is read-only.',
                 ))
-                . '</p><a class="button secondary" href="'
+                . '</p><a class="ui-button ui-button--secondary" href="'
                 . e(url_for('admin_maintenance_center'))
                 . '">'
                 . e(t(
@@ -105,7 +105,7 @@ function view_render_admin_database_maintenance_panel(
         ? ''
         : gmdate('Y-m-d H:i', $generatedTimestamp) . ' UTC';
 
-    echo '<section class="panel admin-database-maintenance-summary">';
+    echo '<section class="ui-surface ui-surface--translucent admin-database-maintenance-summary">';
     $reportTitle = t(
         'admin.database_maintenance.report_title',
         'Database audit summary',
@@ -132,9 +132,9 @@ function view_render_admin_database_maintenance_panel(
     echo
         '<div class="admin-database-report-header"><div class="admin-database-report-heading"><div class="admin-database-report-title"><h2>'
             . e($reportTitle)
-            . '</h2><details class="admin-inline-help"><summary aria-label="'
+            . '</h2><details class="admin-database-help ui-help"><summary class="ui-help__trigger" aria-label="'
             . e($reportTitle)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel">'
             . e($reportHelp)
             . '</div></details></div><span class="muted">'
             . e(t(
@@ -142,7 +142,7 @@ function view_render_admin_database_maintenance_panel(
                 'Updated {time}',
                 ['time' => $generatedLabel],
             ))
-            . '</span></div><a class="button secondary" href="'
+            . '</span></div><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_maintenance_center'))
             . '">'
             . e(t(
@@ -181,7 +181,7 @@ function view_render_admin_database_maintenance_panel(
     ) {
         $cleanupError = (string) ($cleanupState['error'] ?? '');
         echo
-            '<p class="notice error">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="error">'
                 . e(
                     $cleanupError !== ''
                         ? $cleanupError
@@ -193,18 +193,18 @@ function view_render_admin_database_maintenance_panel(
                 . '</p>';
     }
     echo
-        '<details class="admin-database-section-disclosure admin-database-finding-details admin-database-thumbnail-disclosure"><summary>'
+        '<details class="admin-database-section-disclosure admin-database-finding-details admin-database-thumbnail-disclosure ui-disclosure"><summary id="database-thumbnail-metadata" class="ui-disclosure__summary">'
             . e(t(
                 'admin.database_maintenance.thumbnail_kicker',
                 'Thumbnail metadata',
             ))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     view_render_admin_database_thumbnail_distribution_panel(
         (array) ($tableSpecificAudit['image_thumbnail_variants'] ?? []),
     );
-    echo '</details>';
+    echo '</div></details>';
     echo
-        '<details class="admin-database-section-disclosure admin-database-advanced-tools"><summary>'
+        '<details class="admin-database-section-disclosure admin-database-advanced-tools ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.database_maintenance.advanced_tools',
                 'Advanced database tools',
@@ -241,12 +241,12 @@ function view_render_admin_database_maintenance_panel(
         ),
     ]);
     echo
-        '<div class="admin-database-advanced-content"><details class="admin-inline-help"><summary aria-label="'
+        '<div class="admin-database-advanced-content ui-disclosure__body"><details class="admin-database-help ui-help"><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'admin.database_maintenance.advanced_tools_help_label',
                 'Advanced database tools help',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel">'
             . e($advancedHelp)
             . '</div></details>';
     echo '<div class="admin-database-advanced-grid">';
@@ -279,7 +279,7 @@ function view_render_admin_database_findings_panel(
     int $inspectionErrorCount,
 ): void {
     echo
-        '<section class="panel admin-database-findings"><div class="admin-panel-heading"><h2>'
+        '<section class="ui-surface ui-surface--translucent admin-database-findings"><div class="admin-panel-heading"><h2>'
             . e(t(
                 'admin.database_maintenance.findings_title',
                 'Database findings',
@@ -287,7 +287,7 @@ function view_render_admin_database_findings_panel(
             . '</h2>';
     if ($inspectionErrorCount > 0) {
         echo
-            '<p class="notice error">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="error">'
                 . e(t(
                     'admin.database_maintenance.inspection_errors',
                     'Inspection errors: {count}',
@@ -316,32 +316,32 @@ function view_render_admin_database_findings_panel(
                 ['count' => number_format($inspectionErrorCount)],
             );
         echo
-            '<details class="admin-database-finding-details"><summary>'
+            '<details class="admin-database-finding-details ui-disclosure"><summary id="database-cleanup-candidates" class="ui-disclosure__summary">'
                 . e($candidateSummary)
                 . '</summary>';
         if ($visibleCandidates !== []) {
             echo
-                '<div class="table-wrap"><table><thead><tr><th>'
+                '<div class="table-wrap ui-disclosure__body" tabindex="0" role="region" aria-labelledby="database-cleanup-candidates"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
                     . e(t('admin.database_maintenance.table', 'Table'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading" scope="col">'
                     . e(t('admin.database_maintenance.category', 'Category'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading" scope="col">'
                     . e(t('admin.database_maintenance.reason', 'Reason'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading" scope="col">'
                     . e(t(
                         'admin.database_maintenance.confidence',
                         'Confidence',
                     ))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
                     . e(t('admin.database_maintenance.rows', 'Rows'))
                     . '</th></tr></thead><tbody>';
             foreach ($visibleCandidates as $candidate) {
                 echo
-                    '<tr><td><code>'
+                    '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                         . e((string) ($candidate['table_name'] ?? ''))
-                        . '</code></td><td>'
+                        . '</code></th><td class="ui-table__cell">'
                         . e((string) ($candidate['category'] ?? ''))
-                        . '</td><td>'
+                        . '</td><td class="ui-table__cell">'
                         . e(
                             (string) (
                                 ($candidate['inspection_error'] ?? '') !== ''
@@ -349,9 +349,9 @@ function view_render_admin_database_findings_panel(
                                     : $candidate['reason'] ?? ''
                             ),
                         )
-                        . '</td><td>'
+                        . '</td><td class="ui-table__cell">'
                         . e((string) ($candidate['confidence'] ?? ''))
-                        . '</td><td>'
+                        . '</td><td class="ui-table__cell ui-table__numeric">'
                         . e(number_format(
                             (int) ($candidate['candidate_count'] ?? 0),
                         ))
@@ -372,30 +372,30 @@ function view_render_admin_database_findings_panel(
             . number_format(count($legacyFindings))
             . ')';
         echo
-            '<details class="admin-database-finding-details"><summary>'
+            '<details class="admin-database-finding-details ui-disclosure"><summary id="database-legacy-findings" class="ui-disclosure__summary">'
                 . e($legacySummary)
-                . '</summary><div class="table-wrap"><table><thead><tr><th>'
+                . '</summary><div class="table-wrap ui-disclosure__body" tabindex="0" role="region" aria-labelledby="database-legacy-findings"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.object', 'Object'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.status', 'Status'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.confidence', 'Confidence'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.reason', 'Reason'))
                 . '</th></tr></thead><tbody>';
         foreach ($legacyFindings as $finding) {
             echo
-                '<tr><td><code>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                     . e((string) ($finding['table_name'] ?? ''))
                     . '.'
                     . e((string) ($finding['object_name'] ?? ''))
                     . '</code><br><small>'
                     . e((string) ($finding['object_type'] ?? ''))
-                    . '</small></td><td>'
+                    . '</small></th><td class="ui-table__cell">'
                     . e((string) ($finding['status'] ?? ''))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e((string) ($finding['confidence'] ?? ''))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e((string) ($finding['reason'] ?? ''))
                     . '</td></tr>';
         }
@@ -407,7 +407,7 @@ function view_render_admin_database_findings_panel(
         && $inspectionErrorCount === 0
     ) {
         echo
-            '<p class="admin-database-findings-empty">'
+            '<p class="admin-database-findings-empty ui-feedback" data-ui-state="info">'
                 . e(t(
                     'admin.database_maintenance.no_findings',
                     'No safe cleanup candidates or known legacy schema findings were found.',
@@ -416,7 +416,7 @@ function view_render_admin_database_findings_panel(
     } else {
         if ($candidateCount === 0 && $inspectionErrorCount === 0) {
             echo
-                '<span class="admin-database-findings-zero">'
+                '<span class="admin-database-findings-zero ui-chip-badge" data-ui-state="positive">'
                     . e(t(
                         'admin.database_maintenance.candidates',
                         'Safe candidates',
@@ -425,7 +425,7 @@ function view_render_admin_database_findings_panel(
         }
         if ($legacyFindings === []) {
             echo
-                '<span class="admin-database-findings-zero">'
+                '<span class="admin-database-findings-zero ui-chip-badge" data-ui-state="positive">'
                     . e(t(
                         'admin.database_maintenance.legacy_findings',
                         'Legacy schema findings',
@@ -444,7 +444,7 @@ function view_render_admin_database_findings_panel(
  */
 function view_render_admin_database_thumbnail_distribution_panel(array $audit): void
 {
-    echo '<section class="panel admin-database-thumbnail-distribution">';
+    echo '<section class="ui-surface ui-surface--translucent admin-database-thumbnail-distribution">';
     if (empty($audit['available'])) {
         echo
             '<p class="muted">'
@@ -502,15 +502,15 @@ function view_render_admin_database_thumbnail_distribution_panel(array $audit): 
     $distribution = (array) ($audit['distribution'] ?? []);
     if ($distribution !== []) {
         echo
-            '<div class="table-wrap"><table><thead><tr><th>'
+            '<div class="table-wrap" tabindex="0" role="region" aria-labelledby="database-thumbnail-metadata"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.size', 'Size'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.format', 'Format'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.status', 'Status'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
                 . e(t('admin.database_maintenance.rows', 'Rows'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t(
                     'admin.database_maintenance.current_policy',
                     'Current policy',
@@ -518,15 +518,15 @@ function view_render_admin_database_thumbnail_distribution_panel(array $audit): 
                 . '</th></tr></thead><tbody>';
         foreach ($distribution as $row) {
             echo
-                '<tr><td>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                     . e(number_format((int) ($row['size_px'] ?? 0)))
-                    . ' px</td><td>'
+                    . ' px</th><td class="ui-table__cell">'
                     . e(strtoupper((string) ($row['format'] ?? '')))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e((string) ($row['status'] ?? ''))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell ui-table__numeric">'
                     . e(number_format((int) ($row['row_count'] ?? 0)))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e(
                         !empty($row['supported_by_current_policy'])
                             ? t(
@@ -556,7 +556,7 @@ function view_render_admin_database_cleanup_panel(
     array $cleanupState,
     bool $mutationsEnabled,
 ): void {
-    echo '<section class="panel admin-database-cleanup-panel">';
+    echo '<section class="ui-surface ui-surface--translucent admin-database-cleanup-panel">';
     echo
         '<div class="admin-panel-heading"><h2>'
             . e(t(
@@ -565,7 +565,7 @@ function view_render_admin_database_cleanup_panel(
             ))
             . '</h2></div>';
     echo
-        '<p class="notice warning">'
+        '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
             . e(t(
                 'admin.database_maintenance.cleanup_warning',
                 'Only high-confidence cleanup candidates are eligible; content, accounts, logs, telemetry, unknown tables and files stay protected.',
@@ -621,30 +621,30 @@ function view_render_admin_database_cleanup_panel(
         echo '</div>';
         if ((string) ($cleanupState['error'] ?? '') !== '') {
             echo
-                '<p class="notice error">'
+                '<p class="ui-feedback ui-feedback--notice" data-ui-state="error">'
                     . e((string) $cleanupState['error'])
                     . '</p>';
         }
         $processedRules = (array) ($cleanupState['processed_rules'] ?? []);
         if ($processedRules !== []) {
             echo
-                '<details class="admin-database-cleanup-history"><summary>'
+                '<details class="admin-database-cleanup-history ui-disclosure"><summary id="database-cleanup-history" class="ui-disclosure__summary">'
                     . e(t(
                         'admin.database_maintenance.processed_rules',
                         'Processed rules ({count})',
                         ['count' => count($processedRules)],
                     ))
-                    . '</summary><div class="table-wrap"><table><thead><tr><th>'
+                    . '</summary><div class="table-wrap ui-disclosure__body" tabindex="0" role="region" aria-labelledby="database-cleanup-history"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
                     . e(t('admin.database_maintenance.rule', 'Rule'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading" scope="col">'
                     . e(t('admin.database_maintenance.table', 'Table'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
                     . e(t('admin.database_maintenance.before', 'Before'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
                     . e(t('admin.database_maintenance.deleted', 'Deleted'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
                     . e(t('admin.database_maintenance.remaining', 'Remaining'))
-                    . '</th><th>'
+                    . '</th><th class="ui-table__heading" scope="col">'
                     . e(t('admin.database_maintenance.result', 'Result'))
                     . '</th></tr></thead><tbody>';
             foreach ($processedRules as $processedRule) {
@@ -661,19 +661,19 @@ function view_render_admin_database_cleanup_panel(
                         );
                 }
                 echo
-                    '<tr><td><code>'
+                    '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                         . e((string) ($processedRule['key'] ?? ''))
-                        . '</code></td><td><code>'
+                        . '</code></th><td class="ui-table__cell"><code>'
                         . e((string) ($processedRule['table_name'] ?? ''))
-                        . '</code></td><td>'
+                        . '</code></td><td class="ui-table__cell ui-table__numeric">'
                         . e(number_format(
                             (int) ($processedRule['candidate_count'] ?? 0),
                         ))
-                        . '</td><td>'
+                        . '</td><td class="ui-table__cell ui-table__numeric">'
                         . e(number_format(
                             (int) ($processedRule['deleted_count'] ?? 0),
                         ))
-                        . '</td><td>'
+                        . '</td><td class="ui-table__cell ui-table__numeric">'
                         . e(
                             array_key_exists('remaining_count', $processedRule)
                                 ? number_format(
@@ -681,7 +681,7 @@ function view_render_admin_database_cleanup_panel(
                                 )
                                 : 'n/a',
                         )
-                        . '</td><td>'
+                        . '</td><td class="ui-table__cell">'
                         . e($resultText)
                         . '</td></tr>';
             }
@@ -691,7 +691,7 @@ function view_render_admin_database_cleanup_panel(
 
     echo '<div class="admin-storage-chart-grid">';
     echo
-        '<article class="admin-storage-chart-card"><h3>'
+        '<article class="admin-storage-chart-card ui-surface ui-surface--subtle"><h3>'
             . e(t('admin.database_maintenance.dry_run_title', 'Dry-run'))
             . '</h3><p class="muted">'
             . e(t(
@@ -707,11 +707,11 @@ function view_render_admin_database_cleanup_panel(
     echo
         '<input type="hidden" name="dry_run" value="1"><input type="hidden" name="restart" value="1">';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.database_maintenance.batch_size', 'Batch size'))
-            . '<input type="number" name="batch_size" min="1" max="1000" value="250"></label>';
+            . '</span><input class="ui-field__control" type="number" name="batch_size" min="1" max="1000" value="250"></label>';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t(
                 'admin.database_maintenance.run_dry_run',
                 'Run cleanup dry-run',
@@ -720,7 +720,7 @@ function view_render_admin_database_cleanup_panel(
 
     if ($mutationsEnabled) {
         echo
-            '<article class="admin-storage-chart-card"><h3>'
+            '<article class="admin-storage-chart-card ui-surface ui-surface--subtle"><h3>'
                 . e(t(
                     'admin.database_maintenance.live_cleanup_title',
                     'Confirmed cleanup batch',
@@ -737,16 +737,16 @@ function view_render_admin_database_cleanup_panel(
                 . '">';
         echo csrf_field();
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t('admin.database_maintenance.batch_size', 'Batch size'))
-                . '<input type="number" name="batch_size" min="1" max="1000" value="250"></label>';
+                . '</span><input class="ui-field__control" type="number" name="batch_size" min="1" max="1000" value="250"></label>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.database_maintenance.type_clean',
                     'Type CLEAN to confirm',
                 ))
-                . '<input type="text" name="confirmation_text" autocomplete="off"></label>';
+                . '</span><input class="ui-field__control" type="text" name="confirmation_text" autocomplete="off"></label>';
         echo
             '<label class="admin-database-checkbox-label"><input type="checkbox" name="restart" value="1"> '
                 . e(t(
@@ -755,7 +755,7 @@ function view_render_admin_database_cleanup_panel(
                 ))
                 . '</label>';
         echo
-            '<button type="submit" class="button danger">'
+            '<button type="submit" class="ui-button ui-button--danger">'
                 . e(t(
                     'admin.database_maintenance.clean_button',
                     'Clean safe database data',
@@ -776,7 +776,7 @@ function view_render_admin_database_schema_repair_panel(
     array $readiness,
     bool $mutationsEnabled,
 ): void {
-    echo '<section class="panel admin-database-schema-repair-panel">';
+    echo '<section class="ui-surface ui-surface--translucent admin-database-schema-repair-panel">';
     echo
         '<div class="admin-panel-heading"><h2>'
             . e(t(
@@ -785,7 +785,7 @@ function view_render_admin_database_schema_repair_panel(
             ))
             . '</h2></div>';
     echo
-        '<p class="notice warning">'
+        '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
             . e(t(
                 'admin.database_maintenance.repair_ddl_warning',
                 'DDL may auto-commit. Run the dry-run before confirming repair.',
@@ -799,7 +799,7 @@ function view_render_admin_database_schema_repair_panel(
     echo csrf_field();
     echo '<input type="hidden" name="dry_run" value="1">';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t(
                 'admin.database_maintenance.repair_dry_run_button',
                 'Run repair dry-run',
@@ -809,7 +809,7 @@ function view_render_admin_database_schema_repair_panel(
     $blocked = (array) ($readiness['blocked_by_other_migrations'] ?? []);
     if ($blocked !== []) {
         echo
-            '<p class="notice warning">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(t(
                     'admin.database_maintenance.repair_blocked',
                     'Repair is blocked until normal pending migrations are applied: {versions}',
@@ -831,14 +831,14 @@ function view_render_admin_database_schema_repair_panel(
                 . '" class="inline-action-form">';
         echo csrf_field();
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.database_maintenance.type_repair',
                     'Type REPAIR to confirm',
                 ))
-                . '<input type="text" name="confirmation_text" autocomplete="off"></label>';
+                . '</span><input class="ui-field__control" type="text" name="confirmation_text" autocomplete="off"></label>';
         echo
-            '<button type="submit" class="button danger">'
+            '<button type="submit" class="ui-button ui-button--danger">'
                 . e(t(
                     'admin.database_maintenance.repair_button',
                     'Repair legacy schema',
@@ -859,7 +859,7 @@ function view_render_admin_database_physical_operations_panel(
     array $tables,
     bool $mutationsEnabled,
 ): void {
-    echo '<section class="panel admin-database-physical-panel">';
+    echo '<section class="ui-surface ui-surface--translucent admin-database-physical-panel">';
     echo
         '<div class="admin-panel-heading"><h2>'
             . e(t(
@@ -870,7 +870,7 @@ function view_render_admin_database_physical_operations_panel(
 
     echo '<div class="admin-storage-chart-grid">';
     echo
-        '<article class="admin-storage-chart-card"><h3>'
+        '<article class="admin-storage-chart-card ui-surface ui-surface--subtle"><h3>'
             . e(t(
                 'admin.database_maintenance.analyze_title',
                 'Refresh database statistics',
@@ -894,7 +894,7 @@ function view_render_admin_database_physical_operations_panel(
     }
     echo '</article>';
     echo
-        '<article class="admin-storage-chart-card"><h3>'
+        '<article class="admin-storage-chart-card ui-surface ui-surface--subtle"><h3>'
             . e(t(
                 'admin.database_maintenance.optimize_title',
                 'Reclaim table space',
@@ -932,13 +932,13 @@ function view_render_admin_database_table_selection_form(
     echo '<form method="post" action="' . e(url_for($route)) . '">';
     echo csrf_field();
     echo
-        '<details class="admin-database-table-selection-disclosure"><summary>'
+        '<details class="admin-database-table-selection-disclosure ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.database_maintenance.select_tables',
                 'Select tables ({count})',
                 ['count' => count($tables)],
             ))
-            . '</summary><div class="admin-database-table-selection">';
+            . '</summary><div class="admin-database-table-selection ui-disclosure__body">';
     foreach ($tables as $tableName => $table) {
         echo
             '<label><input type="checkbox" name="tables[]" value="'
@@ -956,15 +956,15 @@ function view_render_admin_database_table_selection_form(
     echo '</div></details>';
     if ($requiresConfirmation) {
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.database_maintenance.type_optimize',
                     'Type OPTIMIZE to confirm',
                 ))
-                . '<input type="text" name="confirmation_text" autocomplete="off"></label>';
+                . '</span><input class="ui-field__control" type="text" name="confirmation_text" autocomplete="off"></label>';
         echo '<div class="admin-database-operation-actions">';
         echo
-            '<button type="submit" name="dry_run" value="1" class="button secondary">'
+            '<button type="submit" name="dry_run" value="1" class="ui-button ui-button--secondary">'
                 . e(t(
                     'admin.database_maintenance.optimize_dry_run_button',
                     'Preview selected optimization',
@@ -972,7 +972,7 @@ function view_render_admin_database_table_selection_form(
                 . '</button>';
         if ($mutationsEnabled) {
             echo
-                '<button type="submit" class="button danger">'
+                '<button type="submit" class="ui-button ui-button--danger">'
                     . e(t(
                         'admin.database_maintenance.optimize_button',
                         'Optimize selected tables',
@@ -982,7 +982,7 @@ function view_render_admin_database_table_selection_form(
         echo '</div>';
     } else {
         echo
-            '<button type="submit" class="button">'
+            '<button type="submit" class="ui-button">'
                 . e(t(
                     'admin.database_maintenance.analyze_button',
                     'Analyze selected tables',
@@ -1000,22 +1000,22 @@ function view_render_admin_database_table_selection_form(
  */
 function view_render_admin_database_inventory_panel(array $tables): void
 {
-    echo '<section class="panel admin-database-inventory-panel">';
+    echo '<section class="ui-surface ui-surface--translucent admin-database-inventory-panel">';
     $inventorySummary = t(
         'admin.database_maintenance.discovered_tables',
         'Discovered tables ({count})',
         ['count' => count($tables)],
     );
     echo
-        '<details class="admin-database-inventory-list"><summary>'
+        '<details class="admin-database-inventory-list ui-disclosure"><summary class="ui-disclosure__summary">'
             . e($inventorySummary)
-            . '</summary><div class="admin-database-inventory-items" role="region" tabindex="0" aria-label="'
+            . '</summary><div class="admin-database-inventory-items ui-disclosure__body" role="region" tabindex="0" aria-label="'
             . e($inventorySummary)
             . '">';
 
     foreach ($tables as $tableName => $table) {
         echo
-            '<details class="admin-database-table-detail"><summary><code>'
+            '<details class="admin-database-table-detail ui-disclosure"><summary class="ui-disclosure__summary"><code>'
                 . e((string) $tableName)
                 . '</code> <span>'
                 . e((string) ($table['category'] ?? ''))
@@ -1023,7 +1023,7 @@ function view_render_admin_database_inventory_panel(array $tables): void
                 . e(number_format((int) ($table['estimated_rows'] ?? 0)))
                 . ' rows · '
                 . e(format_bytes((int) ($table['total_bytes'] ?? 0)))
-                . '</small></summary>';
+                . '</small></summary><div class="ui-disclosure__body admin-database-table-body">';
         echo '<div class="admin-storage-facts">';
         echo
             '<span><strong>'
@@ -1125,23 +1125,23 @@ function view_render_admin_database_inventory_panel(array $tables): void
         echo '</dl>';
 
         echo
-            '<div class="table-wrap"><table><thead><tr><th>'
+            '<div class="table-wrap" tabindex="0" role="region" aria-label="' . e((string) $tableName) . '"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.column', 'Column'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.type', 'Type'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t(
                     'admin.database_maintenance.null_default',
                     'NULL/default',
                 ))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.database_maintenance.extra', 'Extra'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t(
                     'admin.database_maintenance.migration_history',
                     'Migration history',
                 ))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
                 . e(t(
                     'admin.database_maintenance.code_references',
                     'Code / SQL refs',
@@ -1166,9 +1166,9 @@ function view_render_admin_database_inventory_panel(array $tables): void
                 );
             }
             echo
-                '<tr><td><code>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                     . e((string) ($column['name'] ?? ''))
-                    . '</code></td><td>'
+                    . '</code></th><td class="ui-table__cell">'
                     . e(
                         (string) (
                             $column['column_type']
@@ -1176,15 +1176,15 @@ function view_render_admin_database_inventory_panel(array $tables): void
                             ?? ''
                         ),
                     )
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . (!empty($column['nullable']) ? 'NULL' : 'NOT NULL')
                     . ' / '
                     . e($default)
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e((string) ($column['extra'] ?? ''))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e($migrationText)
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell ui-table__numeric">'
                     . e(number_format(count(
                         (array) ($column['code_reference_files'] ?? []),
                     )))
@@ -1203,12 +1203,12 @@ function view_render_admin_database_inventory_panel(array $tables): void
         );
         if ($historicalAbsent !== []) {
             echo
-                '<details><summary>'
+                '<details class="ui-disclosure"><summary class="ui-disclosure__summary">'
                     . e(t(
                         'admin.database_maintenance.historical_absent_columns',
                         'Historical columns absent from the current schema',
                     ))
-                    . '</summary><ul>';
+                    . '</summary><ul class="ui-disclosure__body">';
             foreach ($historicalAbsent as $columnName => $history) {
                 echo
                     '<li><code>'
@@ -1341,7 +1341,7 @@ function view_render_admin_database_inventory_panel(array $tables): void
                     (array) ($table['test_sql_reference_files'] ?? []),
                 ))
                 . '</p>';
-        echo '</details>';
+        echo '</div></details>';
     }
     echo '</div></details></section>';
 }

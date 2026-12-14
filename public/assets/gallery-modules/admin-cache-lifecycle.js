@@ -226,7 +226,11 @@ export function setupAdminCacheLifecycle() {
         region.setAttribute('aria-busy', 'true');
         if (bar) { bar.hidden = false; bar.removeAttribute('value'); }
         if (details) details.hidden = false;
-        if (status) { status.hidden = false; status.textContent = status.dataset.workingLabel || 'Working…'; }
+        if (status) {
+            status.hidden = false;
+            status.dataset.uiState = 'working';
+            status.textContent = status.dataset.workingLabel || 'Working…';
+        }
         const formatBytes = bytes => `${(Number(bytes || 0) / (1024 * 1024)).toFixed(2)} MiB`;
         const formatEpoch = value => Number(value) > 0 ? new Date(Number(value) * 1000).toISOString() : '—';
         try {
@@ -317,9 +321,12 @@ export function setupAdminCacheLifecycle() {
                     evidence.textContent = (evidence.dataset.cacheRegistryTemplate || evidence.textContent)
                         .replace(/\{(done|total|working|oldest|removed)\}/g, (match, key) => String(values[key] ?? '—'));
                 }
-                if (bar && operation.phase === 'complete') bar.value = 100;
-                else if (bar && operation.phase === 'cleanup' && operation.candidate_bytes > 0) bar.value = Math.min(99, operation.bytes_removed / operation.candidate_bytes * 100);
-                else if (bar && operation.phase === 'preview') bar.value = 100;
+                const complete = operation.phase === 'complete' || operation.phase === 'preview';
+                if (status) status.dataset.uiState = complete ? 'success' : 'working';
+                if (bar && complete) bar.value = 100;
+                else if (bar && operation.phase === 'cleanup' && operation.candidate_bytes > 0) {
+                    bar.value = Math.min(100, operation.bytes_removed / operation.candidate_bytes * 100);
+                } else if (bar) bar.removeAttribute('value');
                 failureCode = 'completion_error';
                 await completeAdminMutation(envelope);
                 action = state.scheduled ? '' : state.phase === 'inventory' ? 'cache_inventory_step' : state.phase === 'cleanup' ? 'cache_cleanup_step' : '';
@@ -329,7 +336,11 @@ export function setupAdminCacheLifecycle() {
         } catch {
             failed = true;
             if (requestTimedOut) failureCode = 'request_timeout';
-            if (status) status.textContent = `${failureMessage || 'Cache action stopped safely.'} ${failureCode}. Resume explicitly. Diagnostic ID: ${runId}`;
+            if (bar) bar.hidden = true;
+            if (status) {
+                status.dataset.uiState = 'error';
+                status.textContent = `${failureMessage || 'Cache action stopped safely.'} ${failureCode}. Resume explicitly. Diagnostic ID: ${runId}`;
+            }
             if (details) details.open = true;
             journal.push({run_id:runId,stage:'browser_failed',failure_code:failureCode});
             if (events) events.textContent = JSON.stringify(journal.slice(-48), null, 2);

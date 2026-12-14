@@ -54,22 +54,22 @@ use function Gallery\Services\t;
 function view_render_admin_media_renamer_page(array $viewModel): void
 {
     render_header((string) ($viewModel['page_title'] ?? ''));
-    echo '<section class="admin-dashboard-hero admin-media-renamer-hero">';
+    echo '<section class="admin-dashboard-hero admin-media-renamer-hero ui-surface ui-surface--flat">';
     echo
         '<div><p class="admin-kicker">'
             . e(t('admin.media_renamer.kicker', 'Maintenance'))
             . '</p><h1>'
             . e(t('admin.media_renamer.heading', 'Context-aware file renamer'))
-            . '</h1><details class="admin-inline-help"><summary aria-label="'
+            . '</h1><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.intro',
                 'Preview and physically rename image files from gallery context and photo order. Database rows, generated derivatives, public paths, and stale download ZIP archives are updated after execution.',
             ))
             . '</div></details></div>';
     echo
-        '<nav class="admin-hero-actions"><a class="button secondary" href="'
+        '<nav class="admin-hero-actions"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['admin_url'] ?? ''))
             . '" aria-label="'
             . e(t('admin.media_renamer.back_to_admin', 'Back to admin'))
@@ -97,16 +97,18 @@ function view_render_admin_media_renamer_site_workspace(array $viewModel): void
         . e((string) ($viewModel['detail_url'] ?? '')) . '">'
         . (string) ($viewModel['csrf_html'] ?? '') . '</form>';
     echo
-        '<div class="thumbnail-progress admin-media-renamer-progress" data-admin-media-renamer-progress role="status" aria-live="polite" hidden><progress class="thumbnail-progress-bar" value="0" max="100" data-admin-media-renamer-progress-bar></progress><p class="muted" data-admin-media-renamer-progress-text></p></div>';
+        '<div class="ui-progress ui-surface ui-surface--subtle admin-media-renamer-progress" data-ui-state="ready" data-admin-media-renamer-progress hidden><progress class="ui-progress__bar" max="100" aria-label="'
+            . e(t('admin.media_renamer.page_title', 'Media renamer'))
+            . '" data-admin-media-renamer-progress-bar></progress><p class="ui-progress__label" role="status" data-admin-media-renamer-progress-text></p></div>';
     $notice = (string) ($viewModel['notice'] ?? '');
     if ($notice !== '') {
-        echo '<div class="notice" role="status">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">' . e($notice) . '</div>';
     }
     echo (string) ($viewModel['scope_form_html'] ?? '');
     echo (string) ($viewModel['execution_details_html'] ?? '');
 
     if (!empty($viewModel['has_plans'])) {
-        echo '<section class="panel admin-media-renamer-preview">';
+        echo '<section class="admin-media-renamer-preview ui-surface ui-surface--translucent">';
         echo
             '<div class="admin-tab-intro"><div><p class="admin-kicker">'
                 . e(t('admin.media_renamer.preview_kicker', 'Dry run'))
@@ -115,9 +117,9 @@ function view_render_admin_media_renamer_site_workspace(array $viewModel): void
                     'admin.media_renamer.preview_title',
                     'Generated rename plan',
                 ))
-                . '</h2></div><details class="admin-inline-help"><summary aria-label="'
+                . '</h2></div><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
                 . e(t('admin.media_renamer.help', 'Help'))
-                . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
                 . e(t(
                     'admin.media_renamer.preview_help',
                     'Analysis uses database records only. Expand a gallery to inspect filenames; physical file safety is checked during renaming.',
@@ -152,7 +154,7 @@ function view_render_admin_media_renamer_gallery_panel(array $viewModel): void
         . (string) ($viewModel['csrf_html'] ?? '') . '</form>';
     $notice = (string) ($viewModel['notice'] ?? '');
     if ($notice !== '') {
-        echo '<div class="notice" role="status">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">' . e($notice) . '</div>';
     }
     echo
         '<div class="admin-media-renamer-heading"><p class="admin-kicker">'
@@ -162,7 +164,7 @@ function view_render_admin_media_renamer_gallery_panel(array $viewModel): void
                 'admin.media_renamer.gallery_title',
                 'Rename files in this gallery',
             ))
-            . '</h2><details class="admin-inline-help"><summary aria-label="'
+            . '</h2><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'admin.media_renamer.gallery_title',
                 'Rename files in this gallery',
@@ -172,7 +174,7 @@ function view_render_admin_media_renamer_gallery_panel(array $viewModel): void
                 'admin.media_renamer.gallery_title',
                 'Rename files in this gallery',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.gallery_help',
                 'Generated names use this gallery folder context and the current image order. This physically renames files on disk.',
@@ -182,7 +184,7 @@ function view_render_admin_media_renamer_gallery_panel(array $viewModel): void
 
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div></div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">' . e($error) . '</div></div>';
         return;
     }
 
@@ -228,7 +230,7 @@ function view_render_admin_media_renamer_gallery_panel(array $viewModel): void
             ))
             . '</label>';
     echo
-        '<button type="submit" name="action" value="rename_files" class="secondary danger"'
+        '<button type="submit" name="action" value="rename_files" class="ui-button ui-button--danger"'
             . ($renameCount > 0 ? '' : ' disabled')
             . '>'
             . e(t(
@@ -246,7 +248,9 @@ function view_render_admin_media_renamer_gallery_panel(array $viewModel): void
                 . '</span>';
     }
     echo
-        '</form><div class="thumbnail-progress admin-media-renamer-progress" data-admin-media-renamer-progress hidden><progress class="thumbnail-progress-bar" value="0" max="100" data-admin-media-renamer-progress-bar></progress><p class="muted" data-admin-media-renamer-progress-text></p></div>';
+        '</form><div class="ui-progress ui-surface ui-surface--subtle admin-media-renamer-progress" data-ui-state="ready" data-admin-media-renamer-progress hidden><progress class="ui-progress__bar" max="100" aria-label="'
+            . e(t('admin.media_renamer.page_title', 'Media renamer'))
+            . '" data-admin-media-renamer-progress-bar></progress><p class="ui-progress__label" role="status" data-admin-media-renamer-progress-text></p></div>';
     echo '</div>';
 }
 
@@ -261,7 +265,7 @@ function view_render_admin_media_renamer_pattern_preview_form(array $viewModel):
     echo
         '<form method="get" action="'
             . e((string) ($viewModel['action_url'] ?? ''))
-            . '" class="admin-edit-card is-wide admin-media-renamer-pattern-form" data-admin-media-renamer-form data-media-renamer-target="#admin-edit-renamer">';
+            . '" class="admin-edit-card is-wide admin-media-renamer-pattern-form ui-surface ui-surface--translucent" data-admin-media-renamer-form data-media-renamer-target="#admin-edit-renamer">';
     echo '<input type="hidden" name="page" value="admin_edit_gallery">';
     echo
         '<input type="hidden" name="id" value="'
@@ -271,17 +275,17 @@ function view_render_admin_media_renamer_pattern_preview_form(array $viewModel):
     echo
         '<label>'
             . e(t('admin.media_renamer.pattern_label', 'Filename pattern'))
-            . '<input type="text" name="renamer_pattern" value="'
+            . '<input class="ui-field__control" type="text" name="renamer_pattern" value="'
             . e((string) ($viewModel['pattern'] ?? ''))
             . '" placeholder="'
             . e((string) ($viewModel['default_pattern'] ?? ''))
             . '"></label>';
     echo
-        '<details class="admin-inline-help admin-media-renamer-pattern-help"><summary aria-label="'
+        '<details class="ui-help admin-media-renamer-pattern-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.pattern_label', 'Filename pattern'))
             . '" title="'
             . e(t('admin.media_renamer.pattern_label', 'Filename pattern'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.pattern_help',
                 'Wildcards: {wildcards}',
@@ -289,7 +293,7 @@ function view_render_admin_media_renamer_pattern_preview_form(array $viewModel):
             ))
             . '</div></details>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t(
                 'admin.media_renamer.update_preview_button',
                 'Update preview',
@@ -319,13 +323,13 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
         !empty($viewModel['rename_availability_checked']);
     $pendingTotal = max(0, (int) ($viewModel['pending_total'] ?? 0));
 
-    echo '<section class="panel admin-media-renamer-scope">';
+    echo '<section class="admin-media-renamer-scope ui-surface ui-surface--translucent">';
     echo
         '<div class="admin-tab-intro"><div><h2>'
             . e(t('admin.media_renamer.scope_title', 'Choose galleries'))
-            . '</h2></div><details class="admin-inline-help"><summary aria-label="'
+            . '</h2></div><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.scope_help',
                 'Start with a dry-run preview. Applying a rename requires a second confirmation.',
@@ -338,47 +342,47 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
     echo (string) ($viewModel['csrf_html'] ?? '');
     echo '<div class="admin-media-renamer-scope-grid">';
     echo
-        '<fieldset class="admin-edit-card admin-media-renamer-scope-card"><legend>'
+        '<fieldset class="admin-edit-card admin-media-renamer-scope-card ui-surface ui-surface--flat"><legend>'
             . e(t('admin.media_renamer.scope_mode_legend', 'Rename scope'))
             . '</legend>';
     echo
-        '<div class="admin-media-renamer-scope-buttons" role="radiogroup" aria-label="'
+        '<div class="ui-tabs ui-tabs--segments ui-tabs__list admin-media-renamer-scope-buttons" role="radiogroup" aria-label="'
             . e(t('admin.media_renamer.scope_mode_legend', 'Rename scope'))
             . '">';
     echo
-        '<div class="admin-media-renamer-scope-option"><label><input type="radio" name="renamer_scope" value="all"'
+        '<div class="admin-media-renamer-scope-option"><label><input class="ui-tabs__radio" type="radio" name="renamer_scope" data-renamer-scope-choice value="all"'
             . ($selectedScope === 'all' ? ' checked' : '')
-            . '><span class="admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><strong>'
+            . '><span class="ui-tabs__item admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><strong>'
             . e(t('admin.media_renamer.scope_all', 'All galleries'))
-            . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
+            . '</strong></span></label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.scope_all_help',
                 'Preview every gallery currently visible in this selector.',
             ))
             . '</div></details></div>';
     echo
-        '<div class="admin-media-renamer-scope-option"><label><input type="radio" name="renamer_scope" value="single"'
+        '<div class="admin-media-renamer-scope-option"><label><input class="ui-tabs__radio" type="radio" name="renamer_scope" data-renamer-scope-choice value="single"'
             . ($selectedScope === 'single' ? ' checked' : '')
-            . '><span class="admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m7 15 3-3 3 3 3-4 3 4"/></svg><strong>'
+            . '><span class="ui-tabs__item admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m7 15 3-3 3 3 3-4 3 4"/></svg><strong>'
             . e(t('admin.media_renamer.scope_single', 'Single gallery'))
-            . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
+            . '</strong></span></label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.scope_single_help',
                 'Choose exactly one gallery from the dropdown.',
             ))
             . '</div></details></div>';
     echo
-        '<div class="admin-media-renamer-scope-option"><label><input type="radio" name="renamer_scope" value="selected"'
+        '<div class="admin-media-renamer-scope-option"><label><input class="ui-tabs__radio" type="radio" name="renamer_scope" data-renamer-scope-choice value="selected"'
             . ($selectedScope === 'selected' ? ' checked' : '')
-            . '><span class="admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 6 2 2 4-4M12 6h9M3 12l2 2 4-4M12 12h9M3 18l2 2 4-4M12 18h9"/></svg><strong>'
+            . '><span class="ui-tabs__item admin-media-renamer-scope-button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 6 2 2 4-4M12 6h9M3 12l2 2 4-4M12 12h9M3 18l2 2 4-4M12 18h9"/></svg><strong>'
             . e(t('admin.media_renamer.scope_selected', 'Checked galleries'))
-            . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
+            . '</strong></span></label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.scope_selected_help',
                 'Use the checkboxes in the gallery list below.',
@@ -386,7 +390,7 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
             . '</div></details></div>';
     echo '</div></fieldset>';
 
-    echo '<div class="admin-edit-card admin-media-renamer-options-card">';
+    echo '<div class="admin-edit-card admin-media-renamer-options-card ui-surface ui-surface--subtle">';
     echo
         '<label class="admin-media-renamer-single">'
             . e(t('admin.media_renamer.single_gallery', 'Single gallery'))
@@ -413,9 +417,9 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
                 'admin.media_renamer.hide_empty_galleries',
                 'Hide galleries with 0 pictures',
             ))
-            . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
+            . '</strong></span></label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.hide_empty_galleries_help',
                 'Useful for parent folders that only contain subgalleries. When enabled, All galleries also skips them.',
@@ -429,9 +433,9 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
                 'admin.media_renamer.hide_done_galleries',
                 'Hide galleries with 0 pictures to rename',
             ))
-            . '</strong></span></label><details class="admin-inline-help"><summary aria-label="'
+            . '</strong></span></label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.hide_done_galleries_help',
                 'Uses the latest availability check. Already-renamed galleries stay visible until you run Check availability.',
@@ -450,7 +454,7 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
         'Check availability',
     );
     echo
-        '<button type="submit" class="secondary" name="renamer_action" value="check_availability" data-media-renamer-availability-button data-original-label="'
+        '<button type="submit" class="ui-button ui-button--secondary" name="renamer_action" value="check_availability" data-media-renamer-availability-button data-original-label="'
             . e($checkAvailabilityLabel)
             . '">'
             . e($checkAvailabilityLabel)
@@ -467,15 +471,15 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
     }
     echo '</div>';
     echo
-        '<div class="admin-edit-card admin-media-renamer-pattern-card"><label>'
+        '<div class="admin-edit-card admin-media-renamer-pattern-card ui-surface ui-surface--subtle"><label>'
             . e(t('admin.media_renamer.pattern_label', 'Filename pattern'))
-            . '<input type="text" name="renamer_pattern" value="'
+            . '<input class="ui-field__control" type="text" name="renamer_pattern" value="'
             . e((string) ($viewModel['pattern'] ?? ''))
             . '" placeholder="'
             . e((string) ($viewModel['default_pattern'] ?? ''))
-            . '"></label><details class="admin-inline-help"><summary aria-label="'
+            . '"></label><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.pattern_help',
                 'Wildcards: {wildcards}',
@@ -544,7 +548,7 @@ function view_render_admin_media_renamer_scope_form(array $viewModel): void
                 )
                 . '</span>';
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e((string) ($gallery['edit_url'] ?? ''))
                 . '" aria-label="'
                 . e(
@@ -651,7 +655,7 @@ function view_render_admin_media_renamer_apply_form(array $viewModel): void
         'Apply planned renames',
     );
     echo
-        '<button type="submit" class="secondary danger" data-media-renamer-apply-button data-original-label="'
+        '<button type="submit" class="ui-button ui-button--danger" data-media-renamer-apply-button data-original-label="'
             . e($buttonLabel)
             . '"'
             . ($renameCount > 0 ? '' : ' disabled')
@@ -711,9 +715,9 @@ function view_render_admin_media_renamer_plan_table(array $viewModel): void
             . e(t('admin.media_renamer.metric_total', 'Files'))
             . '</span><strong>'
             . (int) ($aggregate['total'] ?? 0)
-            . '</strong><details class="admin-inline-help"><summary aria-label="'
+            . '</strong><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.metric_total_help',
                 'Direct images in the selected galleries.',
@@ -724,9 +728,9 @@ function view_render_admin_media_renamer_plan_table(array $viewModel): void
             . e(t('admin.media_renamer.metric_rename', 'Will rename'))
             . '</span><strong>'
             . (int) ($aggregate['rename'] ?? 0)
-            . '</strong><details class="admin-inline-help"><summary aria-label="'
+            . '</strong><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.metric_rename_help',
                 'Physical files and database rows to update.',
@@ -737,9 +741,9 @@ function view_render_admin_media_renamer_plan_table(array $viewModel): void
             . e(t('admin.media_renamer.metric_ok', 'Already ok'))
             . '</span><strong>'
             . (int) ($aggregate['already_matches'] ?? 0)
-            . '</strong><details class="admin-inline-help"><summary aria-label="'
+            . '</strong><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.metric_ok_help',
                 'Files already match the generated name.',
@@ -755,9 +759,9 @@ function view_render_admin_media_renamer_plan_table(array $viewModel): void
                 + ($aggregate['collision'] ?? 0)
                 + ($aggregate['skipped'] ?? 0)
             )
-            . '</strong><details class="admin-inline-help"><summary aria-label="'
+            . '</strong><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.media_renamer.help', 'Help'))
-            . '">?</summary><div class="admin-inline-help-content">'
+            . '">?</summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.media_renamer.metric_warnings_help',
                 'Missing files, collisions, suffix adjustments, or skipped rows.',
@@ -821,13 +825,13 @@ function view_render_admin_media_renamer_plan_table(array $viewModel): void
                 . e(t('admin.media_renamer.metric_total', 'Files'))
                 . '</span></summary>';
         echo
-            '<div class="admin-log-table-wrap"><table class="admin-log-table admin-media-renamer-plan-table"><thead><tr><th>'
+            '<div class="admin-log-table-wrap"><table class="admin-log-table admin-media-renamer-plan-table"><thead><tr><th class="ui-table__heading" scope="col">'
                 . e(t('admin.media_renamer.old_name', 'Old filename'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.media_renamer.new_name', 'Suggested filename'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.media_renamer.status', 'Status'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.media_renamer.notes', 'Notes'))
                 . '</th></tr></thead><tbody>';
         foreach ($items as $item) {
@@ -871,7 +875,7 @@ function view_render_admin_media_renamer_plan_table(array $viewModel): void
 function view_render_admin_media_renamer_execution_details(array $viewModel): void
 {
     if (!empty($viewModel['report_error'])) {
-        echo '<p class="notice" role="status">' . e($viewModel['report_error']) . '</p>';
+        echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">' . e($viewModel['report_error']) . '</p>';
     }
     $galleries = (array) ($viewModel['galleries'] ?? []);
     if ($galleries !== []) {
@@ -895,7 +899,7 @@ function view_render_admin_media_renamer_execution_details(array $viewModel): vo
         return;
     }
     echo
-        '<section class="admin-edit-card is-wide admin-media-renamer-process-card">';
+        '<section class="admin-edit-card is-wide admin-media-renamer-process-card ui-surface ui-surface--translucent">';
     echo
         '<h3>'
             . e(t('admin.media_renamer.process_title', 'Last run details'))
@@ -908,15 +912,15 @@ function view_render_admin_media_renamer_execution_details(array $viewModel): vo
             ))
             . '</p>';
     echo
-        '<div class="admin-log-table-wrap"><table class="admin-log-table admin-media-renamer-process-table"><thead><tr><th>'
+        '<div class="admin-log-table-wrap"><table class="admin-log-table admin-media-renamer-process-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t('admin.media_renamer.gallery', 'Gallery'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.media_renamer.old_name', 'Old filename'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.media_renamer.new_name', 'Suggested filename'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.media_renamer.status', 'Status'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.media_renamer.notes', 'Notes'))
             . '</th></tr></thead><tbody>';
     foreach ($details as $detail) {
@@ -953,12 +957,12 @@ function view_render_admin_media_renamer_fragment(string $html): void
 function view_render_admin_media_renamer_lazy_gallery(array $viewModel): void
 {
     $report = $viewModel['mode'] === 'report_details';
-    echo '<details class="admin-media-renamer-lazy" data-media-renamer-detail'
+    echo '<details class="admin-media-renamer-lazy ui-disclosure" data-media-renamer-detail'
         . ' data-detail-mode="' . e($viewModel['mode']) . '"'
         . ' data-detail-gallery="' . $viewModel['gallery_id'] . '"'
         . ' data-detail-pattern="' . e((string) ($viewModel['pattern'] ?? '')) . '"'
         . ' data-report-token="' . e((string) ($viewModel['report_token'] ?? '')) . '">';
-    echo '<summary><strong>' . e($viewModel['title']) . '</strong>';
+    echo '<summary class="ui-disclosure__summary"><strong>' . e($viewModel['title']) . '</strong>';
     if (!empty($viewModel['path'])) {
         echo '<code title="' . e($viewModel['path']) . '">' . e($viewModel['path']) . '</code>';
     }
@@ -971,12 +975,12 @@ function view_render_admin_media_renamer_lazy_gallery(array $viewModel): void
         echo '<small>' . $viewModel['failed'] . ' '
             . e(t('admin.media_renamer.metric_warnings', 'Warnings')) . '</small>';
     }
-    echo '</summary><div data-media-renamer-detail-body></div>'
+    echo '</summary><div class="ui-disclosure__body"><div data-media-renamer-detail-body></div>'
         . '<p class="muted" role="status" aria-live="polite" data-media-renamer-detail-status hidden></p>'
-        . '<button type="button" class="secondary" data-media-renamer-detail-more hidden>'
+        . '<button type="button" class="ui-button ui-button--secondary" data-media-renamer-detail-more hidden>'
         . e(t('admin.media_renamer.load_more_files', 'Load more files')) . '</button>'
-        . '<noscript><a class="secondary" href="' . e($viewModel['detail_url']) . '">'
-        . e(t('admin.media_renamer.show_files', 'Show files')) . '</a></noscript></details>';
+        . '<noscript><a class="ui-button ui-button--secondary" href="' . e($viewModel['detail_url']) . '">'
+        . e(t('admin.media_renamer.show_files', 'Show files')) . '</a></noscript></div></details>';
 }
 
 /**
@@ -988,7 +992,7 @@ function view_render_admin_media_renamer_detail_navigation(array $viewModel): vo
 {
     echo '<nav class="admin-media-renamer-detail-navigation">';
     if ($viewModel['next_url'] !== '') {
-        echo '<a class="secondary" href="' . e($viewModel['next_url']) . '">'
+        echo '<a class="ui-button ui-button--secondary" href="' . e($viewModel['next_url']) . '">'
             . e(t('admin.media_renamer.load_more_files', 'Load more files')) . '</a> ';
     }
     echo '<a href="' . e($viewModel['return_url']) . '">'
@@ -1010,12 +1014,12 @@ function view_render_admin_media_renamer_file_page(array $viewModel): void
     $old = t('admin.media_renamer.old_name', 'Old filename');
     $new = t('admin.media_renamer.new_name', 'Suggested filename');
     $status = t('admin.media_renamer.status', 'Status');
-    echo '<table class="admin-media-renamer-file-page"><thead><tr><th>' . e($old)
-        . '</th><th>' . e($new) . '</th><th>' . e($status) . '</th></tr></thead><tbody>';
+    echo '<table class="admin-media-renamer-file-page ui-table"><thead><tr><th class="ui-table__heading" scope="col">' . e($old)
+        . '</th><th class="ui-table__heading" scope="col">' . e($new) . '</th><th class="ui-table__heading" scope="col">' . e($status) . '</th></tr></thead><tbody>';
     foreach ($viewModel['rows'] as $row) {
-        echo '<tr><td data-label="' . e($old) . '"><code>' . e($row['old'])
-            . '</code></td><td data-label="' . e($new) . '"><code>' . e($row['new'])
-            . '</code></td><td data-label="' . e($status) . '">' . e($row['status_label']);
+        echo '<tr class="ui-table__row"><td class="ui-table__cell" data-label="' . e($old) . '"><code>' . e($row['old'])
+            . '</code></td><td class="ui-table__cell" data-label="' . e($new) . '"><code>' . e($row['new'])
+            . '</code></td><td class="ui-table__cell" data-label="' . e($status) . '">' . e($row['status_label']);
         if ($row['notes_text'] !== '') echo '<small>' . e($row['notes_text']) . '</small>';
         echo '</td></tr>';
     }

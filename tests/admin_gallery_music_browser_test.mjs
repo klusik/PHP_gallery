@@ -142,6 +142,7 @@ function renderFixture(mode, query = '') {
     });
 }
 
+const adminStyles = JSON.parse(renderFixture('styles'));
 const initialMarkup = renderFixture('page');
 const refreshedMusicCard = renderFixture('music-card');
 const filteredChoices = renderFixture('choices', 'Night');
@@ -174,24 +175,7 @@ assert.ok(!encodedNoPresentationMarkup.includes('<')
 'Capability-probe production markup must be safe inside the host module script and round-trip exactly.');
 const page = String.raw`<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/public/assets/styles/base.css">
-<link rel="stylesheet" href="/public/assets/styles/public.css">
-<link rel="stylesheet" href="/public/assets/styles/lightbox.css">
-<link rel="stylesheet" href="/public/assets/styles/admin.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-layout.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-subtabs.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-music.css">
-<link rel="stylesheet" href="/public/assets/styles/side-panel.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-gallery-create.css">
-<link rel="stylesheet" href="/public/assets/styles/utilities.css">
-<link rel="stylesheet" href="/public/assets/styles.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-gallery-api.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-gallery-access.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-gallery-display.css">
-<link rel="stylesheet" href="/public/assets/styles/admin-gallery-media.css">
-<link rel="stylesheet" href="/public/assets/styles/breadcrumbs.css">
-<link rel="stylesheet" href="/public/assets/styles/ui-button.css">
-<link rel="stylesheet" href="/public/assets/styles/ui-switch.css">
+${adminStyles.map(file => '<link rel="stylesheet" href="/public/' + file + '">').join('\n')}
 <style>
 body.admin-page { margin: 1rem; }
 #results { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -211,11 +195,11 @@ window.addEventListener('unhandledrejection', event => {
 });
 </script>
 <script type="module">
-import {setupGalleryMusic} from '/public/assets/gallery-modules/admin-gallery-music.js?v=20261102-repeat-modes-v1-20261203-r1';
-import {setupGalleryPdfDocuments} from '/public/assets/gallery-modules/admin-pdf-documents.js?v=20261213-compact-upload-progress-v3';
+import {setupGalleryMusic} from '/public/assets/gallery-modules/admin-gallery-music.js?v=20261214-stage5b-r1';
+import {setupGalleryPdfDocuments} from '/public/assets/gallery-modules/admin-pdf-documents.js?v=20261214-stage5b-qualification-r3';
 import {setupGalleryMusicPlayback} from '/public/assets/gallery-modules/gallery-music-player.js?v=20261102-repeat-modes-v1';
 import {setupAdminNestedTabs} from '/public/assets/gallery-modules/admin-nested-tabs.js';
-import {setupAdminGalleryMigration} from '/public/assets/gallery-modules/admin-gallery-migration.js?v=20260920-gallery-migration-policy-v3-20261203-r1';
+import {setupAdminGalleryMigration} from '/public/assets/gallery-modules/admin-gallery-migration.js?v=20261214-stage5b-qualification-r3';
 
 const check = (condition, message) => {
     if (!condition) throw new Error(message);
@@ -249,7 +233,7 @@ function musicCatalogChoicesReadable() {
 window.__galleryMusicCatalogReadable = musicCatalogChoicesReadable;
 /** Capture visible icon geometry and presentation in one production context.
  * @typedef {{label:string,width:number,height:number,svgWidth:number,
- *     svgHeight:number,background:string,borders:string[],boxShadow:string,
+ *     svgHeight:number,background:string,borders:string[],boxShadow:string,danger:boolean,
  *     visible:boolean}} IconStyleSnapshot
  */
 /** Inspect native SVG action controls without relying on screenshot pixels.
@@ -283,6 +267,7 @@ function iconStyleSnapshots(scope, selector) {
                 borders: [style.borderTopWidth, style.borderRightWidth,
                     style.borderBottomWidth, style.borderLeftWidth],
                 boxShadow: style.boxShadow,
+                danger: control.classList.contains('ui-button--danger'),
                 visible: Boolean(svg && style.visibility === 'visible'
                     && Number(style.opacity) > 0
                     && svgStyle?.display !== 'none'
@@ -291,12 +276,13 @@ function iconStyleSnapshots(scope, selector) {
             };
         });
 }
-/** Require compact transparent icon-only controls with visible SVG glyphs.
+/** Require compact icon controls and the canonical danger boundary where allowed.
  * @param {IconStyleSnapshot[]} snapshots Rendered controls from one context.
  * @param {number} maximumSize Maximum permitted CSS-pixel hitbox dimension.
+ * @param {boolean} allowDanger Whether the controls include canonical destructive actions.
  * @returns {boolean} Whether every visible control satisfies the shared contract.
  */
-function iconStylesAreCompact(snapshots, maximumSize) {
+function iconStylesAreCompact(snapshots, maximumSize, allowDanger = false) {
     const transparent = color => color === 'transparent'
         || /rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color);
     return snapshots.length > 0
@@ -305,8 +291,10 @@ function iconStylesAreCompact(snapshots, maximumSize) {
             && icon.width <= maximumSize && icon.height <= maximumSize
             && icon.svgWidth > 0 && icon.svgHeight > 0
             && icon.svgWidth <= icon.width && icon.svgHeight <= icon.height
-            && transparent(icon.background)
-            && icon.borders.every(width => width === '0px')
+            && (allowDanger && icon.danger
+                ? icon.borders.every(width => width === '1px')
+                : transparent(icon.background)
+                    && icon.borders.every(width => width === '0px'))
             && icon.boxShadow === 'none');
 }
 const ACTION_TIMEOUT_MS = ${ACTION_TIMEOUT_MS};
@@ -752,8 +740,9 @@ try {
     check(document.querySelector(
         'link[href="/public/assets/styles/admin-gallery-media.css"]',
     )?.sheet instanceof CSSStyleSheet
-        && iconStylesAreCompact(adminMusicIcons, ADMIN_ICON_HITBOX_PX),
-        'Admin Music action icons must remain visible compact SVG controls without filled button blocks: '
+        && adminMusicIcons.some(icon => icon.danger)
+        && iconStylesAreCompact(adminMusicIcons, ADMIN_ICON_HITBOX_PX, true),
+        'Admin Music action icons must retain their compact SVG targets and the removal boundary: '
             + JSON.stringify(adminMusicIcons));
     pdfTab?.click();
     const pdfEditor = pdfPanel?.querySelector(

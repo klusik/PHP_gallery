@@ -189,6 +189,12 @@ assert_contract(
 );
 
 $routeModules = $plans['route_modules'];
+$themeFiles = runtime_module_transitive_closure($plans, $routeModules['admin_theme'])['files'];
+assert_contract(
+    in_array('app/views/admin_component_catalog.php', $themeFiles, true)
+        && in_array('app/views/ui_components.php', $themeFiles, true),
+    'The protected Theme runtime preloads the catalog and its shared view helpers.',
+);
 $publicFiles = \Gallery\Tools\RuntimeModules\runtime_module_transitive_closure(
     $plans, $routeModules['gallery'],
 )['files'];

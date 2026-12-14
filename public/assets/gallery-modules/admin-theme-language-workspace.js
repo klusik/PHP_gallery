@@ -52,13 +52,13 @@ function enhanceLanguageFlagSelect(select) {
     shell.className = 'theme-language-flag-select';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'theme-language-flag-button';
+    button.className = 'theme-language-flag-button ui-button ui-button--secondary';
     button.setAttribute('role', 'combobox');
     button.setAttribute('aria-haspopup', 'listbox');
     button.setAttribute('aria-expanded', 'false');
     const panel = document.createElement('div');
     panel.id = `${select.id}-flag-options`;
-    panel.className = 'theme-language-flag-options';
+    panel.className = 'theme-language-flag-options ui-surface ui-surface--elevated';
     panel.setAttribute('popover', 'auto');
     panel.setAttribute('role', 'listbox');
     panel.setAttribute('aria-label', labelText);
@@ -183,6 +183,7 @@ function languagePreferenceStatus(group, state, message) {
     let feedback = group.querySelector('[data-language-save-status]');
     if (!feedback) {
         feedback = document.createElement('span');
+        feedback.className = 'ui-feedback';
         feedback.dataset.languageSaveStatus = '';
         feedback.setAttribute('role', 'status');
         feedback.setAttribute('aria-live', 'polite');
@@ -190,11 +191,13 @@ function languagePreferenceStatus(group, state, message) {
         group.append(feedback);
     }
     group.dataset.saveState = state;
+    feedback.dataset.uiState = state === 'unknown' ? 'uncertain' : state;
     feedback.textContent = message;
     if (state === 'error' || state === 'unknown'
         || (state === 'saved' && group.dataset.themeLanguagePreferenceGroup === 'admin')) {
         const reload = document.createElement('button');
         reload.type = 'button';
+        reload.className = 'ui-button ui-button--secondary';
         reload.textContent = state === 'saved'
             ? root.dataset.interfaceReloadLabel : root.dataset.reloadLabel;
         reload.addEventListener('click', () => window.location.reload());
@@ -342,7 +345,7 @@ export function setupThemeLanguageWorkspace() {
         const panel = details.querySelector('.admin-language-help-panel');
         const trigger = document.createElement('button');
         trigger.type = 'button';
-        trigger.className = 'admin-language-help-trigger';
+        trigger.className = 'admin-language-help-trigger ui-help__trigger';
         trigger.textContent = '?';
         trigger.setAttribute('aria-label', summary.getAttribute('aria-label'));
         trigger.setAttribute('popovertarget', panel.id);

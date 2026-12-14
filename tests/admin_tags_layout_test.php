@@ -165,8 +165,11 @@ namespace {
         $helpId = $control->getAttribute('aria-describedby');
         tag_layout_assert(
             $page->query('//label[@for="' . $id . '"]')->length === 1
-                && $page->query('//*[@id="' . $helpId . '" and @popover]')->length === 1
-                && $page->query('//button[@popovertarget="' . $helpId . '"]')->length === 1,
+                && $page->query('//details[@data-gallery-media-widget]'
+                    . '/div[@id="' . $helpId . '" and @data-gallery-media-panel]')->length === 1
+                && $page->query('//details[@data-gallery-media-widget]'
+                    . '/summary[@aria-controls="' . $helpId . '" and @aria-label]')->length === 1
+                && $control->getAttribute('class') === 'ui-field__control',
             'Each field keeps an associated label and native contextual help.',
         );
     }

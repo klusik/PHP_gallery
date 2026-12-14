@@ -30,7 +30,7 @@
  *   2026-05-27
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import {
     ADMIN_NAVDATA_COPY_FEEDBACK_MS,
     ADMIN_NAVDATA_LOOKUP_MIN_CHARACTERS,

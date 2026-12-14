@@ -237,7 +237,7 @@ $assertions = [
     [
         str_contains(
             $galleryJs,
-            'admin-gallery-benchmark.js?v=20260820-benchmark-diagnostics-v4.2-r2-20261203-r1',
+            'admin-gallery-benchmark.js?v=20261214-stage5b-progress-r1',
         ),
         'Gallery module import must cache-bust benchmark v4.2.',
     ],

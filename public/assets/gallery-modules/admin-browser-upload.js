@@ -32,10 +32,10 @@
  *   2026-09-02
  */
 
-import { appendUploadProgressLog, i18n, i18nForElement, updateBasicProgress } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
-import {adminOperationBody, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
-import {isBrowserUploadAudioFile, uploadGalleryMusicFiles} from './gallery-music-upload.js?v=20261017-music-v3-20261203-r1';
-import {createBrowserUploadSelectionStream} from './browser-upload-archive-stream.js?v=20261029-manual-zip-v1-20261203-r1';
+import { appendUploadProgressLog, i18n, i18nForElement, updateBasicProgress } from './admin-core.js?v=20261214-stage5b-qualification-r3';
+import {adminOperationBody, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
+import {isBrowserUploadAudioFile, uploadGalleryMusicFiles} from './gallery-music-upload.js?v=20261214-stage5b-qualification-r3';
+import {createBrowserUploadSelectionStream} from './browser-upload-archive-stream.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Prepared uploader's existing session retained only for the current document's explicit retries.
@@ -305,7 +305,7 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
                     await acknowledgePdfUploadBatch(form, progress, operation, batch, prepared.transportOptions);
                 },
             });
-            updateBasicProgress(progress, 1, imageMode ? imageText('admin.browser_upload.preparing') : i18n('pdf.upload.preparing', 'Preparing {count} PDF page image(s) in the browser...', {count: totalFiles || 'PDF'}));
+            updateBrowserUploadPhase(progress, 'preparing', imageMode ? imageText('admin.browser_upload.preparing') : i18n('pdf.upload.preparing', 'Preparing {count} PDF page image(s) in the browser...', {count: totalFiles || 'PDF'}));
             let sourceIndex = startPage - 1;
             const existingGalleryId = Number(options.galleryId || selectedBrowserGalleryId(form) || 0);
             if (!existingGalleryId && !imageMode) throw new Error(i18n('pdf.upload.destination_required', 'Select the destination gallery before starting PDF page upload.'));
@@ -379,7 +379,7 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
         }
         await batcher.cleanupPrepared();
         if (imageMode) progressState.totalFiles = fileStream.pageCount;
-        updateBasicProgress(progress, 98, imageMode ? imageText('admin.icloud.finalizing') : i18n('pdf.upload.finishing', 'Finishing PDF page upload...'));
+        updateBrowserUploadPhase(progress, 'confirming', imageMode ? imageText('admin.icloud.finalizing') : i18n('pdf.upload.finishing', 'Finishing PDF page upload...'));
         const aggregate = prepared.aggregate;
         aggregate.total_files = progressState.totalFiles;
         aggregate.redirect_url = appendUploadResultParams(aggregate.redirect_url || window.location.href, aggregate.uploaded, aggregate.scanned, aggregate.thumbnails, aggregate.thumbnail_failed);
@@ -416,7 +416,6 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
  */
 async function consumePdfPageStream(fileStream, startPage, pageCount, progress, batcher, prepared, transportOptions, onProgress) {
     let sourceIndex = startPage - 1;
-    const totalPagesRemaining = Math.max(0, pageCount - startPage + 1);
     const iterator = fileStream[Symbol.asyncIterator]();
     let exhausted = false;
     try {
@@ -454,7 +453,7 @@ async function consumePdfPageStream(fileStream, startPage, pageCount, progress, 
             if (imageMode) prepared.progressState.displayTotalFiles = fileStream.pageCount;
             sourceIndex++;
             prepared.nextSourceIndex = sourceIndex;
-            updateBasicProgress(progress, Math.max(2, totalPagesRemaining ? Math.round(prepared.progressState.preparedFiles / prepared.progressState.totalFiles * 45) : 2), imageMode ? i18nForElement(progress, 'admin.browser_upload.prepared_count', '', {count: sourceIndex, total: fileStream.pageCount}) : i18n('pdf.upload.prepared_page', 'Prepared PDF page {page} in the browser.', {page: sourceIndex}));
+            updateBrowserUploadPhase(progress, 'preparing', imageMode ? i18nForElement(progress, 'admin.browser_upload.prepared_count', '', {count: sourceIndex, total: fileStream.pageCount}) : i18n('pdf.upload.prepared_page', 'Prepared PDF page {page} in the browser.', {page: sourceIndex}));
             renderBrowserProgressMetrics(progress, prepared.progressState);
             if (typeof onProgress === 'function') {
                 onProgress({phase: 'prepared', page: sourceIndex, pages: pageCount, dpi: Number(fileStream.dpi || 150)});
@@ -501,12 +500,28 @@ async function acknowledgePdfUploadBatch(form, progress, operation, batch, optio
     progressState.currentBatchBytes = Number(batch.blob.size || 0);
     progressState.currentBatchUploadedBytes = 0;
     progressState.currentBatchStatus = 'sending';
+    if (progress.hasAttribute?.('data-mounted-browser-upload-progress')) {
+        updateBrowserUploadPhase(progress, 'transferring', uploadStatus(progress, 'sending'));
+    }
     renderBrowserProgressMetrics(progress, progressState);
     const batchPage = Math.max(0, Number(batch.lastSourceIndex ?? operation.prepared.nextSourceIndex - 1) + 1);
     if (typeof options.onProgress === 'function') options.onProgress({phase: 'uploading', page: batchPage, pages: options.pageCount, dpi: Number(options.dpi || 150), batch: batch.index + 1, bytes: progressState.currentBatchBytes, uploadedBytes: 0});
-    const transport = {endpoint: options.endpoint, conversionToken: options.conversionToken, sourceGalleryId: options.sourceGalleryId, signal: options.signal};
+    const transport = {
+        endpoint: options.endpoint,
+        conversionToken: options.conversionToken,
+        sourceGalleryId: options.sourceGalleryId,
+        signal: options.signal,
+        onRetry: (attempt, total) => reportBrowserUploadRetry(progress, progressState, attempt, total),
+    };
     const result = await uploadPreparedBatchWithRetry(form, options.processingConfig, options.galleryId, options.uploadSessionId, batch, batch.index, 0, options.preparedThumbnailsRequired, (event) => {
+        const previousStatus = progressState.currentBatchStatus;
         progressState.currentBatchStatus = event.lengthComputable && event.total > 0 && event.loaded >= event.total ? 'awaiting_ack' : 'sending';
+        if (progress.hasAttribute?.('data-mounted-browser-upload-progress')
+            && previousStatus !== progressState.currentBatchStatus) {
+            const awaiting = progressState.currentBatchStatus === 'awaiting_ack';
+            updateBrowserUploadPhase(progress, awaiting ? 'confirming' : 'transferring',
+                uploadStatus(progress, progressState.currentBatchStatus));
+        }
         if (event.lengthComputable && event.total > 0) {
             progressState.currentBatchUploadedBytes = Math.round(Number(batch.blob.size || 0) * Math.max(0, Math.min(1, event.loaded / event.total)));
         }
@@ -660,7 +675,7 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
         );
     }
 
-    updateBasicProgress(progress, 1, archiveSelected ? i18n('admin.browser_upload.extracting_archives', 'Inspecting selected ZIP archives in the browser...') : i18n('admin.browser_upload.preparing', 'Preparing images in the browser...'));
+    updateBrowserUploadPhase(progress, 'preparing', archiveSelected ? i18n('admin.browser_upload.extracting_archives', 'Inspecting selected ZIP archives in the browser...') : i18n('admin.browser_upload.preparing', 'Preparing images in the browser...'));
     const preserveOrder = Boolean(form.querySelector('[data-gallery-upload-preview]'));
     if (archiveSelected) {
         const activeSignal = signal || new AbortController().signal;
@@ -705,7 +720,7 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
     }
     if (files.length === 0) throw new Error(i18n('admin.browser_upload.zip_no_supported_images', 'No supported images were found in the selected ZIP archives.'));
     const progressState = operation.prepared?.progressState ?? createBrowserProgressState(files);
-    updateBasicProgress(progress, 1, i18n('admin.browser_upload.preparing', 'Preparing images in the browser...'));
+    updateBrowserUploadPhase(progress, 'preparing', i18n('admin.browser_upload.preparing', 'Preparing images in the browser...'));
     renderBrowserProgressMetrics(progress, progressState);
     appendUploadProgressLog(progress, i18n('admin.browser_upload.log_selected', 'Selected {count} image(s), {bytes} original data.', {count: files.length, bytes: formatFileSize(progressState.totalOriginalBytes)}));
     const uploadSessionId = operation.prepared?.uploadSessionId || browserUploadSessionId();
@@ -736,11 +751,11 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
                         progressState.gpsFiles++;
                     }
                 }
-                updateBasicProgress(progress, Math.max(2, Math.round((completed / total) * 45)), i18n('admin.browser_upload.prepared_count', 'Prepared {count} of {total} image(s) in the browser.', {count: completed, total}));
+                updateBrowserUploadPhase(progress, 'preparing', i18n('admin.browser_upload.prepared_count', 'Prepared {count} of {total} image(s) in the browser.', {count: completed, total}));
                 renderBrowserProgressMetrics(progress, progressState);
                 appendUploadProgressLog(progress, i18n('admin.browser_upload.log_prepared_image', 'Prepared {current}/{total}: {name}, source {source}, package {packageSize}.', {current: completed, total, name: String(item.originalName || ''), source: formatFileSize(item.originalSize || 0), packageSize: formatFileSize(prepared.itemBytes || 0)}));
             });
-            updateBasicProgress(progress, 46, i18n('admin.browser_upload.packaging', 'Packaging prepared images into upload ZIP batches...'));
+            updateBrowserUploadPhase(progress, 'preparing', i18n('admin.browser_upload.packaging', 'Packaging prepared images into upload ZIP batches...'));
             appendUploadProgressLog(progress, i18n('admin.browser_upload.log_packaging_started', 'All images are prepared. Building upload ZIP files now.'));
             const batches = await batcher.finish();
             throwIfUploadStreamAborted(signal);
@@ -761,7 +776,7 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
         let galleryId = selectedBrowserGalleryId(form);
         throwIfUploadStreamAborted(signal);
         if (!galleryId) {
-            updateBasicProgress(progress, 48, i18n('admin.browser_upload.creating_gallery', 'Creating gallery before uploading prepared batches...'));
+            updateBrowserUploadPhase(progress, 'confirming', i18n('admin.browser_upload.creating_gallery', 'Creating gallery before uploading prepared batches...'));
             appendUploadProgressLog(progress, i18n('admin.browser_upload.log_creating_gallery', 'Creating target gallery before uploading ZIP files.'));
             assertAdminOperationCurrent(operation);
             serverSideStarted = true;
@@ -783,7 +798,7 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
             progressState.currentBatchBytes = Number(batch.blob?.size || 0);
             progressState.currentBatchUploadedBytes = 0;
             progressState.currentBatchStatus = 'sending';
-            updateBasicProgress(progress, 50 + Math.round((index / batches.length) * 45), i18n('admin.browser_upload.uploading_batch', 'Uploading prepared ZIP batch {current} of {total}...', {current: index + 1, total: batches.length}));
+            updateBrowserUploadPhase(progress, 'transferring', i18n('admin.browser_upload.uploading_batch', 'Uploading prepared ZIP batch {current} of {total}...', {current: index + 1, total: batches.length}));
             renderBrowserProgressMetrics(progress, progressState);
             appendUploadProgressLog(progress, i18n('admin.browser_upload.log_uploading_batch', 'Uploading ZIP {current}/{total}: {count} image(s), {bytes}.', {current: index + 1, total: batches.length, count: batch.itemCount || 0, bytes: formatFileSize(batch.blob?.size || 0)}));
             assertAdminOperationCurrent(operation);
@@ -791,13 +806,23 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
             operation.prepared.serverSideStarted = true;
             operation.unresolved = true;
             const result = await uploadPreparedBatchWithRetry(form, processingConfig, galleryId, uploadSessionId, batch, index, batches.length, prepareThumbnails, (event) => {
+                const previousStatus = progressState.currentBatchStatus;
                 progressState.currentBatchStatus = event.lengthComputable && event.total > 0 && event.loaded >= event.total ? 'awaiting_ack' : 'sending';
+                if (progress.hasAttribute?.('data-mounted-browser-upload-progress')
+                    && previousStatus !== progressState.currentBatchStatus) {
+                    const awaiting = progressState.currentBatchStatus === 'awaiting_ack';
+                    updateBrowserUploadPhase(progress, awaiting ? 'confirming' : 'transferring',
+                        uploadStatus(progress, progressState.currentBatchStatus));
+                }
                 if (event.lengthComputable && event.total > 0) {
                     const ratio = Math.max(0, Math.min(1, event.loaded / event.total));
                     progressState.currentBatchUploadedBytes = Math.round(Number(batch.blob?.size || 0) * ratio);
                 }
                 renderBrowserProgressMetrics(progress, progressState);
-            }, {signal}).catch((error) => {
+            }, {
+                signal,
+                onRetry: (attempt, total) => reportBrowserUploadRetry(progress, progressState, attempt, total),
+            }).catch((error) => {
                 progressState.currentBatchStatus = 'failed';
                 renderBrowserProgressMetrics(progress, progressState);
                 throw error;
@@ -818,7 +843,7 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
         if (typeof batcher.cleanupPrepared === 'function') {
             await batcher.cleanupPrepared();
         }
-        updateBasicProgress(progress, 98, i18n('admin.browser_upload.finishing', 'Finishing browser-prepared upload...'));
+        updateBrowserUploadPhase(progress, 'confirming', i18n('admin.browser_upload.finishing', 'Finishing browser-prepared upload...'));
         aggregate.total_files = files.length;
         aggregate.redirect_url = appendUploadResultParams(aggregate.redirect_url || window.location.href, aggregate.uploaded, aggregate.scanned, aggregate.thumbnails, aggregate.thumbnail_failed);
         aggregate.fallback = {...(aggregate.fallback || {}), redirect_url: aggregate.redirect_url};
@@ -1074,7 +1099,7 @@ function currentAttemptBytes(state) {
 /**
  * Return a translated upload status label.
  * @param {HTMLElement} progress Existing scoped progress container for translated labels.
- * @param {'sending'|'awaiting_ack'|'acknowledged'|'failed'} state Status key.
+ * @param {'sending'|'awaiting_ack'|'acknowledged'|'retrying'|'failed'} state Status key.
  * @returns {string} Localized visible status text.
  */
 function uploadStatus(progress, state) {
@@ -1082,6 +1107,7 @@ function uploadStatus(progress, state) {
         sending: ['admin.browser_upload.status_sending', 'Sending'],
         awaiting_ack: ['admin.browser_upload.status_awaiting_ack', 'Waiting for server'],
         acknowledged: ['admin.browser_upload.status_acknowledged', 'Server confirmed'],
+        retrying: ['admin.operations.working', 'Working...'],
         failed: ['admin.browser_upload.status_failed', 'Failed'],
     };
     const [key, fallback] = messages[state];
@@ -1101,6 +1127,54 @@ function uploadMetricLabel(progress, key, fallback, parameters = {}) {
 }
 
 /**
+ * Record the mounted browser route for its scoped transport and recovery behavior.
+ * @param {HTMLElement} progress Existing shared progress surface.
+ * @param {boolean} enabled Whether this submission uses mounted browser upload.
+ * @returns {void} Resets detailed counters only when the upload route changes.
+ */
+export function configureBrowserUploadProgress(progress, enabled) {
+    const current = progress.hasAttribute('data-mounted-browser-upload-progress');
+    if (current === enabled) return;
+    progress.toggleAttribute('data-mounted-browser-upload-progress', enabled);
+    const metrics = progress.querySelector('[data-upload-progress-metrics]');
+    metrics.replaceChildren();
+    metrics.hidden = true;
+}
+
+/**
+ * Present the current upload phase alongside the measured file and byte counters.
+ * @param {HTMLElement} progress Existing upload progress surface.
+ * @param {'preparing'|'transferring'|'confirming'|'complete'|'retrying'|'failed'|'waiting'} state Current upload phase.
+ * @param {string} label Localized message that describes the phase.
+ * @param {boolean} [warning=false] Whether acknowledged completion included derivative failures.
+ * @returns {void} Publishes a phase update and leaves measurable counts in the detailed metrics.
+ */
+export function updateBrowserUploadPhase(progress, state, label, warning = false) {
+    const feedbackState = {
+        preparing: 'working', transferring: 'working', confirming: 'waiting',
+        complete: warning ? 'warning' : 'success', retrying: 'recovering',
+        failed: 'error', waiting: 'uncertain',
+    };
+    updateBasicProgress(progress, state === 'complete' ? 100 : null, label, state, feedbackState[state]);
+}
+
+/**
+ * Publish the wait before a scheduled retry without changing retry policy.
+ * @param {HTMLElement} progress Existing upload progress surface.
+ * @param {Record<string, number|string|boolean>} state Current browser upload counters.
+ * @param {number} attempt Next attempt number.
+ * @param {number} total Total permitted attempts.
+ * @returns {void} Reports retry delay and lets the next transport event resume the phase.
+ */
+function reportBrowserUploadRetry(progress, state, attempt, total) {
+    if (!progress.hasAttribute?.('data-mounted-browser-upload-progress')) return;
+    state.currentBatchStatus = 'retrying';
+    updateBrowserUploadPhase(progress, 'retrying', i18nForElement(progress,
+        'admin.gallery_migration.retrying_package', 'Retrying ZIP package, attempt {attempt}/{total}.',
+        {attempt, total}));
+}
+
+/**
  * Update compact browser-upload metrics in place using native progress elements.
  * @param {HTMLElement} progress Existing upload progress surface.
  * @param {Record<string, number|string|boolean>} state Current browser upload counters.
@@ -1109,6 +1183,7 @@ function uploadMetricLabel(progress, key, fallback, parameters = {}) {
 function renderBrowserProgressMetrics(progress, state) {
     const root = progress.querySelector('[data-upload-progress-metrics]');
     if (!(root instanceof HTMLElement)) return;
+    const mounted = progress.hasAttribute?.('data-mounted-browser-upload-progress');
     const metrics = browserProgressMetrics(state, progress);
     root.hidden = false;
     let grid = root.querySelector('[data-upload-progress-grid]');
@@ -1147,14 +1222,17 @@ function renderBrowserProgressMetrics(progress, state) {
                 const status = document.createElement('span');
                 status.className = 'upload-progress-metric-status';
                 status.dataset.uploadMetricStatus = '';
-                status.setAttribute('role', 'status');
-                status.setAttribute('aria-live', 'polite');
-                status.setAttribute('aria-atomic', 'true');
+                if (!mounted) {
+                    status.setAttribute('role', 'status');
+                    status.setAttribute('aria-live', 'polite');
+                    status.setAttribute('aria-atomic', 'true');
+                }
                 row.append(status);
             }
             if (['prepared', 'uploaded', 'originals', 'batches', 'zip-total', 'zip-current'].includes(metric.id)) {
                 const bar = document.createElement('progress');
-                bar.className = 'thumbnail-progress-bar thumbnail-progress-bar--compact';
+                bar.className = 'ui-progress__bar ui-progress__bar--compact';
+                row.classList.add('ui-progress');
                 bar.dataset.uploadMetricBar = '';
                 bar.setAttribute('aria-label', metric.label);
                 row.append(bar);
@@ -1177,9 +1255,15 @@ function renderBrowserProgressMetrics(progress, state) {
                     && (metric.id !== 'zip-current' || state.currentBatchStatus === 'acknowledged');
                 const nextState = complete ? 'complete' : (current > 0 ? 'active' : 'pending');
                 if (row.dataset.metricState !== nextState) row.dataset.metricState = nextState;
+                row.dataset.uiState = complete ? 'complete' : (current > 0 ? 'transferring' : 'ready');
             } else {
                 if (bar.hasAttribute('value')) bar.removeAttribute('value');
                 if (row.dataset.metricState !== 'unknown') row.dataset.metricState = 'unknown';
+                row.dataset.uiState = 'preparing';
+            }
+            if (metric.id === 'zip-current') {
+                if (state.currentBatchStatus === 'awaiting_ack') row.dataset.uiState = 'confirming';
+                if (state.currentBatchStatus === 'failed') row.dataset.uiState = 'failed';
             }
             const labelText = metric.label;
             if (bar.getAttribute('aria-label') !== labelText) bar.setAttribute('aria-label', labelText);
@@ -1309,7 +1393,7 @@ function isBrowserUploadPdfFile(file) {
  *     clears the separate PDF picker only after success.
  */
 async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, baseResult) {
-    const helper = await import('./admin-pdf-documents.js?v=20261213-compact-upload-progress-v3');
+    const helper = await import('./admin-pdf-documents.js?v=20261214-stage5b-qualification-r3');
     if (typeof helper.uploadGalleryPdfFiles !== 'function') {
         throw new Error(i18n('pdf.upload.helper_unavailable', 'The PDF upload workflow is unavailable. No PDF was attached.'));
     }
@@ -1327,8 +1411,9 @@ async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, b
         onProgress: (state) => {
             const pages = Math.max(0, Number(state.pages || 0));
             const page = Math.max(0, Number(state.page || 0));
-            const percent = pages ? Math.min(97, Math.max(1, Math.round(page / pages * 95))) : 1;
-            updateBasicProgress(progress, percent, i18n('pdf.upload.progress', 'PDF conversion: {phase}, page {page} of {pages}.', {phase: String(state.phase || 'working'), page, pages}));
+            if (progress.hasAttribute?.('data-mounted-browser-upload-progress')
+                && ['uploading', 'acknowledged'].includes(state.phase)) return;
+            updateBrowserUploadPhase(progress, 'preparing', i18n('pdf.upload.progress', 'PDF conversion: {phase}, page {page} of {pages}.', {phase: String(state.phase || 'working'), page, pages}));
         },
     });
     const pdfInput = form.querySelector('input[type="file"][name="pdf_files[]"][data-gallery-upload-pdf-input]');
@@ -1956,7 +2041,7 @@ async function createGalleryForBrowserUpload(form, operation) {
  * @param {number} totalBatches Total batches.
  * @param {boolean} preparedThumbnailsRequired Whether every configured thumbnail must be browser-prepared.
  * @param {PdfUploadXhrProgressHandler} [progressHandler=()=>{}] Browser upload progress handler.
- * @param {{endpoint?: string, conversionToken?: string, sourceGalleryId?: number, signal?: AbortSignal|null}} [options={}] Optional conversion endpoint, token, source gallery and cancellation metadata.
+ * @param {{endpoint?: string, conversionToken?: string, sourceGalleryId?: number, signal?: AbortSignal|null, onRetry?: function(number, number):void}} [options={}] Optional conversion and cancellation metadata. The retry callback receives the next attempt and maximum attempts.
  * @returns {Promise<Record<string, unknown>>} Server JSON acknowledgment.
  */
 async function uploadPreparedBatchWithRetry(form, config, galleryId, uploadSessionId, batch, batchIndex, totalBatches, preparedThumbnailsRequired, progressHandler = () => {}, options = {}) {
@@ -1972,6 +2057,7 @@ async function uploadPreparedBatchWithRetry(form, config, galleryId, uploadSessi
                 throw error;
             }
             if (attempt < 3) {
+                options.onRetry?.(attempt + 1, 3);
                 await delay(750 * attempt, options.signal || null);
             }
         }

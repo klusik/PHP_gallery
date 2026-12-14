@@ -293,16 +293,22 @@ namespace {
             && !str_contains($fragment['html'], 'value="stable_update"'),
         'Passive fragment must report the activated release.',
     );
+    $notesDocument = new DOMDocument();
+    @$notesDocument->loadHTML($fragment['notes_html']);
+    $notes = new DOMXPath($notesDocument);
+    $selectedNotes = $notes->query(
+        '//label[@for="patch-notes-version"]/following-sibling::select'
+            . '[@id="patch-notes-version" and @name="patch_version"'
+            . ' and @data-patch-notes-input and not(@aria-hidden)]'
+            . '/optgroup/option[@value="0.113.1" and @selected]',
+    );
     update_ui_assert(
         str_contains($fragment['notes_html'], 'Activated release notes')
-            && str_contains(
-                $fragment['notes_html'],
-                'value="0.113.1" data-patch-notes-input',
-            ),
+            && $selectedNotes->length === 1,
         'Completion must select and display newly installed notes.',
     );
     update_ui_assert(
-        str_contains($fragment['notes_html'], 'is-installed')
+        str_contains($selectedNotes->item(0)->textContent, 'Installed')
             && $fragment['notes_count'] === 2,
         'Completion must refresh picker badges and history together.',
     );

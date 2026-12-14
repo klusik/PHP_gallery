@@ -176,15 +176,25 @@ function admin_edit_gallery_render_identity_tab(
     render_tag_datalist();
     $tagDatalistHtml = (string) ob_get_clean();
 
+    $parentPickerId = 'admin-gallery-editor-parent-' . (int) $gallery['id'];
     view_render_admin_gallery_identity_tab([
         'active' => $activeEditTab === 'admin-edit-identity',
         'gallery' => $gallery,
         'folder_name' => gallery_folder_name_from_path(
             (string) $gallery['folder_path'],
         ),
-        'parent_picker_html' => render_gallery_parent_picker(
+        'parent_picker_id' => $parentPickerId,
+        'parent_picker_html' => render_gallery_search_picker(
+            'parent_id',
             (int) ($gallery['parent_id'] ?? 0),
             (int) $gallery['id'],
+            [
+                'id' => $parentPickerId,
+                'allow_root' => true,
+                'exclude_descendants' => true,
+                'disable_prefill' => true,
+                'canonical_ui' => true,
+            ],
         ),
         'tags' => tag_names_for_entity('gallery', (int) $gallery['id']),
         'tag_suggestions_attribute' => admin_weighted_tag_suggestions_attribute(

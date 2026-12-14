@@ -11,6 +11,11 @@ License: MIT
 -->
 <html lang="en"><meta charset="utf-8"><title>Smart Gallery drawer fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-field.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-surface.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-disclosure.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
 <link rel="stylesheet" href="/public/assets/styles/admin.css">
 <link rel="stylesheet" href="/public/assets/styles/side-panel.css">
@@ -87,17 +92,30 @@ try {
         match.value = mode; match.dispatchEvent(new Event('change', {bubbles:true}));
         const rules = JSON.parse(body.querySelector('[data-smart-gallery-rules]').value);
         check(rules.root.operator === mode && rules.root.children[0].value === 7 && body.querySelector('.smart-rule-group-help').textContent.length > 0, 'Changing readable matching modes preserves the existing condition and updates its explanation');
+        check(document.activeElement === body.querySelector('[data-rule-group-operator]'),
+            'Changing a matching mode restores focus to its replacement control');
     }
     body.querySelector('[data-rule-add-group]').click();
     const nested = body.querySelector('.smart-rule-children > .smart-rule-group');
     check(JSON.parse(body.querySelector('[data-smart-gallery-rules]').value).root.children[1].type === 'group', 'Condition groups still compose the canonical nested rule tree');
+    check(document.activeElement === nested.querySelector('[data-rule-group-operator]')
+        && nested.getAttribute('role') === 'group' && nested.hasAttribute('aria-label'),
+        'Adding a nested group focuses its matching control and retains its accessible group boundary');
     const operator = nested.querySelector('[data-rule-operator]');
     operator.value = 'untagged'; operator.dispatchEvent(new Event('change', {bubbles:true}));
     check(body.querySelector('.smart-rule-value-unused').textContent === 'No value needed', 'Conditions without a value explain the empty column');
+    check(document.activeElement === body.querySelector('.smart-rule-children > .smart-rule-group [data-rule-operator]'),
+        'Changing a nested comparison retains focus in the same condition');
     body.querySelector('.smart-rule-children > .smart-rule-group > .smart-rule-group-head [data-rule-remove]').click();
+    check(document.activeElement === body.querySelector('[data-rule-add-condition]'),
+        'Removing a group returns focus to the parent rule actions');
     body.querySelector('[data-rule-add-condition]').click();
+    check(document.activeElement === body.querySelector('.smart-rule-children > .smart-rule-condition:last-child [data-rule-field]'),
+        'Adding a condition focuses its new property field');
     body.querySelector('.smart-rule-children > .smart-rule-condition:last-child [data-rule-remove]').click();
     check(JSON.parse(body.querySelector('[data-smart-gallery-rules]').value).root.children.length === 1, 'Accessible removal controls work after structural re-rendering without changing the original rule');
+    check(document.activeElement === body.querySelector('[data-rule-add-condition]'),
+        'Removing a condition leaves keyboard focus on a surviving rule action');
     const presentation = body.querySelector('details.admin-smart-gallery-details');
     check(!presentation.open && body.querySelector('[data-smart-rule-builder]').getBoundingClientRect().height > 0, 'Selection rules are visible while secondary settings are collapsed');
     presentation.open = true;

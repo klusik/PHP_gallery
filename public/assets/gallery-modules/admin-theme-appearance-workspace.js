@@ -38,16 +38,19 @@ function appearanceSwitchStatus(row, state, message) {
     let feedback = row.querySelector('[data-appearance-save-status]');
     if (!feedback) {
         feedback = document.createElement('span');
+        feedback.className = 'ui-feedback';
         feedback.dataset.appearanceSaveStatus = '';
         feedback.setAttribute('role', 'status');
         feedback.setAttribute('aria-live', 'polite');
         feedback.tabIndex = -1;
         row.append(feedback);
     }
+    feedback.dataset.uiState = state === 'unknown' ? 'uncertain' : state;
     feedback.textContent = message;
     if (state === 'error' || state === 'unknown') {
         const reload = document.createElement('button');
         reload.type = 'button';
+        reload.className = 'ui-button ui-button--secondary';
         reload.textContent = row.closest('.theme-appearance-workspace').dataset.reloadLabel;
         reload.addEventListener('click', () => window.location.reload());
         feedback.append(' ', reload);
@@ -134,6 +137,11 @@ function positionAppearanceHelp(panel, trigger) {
  *     colors, ranges, selects and text retain their existing explicit Save path.
  */
 export function setupThemeAppearanceWorkspace() {
+    const catalog = document.querySelector('[data-component-catalog]');
+    if (catalog) {
+        setupAppearanceHelp(catalog);
+        setupCatalogDialogs(catalog);
+    }
     const root = document.querySelector('#admin-theme-tab-appearance .theme-appearance-workspace');
     const form = root?.closest('form');
     if (!root || root.dataset.appearanceWorkspaceReady
@@ -165,13 +173,49 @@ export function setupThemeAppearanceWorkspace() {
             locked.querySelector('[data-appearance-save-status]')?.focus();
         }, true);
     }
-    if (!('showPopover' in HTMLElement.prototype)) return;
-    for (const details of root.querySelectorAll('[data-theme-appearance-help]')) {
+    setupAppearanceHelp(form);
+}
+
+/**
+ * Connect read-only catalog controls to their native dialogs.
+ * @param {HTMLElement} catalog Component catalog root containing the samples.
+ * @return {void} Binds each opener once. Native dialog owns Escape and focus return.
+ */
+function setupCatalogDialogs(catalog) {
+    for (const opener of catalog.querySelectorAll('[data-catalog-dialog-open]')) {
+        const dialog = document.getElementById(opener.getAttribute('aria-controls'));
+        if (!(dialog instanceof HTMLDialogElement) || !catalog.contains(dialog)
+            || opener.hasAttribute('data-catalog-dialog-bound')) continue;
+        opener.setAttribute('data-catalog-dialog-bound', '');
+        opener.addEventListener('click', () => {
+            if (dialog.open) return;
+            opener.focus({preventScroll: true});
+            dialog.showModal();
+        });
+        for (const button of dialog.querySelectorAll('[data-catalog-dialog-close]')) {
+            button.addEventListener('click', () => dialog.close());
+        }
+    }
+}
+
+/**
+ * Promote Theme and catalog help to native, viewport-bounded popovers.
+ * @param {Element} root Theme or Component Library workspace.
+ * @return {void} Enhances native disclosures when the browser supports popovers.
+ */
+function setupAppearanceHelp(root) {
+    if (!('showPopover' in HTMLElement.prototype) || root.hasAttribute('data-appearance-help-bound')) return;
+    root.setAttribute('data-appearance-help-bound', '');
+    const panelSelector = '.theme-appearance-help-panel, .ui-help__panel';
+    for (const details of root.querySelectorAll('details.ui-help:not([data-theme-language-help])')) {
         const summary = details.querySelector('summary');
-        const panel = details.querySelector('.theme-appearance-help-panel');
+        const panel = details.querySelector(panelSelector);
         const trigger = document.createElement('button');
         trigger.type = 'button';
-        trigger.className = 'theme-appearance-help-trigger';
+        trigger.className = 'ui-help__trigger';
+        if (details.hasAttribute('data-theme-appearance-help')) {
+            trigger.classList.add('theme-appearance-help-trigger');
+        }
         trigger.textContent = '?';
         trigger.setAttribute('aria-label', summary.getAttribute('aria-label'));
         trigger.setAttribute('popovertarget', panel.id);
@@ -180,14 +224,14 @@ export function setupThemeAppearanceWorkspace() {
         details.replaceWith(trigger, panel);
     }
     const positionOpenHelp = () => {
-        for (const panel of root.querySelectorAll('.theme-appearance-help-panel:popover-open')) {
+        for (const panel of root.querySelectorAll(`:is(${panelSelector}):popover-open`)) {
             const trigger = root.querySelector(`[popovertarget="${CSS.escape(panel.id)}"]`);
             if (trigger instanceof HTMLButtonElement) positionAppearanceHelp(panel, trigger);
         }
     };
     root.addEventListener('toggle', event => {
         if (event.target instanceof HTMLElement
-            && event.target.matches('.theme-appearance-help-panel:popover-open')) positionOpenHelp();
+            && event.target.matches(`:is(${panelSelector}):popover-open`)) positionOpenHelp();
     }, true);
     window.addEventListener('resize', positionOpenHelp);
     window.addEventListener('scroll', positionOpenHelp, true);

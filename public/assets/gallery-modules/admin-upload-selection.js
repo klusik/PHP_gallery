@@ -38,8 +38,10 @@ export function setupGalleryUploadClipboard() {
     document.addEventListener('pointerdown', rememberForm);
     // Native details retain keyboard/no-JS support. Scope dismissal to these
     // upload help popovers so Escape closes help before the containing drawer.
+    const openHelp = '.gallery-upload-help[open], .gallery-upload-support[open], '
+        + '[data-gallery-upload-form] :is(.ui-help, .admin-inline-help)[open]';
     document.addEventListener('click', event => {
-        document.querySelectorAll('.gallery-upload-help[open], .gallery-upload-support[open], [data-gallery-upload-form] .admin-inline-help[open]').forEach(help => {
+        document.querySelectorAll(openHelp).forEach(help => {
             if (event.target instanceof Node && !help.contains(event.target)) {
                 help.open = false;
             }
@@ -47,9 +49,8 @@ export function setupGalleryUploadClipboard() {
     });
     document.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || event.defaultPrevented) return;
-        const help = Array.from(document.querySelectorAll(
-            '.gallery-upload-help[open], .gallery-upload-support[open], [data-gallery-upload-form] .admin-inline-help[open]',
-        )).find(element => element.getClientRects().length > 0);
+        const help = Array.from(document.querySelectorAll(openHelp))
+            .find(element => element.getClientRects().length > 0);
         if (!help) return;
         event.preventDefault();
         event.stopPropagation();
@@ -153,5 +154,6 @@ export function clipboardUploadFiles(clipboard, input) {
 function clipboardUploadStatus(form, outcome, count = 0) {
     const status = form.querySelector('[data-gallery-upload-selection-status]');
     if (!(status instanceof HTMLElement)) return;
+    status.dataset.uiState = outcome === 'added' ? 'success' : 'warning';
     status.textContent = String(status.dataset[outcome] || '').replace('{count}', String(count));
 }

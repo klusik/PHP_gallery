@@ -1936,7 +1936,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.12.7. Release verification uses the
+This guide applies to PHP Gallery Version 1.12.8. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -5415,9 +5415,20 @@ attestations. The archive manifest stores `CMS_VERSION` as producer metadata.
 Capacity fixtures assert measured rows and verified output independently of
 that version label.
 
-The manual `tests/log_capacity_incident_replay.mjs` harness checks the frozen
-#510 and #513 authorities and their registry-only counterfactual. Run it with
-`--issue-490-evidence-dir` pointing to an authenticated archive directory.
+The manual `tests/log_capacity_incident_replay.mjs` harness checks the original
+UI incidents, the frozen #510, #513 and #519 decisions, and the registry-only
+counterfactual. The #519 replay requires its complete prepared commit and
+verifies both owner fingerprints, including the shared view loader and
+generated runtime plan. Supply `--issue-490-evidence-dir` to validate the
+original provider ZIPs and retained receipts alongside the Git replay.
+The `deployment_entry_preflight` record supplies the two immutable Git
+identities for the Stage 5A standalone deployment page. With both commits
+available, run the established read-only capacity `plan` under the recorded
+frozen authority and under the corrected policy. Compare the candidate and
+base identities, owner decisions and unresolved paths for the same pair.
+The central policy test covers independent deployment presentation, an
+entry loaded by an owner, direct and computed checkout observations, and an
+unproved fixture startup or copy boundary.
 `--issue-490-original-only` verifies original receipts, provider digests and
 original applicability without evaluating the working classifier. Omitting
 that flag also checks corrected applicability against the same immutable Git
@@ -9967,6 +9978,56 @@ lifecycle. An acknowledged attachment retry makes no duplicate request, and a
 changed conversion choice is refused on the same retry owner. Conversion remains
 an explicit upload choice inside the initially collapsed Advanced disclosure;
 existing child and append conversion scenarios retain their assertions.
+
+## Stage 3 Web component contracts (#519)
+
+The central PHP regression owner runs `ui_component_ownership_test.php`.
+It uses the shared component registry to check canonical appearance, token
+ownership, generated Theme CSS expressions and bounded literal source patterns
+in the migrated views and upload builder. Its probes must reject known CSS
+competitors, wrong component markup, variants, states and inline appearance.
+Basic source checks cover syntax and changed declarations. FULL runs the
+component contract and the registered browser journeys.
+
+The browser contract verifies the independent workflow selectors in actual
+catalog, Settings, download, viewer and mounted upload fixtures. It checks
+native markup, accessible names, state and visibility, then compares owned
+computed properties against a canonical reference in the same Theme and state.
+Feature layout and installation Custom CSS retain their own authority. Negative
+probes inject bypassed components, broken structure and competing appearance.
+The fixtures cover Chromium input, reduced motion, forced colors and translated
+catalogs in English, Czech, German and Swedish. Physical Safari and assistive
+technology behavior require separate evidence. See [the catalog](docs/UI_COMPONENT_CATALOG.md).
+
+## Stage 5 Web component migration (#519)
+
+The source contract discovers first-party production PHP and browser assets
+using the application file policy. Its `--inventory` option emits stable JSON
+for review. Pass `--inventory=/path/to/extracted/tree` to reproduce the census
+for an immutable candidate or baseline. Counts describe source markers and
+producers. Candidate markers without independently established semantics are
+review findings. The source guard fails on verified ownership or markup
+violations, including literal constructions in newly discovered files.
+
+The existing catalog browser checks compare the native Settings and Viewer
+surfaces with canonical references in their loaded documents. The Admin
+navigation and Features fixtures check the real PHP renderers, responsive
+links, local preference, current-page state, focus, help and native form
+behavior. Compare the same Theme, locale, viewport and data across the source
+checkpoint and the baseline. Use the existing exact-candidate BASIC and FULL
+owners for qualification. Read-only log capacity applicability uses the frozen
+develop policy and the exact hosted prepared candidate before FULL.
+
+For Admin workspaces, keep the same Gallery, selection and supplied draft in
+standalone and mounted captures. Compare the same Theme, locale and viewport.
+Check native destination controls, posted field names, focus return and the
+absence of unintended requests. Run the existing drawer, gallery tree, upload,
+renamer, operational and widgets fixtures with disposable data. Keep the
+Archive, Export and diagnostic execution owners independent of presentation.
+The focused thumbnail test holds a synthetic request pending to verify an
+indeterminate meter and checks that a refused request exposes error feedback.
+The Gallery Consistency receipt test verifies that interrupted inspection does
+not appear complete. Required database and Chromium owners still run in FULL.
 
 ## Cache lifecycle (#212)
 

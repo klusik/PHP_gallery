@@ -81,7 +81,9 @@ admin_content_assert(
     'Nested translated fields missing.',
 );
 admin_content_assert(
-    php_source_contains($view, '<details class="admin-content-translations"'),
+    php_source_contains($view, '<details class="ui-disclosure admin-content-translations"')
+        && php_source_contains($view, '<summary class="ui-disclosure__summary"')
+        && php_source_contains($view, 'class="ui-disclosure__body admin-content-translation-list"'),
     'Optional translations are not hidden behind a disclosure control.',
 );
 admin_content_assert(

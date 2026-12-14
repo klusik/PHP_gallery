@@ -176,12 +176,12 @@ function setupWidgetPlacement(form, labels) {
     const tools = document.createElement('section');
     tools.className = 'public-widgets-placement-tools';
     const toggle = document.createElement('div');
-    toggle.className = 'public-widgets-device-toggle';
+    toggle.className = 'public-widgets-device-toggle ui-tabs ui-tabs--segments';
     const deviceNames = ['desktop', 'tablet', 'mobile'];
     const devices = deviceNames.map((name) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'secondary';
+        button.className = 'ui-tabs__item';
         button.textContent = translated(name, name.slice(0, 1).toUpperCase() + name.slice(1));
         button.setAttribute('aria-pressed', name === 'desktop' ? 'true' : 'false');
         button.addEventListener('click', () => {
@@ -193,10 +193,12 @@ function setupWidgetPlacement(form, labels) {
         return button;
     });
     const pageLabel = document.createElement('label');
-    pageLabel.className = 'public-widgets-preview-page';
-    pageLabel.textContent = translated('page_label', 'Preview page');
+    pageLabel.className = 'public-widgets-preview-page ui-field';
+    const pageLabelText = document.createElement('span');
+    pageLabelText.className = 'ui-field__label';
+    pageLabelText.textContent = translated('page_label', 'Preview page');
     const pageSelect = document.createElement('select');
-    pageSelect.className = 'public-widgets-page-select';
+    pageSelect.className = 'public-widgets-page-select ui-field__control';
     pageSelect.setAttribute('data-widget-preview-page-selector', '');
     for (const page of ['home', 'gallery']) {
         const option = document.createElement('option');
@@ -204,7 +206,7 @@ function setupWidgetPlacement(form, labels) {
         option.textContent = translated('page_' + page, page === 'home' ? 'Homepage' : 'Gallery page');
         pageSelect.append(option);
     }
-    pageLabel.append(pageSelect);
+    pageLabel.append(pageLabelText, pageSelect);
     const stage = document.createElement('div');
     stage.className = 'public-widgets-placement-stage';
     stage.dataset.device = 'desktop';
@@ -239,10 +241,11 @@ function setupWidgetPlacement(form, labels) {
     caption.textContent = translated('stage_hint', 'Select desktop, tablet or mobile. Click inside the dashed preview to set a custom floating location.');
     const reset = document.createElement('button');
     reset.type = 'button';
-    reset.className = 'secondary public-widgets-reset-position';
+    reset.className = 'public-widgets-reset-position ui-button ui-button--secondary';
     reset.textContent = translated('reset_position', 'Reset floating position');
     const warnings = document.createElement('ul');
-    warnings.className = 'public-widgets-placement-warnings';
+    warnings.className = 'public-widgets-placement-warnings ui-feedback';
+    warnings.dataset.uiState = 'warning';
     warnings.setAttribute('role', 'status');
     warnings.setAttribute('aria-live', 'polite');
     const disclaimer = document.createElement('p');
@@ -875,9 +878,14 @@ function setupWidgetThemePreview(form, labels) {
     let currentLayout = null;
     const dismissedPreviewWidgets = new Set();
     const pageName = page => label('page_' + page, page === 'home' ? 'Homepage' : 'Gallery page');
-    const statusUnavailable = page => status.textContent = page === 'gallery' && !galleryValue
-            ? label('theme_gallery', 'Gallery Theme preview is unavailable; the editor remains usable.')
-        : label('theme_unavailable', 'The protected public-page preview is unavailable; the editor remains usable.');
+    const showStatus = (state, message) => {
+        status.hidden = false;
+        status.dataset.uiState = state;
+        status.textContent = message;
+    };
+    const statusUnavailable = page => showStatus('warning', page === 'gallery' && !galleryValue
+        ? label('theme_gallery', 'Gallery Theme preview is unavailable; the editor remains usable.')
+        : label('theme_unavailable', 'The protected public-page preview is unavailable; the editor remains usable.'));
     const fitFrame = () => {
         if (!ready || shell.hidden || !previewViewport) return;
         const width = previewViewport.width;
@@ -926,13 +934,13 @@ function setupWidgetThemePreview(form, labels) {
             mainSnapshot = null;
             footerSnapshot = null;
             ready = false;
-            status.textContent = label('theme_loading', 'Loading protected public-page Theme preview…');
+            showStatus('working', label('theme_loading', 'Loading protected public-page Theme preview…'));
             frame.src = url.href;
             return;
         }
         if (!ready) {
             publishPlacementGeometry(null);
-            status.textContent = label('theme_loading', 'Loading protected public-page Theme preview…');
+            showStatus('working', label('theme_loading', 'Loading protected public-page Theme preview…'));
             return;
         }
         const doc = frame.contentDocument;
@@ -970,7 +978,7 @@ function setupWidgetThemePreview(form, labels) {
         const previewState = floating && !layout.draftPositioned
             ? label('theme_floating', 'Floating placement uses measured public-page geometry when supported; otherwise the widget stays in page flow.')
             : label('theme_ready', 'Actual public Theme and widget position shown. Preview only: changes are not saved.');
-        status.textContent = pageName(activePage) + ': ' + previewState;
+        showStatus('success', pageName(activePage) + ': ' + previewState);
         currentLayout = {...layout, page: activePage, device};
         publishPlacementGeometry(currentLayout);
     };
@@ -1137,7 +1145,9 @@ export function setupAdminPublicWidgets() {
     const title = preview?.querySelector('.public-content-widget-title');
     const card = preview?.querySelector('.public-content-widget');
     const notice = document.createElement('p');
+    notice.className = 'ui-feedback';
     notice.setAttribute('role', 'status');
+    notice.hidden = true;
     preview?.append(notice);
     form.addEventListener('submit', async (event) => {
         const submitter = event.submitter;
@@ -1147,6 +1157,8 @@ export function setupAdminPublicWidgets() {
         const data = new FormData(form);
         data.set('widget_action', 'preview');
         data.set('widget_preview_json', '1');
+        notice.hidden = false;
+        notice.dataset.uiState = 'working';
         notice.textContent = translated('loading', 'Rendering preview…');
         submitter.disabled = true;
         try {
@@ -1175,8 +1187,10 @@ export function setupAdminPublicWidgets() {
             card.classList.toggle('public-content-widget--card', result.appearance !== 'minimal');
             refresh();
             refreshTheme();
+            notice.dataset.uiState = 'success';
             notice.textContent = result.message || 'Preview updated. No changes saved.';
         } catch (error) {
+            notice.dataset.uiState = 'error';
             notice.textContent = error instanceof Error ? error.message : translated('failure', 'Preview unavailable.');
         } finally {
             submitter.disabled = false;

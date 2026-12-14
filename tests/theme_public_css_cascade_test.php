@@ -354,15 +354,18 @@ namespace {
         $authenticatedUser,
     ));
     $adminXPath = new DOMXPath($adminHeader);
+    $adminSecondaryAction =
+        'contains(concat(" ", normalize-space(@class), " "), " ui-button ")'
+        . ' and contains(concat(" ", normalize-space(@class), " "), " ui-button--secondary ")';
     cascade_require(
         $adminXPath->query(
             '//header//nav/a[@href="/index.php?page=admin_logout" and text()="Logout"'
-                . ' and not(@class) and not(.//svg)]',
+                . ' and ' . $adminSecondaryAction . ' and not(.//svg)]',
         )->length === 1
             && $adminXPath->query(
                 '//header//nav//*[contains(concat(" ", normalize-space(@class), " "), " public-header-action ")]',
             )->length === 0,
-        'Admin page Logout keeps its existing plain markup outside the public action styling',
+        'Admin Logout remains a labeled secondary link in the Admin header',
     );
     $anonymousAdminHeader = new DOMDocument();
     @$anonymousAdminHeader->loadHTML(cascade_header_html(
@@ -373,7 +376,7 @@ namespace {
     $anonymousAdminXPath = new DOMXPath($anonymousAdminHeader);
     $anonymousAdminLogin = $anonymousAdminXPath->query(
         '//header//nav/a[text()="Admin login" and not(@title)'
-            . ' and not(@class) and not(.//svg)]',
+            . ' and ' . $adminSecondaryAction . ' and not(.//svg)]',
     );
     $anonymousAdminHref = $anonymousAdminLogin->item(0)?->getAttribute('href') ?? '';
     $anonymousAdminQuery = [];
@@ -384,8 +387,11 @@ namespace {
     cascade_require(
         $anonymousAdminLogin->length === 1
             && ($anonymousAdminQuery['page'] ?? '') === 'admin_login'
-            && ($anonymousAdminQuery['return'] ?? '') === $adminLoginReturn,
-        'anonymous Admin-page login keeps its prior plain markup and return destination',
+            && ($anonymousAdminQuery['return'] ?? '') === $adminLoginReturn
+            && $anonymousAdminXPath->query(
+                '//header//nav//*[contains(concat(" ", normalize-space(@class), " "), " public-header-action ")]',
+            )->length === 0,
+        'Anonymous Admin login remains a labeled secondary link with its return destination',
     );
 
     $overrideUrl =

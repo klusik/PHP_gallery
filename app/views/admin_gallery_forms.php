@@ -209,13 +209,13 @@ function view_render_content_localization_fields(
         echo '</div>';
     }
     echo
-        '<details class="admin-content-translations"><summary><span aria-hidden="true">&#127760;</span><span>'
+        '<details class="ui-disclosure admin-content-translations"><summary class="ui-disclosure__summary"><span aria-hidden="true">&#127760;</span><span>'
             . e(t(
                 'admin.content_localization.other_languages',
                 'Other languages',
             ))
             . '</span></summary>';
-    echo '<div class="admin-content-translation-list">';
+    echo '<div class="ui-disclosure__body admin-content-translation-list">';
     foreach ($languages as $language) {
         $row = is_array($translations[$language] ?? null)
             ? $translations[$language]
@@ -224,18 +224,18 @@ function view_render_content_localization_fields(
             $presentation[$language]['name'] ?? strtoupper((string) $language)
         );
         echo
-            '<fieldset class="admin-content-translation" data-content-translation-language="'
+            '<fieldset class="ui-surface ui-surface--flat admin-content-translation" data-content-translation-language="'
                 . e((string) $language)
                 . '"><legend>'
                 . e($name . ' (' . strtoupper((string) $language) . ')')
                 . '</legend>';
         echo
-            '<label><span>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.content_localization.translated_title',
                     'Translated title',
                 ))
-                . '</span><input name="translations['
+                . '</span><input class="ui-field__control" name="translations['
                 . e((string) $language)
                 . '][title]" value="'
                 . e((string) ($row['title'] ?? ''))
@@ -250,12 +250,12 @@ function view_render_content_localization_fields(
             $formModel,
         );
         echo
-            '<label><span>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.content_localization.translated_description',
                     'Translated description',
                 ))
-                . '</span><textarea name="translations['
+                . '</span><textarea class="ui-field__control" name="translations['
                 . e((string) $language)
                 . '][description]" rows="4" data-content-translation-description="'
                 . e((string) $language)
@@ -721,33 +721,39 @@ function view_render_admin_gallery_date_range_fields(
     $startValue = (string) ($dateModel['start_value'] ?? '');
     // $endValue stores the current range end for the native date input when the migration is available.
     $endValue = (string) ($dateModel['end_value'] ?? '');
+    $startId = $panelMode ? 'admin-panel-gallery-date' : 'admin-gallery-date';
+    $endId = $startId . '-end';
 
     if (empty($dateModel['range_schema_ready'])) {
         if ($panelMode) {
             echo
-                '<label class="admin-side-panel-field"><span>'
+                '<div class="admin-side-panel-field ui-field"><label class="ui-field__label" for="'
+                    . $startId . '">'
                     . e(t('admin.gallery_editor.gallery_date', 'Date'))
-                    . '</span><input name="gallery_date" type="date" value="'
+                    . '</label><input class="ui-field__control" id="' . $startId
+                    . '" aria-describedby="' . $startId . '-description" name="gallery_date" type="date" value="'
                     . e($startValue)
-                    . '"><small>'
+                    . '"><small class="ui-field__description" id="' . $startId . '-description">'
                     . e(t(
                         'admin.gallery_editor.gallery_date_help',
                         'Optional manual gallery date, for example an event, trip, or shooting date.',
                     ))
-                    . '</small></label>';
+                    . '</small></div>';
             return;
         }
         echo
-            '<label class="admin-date-picker-field">'
+            '<div class="admin-date-picker-field ui-field"><label class="ui-field__label" for="'
+                . $startId . '">'
                 . e(t('admin.gallery_editor.gallery_date', 'Date'))
-                . '<input name="gallery_date" type="date" value="'
+                . '</label><input class="ui-field__control" id="' . $startId
+                . '" aria-describedby="' . $startId . '-description" name="gallery_date" type="date" value="'
                 . e($startValue)
-                . '"><span class="muted">'
+                . '"><span class="ui-field__description" id="' . $startId . '-description">'
                 . e(t(
                     'admin.gallery_editor.gallery_date_help',
                     'Optional manual gallery date, for example an event, trip, or shooting date.',
                 ))
-                . '</span></label>';
+                . '</span></div>';
         return;
     }
 
@@ -757,19 +763,21 @@ function view_render_admin_gallery_date_range_fields(
                 . e(t('admin.gallery_editor.gallery_date_range', 'Date range'))
                 . '</span><div class="admin-date-range-inputs">';
         echo
-            '<label><small>'
+            '<div class="ui-field"><label class="ui-field__label" for="' . $startId . '">'
                 . e(t('admin.gallery_editor.gallery_date_from', 'From'))
-                . '</small><input name="gallery_date" type="date" value="'
+                . '</label><input class="ui-field__control" id="' . $startId
+                . '" aria-describedby="' . $startId . '-description" name="gallery_date" type="date" value="'
                 . e($startValue)
-                . '"></label>';
+                . '"></div>';
         echo
-            '<label><small>'
+            '<div class="ui-field"><label class="ui-field__label" for="' . $endId . '">'
                 . e(t('admin.gallery_editor.gallery_date_to', 'To'))
-                . '</small><input name="gallery_date_end" type="date" value="'
+                . '</label><input class="ui-field__control" id="' . $endId
+                . '" aria-describedby="' . $startId . '-description" name="gallery_date_end" type="date" value="'
                 . e($endValue)
-                . '"></label>';
+                . '"></div>';
         echo
-            '</div><small>'
+            '</div><small class="ui-field__description" id="' . $startId . '-description">'
                 . e(t(
                     'admin.gallery_editor.gallery_date_range_help',
                     'Optional manual date range for an event, trip, or photo series. Leave To empty for a single date.',
@@ -782,28 +790,32 @@ function view_render_admin_gallery_date_range_fields(
     echo
         '<fieldset class="admin-date-range-field"><legend>'
             . e($rangeLabel)
-            . '</legend><details class="admin-inline-help admin-date-range-help"><summary aria-label="'
+            . '</legend><details class="ui-help admin-date-range-help"><summary class="ui-help__trigger" aria-controls="'
+            . $startId . '-help" aria-label="'
             . e($rangeLabel)
             . '" title="'
             . e($rangeLabel)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" id="'
+            . $startId . '-help">'
             . e(t(
                 'admin.gallery_editor.gallery_date_range_help',
                 'Optional manual date range for an event, trip, or photo series. Leave To empty for a single date.',
             ))
             . '</div></details><div class="admin-date-range-inputs">';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $startId . '">'
             . e(t('admin.gallery_editor.gallery_date_from', 'From'))
-            . '<input name="gallery_date" type="date" value="'
+            . '</label><input class="ui-field__control" id="' . $startId
+            . '" name="gallery_date" type="date" value="'
             . e($startValue)
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="' . $endId . '">'
             . e(t('admin.gallery_editor.gallery_date_to', 'To'))
-            . '<input name="gallery_date_end" type="date" value="'
+            . '</label><input class="ui-field__control" id="' . $endId
+            . '" name="gallery_date_end" type="date" value="'
             . e($endValue)
-            . '"></label>';
+            . '"></div>';
     echo '</div>';
     view_render_admin_gallery_date_exif_suggestion($gallery, $formModel);
     echo '</fieldset>';
@@ -1426,13 +1438,14 @@ function view_render_admin_new_gallery_side_panel(
 }
 
 /**
- * Handle view render admin simbrief description tool.
- *
- * Used by server-rendered view helpers.
- *
- * @param int $galleryId Gallery identifier.
- * @param array<string,mixed> $formModel Prepared creation defaults, if applicable.
- * @param array<string,mixed> $flightMap Controller-prepared route-map state.
+ * Render the SimBrief description draft tool in Create and Identity.
+ * @param int $galleryId Existing gallery ID, or zero when creating a gallery.
+ * @param array{creation_preferences?:array{simbrief_pilot_id?:string,
+ *     simbrief_pilot_name?:string},submitted?:array<string,mixed>,
+ *     creation_preferences_available?:bool,route_navdata_url?:string} $formModel
+ *     Prepared pilot defaults, attempt values and the optional route-preview URL.
+ * @param array{state?:string,title?:string,label?:string,route_text?:string,
+ *     status?:string,help?:string,migration_message?:string} $flightMap Prepared route-map state.
  * @return void Emit the SimBrief controls.
  */
 function view_render_admin_simbrief_description_tool(
@@ -1472,7 +1485,7 @@ function view_render_admin_simbrief_description_tool(
         || !empty($submitted['remember_simbrief_pilot_id'])
         || !empty($submitted['remember_simbrief_pilot_name']);
     echo
-        '<div class="admin-simbrief-description" data-simbrief-description-tool data-route-navdata-url="'
+        '<div class="ui-surface ui-surface--subtle admin-simbrief-description" data-simbrief-description-tool data-route-navdata-url="'
             . e((string) ($formModel['route_navdata_url'] ?? ''))
             . '" data-simbrief-endpoint="'
             . e(url_for('admin_simbrief_description'))
@@ -1488,25 +1501,25 @@ function view_render_admin_simbrief_description_tool(
     echo
         '<div class="admin-simbrief-description-heading"><h3>'
             . e(t('admin.simbrief.title', 'Generate from SimBrief'))
-            . '</h3><details class="admin-inline-help"><summary aria-label="'
+            . '</h3><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.simbrief.help_label', 'About SimBrief import'))
             . '" title="'
             . e(t('admin.simbrief.help_label', 'About SimBrief import'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.simbrief.help',
                 'Fetch the latest SimBrief OFP and create an editable gallery-description draft. Nothing is saved until you save the gallery.',
             ))
             . '</div></details></div>';
     echo
-        '<div class="admin-simbrief-description-main"><label class="admin-simbrief-identifier"><span>'
+        '<div class="admin-simbrief-description-main"><label class="ui-field admin-simbrief-identifier"><span class="ui-field__label">'
             . e(t('admin.simbrief.identifier', 'Pilot ID or name'))
-            . '</span><input name="simbrief_identifier" value="'
+            . '</span><input class="ui-field__control" name="simbrief_identifier" value="'
             . e($identifier)
             . '" autocomplete="off" data-simbrief-identifier></label>';
     if (!empty($formModel['creation_preferences_available'])) {
         echo
-            '<label class="checkbox-label admin-simbrief-remember"><input type="checkbox" name="remember_simbrief_identifier" value="1"'
+            '<label class="checkbox-label admin-simbrief-remember"><input class="ui-switch" type="checkbox" name="remember_simbrief_identifier" value="1"'
                 . ($rememberIdentifier ? ' checked' : '')
                 . '> '
                 . e(t(
@@ -1516,7 +1529,7 @@ function view_render_admin_simbrief_description_tool(
                 . '</label>';
     }
     echo
-        '<button type="button" class="button secondary" data-simbrief-generate>'
+        '<button type="button" class="ui-button ui-button--secondary" data-simbrief-generate>'
             . e(t(
                 'admin.simbrief.generate_button',
                 'Generate description draft',
@@ -1526,7 +1539,7 @@ function view_render_admin_simbrief_description_tool(
     echo '</div>';
     if ($prefilled) {
         echo
-            '<small class="admin-gallery-saved-default-note">'
+            '<small class="ui-field__description">'
                 . e(t(
                     'admin.gallery_editor.prefilled_default',
                     'Pre-filled from your saved defaults.',
@@ -1534,7 +1547,8 @@ function view_render_admin_simbrief_description_tool(
                 . '</small>';
     }
     echo
-        '<span class="muted" data-simbrief-status role="status" aria-live="polite"></span><span class="muted" data-simbrief-route-status role="status" aria-live="polite" hidden></span></div>';
+        '<span class="ui-feedback" data-ui-state="info" data-simbrief-status role="status" aria-live="polite"></span>'
+            . '<span class="ui-feedback" data-ui-state="info" data-simbrief-route-status role="status" aria-live="polite" hidden></span></div>';
 }
 
 /**

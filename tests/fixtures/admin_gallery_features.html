@@ -124,7 +124,9 @@ try {
         const applied = requests.filter(/** Select apply calls. @param {{url:string}} request Captured call. @return {boolean} Whether this is application. */ request => request.url === '/fixture-feature-apply').at(-1);
         check(applied.intents[0].enabled === expected && applied.intents[0].root_id === 1, 'map cycle sends inherited, on and off transitions to the selected row');
     }
-    check(owner.querySelector('[data-gallery-feature-status]').textContent === 'Saved.', 'acknowledged feedback survives fragment replacement');
+    const feedback = owner.querySelector('[data-gallery-feature-status]');
+    check(feedback.textContent === 'Saved.' && feedback.dataset.uiState === 'saved',
+        'acknowledged feedback and its shared state survive fragment replacement');
     const beforeFailure = writes;
     badPreview = true;
     chip(2, 'voting').click();
@@ -136,7 +138,8 @@ try {
     chip(2, 'voting').click();
     await until(() => refreshes > previousRefreshes);
     check(writes === beforeFailure + 1 && saved.has('2:voting')
-        && owner.querySelector('[data-gallery-feature-status]').textContent.includes('could not be confirmed'),
+        && owner.querySelector('[data-gallery-feature-status]').textContent.includes('could not be confirmed')
+        && owner.querySelector('[data-gallery-feature-status]').dataset.uiState === 'uncertain',
         'lost reply reconciles committed state without replay and preserves its warning');
     check(location.href === initialUrl && !owner.querySelector('dialog[open]'), 'immediate actions never navigate or open confirmation');
     document.getElementById('results').textContent = `BROWSER PASS ${assertions} assertions`;

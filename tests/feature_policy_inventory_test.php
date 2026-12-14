@@ -558,7 +558,10 @@ namespace Gallery\Core {
             $publicTagSource,
             "feature_capability_effective_enabled('public_tag_browsing')",
         ) >= 1
-            && php_source_contains($publicTagViewSource, '<span class="tag">')
+            && php_source_contains(
+                $publicTagViewSource,
+                '<span class="ui-chip ui-chip--metadata tag">',
+            )
             && $sourceTokenCount(
                 $adminTagSource,
                 "feature_capability_effective_enabled('public_tag_browsing')",

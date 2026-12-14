@@ -1,0 +1,102 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-field.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Define compact, labelled form field presentation.
+ * Responsibilities:
+ *   - Style semantic field wrappers and their descriptions and feedback.
+ *   - Preserve native control behavior and accessible focus and invalid states.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+.ui-field {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    color: var(--ui-text);
+}
+
+.ui-field__label {
+    font-size: 0.9em;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.ui-field__control {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    min-height: var(--ui-control-height);
+    padding: 4px var(--ui-field-padding-x);
+    color: var(--ui-text);
+    font: inherit;
+    line-height: 1.3;
+    background: var(--ui-field-bg);
+    border: 1px solid var(--ui-field-border);
+    border-radius: var(--ui-control-radius);
+}
+
+.ui-field__control:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
+
+.ui-field__control:is([aria-invalid="true"], :user-invalid) {
+    border-color: var(--ui-danger);
+}
+
+.ui-field__control:is(textarea) {
+    min-height: max(4.5em, var(--ui-control-height));
+    padding-block: 6px;
+    resize: vertical;
+}
+
+/* Preserve segmented date input legibility without triggering focus zoom. */
+.ui-field__control[type="date"] { font-size: max(1rem, 16px); }
+
+.ui-field__description,
+.ui-field__feedback {
+    margin: 0;
+    color: var(--ui-text-muted);
+    font-size: 0.82em;
+    line-height: 1.35;
+}
+
+.ui-field__feedback {
+    color: var(--ui-danger);
+}
+
+.ui-field__control:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.ui-field[hidden],
+.ui-field__control[hidden],
+.ui-field__control[type="hidden"] {
+    display: none;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .ui-field__control {
+        min-height: max(var(--ui-touch-height), var(--ui-control-height));
+    }
+
+    .ui-field__control:is(textarea) {
+        min-height: max(4.5em, var(--ui-touch-height), var(--ui-control-height));
+    }
+}
+
+@media (forced-colors: active) {
+    .ui-field__control {
+        color: FieldText;
+        background: Field;
+        border: 1px solid FieldText;
+    }
+
+    .ui-field__control:focus-visible {
+        outline-color: Highlight;
+    }
+}

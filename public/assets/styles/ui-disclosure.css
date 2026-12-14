@@ -1,0 +1,113 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-disclosure.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Style native progressive disclosure sections.
+ * Responsibilities:
+ *   - Present summary and body with compact Theme-aware boundaries.
+ *   - Preserve native details keyboard, open and hidden semantics.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+.ui-disclosure {
+    color: var(--ui-text);
+    background: var(--ui-surface-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-surface-radius);
+}
+
+/* Keep the server-rendered archive controls usable until their markup migrates. */
+.ui-disclosure__summary,
+:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
+    > summary:where(:not(.ui-disclosure__summary, [hidden])) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--ui-control-height);
+    padding: 5px 9px;
+    cursor: pointer;
+    font-weight: 600;
+    list-style: none;
+}
+
+.ui-disclosure__summary::-webkit-details-marker,
+:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
+    > summary:where(:not(.ui-disclosure__summary))::-webkit-details-marker { display: none; }
+
+.ui-disclosure__summary::before,
+:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
+    > summary:where(:not(.ui-disclosure__summary))::before {
+    content: "";
+    flex: none;
+    width: .43em;
+    height: .43em;
+    border-inline-end: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+}
+
+.ui-disclosure[open] > .ui-disclosure__summary::before,
+:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)[open]
+    > summary:where(:not(.ui-disclosure__summary))::before { transform: rotate(45deg); }
+
+.ui-disclosure__summary[hidden] { display: none; }
+
+.ui-disclosure__summary:focus-visible,
+:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
+    > summary:where(:not(.ui-disclosure__summary)):focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
+
+.ui-disclosure__body {
+    padding: 8px 10px;
+    border-top: 1px solid var(--ui-border);
+}
+
+/* A native disclosure can anchor a choice panel instead of expanding in flow. */
+.ui-disclosure--popover {
+    background: transparent;
+    border: 0;
+}
+
+.ui-disclosure--popover > .ui-disclosure__summary {
+    padding-block: 0;
+    border-radius: var(--ui-control-radius);
+}
+
+.ui-disclosure--popover > .ui-disclosure__summary::before { content: none; }
+
+.ui-disclosure--popover > .ui-disclosure__summary:is(:hover, :focus-visible) {
+    background: var(--ui-surface-subtle);
+}
+
+:where(.admin-page) .admin-log-archive-evidence > summary:where(:not(.ui-disclosure__summary)) {
+    min-height: max(var(--ui-touch-height), var(--ui-control-height));
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .ui-disclosure__summary,
+    :where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics)
+        > summary:where(:not(.ui-disclosure__summary)) {
+        min-height: max(var(--ui-touch-height), var(--ui-control-height));
+    }
+
+    :where(.admin-page) .admin-log-archive-policy-editor > summary:where(:not(.ui-disclosure__summary)) {
+        min-width: var(--ui-touch-height);
+    }
+}
+
+@media (forced-colors: active) {
+    .ui-disclosure {
+        color: CanvasText;
+        background: Canvas;
+        border-color: CanvasText;
+    }
+
+    .ui-disclosure__summary:focus-visible,
+    :where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
+        > summary:where(:not(.ui-disclosure__summary)):focus-visible {
+        outline-color: Highlight;
+    }
+}

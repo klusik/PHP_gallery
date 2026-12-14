@@ -435,8 +435,10 @@ try {
     fixtureJobCancelled = true;
     cacheRelease(new Response(JSON.stringify({ok:true,message:'Stopped',mutation:{type:'update.cancel',entity:'update',action:'cancel',entity_ids:[]},panel:null,contexts:[],fallback:{redirect_url:'/must-not-navigate'}})));
     await until(() => !cacheHost.querySelector('[data-cache-job-stop] button').disabled);
-    check(cacheHost.querySelector('[data-cache-job-stop]').hidden && cacheHost.querySelector('[data-cache-progress]').value === 100
-        && location.href === cacheUrl && cacheHost.dataset.panelOpen === '1', 'Confirmed stop completes in place and stops progress polling');
+    const stoppedProgress = cacheHost.querySelector('[data-cache-progress]');
+    check(cacheHost.querySelector('[data-cache-job-stop]').hidden && stoppedProgress.hidden && !stoppedProgress.hasAttribute('value')
+        && cacheHost.querySelector('[data-cache-cleanup-result]').textContent.includes('Stopped')
+        && location.href === cacheUrl && cacheHost.dataset.panelOpen === '1', 'Confirmed stop completes in place without claiming completed progress');
     if (priorClipboard) Object.defineProperty(navigator, 'clipboard', priorClipboard); else delete navigator.clipboard;
     window.fetch = priorFetch;
     cacheHost.remove();

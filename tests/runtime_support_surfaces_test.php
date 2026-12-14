@@ -232,7 +232,8 @@ namespace {
             runtime_surface_assert(
                 str_contains(
                     $html,
-                    '<span class="admin-tab-badge">Action</span>',
+                    '<span class="ui-chip-badge" data-ui-state="caution">'
+                        . Gallery\Core\e($health['labels']['action']) . '</span>',
                 ) === $action,
                 'The runtime Action badge must follow the prepared advisory.',
             );

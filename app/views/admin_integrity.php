@@ -50,7 +50,7 @@ function view_render_admin_integrity_summary(array $viewModel): void
     $checkedAt = (string) ($viewModel['checked_at'] ?? '');
 
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--translucent admin-integrity-panel"><h2>'
             . e(t('admin.integrity.title', 'System integrity'))
             . '</h2><p><strong>'
             . e(t('admin.integrity.status', 'Status'))
@@ -67,7 +67,7 @@ function view_render_admin_integrity_summary(array $viewModel): void
                 . '</p>';
     } elseif ($status === 'warning') {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(t(
                     'admin.integrity.summary_warning',
                     'Core files match, but {count} unknown core-like file(s) were found.',
@@ -76,7 +76,7 @@ function view_render_admin_integrity_summary(array $viewModel): void
                 . '</p>';
     } elseif ($status === 'modified') {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(t(
                     'admin.integrity.summary_modified',
                     'Detected {modified} modified and {missing} missing core file(s).',
@@ -88,7 +88,7 @@ function view_render_admin_integrity_summary(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="error">'
                 . e(
                     (string) (
                         $viewModel['manifest_error'] ?? t(
@@ -110,7 +110,7 @@ function view_render_admin_integrity_summary(array $viewModel): void
                 . '</p>';
     }
     echo
-        '<p><a class="button secondary" href="'
+        '<p><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['details_url'] ?? ''))
             . '">'
             . e(t('admin.integrity.show_details', 'Show details'))
@@ -155,9 +155,9 @@ function view_render_admin_integrity_page(array $viewModel): void
     $status = (array) ($viewModel['status'] ?? []);
     render_header(t('admin.integrity.title', 'System integrity'));
     echo
-        '<section class="hero"><h1>'
+        '<section class="ui-surface ui-surface--flat admin-operational-hero"><h1>'
             . e(t('admin.integrity.title', 'System integrity'))
-            . '</h1><nav class="nav"><a class="button secondary" href="'
+            . '</h1><nav class="nav"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['dashboard_url'] ?? ''))
             . '">'
             . e(t('admin.common.back_to_dashboard', 'Back to dashboard'))
@@ -167,12 +167,12 @@ function view_render_admin_integrity_page(array $viewModel): void
             . e((string) ($viewModel['check_url'] ?? ''))
             . '" class="inline-action-form">'
             . (string) ($viewModel['csrf_html'] ?? '')
-            . '<button type="submit">'
+            . '<button type="submit" class="ui-button">'
             . e(t('admin.integrity.check_now', 'Check now'))
             . '</button></form></nav></section>';
     if (!empty($viewModel['checked'])) {
         echo
-            '<div class="notice">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="success" role="status">'
                 . e(t(
                     'admin.integrity.completed',
                     'Integrity check completed.',
@@ -180,7 +180,7 @@ function view_render_admin_integrity_page(array $viewModel): void
                 . '</div>';
     }
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--translucent admin-integrity-panel"><h2>'
             . e(t('admin.integrity.status_value', 'Status: {status}', [
                 'status' => (string) ($viewModel['status_label'] ?? ''),
             ]))
@@ -197,7 +197,7 @@ function view_render_admin_integrity_page(array $viewModel): void
             . '</p>';
     if (!empty($status['manifest_error'])) {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="error">'
                 . e((string) $status['manifest_error'])
                 . '</p>';
     }

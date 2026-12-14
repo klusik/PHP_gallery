@@ -60,7 +60,7 @@ function view_render_admin_gallery_report_page(
     ));
 
     echo
-        '<section class="hero admin-dashboard-hero admin-gallery-report-hero"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--flat admin-gallery-report-hero"><div><p class="admin-kicker">'
             . e(t('admin.gallery_report.kicker', 'Maintenance report'))
             . '</p><h1>'
             . e(t(
@@ -74,7 +74,7 @@ function view_render_admin_gallery_report_page(
             ))
             . '</p></div>';
     echo
-        '<div class="admin-hero-actions"><a class="button secondary" href="'
+        '<div class="admin-hero-actions"><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_maintenance_center', ['tab' => 'tools']))
             . '">'
             . e(t(
@@ -86,13 +86,13 @@ function view_render_admin_gallery_report_page(
     $notice = trim($notice);
     if ($notice !== '') {
         echo
-            '<div class="notice admin-gallery-report-notice">'
+            '<div class="ui-feedback ui-feedback--notice admin-gallery-report-notice" data-ui-state="info" role="status">'
                 . e($notice)
                 . '</div>';
     }
 
     echo
-        '<section class="panel admin-gallery-report-shell" data-admin-gallery-report data-generate-url="'
+        '<section class="ui-surface ui-surface--translucent admin-gallery-report-shell" data-admin-gallery-report data-generate-url="'
             . e(url_for('admin_gallery_report_generate'))
             . '" data-csrf-token="'
             . e(csrf_token())
@@ -146,12 +146,12 @@ function view_render_admin_gallery_report_page(
     echo '<div class="admin-gallery-report-controls">';
     if ($telemetryEnabled) {
         echo
-            '<label><span>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.gallery_report.telemetry_days',
                     'Telemetry window',
                 ))
-                . '</span><select data-admin-gallery-report-telemetry-days><option value="7">7 '
+                . '</span><select class="ui-field__control" data-admin-gallery-report-telemetry-days><option value="7">7 '
                 . e(t('admin.gallery_report.days', 'days'))
                 . '</option><option value="30" selected>30 '
                 . e(t('admin.gallery_report.days', 'days'))
@@ -164,28 +164,30 @@ function view_render_admin_gallery_report_page(
                 . '</option></select></label>';
     }
     echo
-        '<button type="button" class="button" data-admin-gallery-report-button>'
+        '<button type="button" class="ui-button" data-admin-gallery-report-button>'
             . e(t(
                 'admin.gallery_report.generate_button',
                 'Generate complete report',
             ))
             . '</button>';
     echo
-        '<span class="muted" data-admin-gallery-report-status aria-live="polite">'
+        '<span class="ui-feedback" data-admin-gallery-report-status data-ui-state="info" role="status">'
             . e(t('admin.gallery_report.idle_status', 'Ready to generate.'))
             . '</span>';
     echo '</div>';
 
     echo
-        '<div class="admin-storage-progress admin-gallery-report-progress" data-admin-gallery-report-progress hidden><div class="admin-storage-progress-bar" aria-hidden="true"><span data-admin-gallery-report-progress-fill style="--admin-storage-progress: 0%"></span></div><div class="admin-storage-progress-meta"><span data-admin-gallery-report-progress-label>'
+        '<div class="ui-progress admin-gallery-report-progress" data-ui-state="ready" data-admin-gallery-report-progress hidden>'
+            . '<span class="ui-progress__label" id="admin-gallery-report-progress-label" data-admin-gallery-report-progress-label>'
             . e(t('admin.gallery_report.progress_waiting', 'Waiting to start.'))
-            . '</span><span data-admin-gallery-report-progress-count></span></div></div>';
+            . '</span><progress class="ui-progress__bar" max="100" aria-labelledby="admin-gallery-report-progress-label" data-admin-gallery-report-progress-fill></progress>'
+            . '<span class="ui-progress__value" data-admin-gallery-report-progress-count></span></div>';
     echo
-        '<div class="admin-gallery-report-result" data-admin-gallery-report-result hidden></div>';
+        '<div class="ui-feedback ui-feedback--notice admin-gallery-report-result" data-ui-state="success" data-admin-gallery-report-result hidden></div>';
     echo '</section>';
 
     echo
-        '<section class="panel admin-gallery-report-notes"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-gallery-report-notes"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.gallery_report.notes_kicker', 'Output behavior'))
             . '</p><h2>'
             . e(t(

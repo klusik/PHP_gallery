@@ -51,9 +51,9 @@ function view_render_admin_gallery_advanced_tools(
         return;
     }
     echo
-        '<details class="admin-editor-advanced-tools"><summary>'
+        '<details class="ui-disclosure admin-editor-advanced-tools"><summary class="ui-disclosure__summary">'
             . e($label)
-            . '</summary><div class="admin-editor-advanced-tools-content">'
+            . '</summary><div class="ui-disclosure__body admin-editor-advanced-tools-content">'
             . $contentHtml
             . '</div></details>';
 }
@@ -61,7 +61,9 @@ function view_render_admin_gallery_advanced_tools(
 /**
  * Render gallery-scoped AI metadata regeneration controls.
  *
- * @param array<string,mixed> $viewModel Controller-prepared AI reprocess state.
+ * @param array{enabled?:bool,schema_ready?:bool,confirm_message?:string,
+ *     confirm_json?:string,action_url?:string,csrf_html?:string,gallery_id?:int}
+ *     $viewModel Prepared AI reprocess availability and authorized form values.
  * @return void Render the regeneration controls when enabled.
  */
 function view_render_admin_gallery_ai_reprocess_panel(array $viewModel): void
@@ -70,12 +72,12 @@ function view_render_admin_gallery_ai_reprocess_panel(array $viewModel): void
         return;
     }
     echo
-        '<div class="admin-edit-card is-wide admin-ai-reprocess-panel"><div class="admin-gallery-api-tool-heading"><h3>'
+        '<div class="ui-surface ui-surface--subtle admin-edit-card is-wide admin-ai-reprocess-panel"><div class="admin-gallery-api-tool-heading"><h3>'
             . e(t(
                 'admin.gallery_editor.ai_reprocess_title',
                 'AI metadata regeneration',
             ))
-            . '</h3><details class="admin-inline-help"><summary aria-label="'
+            . '</h3><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'admin.gallery_editor.ai_reprocess_title',
                 'AI metadata regeneration',
@@ -85,7 +87,7 @@ function view_render_admin_gallery_ai_reprocess_panel(array $viewModel): void
                 'admin.gallery_editor.ai_reprocess_title',
                 'AI metadata regeneration',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.gallery_editor.ai_reprocess_help',
                 'Use this when photos were already processed with an older local analyzer and you want the Windows worker to generate fresh internal search metadata for this gallery. This resets queue/result rows on the server and immediately creates fresh queue jobs for the same model generation where possible. The heavy analysis still runs on the Windows app.',
@@ -93,7 +95,7 @@ function view_render_admin_gallery_ai_reprocess_panel(array $viewModel): void
             . '</div></details></div>';
     if (empty($viewModel['schema_ready'])) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="warning">'
                 . e(t(
                     'admin.gallery_editor.ai_reprocess_migration_hidden',
                     'AI metadata regeneration will be available after the AI image-analysis migration is applied.',
@@ -116,14 +118,14 @@ function view_render_admin_gallery_ai_reprocess_panel(array $viewModel): void
             . (int) ($viewModel['gallery_id'] ?? 0)
             . '"><input type="hidden" name="return_tab" value="admin-edit-api">';
     echo
-        '<button type="submit" name="action" value="force_ai_reprocess" class="secondary danger">'
+        '<button type="submit" name="action" value="force_ai_reprocess" class="ui-button ui-button--danger">'
             . e(t(
                 'admin.gallery_editor.ai_reprocess_button',
                 'Force AI metadata regeneration',
             ))
             . '</button>';
     echo
-        '<details class="admin-inline-help admin-gallery-api-tool-note"><summary aria-label="'
+        '<details class="ui-help admin-gallery-api-tool-note" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'admin.gallery_editor.ai_reprocess_title',
                 'AI metadata regeneration',
@@ -133,7 +135,7 @@ function view_render_admin_gallery_ai_reprocess_panel(array $viewModel): void
                 'admin.gallery_editor.ai_reprocess_title',
                 'AI metadata regeneration',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.gallery_editor.ai_reprocess_note',
                 'After pressing this, keep or start the AI metadata worker with the backend and model version you want to use.',
@@ -146,7 +148,8 @@ function view_render_admin_gallery_ai_reprocess_panel(array $viewModel): void
  * controls.
  * @param array{gallery_id?:int,
  *     browser_thumbnail_rebuild_config?:array{enabled:bool, ...},
- *     parent_picker_html?:string, csrf_html?:string, bulk_action_url?:string,
+ *     parent_picker_html?:string, parent_picker_id?:string,
+ *     destination_picker_id?:string, csrf_html?:string, bulk_action_url?:string,
  *     ...} $viewModel Prepared image action URLs, browser rebuild mode and
  *     bounded destination picker markup.
  * @return void Render gallery actions and move controls.
@@ -167,19 +170,19 @@ function view_render_admin_image_bulk_toolbar(array $viewModel): void
         $browserRebuildJson = '{}';
     }
     echo
-        '<div class="bulk-row admin-edit-image-toolbar" data-admin-image-move-toolbar><div class="admin-image-bulk-primary">';
+        '<div class="admin-edit-image-toolbar ui-surface ui-surface--translucent" data-admin-image-move-toolbar><div class="admin-image-bulk-primary">';
     echo
         '<label class="admin-image-select-all"><input type="checkbox" data-select-all="image_ids[]"> '
             . e(t('admin.gallery_editor.select_all_images'))
             . '</label>';
     echo
-        '<span class="admin-image-selection-count" data-admin-image-selected-count>'
+        '<span class="admin-image-selection-count ui-chip-badge" data-ui-state="neutral" data-admin-image-selected-count>'
             . e(t('admin.gallery_editor.selected_count_zero'))
             . '</span>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.bulk_action'))
-            . '<select name="action" data-admin-image-bulk-action><option value="public">'
+            . '</span><select class="ui-field__control" name="action" data-admin-image-bulk-action><option value="public">'
             . e(t('admin.gallery_editor.set_public'))
             . '</option><option value="draft">'
             . e(t('admin.gallery_editor.set_draft'))
@@ -201,21 +204,21 @@ function view_render_admin_image_bulk_toolbar(array $viewModel): void
             . e(t('admin.gallery_editor.move_new'))
             . '</option></select></label>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t('admin.gallery_editor.apply_to_selected'))
-            . '</button><button type="button" class="secondary" data-admin-image-move-open>'
+            . '</button><button type="button" class="ui-button ui-button--secondary" data-admin-image-move-open>'
             . e(t('admin.gallery_editor.move_selected_photos'))
             . '</button>';
     echo
-        '<details class="admin-image-maintenance"><summary>'
+        '<details class="admin-image-maintenance ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t('admin.gallery_editor.images_maintenance', 'Thumbnail tools'))
-            . '</summary><div class="admin-image-maintenance-options"><button type="submit" class="secondary" name="thumbnail_gallery_id" value="'
+            . '</summary><div class="admin-image-maintenance-options ui-disclosure__body"><button type="submit" class="ui-button ui-button--secondary" name="thumbnail_gallery_id" value="'
             . $galleryId
             . '" data-create-all-thumbnails formaction="'
             . e((string) ($viewModel['thumbnail_url'] ?? ''))
             . '">'
             . e(t('admin.gallery_editor.create_gallery_thumbnails'))
-            . '</button><label class="admin-compact-toggle browser-thumbnail-rebuild-toggle"><input type="checkbox" name="browser_thumbnail_rebuild" value="1" data-browser-thumbnail-rebuild-toggle data-browser-thumbnail-rebuild-config="'
+            . '</button><label class="admin-compact-toggle browser-thumbnail-rebuild-toggle"><input class="ui-switch" type="checkbox" name="browser_thumbnail_rebuild" value="1" data-browser-thumbnail-rebuild-toggle data-browser-thumbnail-rebuild-config="'
             . e($browserRebuildJson)
             . '"'
             . (
@@ -228,26 +231,26 @@ function view_render_admin_image_bulk_toolbar(array $viewModel): void
                 'admin.thumbnails.browser_rebuild_label',
                 'Browser-side thumbnail rebuild',
             ))
-            . '</span></label><label class="admin-compact-toggle"><input type="checkbox" name="include_subgalleries" value="1"> <span>'
+            . '</span></label><label class="admin-compact-toggle"><input class="ui-switch" type="checkbox" name="include_subgalleries" value="1"> <span>'
             . e(t(
                 'admin.gallery_editor.thumbnails_include_subgalleries',
                 'Include subgalleries',
             ))
             . '</span></label></div></details></div>';
     echo
-        '<section class="admin-image-move-panel" data-admin-image-move-panel hidden aria-label="'
+        '<section class="admin-image-move-panel ui-surface ui-surface--subtle" data-admin-image-move-panel hidden aria-label="'
             . e(t('admin.gallery_editor.move_selected_photos'))
             . '">';
     echo
-        '<div class="admin-image-move-panel-head"><div class="admin-image-move-title"><span class="admin-image-move-title-icon" aria-hidden="true">⇄</span><div><h3>'
+        '<div class="admin-image-move-panel-head"><h3>'
             . e(t('admin.gallery_editor.move_selected_photos'))
-            . '</h3><span class="admin-image-move-count-pill" data-admin-image-selected-count>'
+            . '</h3><span class="admin-image-move-count-pill ui-chip-badge" data-ui-state="neutral" data-admin-image-selected-count>'
             . e(t('admin.gallery_editor.selected_count_zero'))
-            . '</span></div></div><button type="button" class="admin-image-move-close" data-admin-image-move-cancel aria-label="'
+            . '</span><button type="button" class="admin-image-move-close ui-button ui-button--quiet ui-button--icon" data-admin-image-move-cancel aria-label="'
             . e(t('admin.gallery_editor.close_move_panel'))
-            . '">×</button></div>';
+            . '">' . view_admin_menu_icon('close') . '</button></div>';
     echo
-        '<div class="admin-image-move-steps" aria-label="'
+        '<ol class="admin-image-move-steps" aria-label="'
             . e(t('admin.gallery_editor.move_progress'))
             . '">';
     foreach ([
@@ -257,66 +260,67 @@ function view_render_admin_image_bulk_toolbar(array $viewModel): void
         ['complete', 'step_complete', 'step_complete_help'],
     ] as $index => $step) {
         echo
-            '<div class="admin-image-move-step'
+            '<li class="admin-image-move-step'
                 . ($index === 0 ? ' is-active' : '')
                 . '" data-admin-image-move-step="'
                 . e($step[0])
-                . '"><span>'
-                . ($index + 1)
-                . '</span><div><strong>'
+                . '"' . ($index === 0 ? ' aria-current="step"' : '')
+                . '><strong>'
                 . e(t('admin.gallery_editor.' . $step[1]))
-                . '</strong><p>'
+                . '</strong><p class="muted">'
                 . e(t('admin.gallery_editor.' . $step[2]))
-                . '</p></div></div>';
+                . '</p></li>';
     }
     echo
-        '</div><p class="admin-image-move-lead">'
+        '</ol><p class="admin-image-move-lead muted">'
             . e(t('admin.gallery_editor.move_lead'))
             . '</p>';
     echo
-        '<div class="admin-image-move-choice-grid" role="group" aria-label="'
+        '<div class="admin-image-move-choice-grid ui-tabs ui-tabs--segments" role="group" aria-label="'
             . e(t('admin.gallery_editor.move_action'))
-            . '"><button type="button" class="admin-image-move-choice" data-admin-image-move-choice="move_existing" aria-pressed="false"><span class="admin-image-move-choice-icon" aria-hidden="true">▭</span><span class="admin-image-move-choice-copy"><strong>'
-            . e(t('admin.gallery_editor.move_existing'))
-            . '</strong><small>'
-            . e(t('admin.gallery_editor.move_existing_help'))
-            . '</small></span><span class="admin-image-move-choice-radio" aria-hidden="true"></span></button><button type="button" class="admin-image-move-choice" data-admin-image-move-choice="move_new" aria-pressed="false"><span class="admin-image-move-choice-icon" aria-hidden="true">▭+</span><span class="admin-image-move-choice-copy"><strong>'
-            . e(t('admin.gallery_editor.move_new'))
-            . '</strong><small>'
-            . e(t('admin.gallery_editor.move_new_help'))
-            . '</small></span><span class="admin-image-move-choice-radio" aria-hidden="true"></span></button></div>';
+            . '">';
+    foreach (['move_existing', 'move_new'] as $choice) {
+        echo '<button type="button" class="admin-image-move-choice ui-tabs__item"'
+            . ' data-admin-image-move-choice="' . e($choice) . '" aria-pressed="false">'
+            . '<span class="admin-image-move-choice-copy"><strong>'
+            . e(t('admin.gallery_editor.' . $choice)) . '</strong><small>'
+            . e(t('admin.gallery_editor.' . $choice . '_help')) . '</small></span></button>';
+    }
+    echo '</div>';
     echo
-        '<div class="admin-image-move-targets"><label class="admin-image-move-target" data-admin-image-move-existing hidden><span>'
+        '<div class="admin-image-move-targets"><div class="admin-image-move-target ui-field" data-admin-image-move-existing hidden>'
+            . '<label class="ui-field__label" for="' . e((string) ($viewModel['destination_picker_id'] ?? '')) . '">'
             . e(t('admin.gallery_editor.destination_gallery'))
-            . '</span>'
+            . '</label>'
             . (string) ($viewModel['destination_picker_html'] ?? '')
-            . '<small><span aria-hidden="true">ⓘ</span> '
+            . '<small class="ui-field__description">'
             . e(t('admin.gallery_editor.destination_help'))
-            . '</small></label>';
+            . '</small></div>';
     echo
-        '<div class="admin-image-move-target admin-image-move-new" data-admin-image-move-new hidden><label><span>'
+        '<div class="admin-image-move-target admin-image-move-new" data-admin-image-move-new hidden><div class="ui-field">'
+            . '<label class="ui-field__label" for="' . e((string) ($viewModel['parent_picker_id'] ?? '')) . '">'
             . e(t('admin.gallery_editor.parent_gallery'))
-            . '</span>'
+            . '</label>'
             . (string) ($viewModel['parent_picker_html'] ?? '')
-            . '</label><label><span>'
+            . '</div><label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.new_gallery_title'))
-            . '</span><input type="text" name="new_gallery_title" placeholder="'
+            . '</span><input class="ui-field__control" type="text" name="new_gallery_title" placeholder="'
             . e(t('admin.gallery_editor.example_gallery_title'))
-            . '"></label><label><span>'
+            . '"></label><label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.optional_folder_slug'))
-            . '</span><input type="text" name="new_gallery_folder_name" readonly placeholder="'
+            . '</span><input class="ui-field__control" type="text" name="new_gallery_folder_name" readonly placeholder="'
             . e(t('admin.gallery_editor.derive_from_title'))
-            . '"></label><small><span aria-hidden="true">ⓘ</span> '
+            . '"></label><small class="ui-field__description admin-image-move-new-hint">'
             . e(t('admin.gallery_editor.new_gallery_move_help'))
             . '</small></div></div>';
     echo
-        '<div class="admin-image-move-confirm"><button type="button" class="secondary admin-image-move-cancel-bottom" data-admin-image-move-cancel>'
-            . e(t('admin.gallery_editor.cancel'))
-            . '</button><div><strong>'
+        '<div class="admin-image-move-confirm"><div><strong>'
             . e(t('admin.gallery_editor.move_summary'))
-            . '</strong><p data-admin-image-move-summary>'
+            . '</strong><p class="ui-feedback" data-ui-state="info" data-admin-image-move-summary role="status">'
             . e(t('admin.gallery_editor.move_summary_empty'))
-            . '</p></div><button type="submit" name="move_images" value="1" data-admin-image-move-submit disabled>'
+            . '</p></div><button type="button" class="ui-button ui-button--secondary" data-admin-image-move-cancel>'
+            . e(t('admin.gallery_editor.cancel'))
+            . '</button><button class="ui-button" type="submit" name="move_images" value="1" data-admin-image-move-submit disabled>'
             . e(t('admin.gallery_editor.move_selected_now'))
             . '</button></div></section></div>';
 }
@@ -358,11 +362,11 @@ function view_render_admin_gallery_branding_fields(array $viewModel): void
     echo
         '<fieldset class="form-grid admin-branding-assets"><legend>'
             . e(t('admin.gallery_editor.gallery_branding', 'Gallery branding'))
-            . '</legend><details class="admin-inline-help admin-gallery-branding-help"><summary aria-label="'
+            . '</legend><details class="ui-help admin-gallery-branding-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e($brandingHelpLabel)
             . '" title="'
             . e($brandingHelpLabel)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e($brandingHelp)
             . '</div></details>';
     foreach ((array) ($viewModel['assets'] ?? []) as $asset) {
@@ -376,13 +380,13 @@ function view_render_admin_gallery_branding_fields(array $viewModel): void
             ['label' => $label],
         );
         echo
-            '<div class="admin-branding-asset admin-gallery-branding-row"><div class="admin-branding-copy"><strong>'
+            '<div class="admin-branding-asset admin-gallery-branding-row ui-surface ui-surface--subtle"><div class="admin-branding-copy"><strong>'
                 . e($label)
-                . '</strong><details class="admin-inline-help admin-gallery-branding-row-help"><summary aria-label="'
+                . '</strong><details class="ui-help admin-gallery-branding-row-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
                 . e($assetHelpLabel)
                 . '" title="'
                 . e($assetHelpLabel)
-                . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
                 . e($description)
                 . '</div></details></div>';
         if ($assetUrl !== '') {
@@ -417,21 +421,21 @@ function view_render_admin_gallery_branding_fields(array $viewModel): void
             'Accepted formats: JPG, PNG, GIF, WebP. Maximum size: 8 MB.',
         );
         echo
-            '<div class="admin-gallery-branding-upload"><label>'
+            '<div class="admin-gallery-branding-upload"><label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.gallery_editor.branding_upload_replace',
                     'Upload or replace {asset}',
                     ['asset' => strtolower($label)],
                 ))
-                . '<input type="file" name="branding_'
+                . '</span><input class="ui-field__control" type="file" name="branding_'
                 . e($kind)
                 . '_upload"'
                 . $formAttribute
-                . ' accept="image/jpeg,image/png,image/gif,image/webp"></label><details class="admin-inline-help admin-gallery-branding-format-help"><summary aria-label="'
+                . ' accept="image/jpeg,image/png,image/gif,image/webp"></label><details class="ui-help admin-gallery-branding-format-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
                 . e($formatHelp)
                 . '" title="'
                 . e($formatHelp)
-                . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
                 . e($formatHelp)
                 . '</div></details></div></div>';
     }
@@ -960,7 +964,8 @@ function view_render_admin_description_overlay_boolean(
             (bool) ($form['inherited'][$field] ?? false),
             $labels,
         );
-        echo '<label class="description-overlay-field">' . $label . '<select name="'
+        echo '<label class="description-overlay-field ui-field"><span class="ui-field__label">'
+            . $label . '</span><select class="ui-field__control" name="'
             . $name . '"' . $fieldAttribute . '><option value=""'
             . ($value === null ? ' selected' : '') . '>'
             . e($inherit . ' · ' . $inherited)
@@ -998,10 +1003,10 @@ function view_render_admin_description_overlay_number(
     [$min, $max, $step, $fallback, $unit] = $bounds;
     $inherited = $form['inherited'];
     $value = $form['values'][$field] ?? ($inherited === null ? $min : '');
-    echo '<label class="description-overlay-field"><span>'
+    echo '<label class="description-overlay-field ui-field"><span class="ui-field__label">'
         . e(view_admin_description_overlay_label($field, $fallback, $form['labels']))
         . ($unit !== '' ? ' <small class="muted">' . e($unit) . '</small>' : '')
-        . '</span><input type="number" name="' . e($form['prefix'] . '[' . $field . ']')
+        . '</span><input class="ui-field__control" type="number" name="' . e($form['prefix'] . '[' . $field . ']')
         . '" min="' . $min . '" max="' . $max . '" step="' . $step . '" value="'
         . e((string) $value) . '"' . ($inherited !== null
             ? ' placeholder="' . e((string) ($inherited[$field] ?? '')) . '"'
@@ -1027,9 +1032,9 @@ function view_render_admin_description_overlay_color(
 ): void {
     $inherited = $form['inherited'];
     $value = $form['values'][$field] ?? ($inherited === null ? $default : '');
-    echo '<label class="description-overlay-field">'
+    echo '<label class="description-overlay-field ui-field"><span class="ui-field__label">'
         . e(view_admin_description_overlay_label($field, $fallback, $form['labels']))
-        . '<input type="'
+        . '</span><input class="ui-field__control" type="'
         . ($inherited === null ? 'color' : 'text') . '" name="'
         . e($form['prefix'] . '[' . $field . ']') . '" value="' . e((string) $value)
         . '"' . ($inherited !== null
@@ -1095,7 +1100,7 @@ function view_render_admin_description_overlay_editor(
         'labels' => $labels,
     ];
 
-    echo '<section class="description-overlay-editor" data-description-overlay-editor="'
+    echo '<section class="description-overlay-editor ui-surface ui-surface--translucent" data-description-overlay-editor="'
         . e($owner) . '"><header class="description-overlay-editor-head"><h3>'
         . e(view_admin_description_overlay_label('title', 'Description overlay', $labels))
         . '</h3></header><div class="description-overlay-editor-layout">'
@@ -1124,9 +1129,9 @@ function view_render_admin_description_overlay_editor(
     foreach ($selects as $field => $options) {
         $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? '');
         $fieldLabelKey = $field === 'font' ? 'typeface' : $field;
-        echo '<label class="description-overlay-field">'
+        echo '<label class="description-overlay-field ui-field"><span class="ui-field__label">'
             . e(view_admin_description_overlay_label($fieldLabelKey, ucfirst($field), $labels))
-            . '<select name="'
+            . '</span><select class="ui-field__control" name="'
             . e($prefix . '[' . $field . ']') . '" data-description-overlay-field="'
             . e($field) . '">';
         if ($owner === 'photo') {
@@ -1158,9 +1163,9 @@ function view_render_admin_description_overlay_editor(
         view_render_admin_description_overlay_number($form, $field, $numeric[$field]);
     }
     view_render_admin_description_overlay_color($form, 'color', 'Text color', '#ffffff');
-    echo '</div></div><details class="description-overlay-advanced"><summary>'
+    echo '</div></div><details class="description-overlay-advanced ui-disclosure"><summary class="ui-disclosure__summary">'
         . e(view_admin_description_overlay_label('advanced_effects', 'Advanced effects', $labels))
-        . '</summary><div class="description-overlay-effects">';
+        . '</summary><div class="description-overlay-effects ui-disclosure__body">';
     echo '<div>';
     view_render_admin_description_overlay_boolean($form, 'outline', 'Outline');
     echo '<div class="description-overlay-style-grid" data-effect-dependency="outline">';
@@ -1174,9 +1179,9 @@ function view_render_admin_description_overlay_editor(
     view_render_admin_description_overlay_number($form, 'shadow_strength', $numeric['shadow_strength']);
     echo '</div></div></div></details>';
     if ($owner === 'photo') {
-        echo '<details class="description-overlay-effective"><summary>'
+        echo '<details class="description-overlay-effective ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(view_admin_description_overlay_label('effective_values', 'Effective values', $labels))
-            . '</summary><dl>';
+            . '</summary><dl class="ui-disclosure__body">';
         foreach ($effective as $field => $value) {
             if ($field === 'version') {
                 continue;
@@ -1195,14 +1200,14 @@ function view_render_admin_description_overlay_editor(
                 . '</span></dd></div>';
         }
         echo '</dl></details>'
-            . '<button type="button" class="description-overlay-reset" data-description-overlay-reset>'
+            . '<button type="button" class="description-overlay-reset ui-button ui-button--quiet" data-description-overlay-reset>'
             . e(view_admin_description_overlay_label('reset_all', 'Reset photo overrides', $labels))
             . '</button>';
     }
     echo '</div><div class="description-overlay-preview-wrap">'
-        . '<label class="description-overlay-field description-overlay-preview-mode"><span>'
+        . '<label class="description-overlay-field description-overlay-preview-mode ui-field"><span class="ui-field__label">'
         . e(view_admin_description_overlay_label('preview_mode', 'Preview mode', $labels))
-        . '</span><select data-description-overlay-preview-mode>'
+        . '</span><select class="ui-field__control" data-description-overlay-preview-mode>'
         . '<option value="slideshow">' . e(view_admin_description_overlay_label('slideshow', 'Slideshow', $labels)) . '</option>'
         . '<option value="fullscreen">' . e(view_admin_description_overlay_label('fullscreen', 'Fullscreen', $labels)) . '</option>'
         . '<option value="lightbox">' . e(view_admin_description_overlay_label('lightbox', 'Lightbox', $labels)) . '</option>'

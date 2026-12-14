@@ -181,7 +181,7 @@ function gallery_parent_options_for_new(int $selectedGalleryId = 0): string
  * @param string $fieldName Submitted hidden input name. Use an empty string for JSON-only widgets.
  * @param int $selectedGalleryId Initial committed gallery ID, usually zero for safe bulk actions.
  * @param int $excludedGalleryId Gallery that must not be selected as a destination.
- * @param array<string,mixed> $options Root/branch policy, input ID, optional hint and hidden data attributes.
+ * @param array<string,mixed> $options Root/branch policy, input ID, optional hint, hidden data attributes and canonical UI flag.
  * @return string Complete HTML for the picker.
  */
 function render_gallery_search_picker(
@@ -281,6 +281,7 @@ function render_gallery_search_picker(
         $preparedRows[] = $prepared;
     }
     $html = view_render_gallery_search_picker([
+        'canonical_ui' => !empty($options['canonical_ui']),
         'field_name' => $fieldName,
         'picker_id' => $pickerId,
         'list_id' => $pickerId . '-list',

@@ -326,6 +326,23 @@ function relevantImpactPaths(changes) {
  */
 function verifyIssue490Scenario(scenario,evidenceDir) {
     const integration=scenario.integration;
+    if (scenario.name==='issue-519') {
+        const artifact=integration.impact_artifact;
+        const planZip=verifyArtifactZip(evidenceDir,{id:artifact.id,digest:artifact.provider_digest});
+        const raw=JSON.parse(unzipEntry(planZip,'log-capacity-impact.json'));
+        assert.equal(raw.analysis.base_sha,scenario.base_sha,'issue-519 plan base SHA');
+        assert.equal(raw.analysis.candidate_sha,scenario.candidate_sha,'issue-519 plan candidate SHA');
+        assert.deepEqual(raw.analysis.decisions,integration.impact_decisions,'issue-519 plan confirms frozen owner decisions');
+        assert.deepEqual(raw.analysis.unresolved_paths,[],'issue-519 plan has no unresolved paths');
+        assert.deepEqual(raw.analysis.required_owners,['archive','export'],'issue-519 plan identifies both original owners');
+        assert.equal(raw.observations.new_capacity_runs,0,'issue-519 plan predates dispatch');
+        assert.deepEqual(raw.analysis.changes.filter(change=>change.owners?.length).map(change=>[change.path,change.reason]),
+            Object.entries(integration.original_reasons),'issue-519 original plan records the exact four frozen classifier reasons');
+        return {scenario:scenario.name,source:'digest-verified provider plan',plan_sha256:artifact.provider_digest,
+            decisions:raw.analysis.decisions,unresolved_paths:raw.analysis.unresolved_paths,
+            plan_time_capacity_runs:raw.observations.new_capacity_runs,
+            cancelled_integration_capacity_runs:integration.capacity_runs};
+    }
     assert.equal(integration.event,'workflow_dispatch',scenario.name+' integration provider event');
     assert.equal(integration.status,'completed',scenario.name+' integration provider status');
     assert.equal(integration.conclusion,'success',scenario.name+' integration provider conclusion');
@@ -655,6 +672,13 @@ function replayIssue490(repositoryRoot,evidenceDir,originalOnly) {
         const frozenElapsedMs=Math.round(performance.now()-frozenStarted);
         assert.deepEqual(frozen.impact.decisions,scenario.integration.impact_decisions,
             scenario.name+' immutable frozen decisions match provider report');
+        if (scenario.integration.original_reasons) {
+            assert.deepEqual(frozen.impact.unresolved_paths,scenario.integration.unresolved_paths,
+                scenario.name+' immutable unresolved paths');
+            assert.deepEqual(Object.fromEntries(frozen.impact.changes.filter(change=>change.owners.length)
+                .map(change=>[change.path,change.reason])),scenario.integration.original_reasons,
+                scenario.name+' exact original relevant paths and reasons');
+        }
         const workingStarted=performance.now();
         const current=originalOnly ? null : readCapacityImpact(scenario.base_sha,scenario.candidate_sha);
         const workingElapsedMs=originalOnly ? null : Math.round(performance.now()-workingStarted);
@@ -663,6 +687,16 @@ function replayIssue490(repositoryRoot,evidenceDir,originalOnly) {
                 scenario.name+' corrected working policy decision');
             assert.deepEqual(current.owners,[],scenario.name+' corrected working policy selected owners');
             assert.deepEqual(current.impact.unresolved_paths,[],scenario.name+' corrected unresolved path set');
+        }
+        if (scenario.integration.original_reasons && current) {
+            assert.deepEqual(current.impact.changes.filter(change=>change.owners.length),[],
+                scenario.name+' corrected classifier has no capacity-relevant changed paths');
+            for (const owner of ['archive','export']) {
+                const fingerprint=current.before.inputs[owner].fingerprint;
+                assert.match(fingerprint,/^sha256:[a-f0-9]{64}$/,scenario.name+' '+owner+' full input fingerprint');
+                assert.equal(current.after.inputs[owner].fingerprint,fingerprint,
+                    scenario.name+' '+owner+' unchanged effective inputs');
+            }
         }
         scenarios.push({name:scenario.name,source:{base_sha:scenario.base_sha,candidate_sha:scenario.candidate_sha},
             timing:{frozen_replay_ms:frozenElapsedMs,working_replay_ms:workingElapsedMs},
@@ -766,8 +800,7 @@ async function main() {
             source:'Recorded GitHub Actions REST metadata plus downloaded original artifact ZIPs.',
             scenarios:INCIDENT.scenarios.map(scenario=>verifyHistoricalScenario(metadata,scenario,evidenceDir))};
     })();
-    const issue490=issue490EvidenceDir===null ? null
-        : replayIssue490(repositoryRoot,issue490EvidenceDir,issue490OriginalOnly);
+    const issue490=replayIssue490(repositoryRoot,issue490EvidenceDir,issue490OriginalOnly);
     const report={schema_version:1,mode:'read_only_exact_incident_replay',started_at:startedAt,
         total_replay_elapsed_ms:Math.round(performance.now()-replayStarted),historical,issue_490:issue490,
         replay:{measurement:'local_read_only_classifier_execution_ms',scenarios:legacy},

@@ -58,15 +58,6 @@ function view_render_public_subgallery_date_sort_toolbar(array $viewModel): void
 {
     $activeMode = (string) ($viewModel['active_mode'] ?? '');
     $urls = (array) ($viewModel['urls'] ?? []);
-    $defaultClass =
-        'button secondary public-subgallery-sort-button'
-        . ($activeMode === '' ? ' is-active' : '');
-    $ascClass =
-        'button secondary public-subgallery-sort-button'
-        . ($activeMode === 'asc' ? ' is-active' : '');
-    $descClass =
-        'button secondary public-subgallery-sort-button'
-        . ($activeMode === 'desc' ? ' is-active' : '');
     $defaultCurrent = $activeMode === '' ? ' aria-current="true"' : '';
     $ascCurrent = $activeMode === 'asc' ? ' aria-current="true"' : '';
     $descCurrent = $activeMode === 'desc' ? ' aria-current="true"' : '';
@@ -86,10 +77,12 @@ function view_render_public_subgallery_date_sort_toolbar(array $viewModel): void
                 'Only subgalleries with a From date participate. Undated cards keep their current positions. Preview the date order, then save it to update the real order for everyone.',
             ))
             . '</div></details></div>';
-    echo '<div class="public-subgallery-sort-actions">';
+    echo '<div class="public-subgallery-sort-actions"><nav class="ui-tabs ui-tabs--segments" aria-label="'
+        . e(t('public.subgallery_sort.label', 'Subgallery sort'))
+        . '"><div class="ui-tabs__list">';
     echo
-        '<a class="'
-            . e($defaultClass)
+        '<a class="ui-tabs__item public-subgallery-sort-button'
+            . ($activeMode === '' ? ' is-active' : '')
             . '" href="'
             . e((string) ($urls['default'] ?? ''))
             . '"'
@@ -98,8 +91,8 @@ function view_render_public_subgallery_date_sort_toolbar(array $viewModel): void
             . e(t('public.subgallery_sort.default', 'Default order'))
             . '</a>';
     echo
-        '<a class="'
-            . e($ascClass)
+        '<a class="ui-tabs__item public-subgallery-sort-button'
+            . ($activeMode === 'asc' ? ' is-active' : '')
             . '" href="'
             . e((string) ($urls['asc'] ?? ''))
             . '"'
@@ -108,15 +101,15 @@ function view_render_public_subgallery_date_sort_toolbar(array $viewModel): void
             . e(t('public.subgallery_sort.asc', 'Oldest first'))
             . '</a>';
     echo
-        '<a class="'
-            . e($descClass)
+        '<a class="ui-tabs__item public-subgallery-sort-button'
+            . ($activeMode === 'desc' ? ' is-active' : '')
             . '" href="'
             . e((string) ($urls['desc'] ?? ''))
             . '"'
             . $descCurrent
             . '><span class="public-gallery-control-icon" aria-hidden="true">↓</span>'
             . e(t('public.subgallery_sort.desc', 'Newest first'))
-            . '</a>';
+            . '</a></div></nav>';
     if (in_array($activeMode, ['asc', 'desc'], true)) {
         echo
             '<form class="public-subgallery-sort-save-form" method="post" action="'
@@ -132,7 +125,7 @@ function view_render_public_subgallery_date_sort_toolbar(array $viewModel): void
                 . e($activeMode)
                 . '">';
         echo
-            '<button class="button public-subgallery-sort-save-button" type="submit"><span class="public-gallery-control-icon" aria-hidden="true">✓</span>'
+            '<button class="ui-button ui-button--secondary public-subgallery-sort-save-button" type="submit"><span class="public-gallery-control-icon" aria-hidden="true">✓</span>'
                 . e(t('public.subgallery_sort.save_active', 'Save this order'))
                 . '</button>';
         echo '</form>';

@@ -278,9 +278,9 @@ function view_render_public_gallery_benchmark_panel(?array $benchmark): void
                 'admin.gallery_benchmark.title',
                 'Public gallery load benchmark',
             ))
-            . '</h2></div><div class="admin-hero-actions"><button type="button" class="button secondary" data-gallery-benchmark-start>'
+            . '</h2></div><div class="admin-hero-actions"><button type="button" class="ui-button ui-button--secondary" data-gallery-benchmark-start>'
             . e(t('admin.gallery_benchmark.start_button', 'Run benchmark'))
-            . '</button><a class="button secondary is-disabled" data-gallery-benchmark-download href="#" aria-disabled="true" download>'
+            . '</button><a class="ui-button ui-button--secondary is-disabled" data-gallery-benchmark-download href="#" aria-disabled="true" download>'
             . e(t('admin.gallery_benchmark.download_button', 'Download log'))
             . '</a></div></div>';
     echo
@@ -291,8 +291,11 @@ function view_render_public_gallery_benchmark_panel(?array $benchmark): void
             ))
             . '</p>';
     echo
-        '<div class="thumbnail-progress" data-gallery-benchmark-progress hidden><progress class="thumbnail-progress-bar" max="100" value="0" data-gallery-benchmark-progress-bar></progress><p class="muted" data-gallery-benchmark-status>'
+        '<div class="ui-progress" data-gallery-benchmark-progress data-ui-state="ready" hidden>'
+            . '<progress class="ui-progress__bar" max="100" data-gallery-benchmark-progress-bar aria-label="'
+            . e(t('admin.gallery_benchmark.title', 'Public gallery load benchmark')) . '"></progress>'
+            . '<p class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status" aria-atomic="true" data-gallery-benchmark-status>'
             . e(t('admin.gallery_benchmark.idle', 'Benchmark is idle.'))
-            . '</p><p class="muted" data-gallery-benchmark-summary></p></div>';
+            . '</p><p class="ui-progress__value" data-gallery-benchmark-summary></p></div>';
     echo '</section>';
 }

@@ -40,10 +40,10 @@ use function Gallery\Services\t;
  */
 function view_language_settings_help(string $id, string $label, string $text): string
 {
-    return '<details class="admin-language-help" data-theme-language-help>'
-        . '<summary aria-label="'
+    return '<details class="admin-language-help ui-help" data-theme-language-help>'
+        . '<summary class="ui-help__trigger" aria-controls="' . e($id) . '" aria-label="'
         . e(t('admin.theme.appearance.control_help', 'About {label}', ['label' => $label]))
-        . '">?</summary><div class="admin-language-help-panel" id="'
+        . '">?</summary><div class="admin-language-help-panel ui-help__panel" id="'
         . e($id) . '"><strong>' . e($label) . '</strong><p>'
         . e($text) . '</p></div></details>';
 }
@@ -74,7 +74,7 @@ function view_render_language_design_select(
             . e($label)
             . '</label><div class="admin-language-design-control">';
     echo
-        '<select id="'
+        '<select class="ui-field__control" id="'
             . e($id)
             . '" name="'
             . e($name)
@@ -92,7 +92,7 @@ function view_render_language_design_select(
                 . '</option>';
     }
     echo
-        '</select><button type="button" class="secondary" data-language-design-reset-field aria-label="'
+        '</select><button type="button" class="ui-button ui-button--secondary" data-language-design-reset-field aria-label="'
             . e(t('admin.theme.language.design_reset_value', 'Reset {field}', [
                 'field' => $label,
             ]))
@@ -137,7 +137,7 @@ function view_render_language_design_checkbox(
             . e($label)
             . '</label>';
     echo
-        '<button type="button" class="secondary" data-language-design-reset-field aria-label="'
+        '<button type="button" class="ui-button ui-button--secondary" data-language-design-reset-field aria-label="'
             . e(t('admin.theme.language.design_reset_value', 'Reset {field}', [
                 'field' => $label,
             ]))
@@ -230,7 +230,7 @@ function view_render_language_design_value(
                 . ' px</output>';
     }
     echo
-        '<button type="button" class="secondary" data-language-design-reset-field aria-label="'
+        '<button type="button" class="ui-button ui-button--secondary" data-language-design-reset-field aria-label="'
             . e(t('admin.theme.language.design_reset_value', 'Reset {field}', [
                 'field' => $label,
             ]))
@@ -304,7 +304,7 @@ function view_render_public_language_selector_settings_panel(array $model = []):
         '<section class="admin-language-selector-settings'
             . (
                 $themeEditor
-                    ? ' theme-language-card theme-language-'
+                    ? ' theme-language-card ui-surface ui-surface--translucent theme-language-'
                     . ($renderChoices ? 'viewer' : 'designer')
                     : ''
             )
@@ -638,7 +638,7 @@ function view_render_public_language_selector_settings_panel(array $model = []):
     }
     echo
         '<div class="admin-language-design-preview-shell'
-            . ($themeEditor ? ' theme-language-design-preview' : '')
+            . ($themeEditor ? ' theme-language-design-preview ui-surface ui-surface--translucent' : '')
             . '"><strong>'
             . e(t('admin.theme.language.design_preview', 'Live preview'))
             . '</strong><div class="admin-language-design-preview" data-language-design-preview></div>';
@@ -792,7 +792,7 @@ function view_render_public_language_selector_settings_panel(array $model = []):
             echo '</details>';
         }
         echo
-            '</div><button type="button" class="secondary" data-language-design-reset-preset>'
+            '</div><button type="button" class="ui-button ui-button--secondary" data-language-design-reset-preset>'
                 . e(t(
                     'admin.theme.language.design_reset_preset',
                     'Reset this preset',

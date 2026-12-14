@@ -68,6 +68,13 @@ catalog loader limits. Keep full identities for unresolved semantics and
 record the source location of the fallback. Measure workload, dispatch counts,
 analysis time and runner cost when changing a qualification contract.
 
+Before a feature retry following an unexpected capacity dispatch, run the
+read-only plan with the exact prepared candidate and installed develop SHA.
+Use the execution closure for PHP include changes and generated plan changes.
+An unobservable declaration load needs a closed graph proof that covers
+callable names, file observers and top-level effects. Keep full runtime module
+roots and any unproved load binding.
+
 For each applicable capacity owner, build a trusted effective-input fingerprint
 from both immutable trees. It includes the resolved workload, runtime and test
 dependency graphs, generated plan, registry and policy inputs, and required

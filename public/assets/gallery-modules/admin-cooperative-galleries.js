@@ -81,7 +81,9 @@ async function runCooperativeRequest(root, control, remaining = 65) {
     const form = control instanceof HTMLFormElement;
     const body = form ? new FormData(control) : null;
     if (body) body.set('ajax', '1');
-    const url = new URL(form ? control.action : control.href, window.location.href);
+    // The form's hidden action field takes precedence over its named DOM property.
+    const target = form ? control.getAttribute('action') : control.href;
+    const url = new URL(target || window.location.href, document.baseURI);
     if (!form) url.searchParams.set('panel', '1');
     const controls = Array.from(root.querySelectorAll('input, textarea, button, select'));
     const disabled = controls.map(/** Capture native disabled state before the pending lock. @param {HTMLInputElement|HTMLTextAreaElement|HTMLButtonElement|HTMLSelectElement} item Owned control. @return {boolean} Original disabled value. */ item => item.disabled);
@@ -90,6 +92,7 @@ async function runCooperativeRequest(root, control, remaining = 65) {
     controls.forEach(/** Lock only the submitted component. @param {HTMLInputElement|HTMLTextAreaElement|HTMLButtonElement|HTMLSelectElement} item Owned control. @return {void} Disables editing during the request. */ item => { item.disabled = true; });
     const status = root.querySelector('[data-cooperative-status]');
     const error = root.querySelector('[data-cooperative-error-message]');
+    status.dataset.uiState = 'working';
     status.textContent = root.dataset.cooperativeBusy;
     error.textContent = '';
     try {
@@ -141,6 +144,7 @@ async function runCooperativeRequest(root, control, remaining = 65) {
         if (current()) error.textContent = root.dataset.cooperativeError;
     } finally {
         if (current()) {
+            status.dataset.uiState = 'info';
             status.textContent = '';
             root.removeAttribute('aria-busy');
             delete root.dataset.cooperativePending;

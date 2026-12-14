@@ -55,7 +55,7 @@ function view_render_admin_database_usage_panel(?array $usage): void
     }
 
     echo
-        '<section class="admin-storage-panel admin-database-usage-panel panel" aria-label="'
+        '<section class="admin-storage-panel admin-database-usage-panel ui-surface ui-surface--translucent" aria-label="'
             . e(t('admin.database_usage.panel_aria', 'Database usage'))
             . '">';
     echo
@@ -63,9 +63,9 @@ function view_render_admin_database_usage_panel(?array $usage): void
             . e(t('admin.database_usage.kicker', 'Database'))
             . '</p><h2>'
             . e(t('admin.database_usage.title', 'Database usage'))
-            . '</h2></div><details class="admin-storage-help"><summary aria-label="'
+            . '</h2></div><details class="admin-storage-help ui-help"><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.storage.chart_help_label', 'Chart explanations'))
-            . '">?</summary><div><p>'
+            . '">?</summary><div class="ui-help__panel"><p>'
             . e(t(
                 'admin.database_usage.description',
                 'Database table sizes are measured from MySQL/MariaDB table metadata and shown separately from picture files stored on disk.',
@@ -295,7 +295,7 @@ function view_render_admin_database_usage_unavailable(array $usage): void
 {
     $reason = trim((string) ($usage['error'] ?? ''));
     echo
-        '<div class="admin-storage-empty-panel admin-database-usage-unavailable">';
+        '<div class="admin-storage-empty-panel admin-database-usage-unavailable ui-feedback" data-ui-state="uncertain">';
     echo
         '<p class="muted">'
             . e(t(
@@ -330,7 +330,7 @@ function view_render_admin_database_usage_table_chart(
     string $emptyText,
 ): void {
     echo
-        '<article class="admin-storage-chart-card admin-database-usage-chart-card"><div class="admin-storage-chart-heading"><strong>'
+        '<article class="admin-storage-chart-card admin-database-usage-chart-card ui-surface ui-surface--subtle"><div class="admin-storage-chart-heading"><strong>'
             . e($title)
             . '</strong><small>'
             . e($hint)

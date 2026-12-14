@@ -102,52 +102,52 @@ function view_render_gallery_consistency_page(
         'consistency_browser_incomplete', 'variants_confirmed'] as $key) {
         $labels[$key] = view_gallery_consistency_text($key);
     }
-    echo '<section class="gallery-consistency" data-gallery-consistency'
+    echo '<section class="gallery-consistency ui-surface" data-gallery-consistency'
         . ' data-endpoint="' . e(url_for('admin_gallery_consistency')) . '"'
         . ' data-csrf="' . e(csrf_token()) . '"'
         . ' data-state="' . e(json_encode($receipt, JSON_THROW_ON_ERROR)) . '"'
         . ' data-labels="' . e(json_encode($labels, JSON_THROW_ON_ERROR)) . '">';
     if ($navigation === []) {
         echo '<header class="consistency-toolbar"><h1>' . e($title) . '</h1>'
-            . '<a href="' . e(url_for('admin_maintenance_center')) . '">'
+            . '<a class="ui-button ui-button--quiet" href="' . e(url_for('admin_maintenance_center')) . '">'
             . e(view_gallery_consistency_text('back')) . '</a></header>';
     }
-    echo '<div class="consistency-toolbar"><label class="consistency-scope">'
-        . '<span>' . e(view_gallery_consistency_text('scope')) . '</span>'
-        . '<select data-consistency-scope>';
+    echo '<div class="consistency-toolbar"><label class="consistency-scope ui-field">'
+        . '<span class="ui-field__label">' . e(view_gallery_consistency_text('scope')) . '</span>'
+        . '<select class="ui-field__control" data-consistency-scope>';
     foreach (['names', 'files', 'content'] as $scope) {
         echo '<option value="' . $scope . '">'
             . e(view_gallery_consistency_text('scope_' . $scope)) . '</option>';
     }
-    echo '</select></label><button type="button"'
+    echo '</select></label><button class="ui-button ui-button--secondary" type="button"'
         . ' data-consistency-action="start">'
         . e(view_gallery_consistency_text('analyze')) . '</button>'
-        . '<button type="button" data-consistency-action="resume" hidden>'
+        . '<button class="ui-button ui-button--secondary" type="button" data-consistency-action="resume" hidden>'
         . e(view_gallery_consistency_text('resume')) . '</button>'
-        . '<details class="consistency-help"><summary aria-label="'
+        . '<details class="consistency-help ui-help"><summary class="ui-help__trigger" aria-controls="consistency-workspace-help" aria-label="'
         . e(view_gallery_consistency_text('help_label'))
-        . '">?</summary><p class="consistency-help-content">'
+        . '">?</summary><p class="consistency-help-content ui-help__panel" id="consistency-workspace-help">'
         . e(view_gallery_consistency_text('help')) . '</p></details>'
-        . '<a data-consistency-export hidden href="'
+        . '<a class="ui-button ui-button--quiet" data-consistency-export hidden href="'
         . e(url_for('admin_gallery_consistency', ['format' => 'json'])) . '">'
         . e(view_gallery_consistency_text('export')) . '</a></div>';
     echo '<p class="consistency-scope-hint" data-consistency-scope-hint></p>';
     echo '<p class="consistency-scope-hint" data-consistency-report-scope hidden></p>';
     echo '<p class="consistency-scope-hint" data-consistency-browser-notice hidden>'
         . e(view_gallery_consistency_text('browser_notice')) . '</p>';
-    echo '<div class="consistency-progress" data-consistency-progress hidden>'
-        . '<progress max="100" aria-label="' . e($title) . '"></progress>'
-        . '<span data-consistency-count></span></div>'
-        . '<p role="status" aria-live="polite" data-consistency-status></p>';
-    echo '<div class="consistency-browser-progress"'
+    echo '<div class="consistency-progress ui-progress" data-ui-state="ready" data-consistency-progress hidden>'
+        . '<progress class="ui-progress__bar" max="100" aria-label="' . e($title) . '"></progress>'
+        . '<span class="ui-progress__value" data-consistency-count></span></div>'
+        . '<p class="ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-consistency-status></p>';
+    echo '<div class="consistency-browser-progress ui-progress" data-ui-state="ready"'
         . ' data-consistency-browser-progress hidden>'
-        . '<progress max="100" value="0" data-thumbnail-progress-fill'
+        . '<progress class="ui-progress__bar" max="100" data-thumbnail-progress-fill'
         . ' aria-label="' . e(view_gallery_consistency_text('browser')) . '"></progress>'
-        . '<p role="status" data-thumbnail-progress-text></p></div>';
+        . '<p class="ui-progress__label ui-feedback" data-ui-state="info" role="status" data-thumbnail-progress-text></p></div>';
     echo '<div class="consistency-toolbar" data-consistency-repair-toolbar hidden>'
-        . '<button type="button" data-consistency-action="repair">'
+        . '<button class="ui-button ui-button--secondary" type="button" data-consistency-action="repair">'
         . e(view_gallery_consistency_text('selected')) . '</button>'
-        . '<button type="button" data-consistency-action="all">'
+        . '<button class="ui-button ui-button--secondary" type="button" data-consistency-action="all">'
         . e(view_gallery_consistency_text('all')) . '</button></div>';
     echo '<div data-consistency-results>' . $html . '</div>'
         . '<form data-consistency-browser-form hidden>'
@@ -201,7 +201,7 @@ function view_render_gallery_consistency_results(
             . '<input type="checkbox" data-consistency-group="' . e($key) . '"'
             . ($repairable > 0 ? '' : ' disabled') . ' aria-label="'
             . e(view_gallery_consistency_text('select') . ': ' . $group['title'])
-            . '"></label><details><summary><span class="consistency-identity">'
+            . '"></label><details class="ui-disclosure"><summary class="ui-disclosure__summary"><span class="consistency-identity">'
             . '<strong>' . e($group['title'] ?: ($group['path'] ?: 'galleries/'))
             . '</strong>'
             . '<small>' . e($group['path'] ?: 'galleries/') . '</small></span>'
@@ -210,7 +210,7 @@ function view_render_gallery_consistency_results(
         if ($manual > 0) {
             echo ' · ' . e(view_gallery_consistency_text('manual')) . ': ' . $manual;
         }
-        echo '</span></summary>';
+        echo '</span></summary><div class="ui-disclosure__body">';
         if (($group['changes'] ?? []) !== []
         ) {
             echo '<div class="consistency-plan"><div class="consistency-plan-heading">'
@@ -263,14 +263,14 @@ function view_render_gallery_consistency_results(
                 }
             }
         }
-        echo '</ul></details></article>';
+        echo '</ul></div></details></article>';
     }
     if ($pages > 1) {
-        echo '<nav class="consistency-toolbar" aria-label="'
+        echo '<nav class="consistency-toolbar ui-navigation" aria-label="'
             . e(view_gallery_consistency_text('pages')) . '">';
         foreach ([-1, 1] as $direction) {
             $next = $page + $direction;
-            echo '<button type="button" data-consistency-page="' . $next . '"'
+            echo '<button class="ui-button ui-button--quiet" type="button" data-consistency-page="' . $next . '"'
                 . ($next < 0 || $next >= $pages ? ' disabled' : '') . '>'
                 . e(view_gallery_consistency_text($direction < 0 ? 'previous' : 'next'))
                 . '</button>';
@@ -368,11 +368,11 @@ function view_gallery_consistency_help(
     string $after,
 ): string {
     $panelId = 'consistency-help-' . $id;
-    $html = '<details class="consistency-help"><summary aria-controls="'
+    $html = '<details class="consistency-help ui-help"><summary class="ui-help__trigger" aria-controls="'
         . e($panelId) . '" aria-describedby="' . e($panelId) . '" aria-label="'
         . e(view_gallery_consistency_text('finding_help') . ': '
             . view_gallery_consistency_text($label)) . '">?</summary>'
-        . '<div class="consistency-help-content" id="' . e($panelId) . '">';
+        . '<div class="consistency-help-content ui-help__panel" id="' . e($panelId) . '">';
     foreach (['current' => $current, 'why' => $reason, 'proposed' => $after] as $key => $value) {
         $html .= '<p><strong>' . e(view_gallery_consistency_text($key))
             . '</strong><span>' . e(view_gallery_consistency_text($value))
@@ -427,8 +427,8 @@ function view_gallery_consistency_finding(
             'brief_' . $code, $code, $reason, $after,
         ) . '</div>';
     if ($finding['samples'] !== []) {
-        $html .= '<details class="consistency-examples"><summary>'
-            . e(view_gallery_consistency_text('examples')) . '</summary><ul>';
+        $html .= '<details class="consistency-examples ui-disclosure"><summary class="ui-disclosure__summary">'
+            . e(view_gallery_consistency_text('examples')) . '</summary><ul class="ui-disclosure__body">';
         $samples = $code === 'derivative_unowned'
             ? array_slice($finding['samples'], 0, 1) : $finding['samples'];
         foreach ($samples as $sample) {
@@ -447,8 +447,8 @@ function view_gallery_consistency_finding(
         $html .= '</ul>';
     }
     if ($finding['evidence'] !== []) {
-        $html .= '<details class="consistency-technical"><summary>'
-            . e(view_gallery_consistency_text('technical')) . '</summary><ul>';
+        $html .= '<details class="consistency-technical ui-disclosure"><summary class="ui-disclosure__summary">'
+            . e(view_gallery_consistency_text('technical')) . '</summary><ul class="ui-disclosure__body">';
         foreach ($finding['evidence'] as $evidence) {
             $html .= '<li>' . e($evidence) . '</li>';
         }

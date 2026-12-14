@@ -267,6 +267,21 @@ namespace {
         return (string) ob_get_clean();
     }
 
+    /** Render the actual gallery localization disclosure for isolated browser checks.
+     * @return string Production localization fields with disposable prepared rows.
+     */
+    function creation_fixture_localization(): string
+    {
+        ob_start();
+        \Gallery\Views\view_render_content_localization_fields(
+            'gallery',
+            [],
+            creation_fixture_model(),
+            'translations',
+        );
+        return (string) ob_get_clean();
+    }
+
     if (realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
         foreach (\Gallery\Controllers\shared_layout_admin_stylesheet_files() as $stylesheet)
             echo
@@ -290,5 +305,8 @@ namespace {
             '<template id="production-simbrief-editor">'
                 . creation_fixture_simbrief_editor()
                 . '</template>';
+        echo '<template id="production-localization"><section data-fixture-localization data-ui-theme-scope>'
+            . creation_fixture_localization()
+            . '</section></template>';
     }
 }

@@ -90,15 +90,9 @@
     --public-muted-ink: color-mix(in srgb, var(--ink) 85%, var(--panel));
 }
 
-.public-page .tag,
-.public-page .tag:is(:hover, :focus-visible),
 .public-page .public-header-action,
 .public-page .public-content-widget-title {
     color: var(--ink);
-}
-
-.public-page .tag {
-    background: color-mix(in srgb, var(--panel) 92%, transparent);
 }
 
 /* Visitor status is inline title punctuation, with two compact distinct shapes.
@@ -713,7 +707,6 @@
 
 /* Cards use the same saved tag limit and measured row scrollbar as gallery headers. */
 .public-page .gallery-card-tags {
-    --gallery-card-chip-inline-padding: 0.38rem;
     position: relative;
     display: grid;
     gap: .3rem;
@@ -755,7 +748,7 @@
     display: inline-flex;
     align-items: center;
     flex-wrap: nowrap;
-    gap: .3rem;
+    gap: var(--ui-chip-public-gap, .3rem);
     max-width: 100%;
 }
 
@@ -763,27 +756,10 @@
     flex: 0 0 auto;
     min-height: 0;
     margin: 0;
-    padding: .12rem .4rem;
-    font-size: .78rem;
-    font-weight: 600;
-    line-height: 1.35;
-    cursor: pointer;
 }
 
 .public-page .gallery-card-info-disclosure {
     display: contents;
-}
-
-.public-page .gallery-card-info-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: auto;
-    height: auto;
-    padding: 0.1rem 0.42rem;
-    font-size: inherit;
-    line-height: 1.35;
-    text-decoration: none;
 }
 
 /* Explicit hiding also wins over the normal flex/inline tag presentation rules. */
@@ -809,7 +785,6 @@
 
 .public-page [data-hero-tags] .tag-list .tag,
 .public-page [data-hero-tags] .tag-list .tag-list-label {
-    line-height: 1.35;
     min-width: 0;
     max-width: 100%;
     overflow: hidden;
@@ -826,18 +801,9 @@
 }
 
 .public-page .hero-tag-disclosure > summary {
-    display: inline-flex;
-    align-items: center;
     flex: 0 0 auto;
     list-style: none;
-    cursor: pointer;
-    padding: 0.1rem 0.42em;
-    line-height: 1.35;
     white-space: nowrap;
-}
-
-.public-page .gallery-card-tags .hero-tag-disclosure > summary {
-    padding: 0.1rem 0.42em;
 }
 
 .public-page .hero-tag-disclosure > summary::-webkit-details-marker {
@@ -871,7 +837,7 @@
     align-items: center;
     flex: 0 1 auto;
     flex-wrap: nowrap;
-    gap: 0.28rem;
+    gap: var(--ui-chip-public-gap, 0.28rem);
     max-width: 100%;
     overflow-x: auto;
     scrollbar-width: thin;
@@ -983,7 +949,7 @@
     border-top: 0;
 }
 
-.public-page [data-hero-tags] .gallery-card-public-info-tag-list .tag {
+.public-page [data-hero-tags] .gallery-card-public-info-tag-list .ui-chip {
     min-width: 0;
     max-width: 100%;
     overflow-wrap: anywhere;
@@ -997,7 +963,7 @@
     transform: none;
 }
 
-.public-page [data-hero-tags] .gallery-card-tag-tail > .tag {
+.public-page [data-hero-tags] .gallery-card-tag-tail > .ui-chip {
     max-width: calc(100% - 3.5rem);
 }
 
@@ -1017,7 +983,7 @@
 
 .public-page .hero .tag-list {
     justify-content: flex-start;
-    gap: 0.28rem;
+    gap: var(--ui-chip-public-gap, 0.28rem);
     width: 100%;
     max-width: none;
     opacity: 0.92;
@@ -1027,18 +993,6 @@
     font-size: 0.72rem;
 }
 
-.public-page .hero .tag {
-    padding: 0.1rem 0.42rem;
-    border-radius: var(--radius, 16px);
-    background: var(--panel);
-    color: var(--accent-dark);
-    font-size: 0.76rem;
-    line-height: 1.35;
-}
-
-.public-page .hero .breadcrumbs {
-    font-size: 0.9rem;
-}
 
 .public-page .hero .gallery-branding-logo {
     flex: 0 0 auto;
@@ -1166,52 +1120,25 @@
 /* Keeps photo metadata tags aligned with the compact hero tags. */
 .image-stage > .image-meta-overlay .public-photo-tag-footer .tag-list {
     display: flex;
-    gap: 4px;
+    gap: var(--ui-chip-public-gap, 4px);
     max-height: 1.45rem;
     margin: 0.28rem 0 0;
     overflow: hidden;
 }
 
-.public-page .gallery-image-grid .public-photo-tag-footer .tag {
-    padding: 0.08rem 0.38rem;
-}
-
-/* Keep photo, card, and hero tag pills on one shared compact visual treatment. */
-.public-page .gallery-image-grid .public-photo-tag-footer .tag,
-.public-page .gallery-card-tags .gallery-card-tag-preview > .tag,
-.public-page .hero .tag {
-    border: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--panel) 62%, transparent);
-    color: var(--accent-dark);
-    font-size: 0.76rem;
-    line-height: 1.35;
-    white-space: nowrap;
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
-}
+.public-page .gallery-image-grid .public-photo-tag-footer > .ui-chip { white-space: nowrap; }
 
 /* Align the whole first pill with the card heading and description so its
    border stays inside the tag scroll viewport. Keep photo-row tag spacing. */
 .public-page .gallery-card-body .gallery-card-tags[data-hero-tags]
     .gallery-card-tag-preview {
-    gap: 4px;
-}
-
-.public-page .gallery-card-body .gallery-card-tags .gallery-card-tag-preview
-    > .tag {
-    padding: 0.08rem var(--gallery-card-chip-inline-padding);
-    background: color-mix(in srgb, var(--panel) 62%, transparent);
-    font-size: 0.76rem;
+    gap: var(--ui-chip-public-gap, 4px);
 }
 
 .public-page .hero .tag-list {
-    gap: 4px;
+    gap: var(--ui-chip-public-gap, 4px);
 }
 
-.public-page .hero .tag-list > .tag {
-    padding: 0.08rem 0.38rem;
-}
 
 /* Keep the hero's outer frame while removing the nested tag-row panel. */
 .public-page .hero .hero-tags[data-hero-tags] {

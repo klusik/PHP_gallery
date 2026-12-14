@@ -70,7 +70,7 @@ function view_render_admin_search_diagnostics_page(
     ));
 
     echo
-        '<section class="hero admin-dashboard-hero"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--flat admin-operational-hero"><div><p class="admin-kicker">'
             . e(t('admin.search_diagnostics.kicker', 'Search performance'))
             . '</p><h1>'
             . e(t(
@@ -82,14 +82,14 @@ function view_render_admin_search_diagnostics_page(
                 'admin.search_diagnostics.description',
                 'Run the real progressive search phases against this database, measure every model query, inspect relevant table indexes, and capture optimizer plans for offline analysis.',
             ))
-            . '</p></div><div class="admin-hero-actions"><a class="button secondary" href="'
+            . '</p></div><div class="admin-hero-actions"><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_diagnostics'))
             . '">'
             . e(t(
                 'admin.search_diagnostics.back_to_diagnostics',
                 'Back to runtime diagnostics',
             ))
-            . '</a><a class="button secondary" href="'
+            . '</a><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin') . '#admin-tab-maintenance')
             . '">'
             . e(t(
@@ -99,14 +99,14 @@ function view_render_admin_search_diagnostics_page(
             . '</a></div></section>';
 
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">' . e($notice) . '</div>';
     }
     if ($error !== '') {
-        echo '<div class="notice error">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">' . e($error) . '</div>';
     }
 
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-search-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.search_diagnostics.run_kicker', 'Benchmark query'))
             . '</p><h2>'
             . e(t(
@@ -122,19 +122,19 @@ function view_render_admin_search_diagnostics_page(
     echo
         '<form method="post" action="'
             . e(url_for('admin_search_diagnostics'))
-            . '" class="stacked-form">';
+            . '" class="stacked-form admin-search-diagnostics-form">';
     echo csrf_field();
     echo '<input type="hidden" name="action" value="run">';
     echo
-        '<label><span>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.search_diagnostics.query_label', 'Search query'))
-            . '</span><input type="search" name="query" value="'
+            . '</span><input type="search" class="ui-field__control" name="query" value="'
             . e($query)
             . '" minlength="2" maxlength="120" required autocomplete="off" placeholder="320"></label>';
     echo
-        '<label><span>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.search_diagnostics.runs_label', 'Repeated runs'))
-            . '</span><select name="runs">';
+            . '</span><select name="runs" class="ui-field__control">';
     foreach ([1, 3, 5] as $option) {
         echo
             '<option value="'
@@ -156,14 +156,14 @@ function view_render_admin_search_diagnostics_page(
             ))
             . '</span></label>';
     echo
-        '<div class="admin-hero-actions"><button type="submit" class="button">'
+        '<div class="admin-hero-actions"><button type="submit" class="ui-button">'
             . e(t('admin.search_diagnostics.run_button', 'Run diagnostics'))
             . '</button></div>';
     echo '</form></section>';
 
     if (!is_array($report)) {
         echo
-            '<section class="panel"><p class="muted">'
+            '<section class="ui-surface ui-surface--translucent admin-search-diagnostics-panel"><p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'admin.search_diagnostics.empty_hint',
                     'No search diagnostic report has been generated in this Admin session yet.',
@@ -178,18 +178,18 @@ function view_render_admin_search_diagnostics_page(
     view_render_admin_search_diagnostics_database_summary($report);
 
     echo
-        '<section class="panel" data-admin-search-diagnostics data-copy-done-label="'
+        '<section class="ui-surface ui-surface--translucent admin-search-diagnostics-panel" data-admin-search-diagnostics data-copy-done-label="'
             . e(t('admin.search_diagnostics.copy_done', 'Copied'))
             . '"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.search_diagnostics.report_kicker', 'Portable report'))
-            . '</p><h2>'
+            . '</p><h2 id="admin-search-diagnostics-json-title">'
             . e(t(
                 'admin.search_diagnostics.report_title',
                 'JSON diagnostic log',
             ))
-            . '</h2></div><div class="admin-hero-actions"><button type="button" class="button secondary" data-admin-search-diagnostics-copy>'
+            . '</h2></div><div class="admin-hero-actions"><button type="button" class="ui-button ui-button--secondary" data-admin-search-diagnostics-copy>'
             . e(t('admin.search_diagnostics.copy_button', 'Copy report'))
-            . '</button><a class="button secondary" href="'
+            . '</button><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_search_diagnostics', ['download' => 1]))
             . '" download>'
             . e(t('admin.search_diagnostics.download_button', 'Download JSON'))
@@ -202,7 +202,7 @@ function view_render_admin_search_diagnostics_page(
             ))
             . '</p>';
     echo
-        '<textarea readonly rows="28" spellcheck="false" data-admin-search-diagnostics-report>'
+        '<textarea readonly rows="28" spellcheck="false" class="ui-field__control admin-search-diagnostics-json" aria-labelledby="admin-search-diagnostics-json-title" data-admin-search-diagnostics-report>'
             . e($reportJson)
             . '</textarea>';
     echo
@@ -210,7 +210,7 @@ function view_render_admin_search_diagnostics_page(
             . e(url_for('admin_search_diagnostics'))
             . '" class="admin-hero-actions">'
             . csrf_field()
-            . '<input type="hidden" name="action" value="clear"><button type="submit" class="button secondary">'
+            . '<input type="hidden" name="action" value="clear"><button type="submit" class="ui-button ui-button--secondary">'
             . e(t('admin.search_diagnostics.clear_button', 'Clear report'))
             . '</button></form>';
     echo '</section>';
@@ -230,9 +230,9 @@ function view_render_admin_search_diagnostics_phase_summary(array $report): void
         ? $report['phase_summary']
         : [];
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-search-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.search_diagnostics.phase_kicker', 'Phase timings'))
-            . '</p><h2>'
+            . '</p><h2 id="admin-search-diagnostics-phase-timings">'
             . e(t(
                 'admin.search_diagnostics.phase_title',
                 'Progressive search latency',
@@ -244,37 +244,37 @@ function view_render_admin_search_diagnostics_phase_summary(array $report): void
             ))
             . '</p></div>';
     echo
-        '<div class="table-wrap"><table><thead><tr><th>'
+        '<div class="admin-search-diagnostics-table" tabindex="0" role="region" aria-labelledby="admin-search-diagnostics-phase-timings"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
             . e(t('admin.search_diagnostics.phase', 'Phase'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.avg_ms', 'Avg ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.min_ms', 'Min ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.median_ms', 'Median ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.max_ms', 'Max ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.db_avg_ms', 'DB avg ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.results', 'Results'))
             . '</th></tr></thead><tbody>';
     foreach ((array) ($report['phase_order'] ?? []) as $phase) {
         $row = is_array($summary[$phase] ?? null) ? $summary[$phase] : [];
         echo
-            '<tr><td><strong>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><strong>'
                 . e((string) $phase)
-                . '</strong></td><td>'
+                . '</strong></th><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['avg_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['min_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['median_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['max_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['db_avg_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e((string) (int) ($row['result_min'] ?? 0))
                 . '–'
                 . e((string) (int) ($row['result_max'] ?? 0))
@@ -295,9 +295,9 @@ function view_render_admin_search_diagnostics_query_summary(array $report): void
         ? $report['query_summary']
         : [];
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-search-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.search_diagnostics.query_kicker', 'SQL breakdown'))
-            . '</p><h2>'
+            . '</p><h2 id="admin-search-diagnostics-query-timings">'
             . e(t(
                 'admin.search_diagnostics.query_title',
                 'Model query timings',
@@ -309,17 +309,17 @@ function view_render_admin_search_diagnostics_query_summary(array $report): void
             ))
             . '</p></div>';
     echo
-        '<div class="table-wrap"><table><thead><tr><th>'
+        '<div class="admin-search-diagnostics-table" tabindex="0" role="region" aria-labelledby="admin-search-diagnostics-query-timings"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
             . e(t('admin.search_diagnostics.query_name', 'Query'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.executions', 'Executions'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.avg_ms', 'Avg ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.median_ms', 'Median ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.max_ms', 'Max ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.rows_max', 'Max rows'))
             . '</th></tr></thead><tbody>';
     foreach ($summary as $label => $row) {
@@ -327,17 +327,17 @@ function view_render_admin_search_diagnostics_query_summary(array $report): void
             continue;
         }
         echo
-            '<tr><td><code>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                 . e((string) $label)
-                . '</code></td><td>'
+                . '</code></th><td class="ui-table__cell ui-table__numeric">'
                 . e((string) (int) ($row['executions'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['avg_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['median_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_number($row['max_ms'] ?? 0))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e((string) (int) ($row['rows_max'] ?? 0))
                 . '</td></tr>';
     }
@@ -357,9 +357,9 @@ function view_render_admin_search_diagnostics_database_summary(array $report): v
         : [];
     $tables = is_array($database['tables'] ?? null) ? $database['tables'] : [];
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-search-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.search_diagnostics.database_kicker', 'Database shape'))
-            . '</p><h2>'
+            . '</p><h2 id="admin-search-diagnostics-database-tables">'
             . e(t(
                 'admin.search_diagnostics.database_title',
                 'Search table sizes',
@@ -379,13 +379,13 @@ function view_render_admin_search_diagnostics_database_summary(array $report): v
             . e((string) ($database['server_info'] ?? ''))
             . '</p>';
     echo
-        '<div class="table-wrap"><table><thead><tr><th>'
+        '<div class="admin-search-diagnostics-table" tabindex="0" role="region" aria-labelledby="admin-search-diagnostics-database-tables"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
             . e(t('admin.search_diagnostics.table', 'Table'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.estimated_rows', 'Estimated rows'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.data_mb', 'Data MB'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.search_diagnostics.index_mb', 'Index MB'))
             . '</th></tr></thead><tbody>';
     foreach ($tables as $row) {
@@ -393,18 +393,18 @@ function view_render_admin_search_diagnostics_database_summary(array $report): v
             continue;
         }
         echo
-            '<tr><td><code>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                 . e((string) ($row['table'] ?? ''))
-                . '</code></td><td>'
+                . '</code></th><td class="ui-table__cell ui-table__numeric">'
                 . e(number_format(
                     (int) ($row['estimated_rows'] ?? 0),
                     0,
                     '.',
                     ' ',
                 ))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_megabytes((int) ($row['data_bytes'] ?? 0)))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(view_search_diag_megabytes(
                     (int) ($row['index_bytes'] ?? 0),
                 ))
