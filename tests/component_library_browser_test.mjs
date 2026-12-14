@@ -185,10 +185,13 @@ try {
                     }
                     for (const state of registry.progress.states) {
                         const selector = '[data-catalog-section="progress"] [data-ui-state="' + state + '"]';
+                        const measured = ['transferring', 'complete', 'running', 'paused'].includes(state);
                         assert.deepEqual(await evaluate(stage3Expression(selector, {
                             family: 'progress', state,
-                            mode: ['transferring', 'complete'].includes(state) ? 'determinate' : 'indeterminate',
+                            mode: measured ? 'determinate' : 'indeterminate',
                         })), [], 'catalog progress ' + state);
+                        assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)} + ' progress').hidden`),
+                            ['ready', 'failed', 'cancelled'].includes(state), 'catalog progress visibility ' + state);
                     }
                     assert.deepEqual(await evaluate(stage3Expression('#catalog-example-dialog', {
                         family: 'dialog', modal: false,

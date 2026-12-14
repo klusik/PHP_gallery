@@ -23,7 +23,7 @@ const labels = {selection_count: '{count} selected', select_first: 'Select a log
 const makeNode = (selectors = []) => {
     const listeners = new Map();
     const attributes = new Map();
-    const node = {dataset: {}, disabled: false, hidden: false, checked: false, value: '', textContent: '', children: [], listeners,
+    const node = {dataset: {}, disabled: false, hidden: false, checked: false, value: '', textContent: '', children: [], listeners, isConnected: true,
         matches: selector => selector.split(',').some(part => selectors.includes(part.trim())),
         closest: selector => node.matches(selector) ? node : null,
         getAttribute: name => attributes.get(name) ?? null,
@@ -33,7 +33,8 @@ const makeNode = (selectors = []) => {
         addEventListener: (name, listener) => listeners.set(name, [...(listeners.get(name) || []), listener]),
         append: (...children) => node.children.push(...children), remove: () => {},
         focus: () => {document.activeElement = node;}, select: () => {selectedText = node.value;},
-        showModal: () => {openedDialog = node;}, close: () => {}};
+        showModal: () => {openedDialog = node;},
+        close: () => {for (const listener of listeners.get('close') || []) listener();}};
     return node;
 };
 let selectedText = '';
@@ -149,6 +150,7 @@ assert.equal(await click(copy), true);
 assert.equal(copiedText, 'Complete Unicode context: Příliš žluťoučký');
 assert.equal(asyncCalls, 0, 'Native clipboard transfer must not silently rely on a browser-session-only Clipboard API.');
 assert.equal(state.textContent, labels.copied);
+assert.equal(state.dataset.uiState, 'success');
 assert.equal(requests[0].options.method, 'POST');
 assert.deepEqual([...requests[0].options.body.entries()], [
     ...formFields,
@@ -176,11 +178,17 @@ allowAsync = false;
 await click(copy);
 assert.ok(openedDialog, 'Denied clipboard access must expose complete manually selectable text.');
 assert.equal(state.textContent, labels.manual_copy);
-assert.ok(openedDialog.children.some(child => child.value === 'Complete Unicode context: Příliš žluťoučký'));
+assert.equal(openedDialog.className, 'ui-dialog admin-log-copy-dialog');
+assert.equal(openedDialog.getAttribute('aria-labelledby'), openedDialog.children[0].id);
+const dialogBody = openedDialog.children.find(child => child.className === 'ui-dialog__body');
+assert.ok(dialogBody.children.some(child => child.value === 'Complete Unicode context: Příliš žluťoučký' && child.readOnly));
+openedDialog.close();
+assert.equal(document.activeElement, copy, 'Dismissal returns focus to the export control.');
 fetchOk = false;
 fetchStatus = 503;
 await click(copy);
 assert.equal(state.textContent, labels.export_failed, 'An HTTP failure must never be reported as a successful copy.');
+assert.equal(state.dataset.uiState, 'error');
 fetchOk = true;
 fetchStatus = 202;
 queueReceipt = {status: 'queued', url: '/?page=admin_logs&export_job=fixture-job'};

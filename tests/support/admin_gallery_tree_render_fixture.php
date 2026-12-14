@@ -88,6 +88,7 @@ namespace Gallery\Services {
 namespace {
     require_once dirname(__DIR__, 2) . '/app/views/admin_ui.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_dashboard.php';
+    require_once dirname(__DIR__, 2) . '/app/views/public_gallery_cards.php';
     if (($argv[1] ?? '') === '--cache-regions') {
         require_once
             dirname(__DIR__, 2) . '/app/views/admin_dashboard_sections.php';
@@ -203,6 +204,21 @@ namespace {
             'title' => $id === 1 ? 'Alpha <safe>' : 'Gallery ' . $id,
             'parent_title' => $parent ? 'Gallery ' . $parent : '',
             'view_visibility' => $id === 6 ? 'private' : 'public',
+            'view_visibility_menu' => $id === 1 ? [
+                'entity_id' => $id,
+                'kind' => 'gallery',
+                'name' => 'Alpha <safe>',
+                'visibility' => 'public',
+                'embedded' => true,
+                'edit_revision' => 1,
+                'action_url' => '/fixture-gallery-access',
+            ] : null,
+            'view_password_control' => $id === 1 ? [
+                'gallery_id' => $id,
+                'edit_revision' => 1,
+                'enabled' => false,
+                'action_url' => '/fixture-gallery-access',
+            ] : [],
             'image_count' => $id * 2,
             'view_gps_map_enabled' => ($id % 2) === 1,
             'gps_map_enabled' => in_array($id, [1, 4], true) ? null : ($id % 2),

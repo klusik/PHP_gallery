@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {updateBasicProgress} from '../public/assets/gallery-modules/admin-core.js';
 
 const source = await readFile(new URL(
     '../public/assets/gallery-modules/admin-thumbnail-progress.js',
@@ -80,7 +81,8 @@ for (const useBrowser of [true, false]) {
             },
             updateThumbnailProgress: (node, ...fields) => {
                 assert.equal(node, progress);
-                errors.push(fields.at(-1));
+                assert.equal(fields[5], 'failed', 'A refused operation must enter the failure phase.');
+                errors.push(fields[4]);
             },
         });
         vm.runInContext(declarations + '\nsetupThumbnailProgress();', context);
@@ -132,14 +134,24 @@ class FixtureImportData {
 
 for (const scenario of ['refused', 'thumbnail_failure']) {
     const button = {disabled: false};
-    const fill = {style: {display: ''}};
-    const classes = new Set();
+    const fill = {
+        value: 100,
+        parentElement: {classList: {contains: name => name === 'ui-progress'}, dataset: {}},
+        /** Remove an attribute from the test meter.
+         * @param {string} name Native progress attribute being cleared.
+         * @returns {void} Removes the current measurement when requested.
+         */
+        removeAttribute(name) { delete this[name]; },
+        /** Update an accessible attribute on the test meter.
+         * @param {string} name Attribute name.
+         * @param {string} value Attribute content from the workflow status.
+         * @returns {void} Records the value for the test assertions.
+         */
+        setAttribute(name, value) { this[name] = value; },
+    };
     const label = {
-        textContent: '', role: '',
-        classList: {
-            add: name => classes.add(name),
-            remove: name => classes.delete(name),
-        },
+        textContent: '', role: '', dataset: {},
+        classList: {contains: name => name === 'ui-feedback'},
         setAttribute: (name, value) => { if (name === 'role') label.role = value; },
     };
     const progress = {querySelector: selector =>
@@ -161,6 +173,7 @@ for (const scenario of ['refused', 'thumbnail_failure']) {
         discoveryThumbnailRunningMessage: () => 'Working',
         discoveryImportFinishedMessage: () => 'Finished',
         adminUrlWithParams: () => '/fixture-complete',
+        updateBasicProgress,
         updateThumbnailProgress: (...args) => updates.push(args),
         fetch: async (url, options) => {
             requests.push({url, method: options.method});
@@ -175,14 +188,17 @@ for (const scenario of ['refused', 'thumbnail_failure']) {
     });
     vm.runInContext(importDeclaration, context);
     const operation = context.runImportWithThumbnailProgress(form);
-    assert.equal(fill.style.display, 'none', 'Pending import has no fabricated percentage.');
+    assert.equal(fill.value, undefined, 'Pending import has no fabricated percentage.');
+    assert.equal(fill.parentElement.dataset.uiState, 'preparing');
+    assert.equal(fill.hidden, false);
     assert.equal(button.disabled, true);
     await operation;
-    assert.equal(fill.style.display, 'none', 'Refusal must not show a full progress bar.');
+    assert.equal(fill.value, undefined, 'Refusal must not show a full progress bar.');
+    assert.equal(fill.hidden, true);
+    assert.equal(fill.parentElement.dataset.uiState, 'failed');
     assert.equal(label.textContent, message, 'Display the exact error as text.');
     assert.equal(label.role, 'alert');
-    assert.equal(classes.has('notice'), true);
-    assert.equal(classes.has('muted'), false, 'Refusal must remain readable.');
+    assert.equal(label.dataset.uiState, 'error');
     assert.equal(button.disabled, false);
     assert.equal(requests.length, scenario === 'refused' ? 1 : 2);
     assert.equal(updates.length, 0, 'A refusal must not fabricate a 0/0 summary.');

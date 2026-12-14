@@ -100,9 +100,14 @@ function view_render_gallery_pdf_documents(array $model): void
     if (!$model['editor'] && $model['documents'] === []) {
         return;
     }
+    $adminEditor = $model['editor'] && $model['admin'];
+    $headingClass = $adminEditor ? ' class="ui-table__heading"' : '';
+    $cellClass = $adminEditor ? ' ui-table__cell' : '';
+    $iconClass = $adminEditor ? ' ui-button ui-button--quiet ui-button--icon' : '';
     echo
         '<section class="gallery-pdf-documents'
             . ($model['editor'] ? ' gallery-pdf-inline-editor' : '')
+            . ($adminEditor ? ' ui-surface ui-surface--translucent' : '')
             . '" data-gallery-pdf-documents>';
     if (!$model['editor']) {
         // Summarize only the controller-authorized list, including its OFP.
@@ -136,17 +141,18 @@ function view_render_gallery_pdf_documents(array $model): void
     echo
         '<table class="gallery-pdf-table'
             . ($model['admin'] ? ' is-admin' : '')
+            . ($adminEditor ? ' ui-table' : '')
             . '"><colgroup><col class="gallery-pdf-title-column">'
             . '<col class="gallery-pdf-size-column">'
             . '<col class="gallery-pdf-pages-column">'
             . '<col class="gallery-pdf-actions-column"></colgroup><thead>'
-            . '<tr><th scope="col">'
+            . '<tr><th scope="col"' . $headingClass . '>'
             . e(t('pdf.title', 'Document title'))
-            . '</th><th scope="col">'
+            . '</th><th scope="col"' . $headingClass . '>'
             . e(t('pdf.size', 'Size'))
-            . '</th><th scope="col">'
+            . '</th><th scope="col"' . $headingClass . '>'
             . e(t('pdf.pages', 'Pages'))
-            . '</th><th scope="col"><span class="visually-hidden">'
+            . '</th><th scope="col"' . $headingClass . '><span class="visually-hidden">'
             . e(t('common.actions', 'Actions'))
             . '</span></th></tr></thead><tbody>';
     foreach ($model['documents'] as $document) {
@@ -158,7 +164,9 @@ function view_render_gallery_pdf_documents(array $model): void
             . '-'
             . ($model['editor'] ? 'editor' : 'public');
         echo
-            '<tr><th scope="row" class="gallery-pdf-name">'
+            '<tr' . ($adminEditor ? ' class="ui-table__row"' : '')
+                . '><th scope="row" class="gallery-pdf-name'
+                . ($adminEditor ? ' ui-table__row-heading' : '') . '">'
                 . ($model['editor'] && $model['admin']
                     ? '<div class="gallery-pdf-title" data-pdf-title>' : '')
                 . '<a data-pdf-title-link href="'
@@ -179,10 +187,10 @@ function view_render_gallery_pdf_documents(array $model): void
                 . '"><input type="hidden" name="pdf_action" value="rename">'
                 . '<input type="hidden" name="expected_title" value="' . e($document['title'])
                 . '"><input type="hidden" name="pdf_ui_language" value="' . e($model['language'])
-                . '"><input data-pdf-title-input type="text" name="pdf_title" hidden required'
+                . '"><input class="ui-field__control" data-pdf-title-input type="text" name="pdf_title" hidden required'
                 . ' value="' . e($document['title']) . '" aria-label="'
                 . e(t('pdf.title', 'Document title')) . '">'
-                . '<button type="button" class="gallery-pdf-icon" data-pdf-title-edit'
+                . '<button type="button" class="gallery-pdf-icon' . $iconClass . '" data-pdf-title-edit'
                 . ' title="' . e($renameLabel) . '" aria-label="' . e($renameLabel) . '">'
                 . view_gallery_pdf_icon('rename') . '</button>'
                 . '<output data-pdf-title-status role="status" aria-live="polite"></output>'
@@ -196,10 +204,10 @@ function view_render_gallery_pdf_documents(array $model): void
                     . '</small>';
         }
         echo
-            '</th><td class="gallery-pdf-number" data-label="'
+            '</th><td class="gallery-pdf-number' . $cellClass . '" data-label="'
                 . e(t('pdf.size', 'Size')) . '">'
                 . e(format_bytes($document['size']))
-                . '</td><td class="gallery-pdf-number" data-label="'
+                . '</td><td class="gallery-pdf-number' . $cellClass . '" data-label="'
                 . e(t('pdf.pages', 'Pages')) . '">'
                 . '<span data-pdf-page-count data-pdf-url="'
                 . e($document['view_url'])
@@ -207,9 +215,13 @@ function view_render_gallery_pdf_documents(array $model): void
                 . e($document['version'])
                 . '" data-page-count-title="'
                 . e(t('pdf.pages_unavailable', 'Page count unavailable'))
-                . '">—</span></td><td><div class="gallery-pdf-actions">';
+                . '">—</span></td><td' . ($adminEditor ? ' class="ui-table__cell"' : '')
+                . '><div class="gallery-pdf-actions'
+                . ($adminEditor ? ' ui-table__actions" role="group" aria-label="'
+                    . e(t('common.actions', 'Actions')) : '')
+                . '">';
         echo
-            '<a class="gallery-pdf-icon" href="'
+            '<a class="gallery-pdf-icon' . $iconClass . '" href="'
                 . e($document['view_url'])
                 . '" data-simbrief-ofp-open data-ofp-url="'
                 . e($document['view_url'])
@@ -221,7 +233,7 @@ function view_render_gallery_pdf_documents(array $model): void
                 . view_gallery_pdf_icon('view')
                 . '</a>';
         echo
-            '<a class="gallery-pdf-icon" href="'
+            '<a class="gallery-pdf-icon' . $iconClass . '" href="'
                 . e($document['download_url'])
                 . '" download="'
                 . e($document['filename'])
@@ -254,7 +266,7 @@ function view_render_gallery_pdf_documents(array $model): void
                 . e((string) $document['id'])
                 . '"><input type="hidden" name="archive_media_enabled"'
                 . ' value="' . ($archiveAllowed ? '0' : '1') . '">'
-                . '<button type="submit" class="gallery-pdf-icon"'
+                . '<button type="submit" class="gallery-pdf-icon' . $iconClass . '"'
                 . ' aria-label="' . e($archiveLabel)
                 . '" title="' . e($archiveLabel)
                 . ($archiveOverride ? ' (global/gallery override)' : '')
@@ -266,7 +278,7 @@ function view_render_gallery_pdf_documents(array $model): void
         }
         if ($model['admin']) {
             echo
-                '<button type="button" class="gallery-pdf-icon"'
+                '<button type="button" class="gallery-pdf-icon' . $iconClass . '"'
                     . ' data-pdf-toggle aria-controls="'
                     . e($controlsId)
                     . '" aria-expanded="false" aria-label="'
@@ -319,7 +331,7 @@ function view_render_gallery_pdf_documents(array $model): void
                             . (!empty($document['hidden']) ? '0' : '1')
                             . '">';
                 echo
-                    '<button type="submit" class="gallery-pdf-icon" title="'
+                    '<button type="submit" class="gallery-pdf-icon' . $iconClass . '" title="'
                         . e($label)
                         . '" aria-label="'
                         . e($label)
@@ -404,14 +416,14 @@ function view_render_gallery_pdf_documents(array $model): void
                     ))
                     . '</label>';
             echo
-                '<button type="submit" class="gallery-pdf-icon" title="'
+                '<button type="submit" class="gallery-pdf-icon' . $iconClass . '" title="'
                     . e(t('pdf.convert'))
                     . '" aria-label="'
                     . e(t('pdf.convert'))
                     . '">'
                     . view_gallery_pdf_icon('convert')
                     . '</button>'
-                    . '<button type="button" class="gallery-pdf-icon"'
+                    . '<button type="button" class="gallery-pdf-icon' . $iconClass . '"'
                     . ' title="'
                     . e(t('pdf.cancel'))
                     . '" aria-label="'

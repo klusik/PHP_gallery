@@ -12,8 +12,8 @@
  * License: MIT License (see LICENSE file in repository)
  */
 
-import {isBrowserUploadAudioFile} from './gallery-music-upload.js?v=20261017-music-v3-20261203-r1';
-import {adminOperationOwnsInput, allowAdminOperationTransition} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
+import {isBrowserUploadAudioFile} from './gallery-music-upload.js?v=20261214-stage5b-qualification-r3';
+import {adminOperationOwnsInput, allowAdminOperationTransition} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {createGalleryUploadQueue} from './admin-upload-queue.js?v=20261008-issue118-v1';
 import {requestGalleryUploadThumbnail, galleryUploadPreviewPolicy} from './admin-upload-thumbnail.js?v=20261008-issue118-v1';
 
@@ -307,7 +307,7 @@ function renderQueue(state) {
     for (let index = 0; index < items.length; index++) {
         const item = items[index];
         const tile = document.createElement('li');
-        tile.className = 'gallery-upload-queue-item';
+        tile.className = 'gallery-upload-queue-item ui-surface ui-surface--translucent';
         tile.dataset.uploadQueueId = item.id;
 
         const thumb = document.createElement('div');
@@ -363,7 +363,8 @@ function renderQueue(state) {
         meta.append(details);
         for (const message of selectionWarnings(state, item.file, nameCounts.get(item.file.name) > 1)) {
             const warning = document.createElement('small');
-            warning.className = 'gallery-upload-queue-warning';
+            warning.className = 'gallery-upload-queue-warning ui-feedback';
+            warning.dataset.uiState = 'warning';
             warning.textContent = message;
             meta.append(warning);
         }
@@ -432,7 +433,8 @@ function renderQueue(state) {
 function actionButton(view, action, caption, disabled) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'gallery-upload-queue-button';
+    button.className = 'gallery-upload-queue-button ui-button ui-button--quiet';
+    if (action !== 'clear') button.classList.add('ui-button--icon');
     button.dataset.uploadQueueAction = action;
     button.textContent = caption;
     const form = uploadForm(view);
@@ -702,44 +704,67 @@ export function allowGalleryUploadQueueTransition(panel, proceed) {
     const body = panel.querySelector('[data-admin-side-panel-body]');
     if (!(body instanceof HTMLElement)) return false;
     const previousFocus = document.activeElement;
-    const prompt = document.createElement('div');
-    prompt.className = 'notice gallery-upload-queue-discard-prompt';
+    const prompt = document.createElement('dialog');
+    prompt.className = 'gallery-upload-queue-discard-prompt ui-dialog ui-dialog--anchored';
     prompt.dataset.galleryUploadQueueDiscardPrompt = '';
     prompt.setAttribute('role', 'alertdialog');
-    prompt.setAttribute('aria-label', label(view, 'unsentTitle'));
+    const title = document.createElement('h2');
+    title.className = 'ui-dialog__title';
+    title.id = 'gallery-upload-queue-discard-title';
+    title.textContent = label(view, 'unsentTitle');
+    prompt.setAttribute('aria-labelledby', title.id);
+    const content = document.createElement('div');
+    content.className = 'ui-dialog__body';
     const explanation = document.createElement('p');
+    explanation.className = 'ui-dialog__description';
+    explanation.id = 'gallery-upload-queue-discard-description';
     explanation.textContent = label(view, 'unsentWarning');
+    prompt.setAttribute('aria-describedby', explanation.id);
+    content.append(explanation);
+    const actions = document.createElement('div');
+    actions.className = 'ui-dialog__actions';
     const stay = document.createElement('button');
     stay.type = 'button';
+    stay.className = 'ui-button ui-button--secondary';
+    stay.autofocus = true;
     stay.textContent = label(view, 'keepEditing');
-    stay.addEventListener('click', () => { prompt.remove(); stateFocus(); });
+    stay.addEventListener('click', keepUploadSelection);
     const discard = document.createElement('button');
     discard.type = 'button';
+    discard.className = 'ui-button ui-button--danger';
     discard.textContent = label(view, 'discard');
-    discard.addEventListener('click', () => {
+    discard.addEventListener('click', /** Discard only the unsubmitted selection after approval. @return {void} Resume the original drawer transition. */ () => {
         if (!allowAdminOperationTransition(panel)) return;
+        prompt.close();
         prompt.remove();
         for (const current of Array.from(panel.querySelectorAll(uploadSelector))) clearGalleryUploadQueue(current);
         proceed();
     });
-    prompt.addEventListener('keydown', event => {
+    prompt.addEventListener('cancel', /** Keep the selection on native platform dismissal. @param {Event} event Dialog cancellation. @return {void} Returns focus to the drawer. */ event => {
+        event.preventDefault();
+        keepUploadSelection();
+    });
+    prompt.addEventListener('keydown', /** Give the native dialog priority over the surrounding drawer's modal key handling. @param {KeyboardEvent} event Dialog key. @return {void} Leaves Tab with native focus and cancels discard on Escape. */ event => {
+        if (event.key === 'Tab') event.stopPropagation();
         if (event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
-        prompt.remove();
-        stateFocus();
+        keepUploadSelection();
     });
-    prompt.append(explanation, stay, discard);
+    actions.append(stay, discard);
+    prompt.append(title, content, actions);
     body.prepend(prompt);
     /**
      * Return keyboard focus to the retained local selection after cancelling discard.
      * @return {void} Restore the original connected control or the retained queue's clear button.
      */
-    function stateFocus() {
+    function keepUploadSelection() {
+        prompt.close();
+        prompt.remove();
         const target = previousFocus instanceof HTMLElement && view.closest('form')?.contains(previousFocus)
             ? previousFocus : view.querySelector('[data-upload-queue-action="clear"]');
         target?.focus({preventScroll: true});
     }
-    stay.focus({preventScroll: true});
+    prompt.showModal();
     return false;
 }

@@ -598,19 +598,18 @@ td {
     margin: 0 0 0.5rem;
     font-size: 1rem;
 }
-.support-matrix {
+.support-matrix:where(:not(.ui-table)) {
     width: auto;
     border-collapse: collapse;
     font-size: 0.9rem;
 }
 
-.support-matrix th,
-.support-matrix td {
+.support-matrix:where(:not(.ui-table)) :is(th, td) {
     padding: 0.35rem 0.55rem;
     border-bottom: 1px solid var(--line);
     text-align: center;
 }
-.support-matrix th[scope="row"] {
+.support-matrix:where(:not(.ui-table)) th[scope="row"] {
     text-align: left;
     font-weight: 700;
 }
@@ -631,41 +630,10 @@ td {
 .thumbnail-progress {
     width: 100%;
     margin: 0 0 1rem;
+    display: grid;
+    gap: 0.35rem;
 }
-.thumbnail-progress-bar {
-    display: block;
-    width: 100%;
-    height: var(--thumbnail-progress-height, 0.75rem);
-    overflow: hidden;
-    border: 1px solid var(--line);
-    background: var(--field);
-    border-radius: var(--radius, 16px);
-    appearance: none;
-}
-.thumbnail-progress-bar::-webkit-progress-bar {
-    background: var(--field);
-}
-.thumbnail-progress-bar::-webkit-progress-value {
-    background: var(--accent);
-    transition: inline-size 0.2s ease;
-}
-.thumbnail-progress-bar::-moz-progress-bar {
-    background: var(--accent);
-}
-.thumbnail-progress-bar--compact {
-    --thumbnail-progress-height: 4px;
-    min-height: 4px;
-    border-width: 0;
-    border-radius: 999px;
-}
-@media (prefers-reduced-motion: reduce) {
-    .thumbnail-progress-bar--compact::-webkit-progress-value {
-        transition: none;
-    }
-}
-.thumbnail-progress p {
-    margin: 0.35rem 0 0;
-}
+.thumbnail-progress[hidden] { display: none; }
 .upload-progress-metrics {
     font-size: 0.92rem;
 }
@@ -705,7 +673,7 @@ td {
 .upload-progress-metric[data-metric-state="complete"] .upload-progress-metric-value::after {
     content: " ✓";
 }
-.upload-progress-metric .thumbnail-progress-bar--compact {
+.upload-progress-metric :is(.ui-progress__bar--compact, .thumbnail-progress-bar--compact) {
     grid-column: 1 / -1;
     width: 100%;
     margin-top: 0.12rem;
@@ -1040,6 +1008,9 @@ td {
     left: 0;
     display: none;
     gap: 0.3rem;
+}
+
+.public-admin-visibility-options:where(:not(.ui-surface)) {
     padding: 0.35rem;
     border: 1px solid color-mix(in srgb, var(--panel) 44%, transparent);
     border-radius: var(--radius, 16px);
@@ -1058,7 +1029,7 @@ td {
     margin: 0;
 }
 
-.public-admin-visibility-option {
+.public-admin-visibility-option:where(:not(.ui-tabs__item)) {
     display: inline-grid;
     place-items: center;
     width: 2rem;
@@ -1071,9 +1042,7 @@ td {
     cursor: pointer;
 }
 
-.public-admin-visibility-option:hover,
-.public-admin-visibility-option:focus-visible,
-.public-admin-visibility-option.is-current {
+.public-admin-visibility-option:where(:not(.ui-tabs__item)):is(:hover, :focus-visible, .is-current) {
     border-color: color-mix(in srgb, var(--panel) 62%, transparent);
     background: color-mix(in srgb, var(--accent) 72%, transparent);
     outline: none;

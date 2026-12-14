@@ -30,8 +30,8 @@
  *   2026-09-02
  */
 
-import { adminUrlWithParams, ensureThumbnailProgress, i18n, isThumbnailSubmission, thumbnailEndpoint, updateThumbnailProgress } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
-import { browserThumbnailRebuildRequested, runBrowserThumbnailRebuild } from './admin-browser-thumbnail-rebuild.js?v=20261101-consistency-scope-v2-20261203-r1';
+import { adminUrlWithParams, ensureThumbnailProgress, i18n, isThumbnailSubmission, thumbnailEndpoint, updateBasicProgress, updateThumbnailProgress } from './admin-core.js?v=20261214-stage5b-qualification-r3';
+import { browserThumbnailRebuildRequested, runBrowserThumbnailRebuild } from './admin-browser-thumbnail-rebuild.js?v=20261214-stage5b-qualification-r3';
 
 
 /**
@@ -197,7 +197,7 @@ export function setupThumbnailProgress() {
                     ? error.message : String(error);
                 updateThumbnailProgress(
                     ensureThumbnailProgress(missingForm),
-                    0, 0, 0, 0, message,
+                    0, 0, 0, 0, message, 'failed',
                 );
             } finally {
                 if (useBrowser) {
@@ -234,7 +234,7 @@ export function setupThumbnailProgress() {
                 }
             } catch (error) {
                 const detail = error instanceof Error && error.message ? error.message : i18n('admin.thumbnails.request_failed', 'Thumbnail request failed.');
-                updateThumbnailProgress(progress, 0, 0, 0, 0, detail);
+                updateThumbnailProgress(progress, 0, 0, 0, 0, detail, 'failed');
             } finally {
                 button.disabled = false;
             }
@@ -572,7 +572,6 @@ function dispatchThumbnailMutationResult(form, result) {
 async function runImportWithThumbnailProgress(form) {
     // progress stores state or configuration for the gallery front-end flow.
     const progress = ensureThumbnailProgress(form);
-    const progressFill = progress.querySelector('[data-thumbnail-progress-fill]');
     const progressText = progress.querySelector('[data-thumbnail-progress-text]');
     // buttons stores state or configuration for the gallery front-end flow.
     const buttons = Array.from(form.querySelectorAll('button, input[type="submit"]'));
@@ -580,11 +579,8 @@ async function runImportWithThumbnailProgress(form) {
         button.disabled = true;
     });
     // No completion percentage is known while the import request is pending.
-    progressFill.style.display = 'none';
-    progressText.classList.remove('notice');
-    progressText.classList.add('muted');
     progressText.setAttribute('role', 'status');
-    progressText.textContent = 'Importing selected galleries...';
+    updateBasicProgress(progress, null, 'Importing selected galleries...', 'preparing');
     try {
         // importBody stores state or configuration for the gallery front-end flow.
         const importBody = new FormData(form);
@@ -607,7 +603,7 @@ async function runImportWithThumbnailProgress(form) {
         const galleryIds = Array.isArray(importResult.gallery_ids) ? importResult.gallery_ids : [];
         const scannedImages = Number(importResult.scanned || 0);
         if (galleryIds.length === 0 || scannedImages <= 0) {
-            updateThumbnailProgress(progress, 0, 0, 0, 0, discoveryImportFinishedMessage(importResult));
+            updateThumbnailProgress(progress, 0, 0, 0, 0, discoveryImportFinishedMessage(importResult), 'complete');
             window.location.href = adminUrlWithParams({imported: importResult.imported || 0, scanned: importResult.scanned || 0, thumbnails: 0});
             return;
         }
@@ -650,10 +646,9 @@ async function runImportWithThumbnailProgress(form) {
             created += result.created || 0;
             skipped += result.skipped || 0;
             failed += result.failed || 0;
-            progressFill.style.display = '';
             updateThumbnailProgress(progress, result.processed || 0, total, created, skipped, discoveryThumbnailRunningMessage(importResult));
             if (result.done) {
-                updateThumbnailProgress(progress, total, total, created, skipped, 'Import and thumbnail job complete.');
+                updateThumbnailProgress(progress, total, total, created, skipped, 'Import and thumbnail job complete.', 'complete', failed > 0);
                 window.location.href = adminUrlWithParams({imported: importResult.imported || 0, scanned: importResult.scanned || 0, thumbnails: created});
                 break;
             }
@@ -662,11 +657,8 @@ async function runImportWithThumbnailProgress(form) {
         const message = error instanceof Error && error.message
             ? error.message
             : i18n('admin.galleries.discover_import_or_thumbnail_failed', 'Import or thumbnail job failed.');
-        progressFill.style.display = 'none';
-        progressText.classList.remove('muted');
-        progressText.classList.add('notice');
         progressText.setAttribute('role', 'alert');
-        progressText.textContent = message;
+        updateBasicProgress(progress, null, message, 'failed', 'error');
     } finally {
         buttons.forEach((button) => {
             button.disabled = false;
@@ -787,7 +779,9 @@ async function runThumbnailJob(form, submitter, options = {}) {
                 const finalLabel = options.scope === 'missing' && total === 0
                     ? 'No server-side repair queue was available. Run Check missing thumbnails first, then run Create missing thumbnails again.'
                     : (options.scope === 'metadata' ? 'Thumbnail database refresh complete.' : 'Thumbnail job complete.');
-                updateThumbnailProgress(progress, total, total, created, skipped, finalLabel);
+                updateThumbnailProgress(progress, total, total, created, skipped,
+                    failed > 0 ? `${finalLabel} ${failed} file(s) failed.` : finalLabel,
+                    'complete', failed > 0);
                 if (options.scope === 'missing') {
                     if (result.maintenance_after && (result.maintenance_after.images_with_missing || 0) <= 0) {
                         document.querySelectorAll('.admin-thumbnail-maintenance-notice').forEach((notice) => {
@@ -804,9 +798,6 @@ async function runThumbnailJob(form, submitter, options = {}) {
                         };
                     }
                 }
-                if (failed > 0) {
-                    updateThumbnailProgress(progress, total, total, created, skipped, `${finalLabel} ${failed} file(s) failed.`);
-                }
                 dispatchThumbnailMutationResult(form, result);
                 break;
             }
@@ -814,7 +805,7 @@ async function runThumbnailJob(form, submitter, options = {}) {
     } catch (error) {
         const failedLabel = options.scope === 'metadata' ? 'Thumbnail database refresh failed.' : 'Thumbnail job failed.';
         const detail = error instanceof Error && error.message ? ` ${error.message}` : '';
-        updateThumbnailProgress(progress, offset, total, created, skipped, `${failedLabel}${detail}`);
+        updateThumbnailProgress(progress, offset, total, created, skipped, `${failedLabel}${detail}`, 'failed');
     } finally {
         buttons.forEach((button) => {
             button.disabled = false;

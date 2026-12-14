@@ -2103,6 +2103,7 @@
     "admin.gallery_migration.checking_status": "{message} Před opakováním kontroluji stav cíle.",
     "admin.gallery_migration.complete": "Migrace dokončena. Přijato {received}/{total} souborů.",
     "admin.gallery_migration.completed_successfully": "Migrace byla úspěšně dokončena.",
+    "admin.gallery_migration.confirming": "Ověřuji dokončení migrace v cílové galerii…",
     "admin.gallery_migration.connection_interrupted": "Spojení bylo během přenosu ZIP balíčku přerušeno.",
     "admin.gallery_migration.connection_interval": "Interval obnovení spojení: {seconds} sekund.",
     "admin.gallery_migration.connection_refresh_reached": "Obnovení spojení dosáhlo {seconds} sekund během akce {action}.",

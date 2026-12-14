@@ -75,6 +75,19 @@ function updateMusicCatalogSelection(event) {
     if (button instanceof HTMLButtonElement) button.disabled = count === 0;
 }
 
+/**
+ * Put the current editor operation state on its existing live region.
+ * @param {Element|null|undefined} output Prepared status for the current card.
+ * @param {'info'|'working'|'saving'|'saved'|'success'|'warning'|'error'} state Shared feedback state.
+ * @param {string} message Localized message chosen by the operation.
+ * @returns {void} Updates the live message in place.
+ */
+function setGalleryMusicFeedback(output, state, message) {
+    if (!(output instanceof HTMLElement)) return;
+    output.dataset.uiState = state;
+    output.textContent = message;
+}
+
 /** Add a bounded selection serially through canonical single-item mutations.
  * Recheck membership before each item, including songs added by an earlier album.
  * @param {MouseEvent} event Explicit Add selected activation.
@@ -95,8 +108,8 @@ async function addSelectedMusicCatalogItems(event) {
     ), input => input.value)));
     const status = initialCard.querySelector('[data-music-status]');
     if (selections.length > catalogBatchLimit) {
-        if (status) status.textContent = initialCard.dataset.musicBatchLimit
-            .replace('{count}', String(catalogBatchLimit));
+        setGalleryMusicFeedback(status, 'warning', initialCard.dataset.musicBatchLimit
+            .replace('{count}', String(catalogBatchLimit)));
         return;
     }
     if (selections.length === 0) return;
@@ -110,9 +123,9 @@ async function addSelectedMusicCatalogItems(event) {
             const match = /^(add_song|add_album):([1-9][0-9]*)$/.exec(selection);
             if (!match) throw new Error(String(card.dataset.musicError));
             const currentStatus = card.querySelector('[data-music-status]');
-            if (currentStatus) currentStatus.textContent = card.dataset.musicBatchProgress
+            setGalleryMusicFeedback(currentStatus, 'working', card.dataset.musicBatchProgress
                 .replace('{current}', String(index + 1))
-                .replace('{total}', String(selections.length));
+                .replace('{total}', String(selections.length)));
             const url = new URL(card.dataset.selectionStatusUrl, location.href);
             if (url.origin !== location.origin) throw new Error('Invalid catalog origin.');
             url.searchParams.set(match[1] === 'add_song' ? 'song_id' : 'album_id', match[2]);
@@ -155,15 +168,15 @@ async function addSelectedMusicCatalogItems(event) {
         }
         const card = findMusicCard(galleryId);
         const output = card?.querySelector('[data-music-status]');
-        if (output) output.textContent = card.dataset.musicBatchComplete
-            .replace('{count}', String(added)).replace('{skipped}', String(skipped));
+        if (card) setGalleryMusicFeedback(output, 'success', card.dataset.musicBatchComplete
+            .replace('{count}', String(added)).replace('{skipped}', String(skipped)));
     } catch (error) {
         const card = findMusicCard(galleryId);
         const output = card?.querySelector('[data-music-status]');
-        if (output) output.textContent = card.dataset.musicBatchFailed
+        if (card) setGalleryMusicFeedback(output, 'error', card.dataset.musicBatchFailed
             .replace('{count}', String(added))
             .replace('{total}', String(selections.length))
-            .replace('{message}', error instanceof Error ? error.message : '');
+            .replace('{message}', error instanceof Error ? error.message : ''));
     } finally {
         musicCatalogBatchRuns.delete(galleryId);
     }
@@ -222,11 +235,12 @@ async function loadMusicCatalogAlbum(event) {
         let error = results.querySelector('[data-music-album-error]');
         if (!error) {
             error = document.createElement('p');
+            error.className = 'ui-feedback';
             error.dataset.musicAlbumError = '';
             error.setAttribute('role', 'status');
             results.append(error);
         }
-        error.textContent = album.dataset.loadError;
+        setGalleryMusicFeedback(error, 'error', album.dataset.loadError);
         next.hidden = false;
     } finally {
         clearTimeout(timer);
@@ -266,8 +280,8 @@ function saveMusicPreferenceChange(event) {
     if (card.dataset.musicRefreshBlocked === '1') {
         input.checked = state.confirmed;
         const notice = card.querySelector('[data-music-preference-status]');
-        if (notice) notice.textContent = String(card.dataset.musicRefreshError
-            || card.dataset.musicError || '');
+        setGalleryMusicFeedback(notice, 'warning', String(card.dataset.musicRefreshError
+            || card.dataset.musicError || ''));
         return;
     }
     state.desired = input.checked;
@@ -295,11 +309,9 @@ async function drainMusicPreferenceSaves(galleryId, state) {
                 break;
             }
             const status = card.querySelector('[data-music-preference-status]');
-            if (status) {
-                status.textContent = String(
-                    card.dataset.musicPreferenceSaving || card.dataset.musicError || '',
-                );
-            }
+            setGalleryMusicFeedback(status, 'saving', String(
+                card.dataset.musicPreferenceSaving || card.dataset.musicError || '',
+            ));
             card.dataset.musicBusy = '1';
             try {
                 const body = new FormData(form);
@@ -379,11 +391,9 @@ async function drainMusicPreferenceSaves(galleryId, state) {
                 const currentStatus = currentCard?.querySelector(
                     '[data-music-preference-status]',
                 );
-                if (currentStatus) {
-                    currentStatus.textContent = error instanceof Error
-                        ? error.message
-                        : String(currentCard?.dataset.musicError || '');
-                }
+                setGalleryMusicFeedback(currentStatus, 'error', error instanceof Error
+                    ? error.message
+                    : String(currentCard?.dataset.musicError || ''));
                 break;
             } finally {
                 const currentCard = findMusicCard(galleryId);
@@ -393,9 +403,9 @@ async function drainMusicPreferenceSaves(galleryId, state) {
         const card = findMusicCard(galleryId);
         const status = card?.querySelector('[data-music-preference-status]');
         if (!failed && status && state.desired === state.confirmed) {
-            status.textContent = state.synchronized
+            setGalleryMusicFeedback(status, state.synchronized ? 'saved' : 'warning', state.synchronized
                 ? String(card?.dataset.musicPreferenceSaved || '')
-                : String(card?.dataset.musicRefreshError || card?.dataset.musicError || '');
+                : String(card?.dataset.musicRefreshError || card?.dataset.musicError || ''));
         }
     } finally {
         state.running = false;
@@ -470,8 +480,8 @@ async function submitGalleryMusicMutation(card, body, endpoint) {
     if (card.dataset.musicBusy === '1') return false;
     if (card.dataset.musicRefreshBlocked === '1') {
         const blocked = card.querySelector('[data-music-status]');
-        if (blocked) blocked.textContent = String(card.dataset.musicRefreshError
-            || card.dataset.musicError || '');
+        setGalleryMusicFeedback(blocked, 'warning', String(card.dataset.musicRefreshError
+            || card.dataset.musicError || ''));
         return false;
     }
     body.set('ajax', '1');
@@ -483,7 +493,7 @@ async function submitGalleryMusicMutation(card, body, endpoint) {
     card.dataset.musicBusy = '1';
     buttons.forEach(button => { button.disabled = true; });
     const status = card.querySelector('[data-music-status]');
-    if (status) status.textContent = '';
+    setGalleryMusicFeedback(status, 'info', '');
     try {
         // Read the attribute: a future control called "action" must not
         // shadow the form's endpoint through named DOM property access.
@@ -517,19 +527,19 @@ async function submitGalleryMusicMutation(card, body, endpoint) {
         );
         if (currentCard) {
             const notice = currentCard.querySelector('[data-music-status]');
-            if (notice) notice.textContent = String(result.message || '');
+            setGalleryMusicFeedback(notice, 'success', String(result.message || ''));
             if (completion.synchronized !== true) {
                 currentCard.dataset.musicRefreshBlocked = '1';
                 const refreshStatus = currentCard.querySelector('[data-music-status]');
-                if (refreshStatus) refreshStatus.textContent = String(
+                setGalleryMusicFeedback(refreshStatus, 'warning', String(
                     currentCard.dataset.musicRefreshError || currentCard.dataset.musicError || ''
-                );
+                ));
             }
         }
         return completion.synchronized === true;
     } catch (error) {
-        if (status) status.textContent = error instanceof Error
-            ? error.message : String(card.dataset.musicError || '');
+        setGalleryMusicFeedback(status, 'error', error instanceof Error
+            ? error.message : String(card.dataset.musicError || ''));
         return false;
     } finally {
         card.dataset.musicBusy = '0';
@@ -580,9 +590,9 @@ async function submitMusicCatalogSearch(event) {
         if (add instanceof HTMLButtonElement) add.disabled = true;
     } catch {
         const status = card.querySelector('[data-music-status]');
-        if (status) status.textContent = String(
+        setGalleryMusicFeedback(status, 'error', String(
             card.dataset.musicSearchError || card.dataset.musicError || ''
-        );
+        ));
     } finally {
         card.dataset.musicBusy = '0';
         if (preference instanceof HTMLInputElement) {

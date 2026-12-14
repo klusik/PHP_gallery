@@ -173,7 +173,9 @@ try {
     checkPopup('[data-admin-gallery-password-editor]');
     input.value = '   ';
     control('[data-admin-gallery-password-save]').click();
-    check(requests.length === 0 && control('[data-admin-gallery-quick-status]').textContent === 'Enter a password', 'Invalid password must not request a mutation');
+    check(requests.length === 0 && control('[data-admin-gallery-quick-status]').textContent === 'Enter a password'
+        && control('[data-admin-gallery-quick-status]').dataset.uiState === 'error',
+        'Invalid password announces the shared error without requesting a mutation');
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
     check(control('[data-admin-gallery-password-editor]').hidden && requests.length === 0, 'Canceled editor sent a mutation');
     control('#bulk').requestSubmit();
@@ -224,7 +226,10 @@ try {
     release();
     await until(/** Observe the expected asynchronous fixture state. @return {boolean} Whether production work reached the expected state. */ () => !control('[data-admin-gallery-password-save]').disabled);
     check(refreshes.length === 3 && completions.length === 3, 'Refused mutation issued successful completion');
-    check(!control('[data-admin-gallery-password-editor]').hidden && control('[data-admin-gallery-password-input]').value !== '' && control('[data-admin-gallery-quick-status]').textContent === 'Synthetic refusal', 'Refused mutation lost entered password, feedback or unlock');
+    check(!control('[data-admin-gallery-password-editor]').hidden && control('[data-admin-gallery-password-input]').value !== ''
+        && control('[data-admin-gallery-quick-status]').textContent === 'Synthetic refusal'
+        && control('[data-admin-gallery-quick-status]').dataset.uiState === 'error',
+        'Refused mutation retains entered password, error feedback and unlock');
     checkPopup('[data-admin-gallery-password-editor]');
     control('[data-admin-gallery-password-save]').click();
     await until(/** Observe the expected asynchronous fixture state. @return {boolean} Whether production work reached the expected state. */ () => requests.length === 5);

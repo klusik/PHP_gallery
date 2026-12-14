@@ -11,10 +11,10 @@
  * Load read-only Overview totals after paint and gallery previews only when their tab is opened.
  * Existing tab/bulk modules and authenticated domain routes retain their authority.
  */
-import { setupAdminGalleryFilters, setupAdminGalleryTree, setupAdminGalleryReordering } from './admin-gallery-list.js?v=20261212-photo-editor-save-v1';
-import { setupAdminGalleryFeatures } from './admin-gallery-features.js?v=20261102-compact-controls-v3-20261203-r1';
-import { setupAdminGalleryQuickAccess } from './admin-gallery-quick-access.js?v=20261102-compact-controls-v3-20261203-r1';
-import { setupAdminCacheCleanup } from './admin-cache-cleanup.js?v=20261021-smart-photo-tags-v2-20261203-r1';
+import { setupAdminGalleryFilters, setupAdminGalleryTree, setupAdminGalleryReordering } from './admin-gallery-list.js?v=20261214-stage5b-qualification-r3';
+import { setupAdminGalleryFeatures } from './admin-gallery-features.js?v=20261214-stage5b-qualification-r3';
+import { setupAdminGalleryQuickAccess } from './admin-gallery-quick-access.js?v=20261214-stage5b-qualification-r3';
+import { setupAdminCacheCleanup } from './admin-cache-cleanup.js?v=20261214-stage5b-r1';
 import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 
 /**
@@ -207,7 +207,9 @@ function setupDashboardCompactHelp(root) {
         if (!summary || !panel?.id) continue;
         const trigger = document.createElement('button');
         trigger.type = 'button';
-        trigger.className = 'admin-dashboard-help-trigger';
+        trigger.className = summary.classList.contains('ui-help__trigger')
+            ? summary.className
+            : 'admin-dashboard-help-trigger';
         trigger.textContent = '?';
         trigger.setAttribute('aria-label', summary.getAttribute('aria-label'));
         trigger.setAttribute('aria-controls', panel.id);

@@ -1958,9 +1958,9 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 .gallery-pdf-number { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gallery-pdf-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.15rem; width: max-content; white-space: nowrap; }
 .gallery-pdf-documents .gallery-pdf-actions form { display: contents; margin: 0; }
-.gallery-pdf-documents .gallery-pdf-icon { display: inline-flex; flex: 0 0 1.65em; align-items: center; justify-content: center; padding: 0.2em; width: 1.65em; height: 1.65em; min-width: 0; min-height: 0; border: 0; border-radius: 0.2em; background: transparent; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
+.gallery-pdf-documents .gallery-pdf-icon:where(:not(.ui-button)) { display: inline-flex; flex: 0 0 1.65em; align-items: center; justify-content: center; padding: 0.2em; width: 1.65em; height: 1.65em; min-width: 0; min-height: 0; border: 0; border-radius: 0.2em; background: transparent; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
 .gallery-pdf-icon svg { width: 1em; height: 1em; }
-.gallery-pdf-icon:is(:hover, :focus-visible) { background: var(--color-border); outline: 1px solid currentColor; }
+.gallery-pdf-icon:where(:not(.ui-button)):is(:hover, :focus-visible) { background: var(--color-border); outline: 1px solid currentColor; }
 .gallery-pdf-table [data-pdf-controls] > td { padding: 0.5rem; }
 .gallery-description-documents {
     display: flex;
@@ -2470,7 +2470,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     margin-block: 0.75rem;
 }
 .gallery-music h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
-.gallery-music-warning {
+.gallery-music-warning:where(:not(.ui-feedback)) {
     margin: 0.25rem 0;
     padding: 0.35rem 0.5rem;
     border-inline-start: 3px solid #a86b00;
@@ -2478,13 +2478,13 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     font-size: 0.78rem;
 }
 
-.gallery-music-table {
+.gallery-music-table:where(:not(.ui-table)) {
     width: 100%;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 0.85rem;
 }
-.gallery-music-table :is(td, th) {
+.gallery-music-table:where(:not(.ui-table)) :is(td, th) {
     padding: 0.3rem;
     text-align: left;
     border-bottom: 1px solid var(--color-border);
@@ -2513,7 +2513,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     gap: 0.1rem;
     align-items: center;
 }
-.gallery-music .music-icon, .lightbox-music .music-icon {
+.gallery-music .music-icon:where(:not(.ui-button)), .lightbox-music .music-icon {
     display: inline-grid;
     place-items: center;
     flex: 0 0 auto;
@@ -2530,12 +2530,12 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     cursor: pointer;
 }
 .music-icon svg { width: 1rem; height: 1rem; }
-.music-icon:is(:hover, :focus-visible) {
+.music-icon:where(:not(.ui-button, .ui-disclosure__summary)):is(:hover, :focus-visible) {
     background: var(--color-border);
     outline: 1px solid currentColor;
 }
-.music-icon:disabled { opacity: 0.4; cursor: default; }
-.music-icon[aria-pressed="true"] { background: var(--color-border); }
+.music-icon:where(:not(.ui-button)):disabled { opacity: 0.4; cursor: default; }
+.music-icon:where(:not(.ui-button))[aria-pressed="true"] { background: var(--color-border); }
 .music-player-title {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2599,8 +2599,8 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
 }
 
 .gallery-music-download { width: 2rem; }
-.gallery-music[data-music-editor="1"] th:last-child { width: 5.25rem; }
-.gallery-music-table tr.is-playing { background: var(--color-border); }
+.gallery-music[data-music-editor="1"] .gallery-music-table:where(:not(.ui-table)) th:last-child { width: 5.25rem; }
+.gallery-music-table:where(:not(.ui-table)) tr.is-playing { background: var(--color-border); }
 .gallery-description-documents > .gallery-music {
     grid-column: 2;
     justify-self: end;
@@ -2711,7 +2711,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     padding-top: 0.45rem;
     border-top: 1px solid var(--line);
 }
-.gallery-presentation-actions > .music-icon {
+.gallery-presentation-actions > .music-icon:where(:not(.ui-button)) {
     border: 1px solid var(--line);
     border-radius: 0.45rem;
     width: 2rem;
@@ -2722,7 +2722,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
 }
 .gallery-pdf-documents { overflow: visible; }
 .gallery-media-widget { min-width: 0; }
-.gallery-media-widget > summary {
+.gallery-media-widget > summary:where(:not(.ui-disclosure__summary, .ui-help__trigger)) {
     display: flex;
     align-items: center;
     gap: 0.4rem;
@@ -2737,7 +2737,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     list-style: none;
 }
 .gallery-media-widget > summary::-webkit-details-marker { display: none; }
-.gallery-media-widget > summary:is(:hover, :focus-visible) {
+.gallery-media-widget > summary:where(:not(.ui-disclosure__summary, .ui-help__trigger)):is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--line) 40%, transparent);
 }
 .gallery-media-count {
@@ -2850,7 +2850,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     color: var(--ink);
 }
 
-.public-page :is(.gallery-pdf-table, .gallery-music-table) :is(th, td) {
+.public-page :is(.gallery-pdf-table, .gallery-music-table:where(:not(.ui-table))) :is(th, td) {
     background: transparent;
     color: var(--ink);
 }
@@ -2940,12 +2940,12 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     padding-block: 0.5rem;
     border-bottom: 1px solid rgba(127, 127, 127, 0.15);
 }
-.gallery-presentation-setting select {
+.gallery-presentation-setting select:where(:not(.ui-field__control)) {
     width: auto;
     min-width: 7rem;
     background: rgba(255, 255, 255, 0.16);
 }
-.gallery-presentation-settings .music-icon {
+.gallery-presentation-settings .music-icon:where(:not(.ui-button, .ui-disclosure__summary)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2967,7 +2967,7 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 }
 /* Share uses the same retained native disclosure and top-layer lifecycle. */
 .gallery-presentation-actions > .presentation-share-widget { order: initial; }
-.presentation-share-widget > summary.music-icon {
+.presentation-share-widget > summary.music-icon:where(:not(.ui-disclosure__summary)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;

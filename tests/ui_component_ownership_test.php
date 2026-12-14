@@ -234,6 +234,10 @@ function ui_markup_findings(
                 $findings[] = 'Panel tab selected state conflicts with its presentation';
             }
         }
+        if ($family === 'tabs' && $tag === 'label' && in_array('ui-tabs__item', $actual, true)
+            && !preg_match('~\sfor\s*=\s*["\']~', $attributes)) {
+            $findings[] = 'Segmented radio label requires its native control reference';
+        }
         if ($family === 'chip' && in_array('ui-chip', $actual, true)) {
             $variants = array_intersect($actual, ['ui-chip--link', 'ui-chip--metadata', 'ui-chip--overflow', 'ui-chip--disclosure']);
             if (count($variants) !== 1 || in_array('ui-chip-pill', $actual, true)
@@ -301,26 +305,33 @@ function ui_token_findings(string $source, array $sources, string $file): array
 }
 
 /**
- * Check the explicit canonical branches in the mounted upload component builder.
+ * Check the common progress builder and the measured upload metric builder.
  * @param string $source Upload JavaScript module containing the element assignments.
- * @return list<string> Missing canonical branches or unexpected literal classes.
+ * @param string $core Common Admin JavaScript module containing the native meter and live status.
+ * @return list<string> Missing shared markup or state operations.
  */
-function ui_mounted_upload_findings(string $source): array
+function ui_admin_upload_progress_findings(string $source, string $core): array
 {
-    $required = [
-        "meter.className = enabled ? 'ui-progress__bar'",
-        "message.className = enabled ? 'ui-feedback ui-feedback--notice'",
-        "wrapper.className = 'ui-progress'",
+    $metricRequirements = [
         "const bar = document.createElement('progress')",
-        "bar.className = canonical ? 'ui-progress__bar'",
-        "if (canonical) row.classList.add('ui-progress')",
-        'meter.parentElement.dataset.uiState = state',
-        'message.dataset.uiState = feedbackState[state]',
+        "bar.className = 'ui-progress__bar ui-progress__bar--compact'",
+        "row.classList.add('ui-progress')",
+        "updateBasicProgress(progress, state === 'complete' ? 100 : null",
+    ];
+    $coreRequirements = [
+        '<progress class="ui-progress__bar" data-thumbnail-progress-fill',
+        'class="ui-progress" data-ui-state="ready"',
+        'class="ui-feedback ui-feedback--notice" data-thumbnail-progress-text role="status"',
+        "meter.setAttribute('aria-label', label)",
+        "meter.removeAttribute('value')",
+        'meter.parentElement.dataset.uiState = phase',
     ];
     $findings = [];
-    foreach ($required as $fragment) {
-        if (!str_contains($source, $fragment)) {
-            $findings[] = "Mounted upload builder missing $fragment";
+    foreach ([[$source, $metricRequirements], [$core, $coreRequirements]] as [$builder, $requirements]) {
+        foreach ($requirements as $fragment) {
+            if (!str_contains($builder, $fragment)) {
+                $findings[] = "Admin progress builder missing $fragment";
+            }
         }
     }
     return $findings;
@@ -500,10 +511,11 @@ if ($reportInventory) {
 }
 $assets = "$root/public/assets/gallery-modules";
 $upload = file_get_contents("$assets/admin-browser-upload.js");
-array_push($findings, ...ui_mounted_upload_findings($upload));
+$coreProgress = file_get_contents("$assets/admin-core.js");
+array_push($findings, ...ui_admin_upload_progress_findings($upload, $coreProgress));
 $panel = file_get_contents("$assets/admin-side-panel.js");
 if (!str_contains($panel, 'configureBrowserUploadProgress(progress, mountedBrowserUpload)')) {
-    $findings[] = 'admin-side-panel.js: mounted upload must activate canonical presentation';
+    $findings[] = 'admin-side-panel.js: preserve the mounted upload recovery scope';
 }
 
 $feedback = $registry['feedback'];
@@ -543,7 +555,8 @@ $composedCss = '.ui-field .specialized-meter { border: thin solid; }'
     . '.ui-field { grid-column: 2; }'
     . 'input:where(:not(.ui-field__control)) { background: white; }'
     . '.specialized-meter:has(.ui-button) { border: thin solid; }';
-$invalidUpload = str_replace("wrapper.className = 'ui-progress'", "wrapper.className = 'custom-progress'", $upload);
+$invalidUpload = str_replace("bar.className = 'ui-progress__bar ui-progress__bar--compact'", "bar.className = 'custom-progress'", $upload);
+$invalidCoreProgress = str_replace('class="ui-progress__bar"', 'class="custom-progress"', $coreProgress);
 $progress = $registry['progress'];
 $unregisteredProgress = ui_markup_findings(
     '<progress aria-label="Transfer">',
@@ -556,7 +569,8 @@ $unregisteredProgress = ui_markup_findings(
 );
 if (count(ui_component_appearance_findings($competingCss, $owners, 'feature.css')) !== 4
     || ui_component_appearance_findings($composedCss, $owners, 'feature.css') !== []
-    || ui_mounted_upload_findings($invalidUpload) === []
+    || ui_admin_upload_progress_findings($invalidUpload, $coreProgress) === []
+    || ui_admin_upload_progress_findings($upload, $invalidCoreProgress) === []
     || $unregisteredProgress === []) {
     $findings[] = 'Component ownership or dynamic usage contract failed its scope probes';
 }

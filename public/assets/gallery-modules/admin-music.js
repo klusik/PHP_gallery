@@ -9,7 +9,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {completeAdminMutation, normalizeAdminMutationEnvelope} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
-import {setupAdminTabsInRoot} from './admin-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
+import {setupAdminTabsInRoot} from './admin-tabs.js?v=20261214-stage5b-qualification-r3';
 import {setupAdminMusicAlbumOrdering} from './admin-music-album-order.js?v=20261020-album-order-v4';
 
 /**
@@ -356,6 +356,8 @@ async function requestAdminMusicSearch(form, state, generation) {
         let status = root.querySelector('[data-admin-music-search-status]');
         if (!status) {
             status = document.createElement('p');
+            status.className = 'ui-feedback';
+            status.dataset.uiState = 'error';
             status.dataset.adminMusicSearchStatus = '1';
             status.setAttribute('role', 'alert');
             status.setAttribute('aria-live', 'polite');
@@ -425,7 +427,7 @@ function sizeAdminMusicTitleEditor(titleField) {
  * @returns {void} Applies bounded offsets relative to the editor's row anchor.
  */
 function positionAdminMusicTitleEditor(popup, trigger, anchor) {
-    const cell = popup.closest('td, .admin-music-album-member-title');
+    const cell = popup.closest('th, td, .admin-music-album-member-title');
     if (!(cell instanceof HTMLElement)) return;
     const cellBounds = cell.getBoundingClientRect();
     const triggerBounds = trigger.getBoundingClientRect();
@@ -474,7 +476,7 @@ function positionAdminMusicRowDisclosure(disclosure) {
         || !(summary instanceof HTMLElement)
         || !disclosure.open) return;
     if (!disclosure.isConnected || !disclosure.open) return;
-    const cell = disclosure.closest('td, .admin-music-album-member-title')
+    const cell = disclosure.closest('th, td, .admin-music-album-member-title')
         || (disclosure.matches('.admin-music-upload-help') ? disclosure : null);
     if (!(cell instanceof HTMLElement)) return;
     const cellBounds = cell.getBoundingClientRect();
@@ -577,8 +579,17 @@ function resumePendingAdminMusicSearch() {
  */
 async function uploadAdminMusicAlbumFiles(form, root, files) {
     const status = root.querySelector('[data-admin-music-upload-status]');
+    const progress = root.querySelector('[data-admin-music-upload-progress]');
+    const bar = progress?.querySelector('progress');
     const list = root.querySelector('.admin-music-upload-results');
     status.hidden = false;
+    status.dataset.uiState = 'working';
+    if (bar) {
+        bar.max = files.length;
+        bar.value = 0;
+        progress.dataset.uiState = 'transferring';
+        progress.hidden = false;
+    }
     list.hidden = false;
     list.replaceChildren();
     const envelopes = [];
@@ -626,6 +637,7 @@ async function uploadAdminMusicAlbumFiles(form, root, files) {
             }
             revision = result.upload.revision;
             envelopes.push(result);
+            if (bar) bar.value = envelopes.length;
             const item = document.createElement('li');
             item.textContent = `${file.name} · ${result.upload.songs[0].reused
                 ? form.dataset.reused : form.dataset.added}`;
@@ -642,6 +654,8 @@ async function uploadAdminMusicAlbumFiles(form, root, files) {
     }
     const summary = String(form.dataset.complete || '')
         .replace('{count}', String(envelopes.length));
+    if (progress) progress.hidden = true;
+    status.dataset.uiState = uncertain ? 'uncertain' : 'success';
     status.textContent = `${summary}${failure ? ` ${failure}` : ''}`;
     const last = envelopes[envelopes.length - 1];
     if (!last) {
@@ -722,7 +736,7 @@ export function setupAdminMusic() {
         const summary = target.closest('summary');
         const rowDisclosure = summary?.parentElement;
         if (rowDisclosure instanceof HTMLDetailsElement
-            && (rowDisclosure.closest('.admin-music-table-wrap td')
+            && (rowDisclosure.closest('.admin-music-table-wrap :is(th, td)')
                 || rowDisclosure.matches('.admin-music-album-member-title > .admin-music-tags')
                 || rowDisclosure.matches('.admin-music-upload-help'))
             && !rowDisclosure.matches('.admin-music-song-edit')) {
@@ -930,6 +944,7 @@ export function setupAdminMusic() {
                 || file.size > Number(form.dataset.maxBytes)))) {
             const status = root.querySelector('[data-admin-music-upload-status]');
             status.hidden = false;
+            status.dataset.uiState = 'error';
             status.textContent = form.dataset.invalid;
             return;
         }
@@ -1020,7 +1035,8 @@ export function setupAdminMusic() {
                     replacement.querySelectorAll('.admin-music-notice')
                         .forEach(/** Remove stale server-side flash text before showing this envelope. @param {Element} noticeNode Previous notice in the refreshed fragment. @returns {void} Avoids duplicate completion messages. */ noticeNode => noticeNode.remove());
                     const notice = document.createElement('p');
-                    notice.className = 'admin-music-notice';
+                    notice.className = 'admin-music-notice ui-feedback ui-feedback--notice';
+                    notice.dataset.uiState = 'success';
                     notice.setAttribute('role', 'status');
                     notice.setAttribute('aria-live', 'polite');
                     notice.textContent = String(envelope.message || '');
@@ -1029,6 +1045,7 @@ export function setupAdminMusic() {
                         const report = replacement.querySelector('[data-admin-music-upload-status]');
                         const results = replacement.querySelector('.admin-music-upload-results');
                         report.hidden = false;
+                        report.dataset.uiState = batch.uncertain ? 'uncertain' : 'success';
                         report.textContent = batch.message;
                         results.hidden = false;
                         results.replaceChildren(...Array.from(root.querySelector(
@@ -1055,15 +1072,18 @@ export function setupAdminMusic() {
                     let status = activeRoot.querySelector('[data-admin-music-status]');
                     if (!status) {
                         status = document.createElement('p');
+                        status.className = 'ui-feedback ui-feedback--notice';
                         status.dataset.adminMusicStatus = '1';
                         activeRoot.prepend(status);
                     }
                     status.setAttribute('role', 'alert');
+                    status.dataset.uiState = batch?.uncertain ? 'uncertain' : 'warning';
                     status.textContent = batch?.uncertain
                         ? batch.message
                         : String(activeRoot.dataset.refreshError || '');
                     if (batch) {
                         const reload = document.createElement('a');
+                        reload.className = 'ui-button ui-button--secondary';
                         reload.href = form.getAttribute('action');
                         reload.textContent = form.dataset.reloadLabel;
                         status.append(' ', reload);
@@ -1082,10 +1102,12 @@ export function setupAdminMusic() {
             let status = root.querySelector('[data-admin-music-status]');
             if (!status) {
                 status = document.createElement('p');
+                status.className = 'ui-feedback ui-feedback--notice';
                 status.dataset.adminMusicStatus = '1';
                 status.setAttribute('role', 'alert');
                 root.prepend(status);
             }
+            status.dataset.uiState = timedOut ? 'uncertain' : 'error';
             status.textContent = isUpload
                 ? String(error instanceof Error ? error.message : root.dataset.error)
                 : timedOut
@@ -1094,6 +1116,7 @@ export function setupAdminMusic() {
                     ? error.message : String(root.dataset.error || '');
             if (isUpload) {
                 const reload = document.createElement('a');
+                reload.className = 'ui-button ui-button--secondary';
                 reload.href = form.getAttribute('action');
                 reload.textContent = form.dataset.reloadLabel;
                 status.append(' ', reload);

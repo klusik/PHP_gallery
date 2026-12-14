@@ -570,7 +570,7 @@ namespace {
             LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new DOMXPath($document);
         consistency_check($xpath->query('//section[@class="consistency-finding"]')->length === 3
-            && $xpath->query('//details[@class="consistency-technical"]//li[contains(., "long_hash_thumbnail")]')->length === 3,
+            && $xpath->query('//details[contains(concat(" ", normalize-space(@class), " "), " consistency-technical ")]//li[contains(., "long_hash_thumbnail")]')->length === 3,
             'Technical variant identities belong only to nested evidence details.');
         consistency_check(serialize($display) === $beforeDisplay,
             'Formatting must not change findings, ownership or repair plans.');

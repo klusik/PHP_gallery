@@ -26,39 +26,25 @@
 /* Gives the gallery management tab one calm surface instead of several loose controls. */
 .admin-gallery-workspace {
     overflow: hidden;
-    border: 1px solid var(--admin-border, #d4dde7);
-    border-radius: calc(var(--radius, 16px) + 4px);
-    background: #fff;
-    box-shadow: 0 18px 45px rgba(15, 23, 42, 0.07);
+    min-width: 0;
+    padding: 0;
 }
 
 /* Keeps ordering help and bulk controls visually attached to the table they affect. */
 .admin-gallery-command-panel {
     display: grid;
-    gap: 0.85rem;
-    padding: 1rem;
-    border-bottom: 1px solid #e5ebf2;
-    background: linear-gradient(180deg, #fbfdff, #f6f9fc);
+    gap: 8px;
+    padding: 9px 12px;
 }
 
 /* Turns the drag guidance into a compact status strip with one clear message. */
 .admin-gallery-order-toolbar {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
+    flex: 1 1 360px;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 8px 14px;
     margin: 0;
-    padding: 0.8rem 0.95rem;
-    border: 1px solid #dbe5ef;
-    border-radius: var(--radius, 16px);
-    background: rgba(255, 255, 255, 0.72);
-}
-
-.admin-gallery-order-toolbar strong {
-    display: block;
-    margin-bottom: 0.2rem;
-    color: #17212b;
-    font-size: 0.92rem;
 }
 
 .admin-gallery-order-toolbar p {
@@ -66,41 +52,12 @@
 }
 
 /* Makes gallery filters read as a real toolbar and keeps buttons from crowding the table. */
-.admin-page .admin-gallery-controls {
+.admin-gallery-controls {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.65rem;
+    gap: 7px 10px;
     margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-}
-
-.admin-gallery-controls label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    min-width: auto;
-    margin: 0;
-    color: #17212b;
-    font-size: 0.88rem;
-    font-weight: 700;
-}
-
-.admin-gallery-controls select {
-    min-width: 11rem;
-    margin: 0;
-    background: #fff;
-}
-
-.admin-gallery-select-all {
-    padding: 0.45rem 0.65rem;
-    border: 1px solid #dbe5ef;
-    border-radius: 999px;
-    background: #fff;
-}
-
-.admin-gallery-filter-summary {
-    min-width: 8rem;
 }
 
 /* Allows wide folder paths without making the whole admin page look broken. */
@@ -116,24 +73,27 @@
 }
 
 /* Keeps the legacy handle style available for older cached markup during a deployment. */
-.admin-gallery-drag-handle {
+.admin-gallery-drag-handle,
+:is(.admin-page, .admin-side-panel) .admin-gallery-drag-handle {
     display: inline-grid;
     place-items: center;
-    width: 2rem;
-    height: 2rem;
-    border: 1px solid #cbd8e5;
-    border-radius: 0.65rem;
-    background: #fff;
-    color: #475569;
+    min-width: var(--ui-control-height);
+    min-height: var(--ui-control-height);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-surface-subtle);
+    color: var(--ui-text);
     font-size: 14px;
     cursor: grab;
 }
 
-.admin-gallery-drag-handle:hover,
+.admin-gallery-drag-handle:hover {
+    border-color: var(--ui-accent);
+}
+
 .admin-gallery-drag-handle:focus-visible {
-    border-color: #2271b1;
-    color: #2271b1;
-    outline: none;
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
 }
 
 .admin-gallery-title-cell {
@@ -157,7 +117,7 @@
 }
 
 .admin-gallery-summary[data-admin-gallery-drag-zone] a,
-.admin-gallery-summary[data-admin-gallery-drag-zone] button {
+.admin-gallery-summary[data-admin-gallery-drag-zone] button:where(:not(.admin-gallery-drag-handle)) {
     cursor: pointer;
     touch-action: manipulation;
 }
@@ -184,10 +144,10 @@
     width: 7.25rem;
     height: 4.65rem;
     overflow: hidden;
-    border: 1px solid #dbe5ef;
+    border: 1px solid var(--ui-border);
     border-radius: 0.85rem;
-    background: linear-gradient(135deg, #f8fafc, #eaf1f8);
-    color: #718096;
+    background: var(--ui-surface-subtle);
+    color: var(--ui-text-muted);
     text-decoration: none;
 }
 
@@ -209,7 +169,7 @@
 }
 
 .admin-gallery-title-link {
-    color: #0f4f97;
+    color: var(--ui-focus-ring);
     font-size: 0.94rem;
     font-weight: 800;
     text-decoration-thickness: 1px;
@@ -222,23 +182,18 @@
     max-width: 44rem;
     margin-top: 0.24rem;
     overflow: hidden;
-    color: #64748b;
+    color: var(--ui-text-muted);
     font-size: 0.78rem;
     line-height: 1.25;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.admin-gallery-parent {
-    color: #7a8796;
-}
-
 .admin-gallery-state-cell {
     min-width: 8.5rem;
 }
 
-.admin-gallery-status-pill,
-.admin-gallery-access-label {
+.admin-gallery-status-pill {
     display: inline-flex;
     align-items: center;
     width: fit-content;
@@ -271,12 +226,6 @@
     border-color: rgba(71, 85, 105, 0.25);
     background: rgba(100, 116, 139, 0.12);
     color: #334155;
-}
-
-.admin-gallery-access-label {
-    background: #fff;
-    color: #64748b;
-    text-transform: none;
 }
 
 .admin-gallery-feature-cell {
@@ -323,13 +272,6 @@
     white-space: nowrap;
 }
 
-/* The dashboard gallery workspace owns dense controls while other gallery lists retain their layout. */
-.admin-gallery-workspace {
-    min-width: 0;
-    border-radius: 8px;
-    box-shadow: none;
-}
-
 .admin-gallery-workspace [hidden] {
     display: none !important;
 }
@@ -351,23 +293,6 @@
     line-height: 1.35;
 }
 
-.admin-gallery-workspace .admin-gallery-command-panel {
-    gap: 8px;
-    padding: 9px 12px;
-    background: #f8fafc;
-}
-
-.admin-gallery-workspace .admin-gallery-order-toolbar {
-    flex: 1 1 360px;
-    justify-content: flex-end;
-    align-items: flex-start;
-    gap: 8px 14px;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-}
-
 .admin-gallery-workspace .admin-gallery-order-help {
     min-width: 0;
     max-width: 700px;
@@ -375,34 +300,11 @@
     line-height: 1.4;
 }
 
-.admin-gallery-workspace .admin-gallery-order-help > summary {
-    width: fit-content;
-    font-weight: 650;
-    cursor: pointer;
-}
-
-.admin-gallery-workspace .admin-gallery-order-help > p {
-    margin: 5px 0 0;
-    font-size: 0.82rem;
-}
-
-.admin-gallery-workspace .admin-image-order-status {
+.admin-gallery-workspace .admin-gallery-order-status {
     flex-shrink: 1;
     min-width: 0;
     max-width: 100%;
-    margin: 0;
-    font-size: 0.8rem;
-    line-height: 1.4;
     white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-.admin-gallery-workspace .admin-gallery-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 7px 10px;
-    margin: 0;
 }
 
 /* The action chooser shares the media disclosure's anchored glass treatment. */
@@ -415,29 +317,8 @@
     width: 12rem;
     max-width: 50vw;
     min-width: 0;
-    font-size: 0.82rem;
 }
 .admin-gallery-action-widget { position: relative; }
-.admin-gallery-action-widget > summary {
-    display: flex;
-    align-items: center;
-    gap: 0.2rem;
-    min-height: 28px;
-    padding: 0 0.5rem;
-    border: 1px solid var(--line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: transparent;
-    color: var(--ink);
-    cursor: pointer;
-    font-size: 0.82rem;
-    list-style: none;
-}
-.admin-gallery-action-widget > summary::-webkit-details-marker { display: none; }
-.admin-gallery-action-widget > summary:focus-visible,
-.admin-gallery-action-panel button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
 .admin-gallery-action-panel {
     position: absolute;
     z-index: 30;
@@ -448,39 +329,24 @@
     max-height: min(36rem, calc(100vh - 1rem));
     overflow: auto;
     padding: 0.4rem;
-    border: 1px solid var(--line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(18px);
-    color: var(--ink);
-    box-shadow: 0 0.5rem 1.75rem #0003;
 }
 .admin-gallery-action-panel[popover] { position: fixed; inset: auto; margin: 0; }
 .admin-gallery-action-panel[popover]:not(:popover-open) { display: none; }
-.admin-gallery-action-panel section + section { border-top: 1px solid var(--line); }
+.admin-gallery-action-panel section + section { border-top: 1px solid var(--ui-border); }
 .admin-gallery-action-panel h3 {
     display: flex;
     align-items: center;
     gap: 0.4rem;
     margin: 0;
     padding: 0.4rem 0.45rem 0.2rem;
-    color: var(--ink);
     font-size: 0.85rem;
 }
-.admin-gallery-action-panel h3 svg { color: var(--accent); flex: none; }
-.admin-gallery-workspace .admin-gallery-controls .admin-gallery-action-panel button {
-    display: block;
+.admin-gallery-action-panel h3 svg { color: var(--ui-accent); flex: none; }
+.admin-gallery-action-panel .ui-tabs__item {
+    justify-content: flex-start;
     width: 100%;
-    min-height: 28px;
-    padding: 0.3rem 0.5rem 0.3rem 1.8rem;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--ink);
-    text-align: left;
-}
-.admin-gallery-action-panel button:is(:hover, [aria-pressed="true"]) {
-    background: color-mix(in srgb, var(--accent) 15%, transparent) !important;
+    padding-inline-start: 1.8rem;
+    text-align: start;
 }
 .admin-gallery-search-match {
     margin-left: 0.4rem;
@@ -488,32 +354,37 @@
     font-size: 0.75rem;
 }
 .is-gallery-search-context .admin-gallery-summary { opacity: 0.75; }
-@media (max-width: 640px), (pointer: coarse) {
-    .admin-gallery-action-widget > summary,
-    .admin-gallery-workspace .admin-gallery-controls .admin-gallery-action-panel button,
-    .admin-gallery-workspace .admin-gallery-search-label input { min-height: 44px; }
-}
-
-.admin-gallery-workspace .admin-gallery-controls > label {
-    gap: 6px;
-    font-size: 0.82rem;
-    font-weight: 600;
+.admin-gallery-controls > .ui-field {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
     white-space: nowrap;
 }
 
 .admin-gallery-workspace .admin-gallery-controls select {
     min-width: 0;
     max-width: 260px;
-    padding: 5px 7px;
-    font-size: 0.82rem;
 }
 
 .admin-gallery-workspace .admin-gallery-select-all {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--ui-control-height);
     white-space: nowrap;
+}
+
+.admin-gallery-row-selection {
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--ui-control-height);
+    min-height: var(--ui-control-height);
+}
+
+.admin-gallery-workspace input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
 }
 
 .admin-gallery-workspace input[type="checkbox"] {
@@ -536,14 +407,6 @@
     flex-wrap: wrap;
     gap: 6px;
     margin-left: auto;
-}
-
-.admin-gallery-workspace-heading > .button, .admin-gallery-workspace .admin-gallery-controls button {
-    width: auto;
-    padding: 5px 9px;
-    font-size: 0.82rem;
-    line-height: 1.35;
-    white-space: normal;
 }
 
 
@@ -624,8 +487,18 @@
     font-size: 0.86rem;
     font-weight: 650;
     line-height: 1.35;
+    text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.admin-gallery-workspace .admin-gallery-title-link:is(:hover, :focus-visible) {
+    text-decoration: none;
+}
+
+.admin-gallery-workspace .admin-gallery-title-link:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
 }
 
 .admin-gallery-workspace .admin-gallery-path, .admin-gallery-workspace .admin-gallery-parent {
@@ -652,26 +525,21 @@
     padding-left: 0;
 }
 
-.admin-gallery-workspace .tree-toggle, .admin-gallery-workspace .tree-spacer {
+.admin-page .admin-gallery-workspace .tree-toggle,
+.admin-page .admin-gallery-workspace .tree-spacer,
+.admin-page .admin-gallery-order-ghost .tree-toggle {
     flex-shrink: 0;
-    width: 20px;
-    height: 20px;
-    min-width: 20px;
-    min-height: 20px;
+    width: var(--ui-control-height);
+    height: var(--ui-control-height);
+    min-width: var(--ui-control-height);
+    min-height: var(--ui-control-height);
     margin: 0;
 }
 
-.admin-page .admin-gallery-workspace button.tree-toggle[data-gallery-toggle] {
+.admin-page .admin-gallery-workspace .tree-toggle,
+.admin-page .admin-gallery-order-ghost .tree-toggle {
     display: inline-grid;
     place-items: center;
-    padding: 0;
-    border: 0;
-    border-radius: 3px;
-    background: transparent;
-    box-shadow: none;
-    color: #52677c;
-    font-size: 0;
-    line-height: 1;
 }
 
 /* Border strokes keep the disclosure lightweight and independent of installed fonts. */
@@ -709,31 +577,6 @@
     transform: translateY(-2px) rotate(45deg);
 }
 
-.admin-page .admin-gallery-workspace button.tree-toggle[data-gallery-toggle]:hover {
-    background: #edf3f8;
-    color: #183b60;
-}
-
-.admin-gallery-workspace .tree-toggle:focus-visible {
-    outline: 2px solid #2873b7;
-    outline-offset: 2px;
-}
-
-.admin-page .admin-gallery-order-ghost button.tree-toggle[data-gallery-toggle] {
-    display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    min-width: 20px;
-    min-height: 20px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: #52677c;
-    font-size: 0;
-    box-shadow: none;
-}
-
 .admin-gallery-workspace .tree-branch {
     display: none;
 }
@@ -750,7 +593,7 @@
     bottom: 0;
     width: calc(var(--gallery-depth, 0) * 28px);
     border-radius: 0;
-    background: repeating-linear-gradient(90deg, #cfdeec 0, #cfdeec 1px, transparent 1px, transparent 28px);
+    background: repeating-linear-gradient(90deg, var(--ui-border) 0, var(--ui-border) 1px, transparent 1px, transparent 28px);
     opacity: 0.65;
 }
 
@@ -766,7 +609,7 @@
     display: none;
 }
 
-.admin-gallery-workspace .admin-gallery-status-pill, .admin-gallery-workspace .admin-gallery-access-label {
+.admin-gallery-workspace .admin-gallery-status-pill {
     margin: 2px 3px 2px 0;
     padding: 2px 6px;
     border-radius: 5px;
@@ -774,39 +617,18 @@
     font-weight: 600;
 }
 
-.admin-gallery-workspace .admin-gallery-access-label {
-    display: block;
-}
-
-/* Embedded access controls remain neutral and keep the visibility eye beside the state. */
-.admin-page .admin-gallery-workspace button.admin-gallery-access-label[data-admin-gallery-password-toggle] {
-    display: inline-block;
-    width: auto;
-    min-width: 0;
-    min-height: 0;
-    margin: 2px 0 0;
-    padding: 2px 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    color: #617285;
-    font-size: 0.74rem;
-    font-weight: 500;
-    line-height: 1.3;
-    text-align: left;
-}
-
-.admin-page .admin-gallery-workspace button.admin-gallery-access-label[data-admin-gallery-password-toggle]:hover {
-    color: #183b60;
-    text-decoration: underline;
+/* Keep the visibility eye and local access editor alongside the row's state. */
+.admin-gallery-password-editor {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
 }
 
 .admin-gallery-workspace .admin-gallery-status-pill {
     vertical-align: middle;
 }
 
-.admin-page .admin-gallery-workspace details[data-admin-gallery-visibility] {
+.admin-gallery-workspace details[data-admin-gallery-visibility] {
     position: relative;
     display: inline-block;
     top: auto;
@@ -817,64 +639,25 @@
 }
 
 .admin-gallery-workspace [data-admin-gallery-visibility] .public-admin-visibility-trigger {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    min-width: 24px;
-    min-height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    box-shadow: none;
-    color: #52677c;
-    cursor: pointer;
-}
-
-.admin-gallery-workspace [data-admin-gallery-visibility] .public-admin-visibility-trigger:hover {
-    background: #edf3f8;
-    color: #183b60;
+    display: inline-grid;
+    place-items: center;
+    min-width: var(--ui-control-height);
+    padding-inline: 0;
 }
 
 .admin-gallery-workspace [data-admin-gallery-visibility] .public-admin-visibility-options {
     top: calc(100% + 3px);
     left: 0;
     flex-direction: column;
-    min-width: 150px;
+    min-width: min(190px, calc(100vw - 1rem));
     padding: 4px;
-    border: 1px solid #c9d7e5;
-    border-radius: 5px;
-    background: #fff;
-    box-shadow: 0 5px 16px #142d4b26;
-    backdrop-filter: none;
 }
 
-.admin-page .admin-gallery-workspace [data-admin-gallery-visibility] button.public-admin-visibility-option {
-    display: flex;
-    align-items: center;
+.admin-gallery-workspace .public-admin-visibility-options .ui-tabs__item {
     justify-content: flex-start;
-    gap: 7px;
     width: 100%;
-    height: auto;
-    min-height: 28px;
-    padding: 4px 6px;
-    border: 1px solid transparent;
-    border-radius: 3px;
-    background: transparent;
-    box-shadow: none;
-    color: #334155;
-    font-size: 0.76rem;
-    font-weight: 500;
-    text-align: left;
-    white-space: nowrap;
-}
-
-.admin-page .admin-gallery-workspace [data-admin-gallery-visibility] button.public-admin-visibility-option:is(:hover, :focus-visible, .is-current) {
-    border-color: #c9dced;
-    background: #edf3f8;
-    color: #183b60;
+    text-align: start;
+    white-space: normal;
 }
 
 .admin-gallery-workspace [data-admin-gallery-visibility] .admin-gallery-visibility-option-label {
@@ -896,17 +679,6 @@
     line-height: 1.3;
 }
 
-.admin-gallery-workspace .admin-gallery-feature.is-enabled {
-    background: #eff8f1;
-    border-color: #c7e2ce;
-    color: #245f36;
-}
-
-.admin-gallery-workspace .admin-gallery-feature.is-disabled {
-    background: #f8fafc;
-    color: #64748b;
-}
-
 .admin-gallery-workspace .admin-gallery-feature-cell {
     white-space: normal;
     line-height: 1.4;
@@ -923,7 +695,7 @@
 .admin-gallery-workspace .admin-gallery-count-direct, .admin-gallery-workspace .admin-gallery-count-subgalleries, .admin-gallery-order-ghost .admin-gallery-count-direct, .admin-gallery-order-ghost .admin-gallery-count-subgalleries {
     display: block;
     margin-top: 2px;
-    color: #617285;
+    color: var(--ui-text-muted);
     font-size: 0.7rem;
     line-height: 1.25;
     white-space: normal;
@@ -931,7 +703,7 @@
 
 .admin-gallery-workspace .admin-gallery-image-count strong.admin-gallery-count-direct, .admin-gallery-order-ghost .admin-gallery-image-count strong.admin-gallery-count-direct {
     margin-top: 0;
-    color: #17212b;
+    color: var(--ui-text);
     font-size: 0.86rem;
 }
 
@@ -949,95 +721,6 @@
     font-weight: 500;
     line-height: 1.3;
 }
-
-.admin-page .admin-gallery-workspace .admin-gallery-feature.is-on, .admin-gallery-order-ghost .admin-gallery-feature.is-on {
-    background: #eff8f1;
-    border-color: #c7e2ce;
-    color: #245f36;
-}
-
-.admin-page .admin-gallery-workspace .admin-gallery-feature.is-off, .admin-gallery-order-ghost .admin-gallery-feature.is-off {
-    background: #f8fafc;
-    border-color: #d6e0e9;
-    color: #64748b;
-}
-
-.admin-page .admin-gallery-workspace .admin-gallery-feature.is-mixed, .admin-gallery-order-ghost .admin-gallery-feature.is-mixed {
-    background: #fff8e7;
-    border-color: #e5d299;
-    color: #76551c;
-}
-
-.admin-gallery-workspace .admin-gallery-feature[data-feature-prepared] {
-    outline: 1px dashed #2873b7;
-    outline-offset: 2px;
-}
-
-.admin-gallery-workspace button.admin-gallery-feature:focus-visible {
-    outline: 2px solid #2873b7;
-    outline-offset: 2px;
-}
-
-.admin-gallery-workspace [data-gallery-feature-pending] {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    margin: 8px 0;
-    padding: 7px 9px;
-    border: 1px solid #c9dced;
-    border-radius: 5px;
-    background: #f4f8fc;
-    font-size: 0.8rem;
-}
-
-.admin-gallery-workspace [data-gallery-feature-pending][hidden] {
-    display: none;
-}
-
-.admin-gallery-workspace [data-gallery-feature-pending-status] {
-    flex: 1 1 200px;
-}
-
-.admin-page .admin-gallery-workspace [data-gallery-feature-review], .admin-page .admin-gallery-workspace [data-gallery-feature-discard] {
-    width: auto;
-    padding: 5px 9px;
-    font-size: 0.8rem;
-}
-
-.admin-gallery-workspace [data-gallery-feature-dialog] {
-    width: min(560px, calc(100vw - 32px));
-    max-height: calc(100vh - 48px);
-    box-sizing: border-box;
-    overflow: auto;
-    padding: 18px;
-    border: 1px solid #c9d7e5;
-    border-radius: 8px;
-    color: #243b53;
-    box-shadow: 0 12px 40px #142d4b33;
-}
-
-.admin-gallery-workspace [data-gallery-feature-dialog]::backdrop {
-    background: #142d4b55;
-}
-
-.admin-gallery-workspace [data-gallery-feature-dialog] h3 {
-    margin: 0 0 10px;
-    font-size: 1rem;
-}
-
-.admin-gallery-workspace [data-gallery-feature-dialog] p, .admin-gallery-workspace [data-gallery-feature-dialog] li {
-    font-size: 0.84rem;
-    line-height: 1.45;
-}
-
-.admin-page .admin-gallery-workspace [data-gallery-feature-dialog] button {
-    width: auto;
-    margin: 6px 8px 0 0;
-    padding: 6px 10px;
-    font-size: 0.84rem;
-}
-
 
 /* The action cell remains a table cell; Edit and thumbnail submit stay separate native controls. */
 .admin-gallery-workspace .admin-gallery-tree-table td.gallery-row-actions {
@@ -1414,8 +1097,7 @@
 
 .admin-page .admin-gallery-workspace .admin-gallery-feature,
 .admin-page .admin-gallery-workspace .admin-gallery-visibility-fallback,
-.admin-page .admin-gallery-workspace button.admin-gallery-access-label[data-admin-gallery-password-toggle],
-.admin-page .admin-gallery-workspace [data-admin-gallery-visibility] .public-admin-visibility-trigger {
+.admin-page .admin-gallery-workspace .admin-gallery-access-label:where(:not(.ui-button)) {
     position: relative;
     display: inline-grid;
     place-content: center;
@@ -1511,16 +1193,14 @@
     content: '';
 }
 
-.admin-page .admin-gallery-workspace :is(button.admin-gallery-feature,
-    button.admin-gallery-access-label, .public-admin-visibility-trigger):hover {
+.admin-page .admin-gallery-workspace button.admin-gallery-feature:hover {
     background: transparent;
     color: var(--ink, #182230);
     text-decoration: none;
     opacity: 1;
 }
 
-.admin-page .admin-gallery-workspace :is(button.admin-gallery-feature,
-    button.admin-gallery-access-label, .public-admin-visibility-trigger):focus-visible {
+.admin-page .admin-gallery-workspace button.admin-gallery-feature:focus-visible {
     outline: 2px solid var(--accent, #2563a8);
     outline-offset: 2px;
 }
@@ -1531,17 +1211,24 @@
     display: none;
 }
 
-.admin-gallery-workspace .admin-gallery-feature-feedback:empty {
-    display: none;
+.admin-gallery-workspace .admin-gallery-quick-status {
+    display: block;
+    max-inline-size: 15rem;
+    white-space: normal;
 }
 
-.admin-page .admin-gallery-workspace [data-admin-gallery-visibility] .public-admin-visibility-options,
-.admin-page .admin-gallery-workspace .admin-gallery-password-editor {
-    border: 1px solid color-mix(in srgb, var(--ink, #182230) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel, #fff) 42%, transparent);
-    backdrop-filter: blur(12px);
-    color: var(--ink, #182230);
+@media (max-width: 700px), (pointer: coarse) {
+    .admin-gallery-workspace [data-admin-gallery-visibility] .public-admin-visibility-trigger,
+    .admin-gallery-drag-handle,
+    :is(.admin-page, .admin-side-panel) .admin-gallery-drag-handle,
+    .admin-gallery-row-selection,
+    .admin-page .admin-gallery-workspace .tree-toggle,
+    .admin-page .admin-gallery-workspace .tree-spacer {
+        min-width: var(--ui-touch-height);
+        min-height: var(--ui-touch-height);
+    }
+
+    .admin-gallery-workspace .admin-gallery-select-all { min-height: var(--ui-touch-height); }
 }
 
 @media (max-width: 640px), (pointer: coarse) {
@@ -1551,9 +1238,7 @@
     .admin-page .admin-gallery-workspace .admin-gallery-tree-table th:nth-child(4) {
         width: 236px;
     }
-    .admin-page .admin-gallery-workspace .admin-gallery-feature,
-    .admin-page .admin-gallery-workspace button.admin-gallery-access-label[data-admin-gallery-password-toggle],
-    .admin-page .admin-gallery-workspace [data-admin-gallery-visibility] .public-admin-visibility-trigger {
+    .admin-page .admin-gallery-workspace .admin-gallery-feature {
         width: 44px;
         height: 44px;
         min-width: 44px;

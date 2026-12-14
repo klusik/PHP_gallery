@@ -69,14 +69,14 @@ function view_render_maintenance_center_tabs(
             ],
         ] + array_slice($tabs, 1, null, true);
     }
-    echo '<nav class="maintenance-center-tabs" aria-label="'
-        . e(t('admin.maintenance_center.title', 'Maintenance Center')) . '">';
+    echo '<nav class="maintenance-center-tabs ui-tabs ui-tabs--nested" aria-label="'
+        . e(t('admin.maintenance_center.title', 'Maintenance Center')) . '"><div class="ui-tabs__list">';
     foreach ($tabs as $id => $tab) {
-        echo '<a href="' . e($tab['url']) . '"'
+        echo '<a class="ui-tabs__item" href="' . e($tab['url']) . '"'
             . ($id === $active ? ' aria-current="page"' : '') . '>'
             . e($tab['label']) . '</a>';
     }
-    echo '</nav>';
+    echo '</div></nav>';
 }
 
 /**
@@ -111,17 +111,20 @@ function view_render_admin_dashboard_factory_attributes(
  * @param string $id Unique panel ID reused by the enhanced native popover.
  * @param string $label Localized setting or workspace title.
  * @param list<string> $paragraphs Plain localized explanations; escaped here.
+ * @param bool $canonical Present the trigger and body through shared UI help.
  * @return void Emit a keyboard-accessible disclosure, enhanced in place by the dashboard.
  */
 function view_render_admin_dashboard_compact_help(
     string $id,
     string $label,
     array $paragraphs,
+    bool $canonical = false,
 ): void {
-    echo '<details class="admin-dashboard-help" data-dashboard-help>'
-        . '<summary aria-label="'
+    echo '<details class="admin-dashboard-help' . ($canonical ? ' ui-help' : '') . '" data-dashboard-help>'
+        . '<summary' . ($canonical ? ' class="ui-help__trigger" aria-controls="' . e($id) . '"' : '')
+        . ' aria-label="'
         . e(t('admin.dashboard.content_details', 'Details') . ': ' . $label)
-        . '">?</summary><div class="admin-dashboard-help-panel" id="'
+        . '">?</summary><div class="admin-dashboard-help-panel' . ($canonical ? ' ui-help__panel' : '') . '" id="'
         . e($id) . '"><strong>' . e($label) . '</strong>';
     foreach ($paragraphs as $paragraph) {
         if ($paragraph !== '') {

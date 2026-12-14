@@ -85,7 +85,7 @@ namespace {
             'preview_image_url' => '/fixtures/nasa-alps-night.jpg',
         ],
     ], 'photo'); ?></form></main><script type="module">
-    import {setupAdminGalleryCompactEditor} from '/public/assets/gallery-modules/admin-gallery-compact-editor.js?v=20261210-description-overlay-admin-v2';
+    import {setupAdminGalleryCompactEditor} from '/public/assets/gallery-modules/admin-gallery-compact-editor.js?v=20261214-stage5b-qualification-r3';
     setupAdminGalleryCompactEditor();
     </script></body></html><?php
 }

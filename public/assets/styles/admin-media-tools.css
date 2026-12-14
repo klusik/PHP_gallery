@@ -28,28 +28,6 @@
     border-color: rgba(190, 40, 40, 0.35);
 }
 
-.admin-log-table-wrap {
-    overflow-x: auto;
-}
-
-.admin-log-table th a {
-    color: inherit;
-    text-decoration: none;
-}
-
-.admin-log-table th a:hover,
-.admin-log-table th a:focus-visible {
-    text-decoration: underline;
-}
-
-.admin-log-pagination {
-    margin: 0.75rem 0;
-}
-
-[data-admin-log-live-state] {
-    min-width: 7rem;
-}
-
 .nsfw-stage {
     align-items: stretch;
     background: rgba(0, 0, 0, 0.08);

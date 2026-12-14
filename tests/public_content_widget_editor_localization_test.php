@@ -336,7 +336,7 @@ namespace {
         if (
             !str_contains(
                 $html,
-                '<p role="status" data-widget-theme-status></p>',
+                '<p class="ui-feedback" role="status" data-ui-state="info" data-widget-theme-status hidden></p>',
             )
             || !str_contains(
                 $html,
@@ -417,11 +417,11 @@ namespace {
                 'UTF-8',
             );
             $expectedPrefix =
-                '<label for="public-widget-'
+                '<label class="ui-field" for="public-widget-'
                 . $field
-                . '">'
+                . '"><span class="ui-field__label">'
                 . $label
-                . '<select';
+                . '</span><select';
             if ($label === '' || !str_contains($html, $expectedPrefix)) {
                 throw new \RuntimeException(
                     'Widget editor field label is not localized for '
@@ -434,7 +434,7 @@ namespace {
 
         foreach ($optionKeys as $field => $options) {
             $selectPattern =
-                '/<select id="public-widget-'
+                '/<select class="ui-field__control" id="public-widget-'
                 . preg_quote($field, '/')
                 . '"(?:\s+[^>]*)?>(.*?)<\/select>/s';
             if (preg_match($selectPattern, $html, $selectMatch) !== 1) {

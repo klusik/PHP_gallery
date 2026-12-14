@@ -688,15 +688,23 @@ function view_music_control_icon(string $action): string
  * @param string $identity Safe unique public/editor identity for fragment reuse.
  * @param string $csrf Controller-prepared session CSRF token; empty for isolated
  *     render consumers that cannot issue a persistent share request.
+ * @param bool $adminEditor Use the compact Admin disclosure trigger.
  * @return string Native disclosure, playback controls and selectable copy field.
  */
-function view_presentation_share(string $url, string $identity, string $csrf = ''): string
-{
+function view_presentation_share(
+    string $url,
+    string $identity,
+    string $csrf = '',
+    bool $adminEditor = false,
+): string {
     $label = t('presentation.share');
     $html =
-        '<details class="gallery-media-widget presentation-share-widget"'
-        . ' data-gallery-media-widget data-presentation-share-widget>'
-        . '<summary class="music-icon" aria-label="'
+        '<details class="gallery-media-widget presentation-share-widget'
+        . ($adminEditor ? ' ui-disclosure ui-disclosure--popover' : '')
+        . '" data-gallery-media-widget data-presentation-share-widget>'
+        . '<summary class="music-icon'
+        . ($adminEditor ? ' ui-disclosure__summary' : '')
+        . '" aria-label="'
         . e($label)
         . '" title="'
         . e($label)

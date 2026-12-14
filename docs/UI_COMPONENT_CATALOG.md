@@ -119,7 +119,10 @@ popover, mounted Admin drawer, contextual help, disclosure, menus and
 specialized full-screen media viewers retain their respective semantics and
 lifecycles. The existing public modal lifecycle still handles its own layers.
 
-## Pilot migration and outstanding inventory
+## Early migration checkpoints
+
+These records describe the initial pilots. The Stage 5 audit below records
+subsequent rendered consumers and current compatibility paths.
 
 | Surface | Migrated owners | Scope kept with the feature |
 | --- | --- | --- |
@@ -302,12 +305,12 @@ destinations and CSRF fields. The pre-asset `setup-gallery.php` bootstrap
 retains embedded CSS. Admin Diagnostics consumes the Theme-paired
 `.account-settings-readiness` compatibility selector. See F22 and F27.
 
-The reviewed packaged `install.php` migration is a supplemental change tracked
-with the Stage 5B work. The frozen Stage 5A capacity policy could not resolve
-this standalone entry point for either owner. The archived installer amendment
-includes the 44px native controls for incomplete uploads and the verified
-root, nested and locked browser cases. Its qualification depends on a separate
-entry-point proof under #490. The Stage 5A capacity preflight started no workloads.
+The reviewed packaged `install.php` migration is included with Stage 5B. The
+frozen Stage 5A capacity policy could not resolve this standalone entry point
+for either owner. Its separately qualified #490 entry-point proof allows the
+installer to proceed through the ordinary qualification path. The installer
+uses 44px native controls even during an incomplete application upload. The
+disposable no-JavaScript fixture covers root, nested and locked entry points.
 
 Independent Chromium review used actual renderers and generated Theme colors.
 The dark narrow Overview toolbar measured 77px after the change, down from
@@ -321,6 +324,56 @@ heading semantics in the existing Chromium journeys.
 Headless WebKit checked the narrow native date input, keyboard shortcuts,
 focus return, read-only state and no-JavaScript fallback. Physical Safari
 calendar interaction remains outside that evidence.
+
+### Admin workspaces and operational tools
+
+The standalone and mounted Gallery editor, Identity, Display, Access, Media
+and Presentation use shared surfaces and native fields. Organizer, discovery,
+migration and renamer keep their existing ownership and completion safeguards.
+The Admin Move dialog uses native radio choices and the existing destination
+routes, with focus return on dismissal. In the actual dark narrow drawer,
+the dialog decreased from 1,641px to 835px and the text contrast increased
+from 1.11:1 to 11.75:1. Copy remains a separate Picture Manager action.
+
+The gallery tree preserves row identity, native selection and the cached
+drag handle. Visibility options use the anchored disclosure and shared
+pressed-state chrome. Smart Gallery rule edits retain group nesting and
+restore focus after structural changes. API keys and SimBrief keep their
+credential and consent boundaries. The OFP summary uses the server-confirmed
+attachment state. The dark Smart drawer title improved from 1.10:1 to
+13.52:1 and narrow removal controls reach 44px in both dimensions.
+
+Logs, Telemetry, Updates, Patch Notes, Trash and operational diagnostics use
+shared tables, statuses, native controls and dialogs. Read-only fixture output
+retains report, chart and print geometry. The narrow dark report filter improved
+from 1.06:1 to 14.72:1. Storage and Search Diagnostics constrain wide data to
+their table scrollports and fit inside the tested 390px document. Shared Admin
+progress measures observed counts or bytes. Preparation, server acknowledgment
+and uncertain outcomes use an indeterminate track and a named status. The
+track aliases in `ui-progress.css` serve cached markup. The layout hook
+`.thumbnail-progress` continues to position the Admin meter.
+
+The archive policy and advanced evidence renderer follows in Stage 5C. Its
+reviewed migration is held separately because the frozen classifier attributed
+the presentation file to the archive workload despite equal effective owner
+inputs. The early read-only plan produced zero dispatches. The renderer retains
+its established behavior while that dependency proof is resolved under #490.
+
+Admin Tags, upload, Music Manager, cooperative review and widget authoring
+use the established owners for generic controls. Widget content and placement
+guides retain their authored styling. Duplicate review retains full comparison
+photos and the protected ledger, and its native progress stays hidden before
+a job starts. Feature playback, source metadata, map tiles and comparison photo
+geometry remain specialized. The hosted gates complement the matched Chromium
+and headless WebKit renders. Physical device and assistive-technology checks
+remain distinct coverage.
+
+Before adding the archived standalone installer amendment, the Stage 5B
+inventory reports 2,873 canonical markers, 48 compatibility aliases and two
+scoped specializations. It finds no reliable source violations or recognized
+legacy markers. The 695 advisory native and generic markers still require the
+public and repository-wide semantic review. These counts distinguish source
+markers from measured interface elements.
 
 ## Enforcement and verification
 

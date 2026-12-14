@@ -80,37 +80,95 @@ function synchronize(editor) {
     editor.hidden.value = JSON.stringify({version: 1, root: editor.rules});
 }
 
+/** Render the named remove action for a group or condition.
+ * @param {string} label Localized accessible action name.
+ * @returns {string} Escaped native icon button markup.
+ */
+function removeButton(label) {
+    const accessibleName = escapeHtml(label);
+    return `<button type="button" class="ui-button ui-button--quiet ui-button--icon smart-rule-remove"
+        data-rule-remove aria-label="${accessibleName}" title="${accessibleName}">
+        <span aria-hidden="true">&#215;</span></button>`;
+}
+
 /** Render a condition or recursive boolean group.
- * @param {SmartRuleEditor} editor Shared rule document, catalog and form state. @param {SmartRuleNode} node Group or condition.
- * @param {HTMLElement} container Owned render target. @param {number} depth Current nesting level.
- * @param {SmartRuleGroup|null} parentRule Owning rule group for removal. @param {number} position Index within that group.
+ * @param {SmartRuleEditor} editor Shared rule document, catalog and form state.
+ * @param {SmartRuleNode} node Group or condition.
+ * @param {HTMLElement|DocumentFragment} container Owned render target.
+ * @param {WeakMap<SmartRuleNode,HTMLElement>} elements Elements keyed by rule identity for focus restoration.
+ * @param {SmartRuleGroup|null} parentRule Owning rule group for removal, null at the root.
+ * @param {number} position Zero-based index within that group, defaulting to zero.
  * @return {void} Appends accessible controls and binds their existing rule mutations.
  */
-function renderNode(editor, node, container, depth = 0, parentRule = null, position = 0) {
+function renderNode(editor, node, container, elements, parentRule = null, position = 0) {
     const element = document.createElement('div');
+    elements.set(node, element);
     element.className = node.type === 'group' ? 'smart-rule-group' : 'smart-rule-condition';
     if (node.type === 'group') {
-        const groupLabels = {AND: ruleText(editor, 'all', 'All conditions'), OR: ruleText(editor, 'any', 'Any condition'), NOT: ruleText(editor, 'exclude', 'Exclude the following')};
-        const help = node.operator === 'OR' ? ruleText(editor, 'any_help', 'A photo only needs to match one of the conditions below.') : (node.operator === 'NOT' ? ruleText(editor, 'exclude_help', 'Photos matching the condition or group below will be excluded.') : ruleText(editor, 'all_help', 'A photo must match every condition below.'));
-        element.innerHTML = `<div class="smart-rule-group-head"><label>${escapeHtml(ruleText(editor, 'match', 'Photo selection'))}<select data-rule-group-operator>${selectHtml(['AND', 'OR', 'NOT'], node.operator, groupLabels)}</select></label><div class="smart-rule-group-actions"><button type="button" class="button secondary" data-rule-add-condition>+ ${escapeHtml(ruleText(editor, 'add_condition', 'Add condition'))}</button><button type="button" class="button secondary smart-rule-add-group" title="${escapeHtml(ruleText(editor, 'group_help', 'Combine several conditions into a separate set.'))}" data-rule-add-group>+ ${escapeHtml(ruleText(editor, 'add_group', 'Condition group'))}</button>${depth ? `<button type="button" class="button secondary smart-rule-remove" data-rule-remove aria-label="${escapeHtml(ruleText(editor, 'remove_group', 'Remove group'))}" title="${escapeHtml(ruleText(editor, 'remove_group', 'Remove group'))}">&#215;</button>` : ''}</div></div><p class="smart-rule-group-help">${escapeHtml(help)}</p><div class="smart-rule-children"></div>`;
-        element.querySelector('[data-rule-group-operator]').addEventListener('change', (event) => {
+        const groupLabels = {
+            AND: ruleText(editor, 'all', 'All conditions'),
+            OR: ruleText(editor, 'any', 'Any condition'),
+            NOT: ruleText(editor, 'exclude', 'Exclude the following'),
+        };
+        const groupHelp = {
+            AND: ruleText(editor, 'all_help', 'A photo must match every condition below.'),
+            OR: ruleText(editor, 'any_help', 'A photo only needs to match one of the conditions below.'),
+            NOT: ruleText(editor, 'exclude_help', 'Photos matching the condition or group below will be excluded.'),
+        };
+        const matchLabel = ruleText(editor, 'match', 'Photo selection');
+        const addGroupHelp = ruleText(editor, 'group_help', 'Combine several conditions into a separate set.');
+        element.setAttribute('role', 'group');
+        element.setAttribute('aria-label', groupLabels[node.operator] || matchLabel);
+        element.innerHTML = `
+            <div class="smart-rule-group-head">
+                <label class="ui-field"><span class="ui-field__label">${escapeHtml(matchLabel)}</span>
+                    <select class="ui-field__control" data-rule-group-operator>
+                        ${selectHtml(['AND', 'OR', 'NOT'], node.operator, groupLabels)}
+                    </select>
+                </label>
+                <div class="smart-rule-group-actions">
+                    <button type="button" class="ui-button ui-button--secondary" data-rule-add-condition>
+                        + ${escapeHtml(ruleText(editor, 'add_condition', 'Add condition'))}
+                    </button>
+                    <button type="button" class="ui-button ui-button--secondary smart-rule-add-group"
+                        title="${escapeHtml(addGroupHelp)}" data-rule-add-group>
+                        + ${escapeHtml(ruleText(editor, 'add_group', 'Condition group'))}
+                    </button>
+                    ${parentRule ? removeButton(ruleText(editor, 'remove_group', 'Remove group')) : ''}
+                </div>
+            </div>
+            <p class="ui-field__description smart-rule-group-help">
+                ${escapeHtml(groupHelp[node.operator] || groupHelp.AND)}
+            </p>
+            <div class="smart-rule-children"></div>`;
+        const groupHead = element.querySelector('.smart-rule-group-head');
+        const children = element.querySelector('.smart-rule-children');
+        groupHead.querySelector('[data-rule-group-operator]').addEventListener('change', (event) => {
             node.operator = event.target.value;
             if (node.operator === 'NOT' && node.children.length > 1) node.children = [node.children[0]];
-            renderEditor(editor);
+            renderEditor(editor, {rule: node, selector: '[data-rule-group-operator]'});
         });
-        element.querySelector('[data-rule-add-condition]').addEventListener('click', () => {
+        groupHead.querySelector('[data-rule-add-condition]').addEventListener('click', () => {
+            const condition = newCondition(editor.catalog);
             if (node.operator === 'NOT') node.children = [];
-            node.children.push(newCondition(editor.catalog)); renderEditor(editor);
+            node.children.push(condition);
+            renderEditor(editor, {rule: condition, selector: '[data-rule-field]'});
         });
-        element.querySelector('[data-rule-add-group]').addEventListener('click', () => {
+        groupHead.querySelector('[data-rule-add-group]').addEventListener('click', () => {
+            const group = {type: 'group', operator: 'AND', children: [newCondition(editor.catalog)]};
             if (node.operator === 'NOT') node.children = [];
-            node.children.push({type: 'group', operator: 'AND', children: [newCondition(editor.catalog)]}); renderEditor(editor);
+            node.children.push(group);
+            renderEditor(editor, {rule: group, selector: '[data-rule-group-operator]'});
         });
-        node.children.forEach(/** Render one owned child. @param {SmartRuleNode} child Rule node. @param {number} index Position in the group. @return {void} Appends controls. */ (child, index) => renderNode(editor, child, element.querySelector('.smart-rule-children'), depth + 1, node, index));
+        for (const [index, child] of node.children.entries()) {
+            renderNode(editor, child, children, elements, node, index);
+        }
         if (!node.children.length) {
-            const empty = document.createElement('p'); empty.className = 'smart-rule-empty';
+            const empty = document.createElement('p');
+            empty.className = 'ui-feedback smart-rule-empty';
+            empty.dataset.uiState = 'info';
             empty.textContent = ruleText(editor, 'empty', 'Add a condition to choose which photos belong here.');
-            element.querySelector('.smart-rule-children').appendChild(empty);
+            children.appendChild(empty);
         }
     } else {
         const fields = Object.keys(editor.catalog);
@@ -120,10 +178,26 @@ function renderNode(editor, node, container, depth = 0, parentRule = null, posit
             : (field === 'photo_tag'
                 ? ruleText(editor, 'photo_tag_field', 'Photo tag (direct photo assignments)')
                 : editor.catalog[field].label)]));
-        element.innerHTML = `<span class="smart-rule-number" aria-hidden="true">${position + 1}</span><label class="smart-rule-control"><span>${escapeHtml(ruleText(editor, 'field', 'Photo property'))}</span><select data-rule-field>${selectHtml(fields, node.field, fieldLabels)}</select></label><label class="smart-rule-control"><span>${escapeHtml(ruleText(editor, 'comparison', 'Comparison'))}</span><select data-rule-operator>${selectHtml(operators, node.operator, editor.catalog[node.field]?.operator_labels)}</select></label><div class="smart-rule-control smart-rule-value-control"><span>${escapeHtml(ruleText(editor, 'value', 'Value'))}</span><span data-rule-value></span></div><button type="button" class="button secondary smart-rule-remove" data-rule-remove aria-label="${escapeHtml(ruleText(editor, 'remove_condition', 'Remove condition'))}" title="${escapeHtml(ruleText(editor, 'remove_condition', 'Remove condition'))}">&#215;</button>`;
+        element.innerHTML = `
+            <span class="smart-rule-number" aria-hidden="true">${position + 1}</span>
+            <label class="ui-field smart-rule-control">
+                <span class="ui-field__label">${escapeHtml(ruleText(editor, 'field', 'Photo property'))}</span>
+                <select class="ui-field__control" data-rule-field>${selectHtml(fields, node.field, fieldLabels)}</select>
+            </label>
+            <label class="ui-field smart-rule-control">
+                <span class="ui-field__label">${escapeHtml(ruleText(editor, 'comparison', 'Comparison'))}</span>
+                <select class="ui-field__control" data-rule-operator>
+                    ${selectHtml(operators, node.operator, editor.catalog[node.field]?.operator_labels)}
+                </select>
+            </label>
+            <div class="ui-field smart-rule-control smart-rule-value-control">
+                <span class="ui-field__label">${escapeHtml(ruleText(editor, 'value', 'Value'))}</span>
+                <span data-rule-value></span>
+            </div>
+            ${removeButton(ruleText(editor, 'remove_condition', 'Remove condition'))}`;
         if (node.field === 'tag' || node.field === 'photo_tag') {
             const scopeHelp = document.createElement('small');
-            scopeHelp.className = 'smart-rule-tag-scope';
+            scopeHelp.className = 'ui-field__description smart-rule-tag-scope';
             scopeHelp.textContent = ruleText(editor,
                 node.field === 'photo_tag' ? 'photo_tag_scope_help' : 'legacy_tag_scope_help',
                 node.field === 'photo_tag'
@@ -132,16 +206,25 @@ function renderNode(editor, node, container, depth = 0, parentRule = null, posit
             element.querySelector('.smart-rule-control').appendChild(scopeHelp);
         }
         element.querySelector('[data-rule-field]').addEventListener('change', (event) => {
-            node.field = event.target.value; node.operator = editor.catalog[node.field].operators[0]; node.value = ''; renderEditor(editor);
+            node.field = event.target.value;
+            node.operator = editor.catalog[node.field].operators[0];
+            node.value = '';
+            renderEditor(editor, {rule: node, selector: '[data-rule-field]'});
         });
-        element.querySelector('[data-rule-operator]').addEventListener('change', (event) => { node.operator = event.target.value; renderEditor(editor); });
+        element.querySelector('[data-rule-operator]').addEventListener('change', (event) => {
+            node.operator = event.target.value;
+            renderEditor(editor, {rule: node, selector: '[data-rule-operator]'});
+        });
         renderValue(editor, node, element.querySelector('[data-rule-value]'));
     }
-    element.querySelector('[data-rule-remove]')?.addEventListener('click', () => {
+    const removeAction = element.querySelector(node.type === 'group'
+        ? ':scope > .smart-rule-group-head [data-rule-remove]' : '[data-rule-remove]');
+    removeAction?.addEventListener('click', () => {
         if (!parentRule || !Array.isArray(parentRule.children)) return;
         const index = parentRule.children.indexOf(node);
-        if (index >= 0) parentRule.children.splice(index, 1);
-        renderEditor(editor);
+        if (index < 0) return;
+        parentRule.children.splice(index, 1);
+        renderEditor(editor, {rule: parentRule, selector: '[data-rule-add-condition]'});
     });
     container.appendChild(element);
 }
@@ -153,14 +236,18 @@ function renderNode(editor, node, container, depth = 0, parentRule = null, posit
 function renderValue(editor, node, container) {
     const noValue = ['exists','missing','is_empty','not_empty','untagged','unrated','unresolved','resolved','none','landscape','portrait','square'].includes(node.operator);
     if (noValue) {
-        const note = document.createElement('span'); note.className = 'smart-rule-value-unused';
+        const note = document.createElement('span');
+        note.className = 'ui-field__description smart-rule-value-unused';
         note.textContent = ruleText(editor, 'no_value', 'No value needed'); container.appendChild(note); return;
     }
     const source = node.field === 'photo_tag' ? editor.photoTags
         : (node.field === 'tag' ? editor.tags : (node.field === 'gallery' ? editor.galleries : null));
     if (source) {
         const multiple = ['has_any_tags','has_all_tags'].includes(node.operator);
-        const select = document.createElement('select'); select.multiple = multiple; select.setAttribute('aria-label', ruleText(editor, 'value', 'Value'));
+        const select = document.createElement('select');
+        select.className = 'ui-field__control';
+        select.multiple = multiple;
+        select.setAttribute('aria-label', ruleText(editor, 'value', 'Value'));
         const selected = Array.isArray(node.value) ? node.value.map(Number) : [Number(node.value)];
         if (!multiple) {
             const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = ruleText(editor, 'select_value', 'Choose a value'); placeholder.selected = !selected.some((id) => id > 0); placeholder.disabled = true; select.appendChild(placeholder);
@@ -178,10 +265,24 @@ function renderValue(editor, node, container) {
     }
     if (node.operator === 'between') {
         const values = Array.isArray(node.value) ? node.value : ['', ''];
-        values.forEach(/** Render one range endpoint. @param {string|number} value Saved bound. @param {number} index Lower or upper position. @return {void} Appends a synchronized input. */ (value, index) => { const input = document.createElement('input'); input.value = value; input.type = editor.catalog[node.field].kind === 'date' ? 'date' : 'number'; input.setAttribute('aria-label', index ? ruleText(editor, 'to', 'To') : ruleText(editor, 'from', 'From')); input.addEventListener('input', () => { values[index] = input.value; node.value = values; synchronize(editor); }); container.appendChild(input); });
+        values.forEach((value, index) => {
+            const input = document.createElement('input');
+            input.className = 'ui-field__control';
+            input.type = editor.catalog[node.field].kind === 'date' ? 'date' : 'number';
+            input.value = value;
+            input.setAttribute('aria-label', index ? ruleText(editor, 'to', 'To') : ruleText(editor, 'from', 'From'));
+            input.addEventListener('input', () => {
+                values[index] = input.value;
+                node.value = values;
+                synchronize(editor);
+            });
+            container.appendChild(input);
+        });
         return;
     }
-    const input = document.createElement('input'); input.type = editor.catalog[node.field].kind === 'number' || ['year', 'month'].includes(node.operator) ? 'number' : (editor.catalog[node.field].kind === 'date' ? 'date' : 'text');
+    const input = document.createElement('input');
+    input.className = 'ui-field__control';
+    input.type = editor.catalog[node.field].kind === 'number' || ['year', 'month'].includes(node.operator) ? 'number' : (editor.catalog[node.field].kind === 'date' ? 'date' : 'text');
     if (node.operator === 'year') { input.min = '1000'; input.max = '9999'; }
     if (node.operator === 'month') { input.min = '1'; input.max = '12'; }
     input.value = node.value ?? ''; input.setAttribute('aria-label', ruleText(editor, 'value', 'Value')); input.addEventListener('input', () => { node.value = input.value; synchronize(editor); }); container.appendChild(input);
@@ -189,12 +290,16 @@ function renderValue(editor, node, container) {
 
 /** Re-render one editor after a structural change.
  * @param {SmartRuleEditor} editor Editor and canonical rule tree to render.
- * @returns {void} Replaces the visual tree and synchronizes its hidden payload.
+ * @param {{rule:SmartRuleNode,selector:string}|null} [focus=null] Surviving or new rule and its control selector, or null on initialization.
+ * @returns {void} Replaces the visual tree, synchronizes its payload and restores the requested focus.
  */
-function renderEditor(editor) {
-    editor.root.replaceChildren();
-    renderNode(editor, editor.rules, editor.root);
+function renderEditor(editor, focus = null) {
+    const content = document.createDocumentFragment();
+    const elements = new WeakMap();
+    renderNode(editor, editor.rules, content, elements);
+    editor.root.replaceChildren(content);
     synchronize(editor);
+    if (focus) elements.get(focus.rule)?.querySelector(focus.selector)?.focus();
 }
 
 /** Initialize Smart Gallery presentation controls using the same range semantics as physical galleries.

@@ -27,7 +27,7 @@
 .ui-table__row-heading,
 .ui-table__cell,
 .ui-table :is(.ui-table__heading, .ui-table__row-heading, .ui-table__cell),
-.ui-list__row {
+:is(.ui-list__row, .ui-list__group) {
     padding: .375rem .5rem;
     border: 0;
     border-bottom: 1px solid var(--ui-border);
@@ -54,16 +54,21 @@
 }
 
 .ui-table__row:last-child > :is(.ui-table__row-heading, .ui-table__cell),
-.ui-list > li:last-child > .ui-list__row { border-bottom-color: transparent; }
+.ui-list > li:last-child > :is(.ui-list__row, .ui-list__group) { border-bottom-color: transparent; }
 
 .ui-table__row:hover > :is(.ui-table__row-heading, .ui-table__cell),
-.ui-list__row:hover {
+.ui-list__row:hover,
+.ui-list__group:focus-within {
     background: var(--ui-surface-subtle);
 }
 
-.ui-table__row:has(> :is(.ui-table__row-heading, .ui-table__cell) > input[type="checkbox"]:checked)
+.ui-table__row:has(
+    > :is(.ui-table__row-heading, .ui-table__cell) > input[type="checkbox"]:checked,
+    > :is(.ui-table__row-heading, .ui-table__cell) > label > input[type="checkbox"]:checked,
+    > :is(.ui-table__row-heading, .ui-table__cell) input[type="checkbox"][data-ui-table-selection]:checked
+)
     > :is(.ui-table__row-heading, .ui-table__cell),
-.ui-list__row[aria-current="true"] {
+.ui-list__row:is([aria-current="true"], [aria-current="page"]) {
     background: var(--ui-surface-subtle);
     box-shadow: inset 0 -2px var(--ui-focus-ring);
 }
@@ -74,7 +79,7 @@
     list-style: none;
 }
 
-.ui-list__row {
+:is(.ui-list__row, .ui-list__group) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -101,13 +106,17 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-    .ui-list__row { min-height: var(--ui-touch-height); }
+    :is(.ui-list__row, .ui-list__group) { min-height: var(--ui-touch-height); }
 }
 
 @media (forced-colors: active) {
-    .ui-table__row:has(> :is(.ui-table__row-heading, .ui-table__cell) > input[type="checkbox"]:checked)
+    .ui-table__row:has(
+        > :is(.ui-table__row-heading, .ui-table__cell) > input[type="checkbox"]:checked,
+        > :is(.ui-table__row-heading, .ui-table__cell) > label > input[type="checkbox"]:checked,
+        > :is(.ui-table__row-heading, .ui-table__cell) input[type="checkbox"][data-ui-table-selection]:checked
+    )
         > :is(.ui-table__row-heading, .ui-table__cell),
-    .ui-list__row[aria-current="true"] {
+    .ui-list__row:is([aria-current="true"], [aria-current="page"]) {
         border-bottom-color: Highlight;
         border-bottom-style: double;
     }

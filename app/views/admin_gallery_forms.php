@@ -1438,13 +1438,14 @@ function view_render_admin_new_gallery_side_panel(
 }
 
 /**
- * Handle view render admin simbrief description tool.
- *
- * Used by server-rendered view helpers.
- *
- * @param int $galleryId Gallery identifier.
- * @param array<string,mixed> $formModel Prepared creation defaults, if applicable.
- * @param array<string,mixed> $flightMap Controller-prepared route-map state.
+ * Render the SimBrief description draft tool in Create and Identity.
+ * @param int $galleryId Existing gallery ID, or zero when creating a gallery.
+ * @param array{creation_preferences?:array{simbrief_pilot_id?:string,
+ *     simbrief_pilot_name?:string},submitted?:array<string,mixed>,
+ *     creation_preferences_available?:bool,route_navdata_url?:string} $formModel
+ *     Prepared pilot defaults, attempt values and the optional route-preview URL.
+ * @param array{state?:string,title?:string,label?:string,route_text?:string,
+ *     status?:string,help?:string,migration_message?:string} $flightMap Prepared route-map state.
  * @return void Emit the SimBrief controls.
  */
 function view_render_admin_simbrief_description_tool(
@@ -1484,7 +1485,7 @@ function view_render_admin_simbrief_description_tool(
         || !empty($submitted['remember_simbrief_pilot_id'])
         || !empty($submitted['remember_simbrief_pilot_name']);
     echo
-        '<div class="admin-simbrief-description" data-simbrief-description-tool data-route-navdata-url="'
+        '<div class="ui-surface ui-surface--subtle admin-simbrief-description" data-simbrief-description-tool data-route-navdata-url="'
             . e((string) ($formModel['route_navdata_url'] ?? ''))
             . '" data-simbrief-endpoint="'
             . e(url_for('admin_simbrief_description'))
@@ -1500,25 +1501,25 @@ function view_render_admin_simbrief_description_tool(
     echo
         '<div class="admin-simbrief-description-heading"><h3>'
             . e(t('admin.simbrief.title', 'Generate from SimBrief'))
-            . '</h3><details class="admin-inline-help"><summary aria-label="'
+            . '</h3><details class="ui-help" data-gallery-media-widget><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.simbrief.help_label', 'About SimBrief import'))
             . '" title="'
             . e(t('admin.simbrief.help_label', 'About SimBrief import'))
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel" data-gallery-media-panel>'
             . e(t(
                 'admin.simbrief.help',
                 'Fetch the latest SimBrief OFP and create an editable gallery-description draft. Nothing is saved until you save the gallery.',
             ))
             . '</div></details></div>';
     echo
-        '<div class="admin-simbrief-description-main"><label class="admin-simbrief-identifier"><span>'
+        '<div class="admin-simbrief-description-main"><label class="ui-field admin-simbrief-identifier"><span class="ui-field__label">'
             . e(t('admin.simbrief.identifier', 'Pilot ID or name'))
-            . '</span><input name="simbrief_identifier" value="'
+            . '</span><input class="ui-field__control" name="simbrief_identifier" value="'
             . e($identifier)
             . '" autocomplete="off" data-simbrief-identifier></label>';
     if (!empty($formModel['creation_preferences_available'])) {
         echo
-            '<label class="checkbox-label admin-simbrief-remember"><input type="checkbox" name="remember_simbrief_identifier" value="1"'
+            '<label class="checkbox-label admin-simbrief-remember"><input class="ui-switch" type="checkbox" name="remember_simbrief_identifier" value="1"'
                 . ($rememberIdentifier ? ' checked' : '')
                 . '> '
                 . e(t(
@@ -1528,7 +1529,7 @@ function view_render_admin_simbrief_description_tool(
                 . '</label>';
     }
     echo
-        '<button type="button" class="button secondary" data-simbrief-generate>'
+        '<button type="button" class="ui-button ui-button--secondary" data-simbrief-generate>'
             . e(t(
                 'admin.simbrief.generate_button',
                 'Generate description draft',
@@ -1538,7 +1539,7 @@ function view_render_admin_simbrief_description_tool(
     echo '</div>';
     if ($prefilled) {
         echo
-            '<small class="admin-gallery-saved-default-note">'
+            '<small class="ui-field__description">'
                 . e(t(
                     'admin.gallery_editor.prefilled_default',
                     'Pre-filled from your saved defaults.',
@@ -1546,7 +1547,8 @@ function view_render_admin_simbrief_description_tool(
                 . '</small>';
     }
     echo
-        '<span class="muted" data-simbrief-status role="status" aria-live="polite"></span><span class="muted" data-simbrief-route-status role="status" aria-live="polite" hidden></span></div>';
+        '<span class="ui-feedback" data-ui-state="info" data-simbrief-status role="status" aria-live="polite"></span>'
+            . '<span class="ui-feedback" data-ui-state="info" data-simbrief-route-status role="status" aria-live="polite" hidden></span></div>';
 }
 
 /**

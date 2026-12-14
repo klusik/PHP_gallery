@@ -12,6 +12,12 @@ Author: Rudolf Klusal
 License: MIT License (see LICENSE file in repository)
 -->
 <html lang="en"><meta charset="utf-8"><title>Widget Admin placement contract</title>
+<link rel="stylesheet" href="/widget-ui-base.css">
+<link rel="stylesheet" href="/widget-ui-tokens.css">
+<link rel="stylesheet" href="/widget-ui-field.css">
+<link rel="stylesheet" href="/widget-ui-feedback.css">
+<link rel="stylesheet" href="/widget-ui-tabs.css">
+<link rel="stylesheet" href="/widget-ui-button.css">
 <link rel="stylesheet" href="/widget-admin.css">
 <body class="admin-page">
 <main>
@@ -50,6 +56,14 @@ try {
     setupAdminPublicWidgets();
     const stage = document.querySelector('.public-widgets-placement-stage');
     check(stage && document.querySelectorAll('.public-widgets-placement-stage').length === 1, 'Idempotent stage creation');
+    const activeDevice = document.querySelector('.public-widgets-device-toggle .ui-tabs__item[aria-pressed="true"]');
+    const resetControl = document.querySelector('.public-widgets-reset-position');
+    const pageControl = document.querySelector('[data-widget-preview-page-selector]');
+    check(activeDevice?.textContent === 'Desktop' && parseFloat(getComputedStyle(activeDevice).borderBottomWidth) === 2,
+        'The active device uses the shared segmented selection indicator');
+    check([activeDevice, resetControl, pageControl].every(control =>
+        control?.getBoundingClientRect().height >= (touchRun ? 44 : 28)),
+        'Shared widget authoring controls retain their targets in desktop and touch contexts');
     const frame = document.querySelector('.public-widgets-theme-frame');
     check(frame && frame.getAttribute('sandbox') === 'allow-same-origin', 'Theme preview is scriptless');
     check(frame.parentElement?.classList.contains('public-widgets-theme-frame-wrap'),

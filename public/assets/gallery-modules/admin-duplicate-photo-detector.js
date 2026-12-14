@@ -31,7 +31,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Maximum number of duplicate-candidate images inspected in one detector request.
@@ -303,23 +303,32 @@ function duplicatePhotoDetectorJobToken(root) {
 function applyDuplicatePhotoDetectorProgress(root, payload) {
     const processed = Math.max(0, Number(payload.processed || 0));
     const total = Math.max(0, Number(payload.total || 0));
-    const percent = Math.max(0, Math.min(100, Number(payload.percent || 0)));
+    const percent = payload.percent;
+    const measured = total > 0 && typeof percent === 'number' && Number.isFinite(percent);
     const progressCard = root.querySelector('[data-duplicate-photo-progress-card]');
     const progress = root.querySelector('[data-duplicate-photo-progress]');
     const count = root.querySelector('[data-duplicate-photo-progress-count]');
     const text = root.querySelector('[data-duplicate-photo-progress-text]');
     const scope = root.querySelector('[data-duplicate-photo-scope]');
+    const scopeLabel = payload.search_all
+        ? i18n('admin.duplicate_photos.scope_all', 'Scope: all administrator-accessible galleries')
+        : i18n('admin.duplicate_photos.scope_selected', 'Scope: selected gallery and all subgalleries');
 
     if (progressCard instanceof HTMLElement) {
         progressCard.hidden = false;
+        progressCard.dataset.uiState = payload.done ? 'complete' : measured ? 'running' : 'preparing';
     }
     if (scope instanceof HTMLElement) {
-        scope.textContent = payload.search_all
-            ? i18n('admin.duplicate_photos.scope_all', 'Scope: all administrator-accessible galleries')
-            : i18n('admin.duplicate_photos.scope_selected', 'Scope: selected gallery and all subgalleries');
+        scope.textContent = scopeLabel;
     }
     if (progress instanceof HTMLProgressElement) {
-        progress.value = percent;
+        progress.setAttribute('aria-label', scopeLabel);
+        progress.hidden = payload.done && !measured;
+        if (measured) {
+            progress.value = Math.max(0, Math.min(100, percent));
+        } else {
+            progress.removeAttribute('value');
+        }
     }
     if (count instanceof HTMLElement) {
         count.textContent = i18n('admin.duplicate_photos.progress_count', '{processed}/{total} images inspected', {
@@ -328,6 +337,7 @@ function applyDuplicatePhotoDetectorProgress(root, payload) {
         });
     }
     if (text instanceof HTMLElement) {
+        text.dataset.uiState = payload.done ? 'success' : 'working';
         text.textContent = payload.done
             ? i18n('admin.duplicate_photos.scan_complete', 'Scan complete.')
             : i18n('admin.duplicate_photos.scan_running_ajax', 'Scanning stored metadata in bounded batches...');
@@ -387,7 +397,8 @@ function setDuplicatePhotoDetectorSuccess(root, message) {
     }
 
     const notice = document.createElement('div');
-    notice.className = 'notice admin-duplicate-photo-success';
+    notice.className = 'ui-feedback ui-feedback--notice admin-duplicate-photo-success';
+    notice.dataset.uiState = 'success';
     notice.dataset.duplicatePhotoSuccess = '1';
     notice.textContent = message;
     status.prepend(notice);
@@ -409,7 +420,8 @@ function setDuplicatePhotoDetectorError(root, message) {
     let error = status.querySelector('[data-duplicate-photo-error]');
     if (!(error instanceof HTMLElement)) {
         error = document.createElement('div');
-        error.className = 'notice is-alert admin-duplicate-photo-error';
+        error.className = 'ui-feedback ui-feedback--notice admin-duplicate-photo-error';
+        error.dataset.uiState = 'error';
         error.dataset.duplicatePhotoError = '1';
         status.prepend(error);
     }

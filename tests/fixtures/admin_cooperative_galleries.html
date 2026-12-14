@@ -17,8 +17,8 @@ License: MIT
 <main><a id="open" href="/fixture-page" data-gallery-side-panel-link data-gallery-side-panel-url="/fixture-page?panel=1" data-admin-side-panel-workflow="cooperative_pairing" data-admin-side-panel-title="Friendly galleries">Open friendships</a></main>
 <pre id="results">BROWSER PENDING</pre>
 <script type="module">
-import {setupAdminCooperativeGalleries} from '/public/assets/gallery-modules/admin-cooperative-galleries.js?v=20260927-cooperative-complete-v4-20261203-r1';
-import {setupAdminGallerySidePanel} from '/public/assets/gallery-modules/admin-side-panel.js?v=20261214-ui-stage5a-v4';
+import {setupAdminCooperativeGalleries} from '/public/assets/gallery-modules/admin-cooperative-galleries.js?v=20261214-stage5b-r1';
+import {setupAdminGallerySidePanel} from '/public/assets/gallery-modules/admin-side-panel.js?v=20261214-stage5b-qualification-r3';
 
 let assertions = 0;
 let requests = 0;
@@ -85,6 +85,7 @@ window.fetch = /** Simulate only the confined page and action endpoints.
     const target = new URL(url, location.href);
     check(target.origin === location.origin, 'No fixture request leaves loopback');
     if (options.method === 'POST') {
+        check(target.pathname === '/fixture-action', 'A named action field must not replace the prepared POST endpoint');
         requests++;
         lastBody = options.body;
         check(lastBody.get('csrf_token') === 'fixture-csrf' && lastBody.get('ajax') === '1', 'Mutation keeps CSRF and AJAX fields');

@@ -57,34 +57,24 @@ function view_render_admin_upload_support_matrix(array $support): void
     $rawSupported = !empty($support['raw']);
 
     echo
-        '<table class="support-matrix"><thead><tr><th>'
+        '<table class="support-matrix ui-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t('admin.upload.type', 'Type'))
-            . '</th><th>JPG</th><th>PNG</th><th>GIF</th><th>WebP</th><th>HEIC</th><th>DNG</th><th>PDF</th></tr></thead><tbody><tr>';
+            . '</th>';
+    foreach (['JPG', 'PNG', 'GIF', 'WebP', 'HEIC', 'DNG', 'PDF'] as $format) {
+        echo '<th class="ui-table__heading" scope="col">' . e($format) . '</th>';
+    }
+    echo '</tr></thead><tbody><tr class="ui-table__row">';
     echo
-        '<th scope="row">'
+        '<th class="ui-table__row-heading" scope="row">'
             . e(t('admin.upload.available', 'Available'))
             . '</th>';
-    echo '<td class="support-yes">✓</td>';
-    echo '<td class="support-yes">✓</td>';
-    echo '<td class="support-yes">✓</td>';
-    echo '<td class="support-yes">✓</td>';
+    foreach ([true, true, true, true, $heicSupported, $rawSupported, true] as $available) {
+        echo '<td class="ui-table__cell">' . ($available ? '✓' : '✕') . '</td>';
+    }
     echo
-        '<td class="'
-            . ($heicSupported ? 'support-yes' : 'support-no')
-            . '">'
-            . ($heicSupported ? '✓' : '✕')
-            . '</td>';
-    echo
-        '<td class="'
-            . ($rawSupported ? 'support-yes' : 'support-no')
-            . '">'
-            . ($rawSupported ? '✓' : '✕')
-            . '</td>';
-    echo '<td class="support-yes">✓</td>';
-    echo
-        '</tr><tr><th scope="row">'
+        '</tr><tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t('pdf.documents', 'Documents / PDFs'))
-            . '</th><td colspan="7">'
+            . '</th><td class="ui-table__cell" colspan="7">'
             . e(t(
                 'pdf.convert_help',
                 'PDF originals are stored separately; page conversion to PNG runs in the browser.',
@@ -96,14 +86,18 @@ function view_render_admin_upload_support_matrix(array $support): void
  * Keep format support and its settings link behind a plain help disclosure.
  *
  * @param array{heic?:bool,raw?:bool} $support Whether server support exists for HEIC and DNG conversion.
+ * @param bool $panelMode Whether the support control is mounted in the drawer.
  * @return void Emit accessible help and the existing file-format matrix.
  */
-function view_render_admin_upload_support_panel(array $support): void
+function view_render_admin_upload_support_panel(array $support, bool $panelMode = false): void
 {
+    $helpId = $panelMode ? 'admin-upload-panel-support' : 'admin-upload-page-support';
     echo
-        '<details class="admin-inline-help gallery-upload-support"><summary aria-label="'
+        '<details class="gallery-upload-support ui-help"><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.upload.support_title', 'Upload support'))
-            . '">?</summary><div class="admin-inline-help-content"><h3>'
+            . '" aria-controls="' . $helpId
+            . '">?</summary><div class="ui-help__panel" id="'
+            . $helpId . '"><h3>'
             . e(t('admin.upload.support_title', 'Upload support'))
             . '</h3><p>'
             . e(t('admin.upload.media_files_help'))
@@ -116,7 +110,7 @@ function view_render_admin_upload_support_panel(array $support): void
                 'admin.upload.support_settings_hint',
                 'Format handling and browser pipeline limits are configured on the dedicated upload settings page.',
             ))
-            . '</p><a class="button secondary" href="'
+            . '</p><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_upload_settings'))
             . '">'
             . e(t('admin.upload.open_upload_settings', 'Upload settings'))

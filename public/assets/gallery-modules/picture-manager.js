@@ -36,7 +36,7 @@
  */
 
 import { PUBLIC_PHOTO_MOVE_EVENT, highlightPublicPhotoDropTarget, publicPhotoDropTargetAtPoint, publicPhotoDropTargetGalleryId, publicPhotoDropTargets, publicPhotoImageIdsFromDataTransfer, setPublicPhotoDropTargetsActive, writePublicPhotoImageIdsToDataTransfer } from './public-photo-drop-actions.js?v=20260519-public-photo-drop-v1-20261203-r1';
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 // activePictureManager stores the currently bound toolbar instance so fragment
 // refreshes can safely replace the toolbar and bind a fresh one.

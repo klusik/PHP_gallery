@@ -9,7 +9,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
-import { setupAdminCacheLifecycle } from './admin-cache-lifecycle.js?v=20261021-smart-photo-tags-v2-20261203-r1';
+import { setupAdminCacheLifecycle } from './admin-cache-lifecycle.js?v=20261214-stage5b-r1';
 
 /**
  * Bound a stalled manual request while preserving a visible, safe retry.
@@ -89,6 +89,9 @@ export function setupAdminCacheCleanup() {
                 bar.hidden = false;
                 bar.dataset.state = job.status;
                 label.dataset.state = job.status;
+                label.dataset.uiState = job.status === 'failed' ? 'error'
+                    : job.status === 'completed' ? 'success'
+                        : job.status === 'cancelled' ? 'info' : 'working';
                 bar.removeAttribute('value');
                 label.textContent = `${jobId} · ${job.status} · ${job.stage}`;
                 label.textContent += ` · ${worker === 'held' ? (form.dataset.workerActiveLabel || 'Worker lock held')
@@ -167,9 +170,11 @@ export function setupAdminCacheCleanup() {
                 form.querySelector('[name="job_id"]').value = jobId;
                 form.hidden = job.can_cancel !== true;
                 again = job.status === 'running';
-                if (job.status === 'completed' || job.status === 'cancelled') bar.value = 100;
+                if (job.status === 'completed') bar.value = 100;
+                if (job.status === 'cancelled' || job.status === 'failed') bar.hidden = true;
             } catch {
                 label.textContent = form.dataset.statusFailedLabel || 'Could not refresh update progress.';
+                label.dataset.uiState = 'error';
                 form.hidden = true;
             } finally {
                 window.clearTimeout(timeout);
@@ -231,6 +236,7 @@ export function setupAdminCacheCleanup() {
         const diagnosticLabel = button.dataset.diagnosticLabel || 'Diagnostic ID';
         status.textContent = `${button.dataset.workingLabel} · ${diagnosticLabel}: ${runId}`;
         status.dataset.state = 'running';
+        status.dataset.uiState = 'working';
         const details = region.querySelector('[data-cache-diagnostics]');
         const events = region.querySelector('[data-cache-diagnostic-events]');
         const logLink = region.querySelector('[data-cache-diagnostic-log]');
@@ -267,6 +273,7 @@ export function setupAdminCacheCleanup() {
             const serverId = typeof envelope.diagnostic_id === 'string' && /^[a-f0-9]{32}$/.test(envelope.diagnostic_id) ? envelope.diagnostic_id : runId;
             status.textContent = `${envelope.message} · ${diagnosticLabel}: ${serverId}`;
             status.dataset.state = envelope.ok === true ? 'success' : 'error';
+            status.dataset.uiState = envelope.ok === true ? 'success' : 'error';
             if (events && Array.isArray(envelope.cache_diagnostics)) events.textContent = JSON.stringify(envelope.cache_diagnostics.slice(0, 24), null, 2);
             if (Array.isArray(envelope.cache_diagnostics) && envelope.cache_diagnostics.some(item => item.admin_log_written === false)) {
                 status.textContent += ` · ${button.dataset.logFailureLabel || 'Admin log write failed; see diagnostics / PHP error log.'}`;
@@ -281,7 +288,7 @@ export function setupAdminCacheCleanup() {
                 if (poller) window.clearTimeout(poller.timer);
                 pollers.delete(region);
                 form.hidden = true;
-                if (bar) bar.value = 100;
+                if (bar) bar.hidden = true;
             }
             if (response.ok && envelope.ok === true) {
                 // There is no affected public media context: only updater-owned
@@ -294,6 +301,7 @@ export function setupAdminCacheCleanup() {
             if (abort.signal.aborted) failureCode = 'request_timeout';
             status.textContent = `${button.dataset.errorLabel} · ${failureCode}${httpStatus ? ` (HTTP ${httpStatus})` : ''} · ${diagnosticLabel}: ${runId}`;
             status.dataset.state = 'error';
+            status.dataset.uiState = 'error';
             if (details) details.open = true;
             if (events) events.textContent = JSON.stringify({run_id:runId,stage:'browser_failed',failure_code:failureCode,http_status:httpStatus}, null, 2);
             // Report only enum diagnostics, never HTML response bodies, URLs or credentials.

@@ -53,10 +53,12 @@ function telemetryPreferenceFeedback(form, state, message) {
     const root = form.closest('[data-telemetry-workspace]');
     const feedback = form.querySelector('[data-telemetry-feedback]');
     form.dataset.saveState = state;
+    feedback.dataset.uiState = state === 'unknown' ? 'uncertain' : state;
     feedback.textContent = message;
     if (state === 'unknown') {
         const reload = document.createElement('button');
         reload.type = 'button';
+        reload.className = 'ui-button ui-button--secondary';
         reload.textContent = root.dataset.reloadLabel;
         reload.addEventListener('click', () => window.location.reload());
         feedback.append(' ', reload);
@@ -127,7 +129,10 @@ export function setupAdminTelemetryWorkspace() {
     const tabs = Array.from(root.querySelectorAll('[data-telemetry-tab]'));
     const panels = Array.from(root.querySelectorAll('[data-telemetry-panel]'));
     if (tabs.length) {
-        root.querySelector('.telemetry-tabs').setAttribute('role', 'tablist');
+        const nav = root.querySelector('.telemetry-tabs');
+        const tabList = nav.querySelector('.ui-tabs__list');
+        tabList.setAttribute('role', 'tablist');
+        tabList.setAttribute('aria-label', nav.getAttribute('aria-label'));
         const activate = (name, push = false) => {
             const selected = tabs.find(tab => tab.dataset.telemetryTab === name) || tabs[0];
             tabs.forEach(tab => {
@@ -179,9 +184,12 @@ export function setupAdminTelemetryWorkspace() {
                 const generation = ++statusGeneration;
                 saveTelemetryPreference(form, result => {
                     if (generation !== statusGeneration) return;
-                    root.querySelector('[data-telemetry-public-status]').textContent =
+                    const publicStatus = root.querySelector('[data-telemetry-public-status]');
+                    publicStatus.closest('.telemetry-collection-state').dataset.uiState =
+                        typeof result.public_enabled === 'boolean' ? 'info' : 'uncertain';
+                    publicStatus.textContent =
                         result.public_enabled === true ? root.dataset.enabledLabel
-                            : result.public_enabled === false ? root.dataset.disabledLabel : '—';
+                            : result.public_enabled === false ? root.dataset.disabledLabel : root.dataset.unknownLabel;
                     if (typeof result.admin_excluded === 'boolean') {
                         root.querySelector('[data-telemetry-admin-status]').hidden = !result.admin_excluded;
                     }
@@ -198,7 +206,7 @@ export function setupAdminTelemetryWorkspace() {
         const panel = details.querySelector('.admin-dashboard-help-panel');
         const trigger = document.createElement('button');
         trigger.type = 'button';
-        trigger.className = 'telemetry-help-trigger';
+        trigger.className = 'ui-help__trigger telemetry-help-trigger';
         trigger.textContent = '?';
         trigger.setAttribute('aria-label', summary.getAttribute('aria-label'));
         trigger.setAttribute('popovertarget', panel.id);

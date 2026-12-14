@@ -8,12 +8,12 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {scanPdfPageCountCells} from './gallery-pdf-metadata.js?v=20261017-media-summary-v1-20261203-r1';
-import {createPdfPngUploadStream} from './admin-pdf-conversion.js?v=20261012-pdf-dpi-warning-v3-20261203-r1';
-import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20261214-ui-progress-v3';
-import {beginAdminOperation, finishAdminOperation, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
+import {scanPdfPageCountCells} from './gallery-pdf-metadata.js?v=20261214-stage5b-qualification-r3';
+import {createPdfPngUploadStream} from './admin-pdf-conversion.js?v=20261214-stage5b-qualification-r3';
+import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20261214-stage5b-qualification-r3';
+import {beginAdminOperation, finishAdminOperation, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
-import {i18nForElement, appendUploadProgressLog} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import {i18nForElement, appendUploadProgressLog, createThumbnailProgress, ADMIN_PROGRESS_PERCENT_MAX} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /** @type {WeakMap<HTMLFormElement, AbortController>} Active conversion cancellation owners. */
 const conversions = new WeakMap();
@@ -161,10 +161,8 @@ export async function uploadGalleryPdfFiles(form, progress, files, options) {
         throw new Error(i18nForElement(form, 'pdf.unresolved', 'Keep the original PDF selection while retrying this upload.'));
     }
     const envelopes = options.baseResult ? [options.baseResult] : [];
-    const parentFill = progress.querySelector('[data-thumbnail-progress-fill]');
-    if (parentFill) parentFill.value = 1;
     const language = form.closest('[data-admin-i18n-language]')?.dataset.adminI18nLanguage || document.documentElement.lang;
-    for (const [index, record] of attempt.records.entries()) {
+    for (const record of attempt.records) {
         assertAdminOperationCurrent(options.operation);
         if (!record.attachment) {
             if (record.attachmentPending) {
@@ -213,11 +211,10 @@ export async function uploadGalleryPdfFiles(form, progress, files, options) {
             const submitButtons = Array.from(record.conversionForm.querySelectorAll('button[type="submit"]'));
             submitButtons.forEach(button => { button.disabled = true; });
             try {
-                record.result = await convertGalleryPdf(record.conversionForm, {completeMutation: false, onProgress: state => {
-                    const fill = progress.querySelector('[data-thumbnail-progress-fill]');
-                    if (fill) fill.value = Math.min(99, Math.floor((index + state.page / Math.max(1, state.pages)) / files.length * 100));
-                    if (typeof options.onProgress === 'function') options.onProgress(state);
-                }});
+                record.result = await convertGalleryPdf(record.conversionForm, {
+                    completeMutation: false,
+                    onProgress: options.onProgress,
+                });
             } finally {
                 record.conversionForm.dataset.pdfRunning = '0';
                 submitButtons.forEach(button => { button.disabled = false; });
@@ -243,7 +240,6 @@ export async function uploadGalleryPdfFiles(form, progress, files, options) {
     result.scanned = envelopes.reduce((count, envelope) => count + Number(envelope.scanned || 0), 0);
     result.thumbnails = envelopes.reduce((count, envelope) => count + Number(envelope.thumbnails || 0), 0);
     result.thumbnail_failed = envelopes.reduce((count, envelope) => count + Number(envelope.thumbnail_failed || 0), 0);
-    if (parentFill) parentFill.value = 100;
     if (result.mutation?.entity === 'image') result.mutation = {...result.mutation, entity_ids: result.image_ids};
     return result;
 }
@@ -457,7 +453,7 @@ async function convertGalleryPdf(form, options = {}) {
     if (cancel) cancel.hidden = false;
     progress.hidden = false;
     if (!progress.querySelector('[data-thumbnail-progress-fill]')) {
-        progress.innerHTML = '<progress max="100" value="0" data-thumbnail-progress-fill></progress><span data-thumbnail-progress-text></span><div data-upload-progress-metrics></div><div data-upload-progress-log></div>';
+        progress.replaceChildren(...createThumbnailProgress().childNodes);
     }
     let stream = null;
     let operation = null;
@@ -543,7 +539,11 @@ async function convertGalleryPdf(form, options = {}) {
         result.thumbnail_failed = Number(uploadResult?.thumbnail_failed || 0);
         if (options.completeMutation !== false) await completeAdminMutation(result, {refreshPanel: async () => form.isConnected});
         completed = true;
-        progress.querySelector('[data-thumbnail-progress-fill]').value = 100;
+        const meter = progress.querySelector('[data-thumbnail-progress-fill]');
+        meter.max = ADMIN_PROGRESS_PERCENT_MAX;
+        meter.value = ADMIN_PROGRESS_PERCENT_MAX;
+        meter.hidden = false;
+        meter.parentElement?.setAttribute('data-ui-state', 'complete');
         status.textContent = i18nForElement(form, 'pdf.phase.completed', 'Completed');
         if (typeof result.target_url === 'string' && result.target_url) {
             const link = document.createElement('a');

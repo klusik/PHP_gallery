@@ -150,6 +150,7 @@ namespace {
     require_once dirname(__DIR__) . '/app/models/gallery_picker_search.php';
     require_once dirname(__DIR__) . '/app/services/gallery_picker.php';
     require_once dirname(__DIR__) . '/app/views/admin_gallery_renderers.php';
+    require_once dirname(__DIR__) . '/app/views/admin_ui.php';
     require_once
         dirname(__DIR__) . '/app/controllers/admin_gallery_renderers.php';
     require_once

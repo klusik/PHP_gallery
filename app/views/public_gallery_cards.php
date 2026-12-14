@@ -617,7 +617,7 @@ function view_render_public_gallery_admin_delete_form(array $viewModel): void
 /**
  * Render the public-page photo edit entry point.
  *
- * @param array<string,mixed> $viewModel Controller-prepared photo-edit state.
+ * @param array<string,mixed> $viewModel Controller-prepared photo-edit state, including optional Admin bulk placement.
  * @return void Emits the public photo edit link.
  */
 function view_render_public_image_admin_edit_link(array $viewModel): void
@@ -627,7 +627,11 @@ function view_render_public_image_admin_edit_link(array $viewModel): void
         'name' => $name,
     ]);
     echo
-        '<a class="public-admin-edit-button public-admin-edit-button-card public-admin-edit-button-photo" href="'
+        '<a class="'
+            . (!empty($viewModel['image_bulk'])
+                ? 'ui-button ui-button--quiet ui-button--icon'
+                : 'public-admin-edit-button public-admin-edit-button-card public-admin-edit-button-photo')
+            . '" href="'
             . e((string) ($viewModel['url'] ?? ''))
             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="image-edit" data-admin-side-panel-kicker="'
             . e(t('gallery.photo_editor', 'Photo editor'))
@@ -659,7 +663,7 @@ function view_render_public_image_admin_delete_form(array $viewModel): void
     ]);
     if (!empty($viewModel['image_bulk'])) {
         echo
-            '<button type="submit" class="public-admin-card-action-button public-admin-delete-button" name="action" value="delete:'
+            '<button type="submit" class="ui-button ui-button--danger ui-button--icon" name="action" value="delete:'
                 . $imageId
                 . '" data-admin-image-delete-single data-admin-image-row-action data-image-id="'
                 . $imageId
@@ -719,6 +723,8 @@ function view_render_public_admin_visibility_menu(array $viewModel): void
     $idField = $kind === 'gallery' ? 'gallery_id' : 'image_id';
     $imageBulk = !empty($viewModel['image_bulk']) && $kind === 'image';
     $embedded = !empty($viewModel['embedded']) || $imageBulk;
+    $galleryTree = $embedded && $kind === 'gallery';
+    $canonicalMenu = $galleryTree || $imageBulk;
     $label = t(
         'gallery.visibility.change_named',
         'Change visibility for {name}',
@@ -746,6 +752,7 @@ function view_render_public_admin_visibility_menu(array $viewModel): void
                     ? 'public-admin-visibility-menu-embedded'
                     : 'public-admin-visibility-menu-card'
             )
+            . ($canonicalMenu ? ' ui-disclosure ui-disclosure--popover' : '')
             . '" data-public-admin-card-action data-public-admin-visibility-menu'
             . (
                 $imageBulk
@@ -770,7 +777,13 @@ function view_render_public_admin_visibility_menu(array $viewModel): void
             )
             . '>';
     echo
-        '<summary class="public-admin-card-action-button public-admin-visibility-trigger" aria-label="'
+        '<summary class="'
+            . match (true) {
+                $imageBulk => 'ui-button ui-button--quiet ui-button--icon ui-disclosure__summary ',
+                $galleryTree => 'ui-disclosure__summary ',
+                default => 'public-admin-card-action-button ',
+            }
+            . 'public-admin-visibility-trigger" aria-label="'
             . e($label . ': ' . $options[$visibility][1])
             . '" title="'
             . e($label . ': ' . $options[$visibility][1])
@@ -780,7 +793,10 @@ function view_render_public_admin_visibility_menu(array $viewModel): void
             . e($label)
             . '</span></summary>';
     echo
-        '<div class="public-admin-visibility-options" role="group" aria-label="'
+        '<div class="public-admin-visibility-options'
+            . ($canonicalMenu ? ' ui-surface ui-surface--elevated ui-tabs ui-tabs--segments' : '')
+            . ($galleryTree ? ' ui-surface--translucent' : '')
+            . '" role="group" aria-label="'
             . e($label)
             . '">';
     foreach ($options as $value => $option) {
@@ -791,7 +807,7 @@ function view_render_public_admin_visibility_menu(array $viewModel): void
                     . e($bulkAction . ':' . $entityId)
                     . '" data-admin-image-row-action data-image-id="'
                     . $entityId
-                    . '" class="public-admin-visibility-option'
+                    . '" class="ui-tabs__item public-admin-visibility-option'
                     . ($visibility === $value ? ' is-current' : '')
                     . '" aria-pressed="'
                     . ($visibility === $value ? 'true' : 'false')
@@ -833,6 +849,7 @@ function view_render_public_admin_visibility_menu(array $viewModel): void
                         : ''
                 )
                 . ' class="public-admin-visibility-option'
+                . ($galleryTree ? ' ui-tabs__item' : '')
                 . ($visibility === $value ? ' is-current' : '')
                 . '" aria-pressed="'
                 . ($visibility === $value ? 'true' : 'false')

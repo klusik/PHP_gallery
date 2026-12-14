@@ -2103,6 +2103,7 @@
     "admin.gallery_migration.checking_status": "{message} Der Zielstatus wird vor einem erneuten Versuch geprüft.",
     "admin.gallery_migration.complete": "Migration abgeschlossen. {received}/{total} Assets empfangen.",
     "admin.gallery_migration.completed_successfully": "Migration erfolgreich abgeschlossen.",
+    "admin.gallery_migration.confirming": "Abschluss der Migration in der Zielgalerie wird überprüft…",
     "admin.gallery_migration.connection_interrupted": "Verbindung während der ZIP-Paketübertragung unterbrochen.",
     "admin.gallery_migration.connection_interval": "Intervall für Verbindungsaktualisierung: {seconds} Sekunden.",
     "admin.gallery_migration.connection_refresh_reached": "Bei {action} wurde nach {seconds} Sekunden die Verbindungsaktualisierung erreicht.",

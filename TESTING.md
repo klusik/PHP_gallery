@@ -10018,6 +10018,17 @@ checkpoint and the baseline. Use the existing exact-candidate BASIC and FULL
 owners for qualification. Read-only log capacity applicability uses the frozen
 develop policy and the exact hosted prepared candidate before FULL.
 
+For Admin workspaces, keep the same Gallery, selection and supplied draft in
+standalone and mounted captures. Compare the same Theme, locale and viewport.
+Check native destination controls, posted field names, focus return and the
+absence of unintended requests. Run the existing drawer, gallery tree, upload,
+renamer, operational and widgets fixtures with disposable data. Keep the
+Archive, Export and diagnostic execution owners independent of presentation.
+The focused thumbnail test holds a synthetic request pending to verify an
+indeterminate meter and checks that a refused request exposes error feedback.
+The Gallery Consistency receipt test verifies that interrupted inspection does
+not appear complete. Required database and Chromium owners still run in FULL.
+
 ## Cache lifecycle (#212)
 
 The existing chain fixture also verifies stage/source attribution, safe nested

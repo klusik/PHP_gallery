@@ -23,23 +23,10 @@
  * Split from admin.css on 2026-05-12 to keep admin styling modular.
  */
 
-.admin-gallery-order-toolbar {
-    margin-top: 0;
-}
-
-/* Keeps the legacy gallery move handle visually aligned with the existing photo move handle. */
-.admin-gallery-drag-handle {
-    font-size: 14px;
-}
-
 /* Makes the nested gallery table advertise pointer-based ordering without changing table layout. */
 .admin-gallery-order-table tr.is-dragging td {
-    background: #e8f2ff;
+    background: var(--ui-surface-subtle);
     opacity: 0.2;
-}
-
-.admin-gallery-order-placeholder td::after {
-    content: attr(data-drag-hint);
 }
 
 /* Removes the moved subtree from the table flow while the ghost follows the pointer. */
@@ -57,8 +44,9 @@ body.admin-gallery-order-active {
 .admin-gallery-order-placeholder td {
     position: relative;
     padding: 0;
-    border: 2px dashed #2271b1;
-    background: linear-gradient(90deg, transparent 0, transparent calc(var(--gallery-drag-depth, 0) * 28px), rgba(34, 113, 177, 0.10) calc(var(--gallery-drag-depth, 0) * 28px));
+    border: 2px dashed var(--ui-focus-ring);
+    background: linear-gradient(90deg, transparent calc(var(--gallery-drag-depth, 0) * 28px),
+        var(--ui-surface-subtle) calc(var(--gallery-drag-depth, 0) * 28px));
 }
 
 /* Adds a clear vertical marker at the candidate tree depth while dragging horizontally. */
@@ -68,12 +56,12 @@ body.admin-gallery-order-active {
     width: 4px;
     height: 100%;
     margin-left: calc(var(--gallery-drag-depth, 0) * 28px);
-    background: #2271b1;
+    background: var(--ui-focus-ring);
 }
 
 /* Adds a directional cue so nesting and moving out are visible before the drop is committed. */
 .admin-gallery-order-placeholder td::after {
-    content: '↓ same level';
+    content: attr(data-drag-hint);
     position: absolute;
     top: 50%;
     left: calc((var(--gallery-drag-depth, 0) * 28px) + 0.85rem);
@@ -81,24 +69,16 @@ body.admin-gallery-order-active {
     display: inline-flex;
     align-items: center;
     padding: 0.18rem 0.55rem;
-    border: 1px solid rgba(34, 113, 177, 0.28);
-    border-radius: 999px;
-    background: #ffffff;
-    color: #0f4f97;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-surface-bg);
+    color: var(--ui-text);
     font-size: 0.72rem;
     font-weight: 800;
     line-height: 1.15;
     text-transform: uppercase;
-    box-shadow: 0 0.35rem 1rem rgba(15, 79, 151, 0.16);
+    box-shadow: var(--ui-surface-shadow);
     white-space: nowrap;
-}
-
-.admin-gallery-order-placeholder[data-drag-direction="right"] td::after {
-    content: '→ nest deeper';
-}
-
-.admin-gallery-order-placeholder[data-drag-direction="left"] td::after {
-    content: '← move out';
 }
 
 /* Keeps the gallery ghost readable when several nested rows move together. */
@@ -109,11 +89,11 @@ body.admin-gallery-order-active {
 }
 
 .admin-gallery-order-ghost[data-drag-direction="right"] {
-    box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.22), 0 1rem 2rem rgba(15, 79, 151, 0.22);
+    box-shadow: 0 0 0 3px var(--ui-focus-ring), var(--ui-surface-shadow);
 }
 
 .admin-gallery-order-ghost[data-drag-direction="left"] {
-    box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.22), 0 1rem 2rem rgba(120, 53, 15, 0.18);
+    box-shadow: 0 0 0 3px var(--ui-feedback-caution), var(--ui-surface-shadow);
 }
 
 /* Keeps older cloned gallery drag handles consistent inside the ghost row. */
@@ -121,76 +101,10 @@ body.admin-gallery-order-active {
     cursor: grabbing;
 }
 
-/* Keeps expanded admin log diagnostics readable without changing the table data model. */
-.log-entry-details summary {
-    cursor: pointer;
-}
-
-/* Gives the diagnostic export action breathing room inside a compact table cell. */
-.log-detail-actions {
-    margin: 0.75rem 0;
-}
-
-/* Renders admin log metadata as a compact two-column diagnostic list. */
-.log-detail-list {
-    display: grid;
-    grid-template-columns: minmax(7rem, max-content) 1fr;
-    gap: 0.35rem 0.75rem;
-    margin: 0.75rem 0;
-}
-
-/* Keeps admin log detail labels visually distinct from values. */
-.log-detail-list dt {
-    font-weight: 700;
-}
-
-/* Prevents long request identifiers or routes from stretching the log table. */
-.log-detail-list dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-}
-
-
 /* Compact progress lives outside forms; failed resources retain a stable thumbnail box. */
 .admin-images-preload { margin: .25rem 0 .5rem; min-height: 1.5rem; }
 /* Keep the live announcement mounted without reserving an empty finished row. */
 .admin-images-preload[data-preload-state="ready"] { margin: 0; min-height: 0; }
-.admin-images-preload-track { height: 3px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
-.admin-images-preload-track > span { display: block; height: 100%; background: var(--accent, #607d8b); }
-.admin-images-preload small { font-size: .75rem; }
-.admin-page .admin-images-preload button[data-images-preload-retry] {
-    margin-inline-start: .5rem;
-    min-height: 28px;
-    padding: .15rem .45rem;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--accent, #607d8b);
-    font: inherit;
-    font-size: .8rem;
-    line-height: 1.25;
-}
-.admin-page .admin-images-preload button[data-images-preload-retry]:hover {
-    background: color-mix(in srgb, var(--accent, #607d8b) 10%, transparent);
-}
-.admin-page .admin-images-preload button[data-images-preload-retry]:focus-visible {
-    outline: 2px solid var(--accent, #607d8b);
-    outline-offset: 2px;
-}
-.admin-page .admin-images-preload button[data-images-preload-retry]:disabled {
-    opacity: .5;
-    cursor: wait;
-}
-@media (max-width: 640px), (pointer: coarse) {
-    .admin-page .admin-images-preload button[data-images-preload-retry] {
-        min-height: 44px;
-        margin-inline-start: .25rem;
-        max-width: 100%;
-    }
-}
+.admin-images-preload [data-images-preload-retry] { justify-self: start; }
 .admin-tab[aria-disabled="true"] { opacity: .45; cursor: wait; }
 img[data-admin-thumbnail-failed] { min-width: 48px; min-height: 48px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: .65rem; }
-
-/* A static partial segment is honest indeterminate preparation, not a fake timer. */
-.admin-images-preload-track:not([aria-valuenow]) > span { width: 24%; opacity: .6; }

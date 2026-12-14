@@ -908,9 +908,9 @@ if (!is_string($galleryEntrypointSource)) {
 assert_duplicate_detector_true(
     php_source_contains(
         $galleryEntrypointSource,
-        'admin-duplicate-photo-detector.js?v=20260902-mutation-stage3-v2-20261203-r1',
+        'admin-duplicate-photo-detector.js?v=20261214-stage5b-qualification-r3',
     ),
-    'gallery entrypoint cache-busts the detector module after the canonical in-panel review-ledger enhancement',
+    'gallery entrypoint loads the detector revision with canonical progress and feedback',
 );
 
 $editorSource =

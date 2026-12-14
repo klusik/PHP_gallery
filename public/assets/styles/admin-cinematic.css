@@ -109,7 +109,7 @@
     color: var(--admin-muted-text);
 }
 
-.admin-page .tree-toggle {
+.admin-page .tree-toggle:where(:not(.ui-button)) {
     border-color: var(--admin-border);
     background: var(--admin-surface);
     color: var(--admin-brand);
@@ -160,9 +160,9 @@
 
 .admin-page .panel:where(:not(.ui-surface)),
 .admin-page .hero:where(:not(.ui-surface)),
-.admin-gallery-command-panel,
+.admin-gallery-command-panel:where(:not(.ui-surface)),
 .admin-edit-card:where(:not(.ui-surface)),
-.admin-side-panel-card,
+.admin-side-panel-card:where(:not(.ui-surface)),
 .admin-side-panel-loading {
     border-color: var(--admin-border);
     background: var(--admin-surface);
@@ -330,13 +330,8 @@
     gap: 8px;
 }
 
-.admin-gallery-command-panel {
+.admin-gallery-command-panel:where(:not(.ui-surface)) {
     background: #f8fafc;
-}
-
-.admin-gallery-preview,
-.admin-gallery-preview.is-empty {
-    background: var(--admin-mist);
 }
 
 .admin-design-spec-panel {

@@ -31,7 +31,7 @@
  *   2026-05-12
  */
 
-import { adminI18nScopeReady, i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import { adminI18nScopeReady, i18nForElement } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Attribute marking a native date input already wrapped by this enhancement.

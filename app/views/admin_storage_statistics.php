@@ -65,20 +65,20 @@ function view_render_admin_storage_statistics_page(
     render_header(t('admin.storage.page_title', 'Storage statistics'));
 
     echo
-        '<section class="hero admin-dashboard-hero admin-storage-hero"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--flat admin-operational-hero admin-storage-hero"><div><p class="admin-kicker">'
             . e(t('admin.storage.kicker', 'Storage'))
             . '</p><h1>'
             . e(t('admin.storage.page_title', 'Storage statistics'))
             . '</h1></div>';
     echo
-        '<div class="admin-hero-actions"><a class="button secondary" href="'
+        '<div class="admin-hero-actions"><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin'))
             . '">'
             . e(t('admin.storage.back_to_dashboard', 'Back to dashboard'))
             . '</a></div></section>';
 
     view_render_admin_storage_statistics_notice($notice);
-    echo '<section class="panel admin-storage-controls">';
+    echo '<section class="ui-surface ui-surface--translucent admin-storage-controls">';
     view_render_admin_storage_statistics_tabs($activeTab);
     echo
         '<div class="admin-storage-update-all" data-admin-storage-statistics data-update-url="'
@@ -87,32 +87,32 @@ function view_render_admin_storage_statistics_page(
             . e(csrf_token())
             . '">';
     echo
-        '<div class="admin-storage-update-actions"><button type="button" class="button" data-admin-storage-update-button>'
+        '<div class="admin-storage-update-actions"><button type="button" class="ui-button" data-admin-storage-update-button>'
             . view_admin_menu_icon('update')
             . '<span data-admin-storage-update-button-label>'
             . e(t('admin.storage.update_all_button', 'Update all'))
-            . '</span></button><span class="muted" data-admin-storage-status aria-live="polite">'
+            . '</span></button><span class="ui-feedback" data-admin-storage-status data-ui-state="info" role="status">'
             . e(t('admin.storage.update_all_ready', 'Ready'))
-            . '</span><details class="admin-storage-help"><summary aria-label="'
+            . '</span><details class="admin-storage-help ui-help"><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.storage.update_all_help_label', 'Storage update help'))
-            . '">?</summary><div>'
+            . '">?</summary><div class="ui-help__panel">'
             . e(t(
                 'admin.storage.update_all_help',
                 'Update file statistics, refresh database estimates with ANALYZE TABLE, and run the read-only database inspection. This does not clean data, repair schema, or optimize tables.',
             ))
             . '</div></details></div>';
     echo
-        '<div class="admin-storage-progress" data-admin-storage-progress hidden><div class="admin-storage-progress-bar" role="progressbar" aria-label="'
+        '<div class="admin-storage-progress ui-progress" data-ui-state="ready" data-admin-storage-progress hidden><progress class="ui-progress__bar" max="100" data-admin-storage-progress-fill aria-label="'
             . e(t(
                 'admin.storage.update_all_progress_label',
                 'Storage update progress',
             ))
-            . '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-admin-storage-progress-fill style="--admin-storage-progress: 0%"></span></div><div class="admin-storage-progress-meta"><span data-admin-storage-progress-label>'
+            . '"></progress><div class="admin-storage-progress-meta"><span class="ui-progress__label" data-admin-storage-progress-label>'
             . e(t(
                 'admin.storage.update_all_starting',
                 'Preparing the storage update.',
             ))
-            . '</span><span data-admin-storage-progress-count></span></div></div>';
+            . '</span><span class="ui-progress__value" data-admin-storage-progress-count></span></div></div>';
     echo '</div></section>';
     echo '<div class="admin-storage-content" data-admin-storage-content>';
 
@@ -193,21 +193,16 @@ function view_render_admin_storage_statistics_tabs(string $activeTab): void
     ];
 
     echo
-        '<nav class="admin-storage-tabs" aria-label="'
+        '<nav class="admin-storage-tabs ui-tabs ui-tabs--nested" aria-label="'
             . e(t('admin.storage.tabs_aria', 'Storage statistics sections'))
             . '">';
-    echo '<div class="admin-storage-tab-list" role="tablist">';
+    echo '<div class="admin-storage-tab-list ui-tabs__list">';
     foreach ($tabs as $tabKey => $tab) {
         $isActive = $activeTab === $tabKey;
-        $className = $isActive
-            ? 'admin-storage-tab is-active'
-            : 'admin-storage-tab';
         echo
-            '<a class="'
-                . e($className)
-                . '" role="tab" aria-selected="'
-                . ($isActive ? 'true' : 'false')
-                . '" href="'
+            '<a class="admin-storage-tab ui-tabs__item"'
+                . ($isActive ? ' aria-current="page"' : '')
+                . ' href="'
                 . e((string) $tab['url'])
                 . '">';
         echo
@@ -245,7 +240,7 @@ function view_render_admin_storage_statistics_notice(string $notice): void
     if ($notice === '') {
         return;
     }
-    echo '<div class="notice admin-storage-notice">' . e($notice) . '</div>';
+    echo '<div class="admin-storage-notice ui-feedback ui-feedback--notice" data-ui-state="info" role="status">' . e($notice) . '</div>';
 }
 
 /**
@@ -256,7 +251,7 @@ function view_render_admin_storage_statistics_notice(string $notice): void
 function view_render_admin_storage_empty_panel(): void
 {
     echo
-        '<section class="admin-storage-panel panel admin-storage-empty-panel">'
+        '<section class="admin-storage-panel ui-surface ui-surface--translucent admin-storage-empty-panel">'
             . '<div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.storage.kicker', 'Storage'))
             . '</p><h2>'
@@ -264,9 +259,9 @@ function view_render_admin_storage_empty_panel(): void
                 'admin.storage.no_snapshot_title',
                 'No detailed statistics yet',
             ))
-            . '</h2></div><details class="admin-storage-help"><summary aria-label="'
+            . '</h2></div><details class="admin-storage-help ui-help"><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.storage.chart_help_label', 'Chart explanations'))
-            . '">?</summary><div>'
+            . '">?</summary><div class="ui-help__panel">'
             . e(t(
                 'admin.storage.no_snapshot_hint',
                 'Use Update all to measure photos, derivatives, PDF/music'
@@ -379,7 +374,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
     $generatedAt = view_admin_storage_int($statistics, 'generated_at');
 
     echo
-        '<section class="admin-storage-panel panel" aria-label="'
+        '<section class="admin-storage-panel ui-surface ui-surface--translucent" aria-label="'
             . e(t('admin.storage.panel_aria', 'Storage statistics'))
             . '">';
     echo
@@ -592,7 +587,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
     }
     if ($attachmentErrors > 0) {
         echo
-            '<span role="status" title="'
+            '<span class="ui-chip-badge" data-ui-state="caution" role="status" title="'
                 . e(t(
                     'admin.storage.attachment_warnings_hint',
                     'Some originals or indexes could not be read.'
@@ -617,7 +612,7 @@ function view_render_admin_storage_statistics_panel(array $statistics): void
     }
     if (!empty($statistics['cache_stale'])) {
         echo
-            '<span class="admin-storage-stale"><strong>'
+            '<span class="admin-storage-stale ui-chip-badge" data-ui-state="caution"><strong>'
                 . e(t('admin.storage.stale_badge', 'Stale'))
                 . '</strong> '
                 . e(t('admin.storage.stale_hint', 'Update recommended'))
@@ -693,7 +688,7 @@ function view_render_admin_storage_summary_card(
     string $icon = '',
 ): void {
     echo
-        '<article class="admin-storage-summary-card"><span class="admin-storage-summary-label">'
+        '<article class="admin-storage-summary-card ui-surface ui-surface--flat"><span class="admin-storage-summary-label">'
             . ($icon !== '' ? view_admin_menu_icon($icon) : '')
             . e($label)
             . '</span><strong>'
@@ -719,7 +714,7 @@ function view_render_admin_storage_bar_chart(
     string $emptyText,
 ): void {
     echo
-        '<article class="admin-storage-chart-card"><div class="admin-storage-chart-heading"><strong>'
+        '<article class="admin-storage-chart-card ui-surface ui-surface--subtle"><div class="admin-storage-chart-heading"><strong>'
             . e($title)
             . '</strong><small>'
             . e($hint)
@@ -782,9 +777,9 @@ function view_render_admin_storage_bar_chart(
 function view_render_admin_storage_chart_help(array $items): void
 {
     echo
-        '<details class="admin-storage-help"><summary aria-label="'
+        '<details class="admin-storage-help ui-help"><summary class="ui-help__trigger" aria-label="'
             . e(t('admin.storage.chart_help_label', 'Chart explanations'))
-            . '">?</summary><div><ul>';
+            . '">?</summary><div class="ui-help__panel"><ul>';
     foreach ($items as $item) {
         echo
             '<li><strong>'

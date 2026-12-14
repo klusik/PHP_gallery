@@ -10,7 +10,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {appendUploadProgressLog, i18n as globalI18n, i18nForElement} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import {appendUploadProgressLog, i18n as globalI18n, i18nForElement} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /** Describe an admitted entry without copying its image bytes.
  * @typedef {{index:number,name:string,path:string,size:number}} ArchiveStreamEntry

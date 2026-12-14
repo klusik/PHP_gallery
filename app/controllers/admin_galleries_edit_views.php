@@ -221,6 +221,8 @@ function render_admin_image_bulk_toolbar(array $gallery): void
     )
         ? likely_gallery_destination_id($galleryId)
         : 0;
+    $destinationPickerId = 'admin-image-move-destination-' . $galleryId;
+    $parentPickerId = 'admin-image-move-parent-' . $galleryId;
     \Gallery\Views\view_render_admin_image_bulk_toolbar([
         'gallery_id' => $galleryId,
         'thumbnail_url' => url_for('admin_create_thumbnails'),
@@ -229,12 +231,14 @@ function render_admin_image_bulk_toolbar(array $gallery): void
         )
             ? browser_thumbnail_rebuild_browser_config()
             : ['enabled' => false],
+        'destination_picker_id' => $destinationPickerId,
         'destination_picker_html' => render_gallery_search_picker(
             'destination_gallery_id',
             0,
             $galleryId,
             [
-                'id' => 'admin-image-move-destination-' . $galleryId,
+                'id' => $destinationPickerId,
+                'canonical_ui' => true,
                 'placeholder' => t(
                     'admin.gallery_editor.search_destination_gallery',
                     'Search destination gallery',
@@ -242,10 +246,18 @@ function render_admin_image_bulk_toolbar(array $gallery): void
                 'prefill_gallery_id' => $suggestedDestinationId,
             ],
         ),
-        'parent_picker_html' => render_gallery_parent_picker(
+        'parent_picker_id' => $parentPickerId,
+        'parent_picker_html' => render_gallery_search_picker(
+            'new_gallery_parent_id',
             $galleryId,
             0,
-            'new_gallery_parent_id',
+            [
+                'id' => $parentPickerId,
+                'allow_root' => true,
+                'exclude_descendants' => true,
+                'disable_prefill' => true,
+                'canonical_ui' => true,
+            ],
         ),
     ]);
 }

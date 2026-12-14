@@ -20,7 +20,7 @@ License: MIT
 <main><a id="open" href="/fixture-page" data-gallery-side-panel-link data-gallery-side-panel-url="/fixture-page?panel=1" data-admin-side-panel-workflow="updates" data-admin-side-panel-title="Updates">Open updates</a></main>
 <pre id="results">BROWSER PENDING</pre>
 <script type="module">
-import {setupAdminUpdateJobs} from '/public/assets/gallery-modules/admin-update-jobs.js?v=20261202-automatic-retry-v2-20261203-r1';
+import {setupAdminUpdateJobs} from '/public/assets/gallery-modules/admin-update-jobs.js?v=20261214-stage5b-r1';
 import {setupAdminNavdataUpdateFeedback} from '/public/assets/gallery-modules/admin-navdata-update.js?v=20261002-navdata-ajax-v1-20261203-r1';
 import {setupAdminRouteNavdata} from '/public/assets/gallery-modules/admin-route-navdata.js?v=20261005-route-navdata-v2-20261203-r1';
 import {setupAdminGallerySidePanel} from '/public/assets/gallery-modules/admin-side-panel.js';
@@ -92,7 +92,13 @@ function markup() {
 }
 /** Build a replaceable notes viewer. @param {string} version Displayed release. @return {string} Synthetic picker. */
 function notes(version) {
-    return '<details data-patch-notes-viewer data-fragment-url="/fixture-notes" open><form data-patch-notes-form><input data-patch-notes-input value="' + version + '"></form><button data-patch-version="older">Older notes</button><div data-patch-notes-fragment>Notes ' + version + '</div></details>';
+    return '<details data-patch-notes-viewer data-fragment-url="/fixture-notes" open>'
+        + '<form data-patch-notes-form><label for="fixture-version">Release</label>'
+        + '<select id="fixture-version" name="patch_version" data-patch-notes-input data-patch-notes-select>'
+        + '<option value="' + version + '" selected>' + version + '</option>'
+        + '<option value="older">Older notes</option></select></form>'
+        + '<button data-patch-version="older">Older notes</button>'
+        + '<div data-patch-notes-fragment>Notes ' + version + '</div></details>';
 }
 /** Build a confined shared navdata card. @param {string} returnPage Owned surface. @return {string} Dynamic import form. */
 function navdata(returnPage = 'admin') {
@@ -253,7 +259,7 @@ try {
         for (const currentScope of panel.querySelectorAll('[data-update-job-scope]')) {
             check(currentScope.querySelector('[data-update-job-title]').textContent === 'Preparing package'
                 && currentScope.querySelector('[data-update-job-percent]').textContent === '37%'
-                && currentScope.querySelector('[role="progressbar"]').getAttribute('aria-valuenow') === '37'
+                && currentScope.querySelector('progress[data-update-job-progress]').value === 37
                 && currentScope.querySelector('[data-update-job-message]').textContent === 'Verifying package file integrity.',
                 width + ' integrity progress uses current counters in both cards');
             check(currentScope.querySelector('[data-update-job-runs-label]').textContent === 'Processing runs:'
@@ -271,7 +277,10 @@ try {
     releaseVerification = null;
     finishVerification();
     await until(() => scope.querySelector('[data-update-job-message]').textContent.includes('Waiting for other website requests'));
-    check(scope.querySelector('[data-update-job-percent]').textContent === '0%'
+    const waitingProgress = scope.querySelector('progress[data-update-job-progress]');
+    check(scope.querySelector('[data-update-job-percent]').hidden
+        && !waitingProgress.hasAttribute('value')
+        && waitingProgress.parentElement.dataset.uiState === 'waiting'
         && scope.querySelector('[data-update-job-attempts]').textContent === '632'
         && scope.querySelector('[data-update-job-error]').hidden,
         'Runtime contention is visible waiting, not stale success or an installation failure');

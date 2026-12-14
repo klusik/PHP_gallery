@@ -38,7 +38,15 @@ const markup = execFileSync(process.env.PHP_BINARY || 'php',
 const html = String.raw`<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-chip.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-disclosure.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-field.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-help.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-surface.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-table.css">
 <link rel="stylesheet" href="/public/assets/styles/admin.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-cron.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-cinematic.css">
@@ -114,6 +122,9 @@ try {
     const ids = () => [...view.querySelectorAll('tbody tr')].map(row => row.dataset.cronTask).join(',');
     check(ids() === 'cache,logs,updates', 'Default must sort numeric due time and null last');
     const help = view.querySelector('.cron-help');
+    check(view.querySelector('table').matches('.ui-table')
+        && view.querySelector('tbody th').getAttribute('scope') === 'row',
+    'Task names must stay canonical native row headings');
     help.querySelector('summary').click();
     check(help.open, 'Native keyboard-accessible help failed to open');
     document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}));
@@ -130,12 +141,16 @@ try {
         }
         check(document.documentElement.scrollWidth <= innerWidth,
             'The table forced horizontal overflow onto the whole Admin page');
+        const host = view.querySelector('.cron-host summary');
+        check(host.getBoundingClientRect().height >= MOBILE_TARGET_PX,
+            'Hosting disclosure is smaller than its touch target');
         const scroll = view.querySelector('.cron-table-scroll');
         check(scroll.scrollWidth > scroll.clientWidth,
             'Mobile table must retain its own horizontal scroll surface');
     } else {
         for (const row of view.querySelectorAll('tbody tr')) {
-            check(row.getBoundingClientRect().height <= ROW_MAX_PX, 'Desktop row is not compact');
+            const height = row.getBoundingClientRect().height;
+            check(height <= ROW_MAX_PX, 'Desktop row is not compact: ' + height + 'px');
         }
     }
     check(getComputedStyle(view.querySelector('[data-cron-sort="name"]')).backgroundColor
@@ -151,7 +166,8 @@ try {
     check(firstRow.querySelector('a[data-cell="name"]').getAttribute('href')
         === '/settings/' + firstRow.dataset.cronTask,
         'Task name lost its prepared existing-settings link');
-    check(getComputedStyle(firstRow.querySelector('.cron-play')).borderRadius === '6px'
+    check(getComputedStyle(firstRow.querySelector('.cron-play')).borderRadius
+        === getComputedStyle(view.querySelector('[data-cron-copy]')).borderRadius
         && firstRow.querySelector('.cron-play svg').getBoundingClientRect().width === 16,
         'Play lost the shared compact rounded SVG control');
     const name = view.querySelector('[data-cron-sort="name"]');
@@ -277,7 +293,15 @@ const server = createServer(async (request, response) => {
     }
     const files = new Map([
         ['/public/assets/styles/base.css', 'public/assets/styles/base.css'],
+        ['/public/assets/styles/ui-tokens.css', 'public/assets/styles/ui-tokens.css'],
         ['/public/assets/styles/ui-button.css', 'public/assets/styles/ui-button.css'],
+        ['/public/assets/styles/ui-chip.css', 'public/assets/styles/ui-chip.css'],
+        ['/public/assets/styles/ui-disclosure.css', 'public/assets/styles/ui-disclosure.css'],
+        ['/public/assets/styles/ui-feedback.css', 'public/assets/styles/ui-feedback.css'],
+        ['/public/assets/styles/ui-field.css', 'public/assets/styles/ui-field.css'],
+        ['/public/assets/styles/ui-help.css', 'public/assets/styles/ui-help.css'],
+        ['/public/assets/styles/ui-surface.css', 'public/assets/styles/ui-surface.css'],
+        ['/public/assets/styles/ui-table.css', 'public/assets/styles/ui-table.css'],
         ['/public/assets/styles/admin.css', 'public/assets/styles/admin.css'],
         ['/public/assets/styles/admin-cron.css', 'public/assets/styles/admin-cron.css'],
         ['/public/assets/styles/admin-cinematic.css', 'public/assets/styles/admin-cinematic.css'],

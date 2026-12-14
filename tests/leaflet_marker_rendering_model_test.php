@@ -362,12 +362,12 @@ leaflet_marker_assert_contains(
 );
 leaflet_marker_assert_contains(
     $galleryEntrypoint,
-    '20261024-short-presentation-v1',
+    './gallery-modules/lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
     'authenticated entrypoint cache revision',
 );
 leaflet_marker_assert_contains(
     $publicEntrypoint,
-    '20261024-short-presentation-v1',
+    './gallery-modules/lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
     'public entrypoint cache revision',
 );
 leaflet_marker_assert_not_contains(

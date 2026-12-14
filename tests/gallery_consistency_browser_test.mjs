@@ -133,8 +133,15 @@ const renderer = vm.createContext({
     selected:new Set(['g1']), proposalMoves:[],
     labels:{report_scope:'Scope',scope_files:'Files',repair_done:'Repaired:',
         variants_confirmed:'Variants',failed:'Failed'},
-    reportScope:{}, browserNotice:{}, browserProgress:{}, progress:{},
-    bar:{}, count:{}, status:{}, repairToolbar:{}, exportLink:{}, resume:{},
+    reportScope:{}, browserNotice:{}, browserProgress:{}, progress:{dataset:{}},
+    bar:{
+        /** Remove the measured value from the test meter.
+         * @param {string} name Name of the native progress attribute.
+         * @returns {void} Makes the fixture meter indeterminate.
+         */
+        removeAttribute(name) { delete this[name]; },
+    },
+    count:{}, status:{dataset:{}}, repairToolbar:{}, exportLink:{}, resume:{},
     results:{innerHTML:'old rows',querySelectorAll:()=>inputs},
     updateProposals:()=>{}, closeHelp:()=>closeSnapshots.push(renderer.results.innerHTML),
 });
@@ -157,6 +164,10 @@ assert.equal(renderer.results.innerHTML, 'no remaining rows');
 assert.equal(renderer.selected.size, 0);
 assert.deepEqual(closeSnapshots,['old rows','remaining gallery','another result page'],
     'Each result replacement must restore portalled help before removing its trigger.');
+assert.equal(renderer.bar.value, 100, 'Only a complete receipt fills the meter.');
+renderer.renderReceipt({...completed, status:'executing', total:0, html:''});
+assert.equal(renderer.progress.dataset.uiState, 'waiting', 'Uncertain repair remains in the waiting state.');
+assert.equal(renderer.bar.value, undefined, 'An uncertain receipt exposes indeterminate progress.');
 console.log('Consistency browser reconciliation, remaining selection and exact variants: PASS');
 
 // Exercise the production delegated help owner with narrow viewport geometry.

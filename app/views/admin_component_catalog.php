@@ -209,13 +209,16 @@ function view_render_admin_component_catalog_operation_examples(): void
         'failed' => t('download.progress.failed', 'Download failed'),
         'waiting' => t('admin.components.waiting', 'Waiting for an available connection…'),
         'ready' => t('download.progress.ready', 'Ready to create the ZIP archive.'),
+        'running' => t('admin.maintenance_center.status.running', 'Maintenance running'),
+        'paused' => t('admin.maintenance_center.status.paused', 'Maintenance paused'),
+        'cancelled' => t('admin.maintenance_center.status.cancelled', 'Maintenance cancelled'),
     ];
     $progress = '<div class="component-catalog-stack">';
     foreach ($families['progress']['states'] as $state) {
         $measure = match ($state) {
-            'transferring' => ' max="5" value="2"',
+            'transferring', 'running', 'paused' => ' max="5" value="2"',
             'complete' => ' max="5" value="5"',
-            'failed', 'ready' => ' hidden',
+            'failed', 'ready', 'cancelled' => ' hidden',
             default => '',
         };
         $labelId = 'catalog-progress-' . e($state);

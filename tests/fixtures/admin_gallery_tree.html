@@ -11,6 +11,13 @@ License: MIT License (see LICENSE file in repository)
 -->
 <html lang="en"><head><meta charset="utf-8"><title>Gallery tree regression</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-field.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-surface.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-disclosure.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tabs.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-table.css">
 <link rel="stylesheet" href="/public/assets/styles/public.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
 <link rel="stylesheet" href="/public/assets/styles/admin.css">
@@ -25,6 +32,7 @@ License: MIT License (see LICENSE file in repository)
 import {setupAdminGalleryFilters, setupAdminGalleryTree, setupAdminGalleryReordering} from '/public/assets/gallery-modules/admin-gallery-list.js';
 import {setupAdminBulkSelection} from '/public/assets/gallery-modules/admin-bulk-actions.js';
 import {setupGalleryMediaPanels} from '/public/assets/gallery-modules/gallery-media-panels.js';
+import {setupAdminGalleryQuickAccess} from '/public/assets/gallery-modules/admin-gallery-quick-access.js';
 import {isThumbnailSubmission, thumbnailEndpoint} from '/public/assets/gallery-modules/admin-core.js';
 const host = document.getElementById('workspace');
 const original = host.innerHTML;
@@ -108,11 +116,43 @@ function payload(expected) {
     check(JSON.stringify(Array.from(host.querySelectorAll('[data-gallery-row]'), /** Read canonical row metadata. @param {HTMLTableRowElement} item Live row. @return {{id:string,parent_id:string}} Current hierarchy. */ item => ({id:item.dataset.galleryId,parent_id:item.dataset.parentId}))) === JSON.stringify(want), 'DOM matches complete successful hierarchy');
 }
 try {
-    setupAdminBulkSelection(); setupGalleryMediaPanels();
+    setupAdminBulkSelection(); setupGalleryMediaPanels(); setupAdminGalleryQuickAccess();
     reset();
     check(host.querySelectorAll('[data-gallery-row]').length === 6, 'actual PHP renderer supplies six galleries');
     check(!host.textContent.includes('Warning:') && row(1).querySelectorAll('.admin-gallery-feature').length === 5 && !!host.querySelector('option[value="maps_inherit"]'), 'complete feature and access-ready render has no warnings and preserves GPS inheritance');
     check(row(1).querySelector('.admin-gallery-title-link').textContent === 'Alpha <safe>' && !row(1).querySelector('safe'), 'prepared title remains escaped');
+    const branch = row(1).querySelector('[data-gallery-toggle]');
+    const visibilityTrigger = row(1).querySelector('[data-admin-gallery-visibility] summary');
+    const passwordTrigger = row(1).querySelector('[data-admin-gallery-password-toggle]');
+    const rowSelection = row(1).querySelector('.admin-gallery-row-selection');
+    check([branch, visibilityTrigger, passwordTrigger, rowSelection].every(control => {
+        const bounds = control.getBoundingClientRect();
+        return bounds.width >= 28 && bounds.height >= 28;
+    }), 'branch, visibility, password and row selection retain compact usable targets');
+    const cachedHandle = document.createElement('button');
+    cachedHandle.type = 'button';
+    cachedHandle.className = 'admin-gallery-drag-handle';
+    cachedHandle.setAttribute('aria-label', 'Move gallery');
+    row(1).querySelector('.admin-gallery-title-cell').append(cachedHandle);
+    check(getComputedStyle(cachedHandle).cursor === 'grab'
+        && cachedHandle.getBoundingClientRect().width >= 28,
+        'the cached gallery handle retains its compatible drag affordance');
+    cachedHandle.remove();
+    visibilityTrigger.focus();
+    visibilityTrigger.click();
+    await settle();
+    const popup = row(1).querySelector('.public-admin-visibility-options');
+    check(popup.matches(':popover-open') && popup.classList.contains('ui-surface--translucent'),
+        'native tree visibility opens the shared anchored surface');
+    check(popup.querySelector('[data-visibility="public"]').getAttribute('aria-pressed') === 'true'
+        && popup.querySelector('[data-visibility="private"]').getAttribute('aria-pressed') === 'false',
+        'the currently authorized visibility is announced by the shared choice control');
+    check((await nativeFetch('/__key?key=Escape')).ok, 'trusted Escape adapter available');
+    await settle();
+    check(!popup.matches(':popover-open') && document.activeElement === visibilityTrigger,
+        'Escape closes the visibility panel and restores trigger focus');
+    check(row(1).querySelector('[data-admin-gallery-password-editor]').getBoundingClientRect().height === 0,
+        'unopened password editor occupies no visible space');
     check(getComputedStyle(row(1).querySelector('.gallery-row-actions')).display === 'table-cell', 'actions retain table-cell alignment');
     const rowActions = [...row(1).querySelectorAll('.gallery-row-action')];
     check(rowActions.length > 0 && rowActions.every(action =>
@@ -126,8 +166,10 @@ try {
     const form = host.querySelector('form');
     const thumbs = row(1).querySelector('[name="thumbnail_gallery_id"]');
     check(isThumbnailSubmission(form, thumbs) && thumbnailEndpoint(form, thumbs).includes('admin_create_thumbnails'), 'individual thumbnail submitter preserves primary pipeline');
-    row(1).querySelector('[name="gallery_ids[]"]').checked = true;
+    rowSelection.click();
     check(new FormData(form).getAll('gallery_ids[]').join() === '1', 'bulk selection preserves exact gallery ids');
+    check(getComputedStyle(row(1).querySelector('.admin-gallery-title-cell')).boxShadow !== 'none',
+        'the selected native checkbox exposes the shared table-row selection indicator');
     let clicked = false;
     row(1).querySelector('a').addEventListener('click', /** Observe native public navigation without leaving disposable page. @param {MouseEvent} event Anchor activation. @return {void} Cancels only navigation, after recording activation. */ event => { clicked = true; event.preventDefault(); });
     const link = row(1).querySelector('a').getBoundingClientRect();
@@ -187,7 +229,9 @@ try {
     await drag(1, null);
     const errorStatus = host.querySelector('[data-admin-gallery-order-status]');
     const workspaceBox = host.querySelector('.admin-gallery-workspace').getBoundingClientRect();
-    check(failMessage.length > 160 && errorStatus.dataset.state === 'error' && errorStatus.textContent === failMessage, 'long rejected-save message remains complete in the error state');
+    check(failMessage.length > 160 && errorStatus.dataset.state === 'error'
+        && errorStatus.dataset.uiState === 'error' && errorStatus.textContent === failMessage,
+        'long rejected-save message remains complete in the shared error state');
     const statusBox = errorStatus.getBoundingClientRect();
     check(statusBox.left >= workspaceBox.left && statusBox.right <= workspaceBox.right + 1, 'long error status stays within workspace bounds');
     const textRange = document.createRange(); textRange.selectNodeContents(errorStatus);

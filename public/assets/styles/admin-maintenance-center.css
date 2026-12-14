@@ -30,40 +30,7 @@
  *   2026-10-20
  */
 
-.admin-page .maintenance-center-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .25rem .65rem;
-    margin: .3rem 0 .5rem;
-    padding: .2rem .6rem;
-    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(12px);
-    border-radius: min(var(--radius, 8px), 8px);
-}
-.admin-page .maintenance-center-tabs a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 28px;
-    padding: .15rem .35rem;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--ink);
-    font-size: .82rem;
-    text-decoration: none;
-}
-.admin-page .maintenance-center-tabs a[aria-current="page"] {
-    border-bottom-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-.admin-page .maintenance-center-tabs a:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-@media (max-width: 640px), (pointer: coarse) {
-    .admin-page .maintenance-center-tabs a { min-height: 44px; }
-}
+.maintenance-center-tabs { margin-block: .3rem .5rem; }
 
 .admin-maintenance-center-hero,
 .maintenance-center-section-heading {
@@ -73,20 +40,14 @@
     gap: .35rem .6rem;
 }
 
-.admin-page .hero.admin-maintenance-center-hero {
+.admin-maintenance-center-hero {
     position: relative;
     z-index: 2;
-    min-height: 0;
     margin-bottom: .3rem;
     padding: .4rem .6rem;
-    border-radius: .65rem;
-    border: 0;
-    background: color-mix(in srgb, var(--admin-surface, white) 52%, transparent);
-    backdrop-filter: blur(8px);
-    box-shadow: none;
 }
 
-.admin-page .hero.admin-maintenance-center-hero h1 {
+.admin-maintenance-center-hero h1 {
     margin: 0;
     font-size: 1.08rem;
     line-height: 1.25;
@@ -98,89 +59,28 @@
     gap: .3rem;
 }
 
-.admin-maintenance-center-hero .admin-inline-help {
-    position: static;
-}
-
-.admin-maintenance-center-hero .admin-inline-help-content {
-    right: auto;
-    left: 0;
-    width: min(24rem, calc(100vw - 2rem));
-}
+.admin-maintenance-center-hero .ui-help { position: static; }
 
 .maintenance-center-navigation {
+    display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: .25rem;
-}
-
-.admin-page .admin-maintenance-center-hero .maintenance-center-navigation a.button,
-.admin-page [data-maintenance-center] .maintenance-center-actions button[data-maintenance-action] {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.75rem;
-    min-width: 1.75rem;
-    height: 1.75rem;
-    min-height: 1.75rem;
-    padding: .25rem;
-    border: 0;
-    border-radius: .35rem;
-    background: transparent;
-    color: var(--admin-ink, #182230);
-    box-shadow: none;
-    text-decoration: none;
-}
-
-.admin-page .admin-maintenance-center-hero .maintenance-center-navigation a.button:hover,
-.admin-page [data-maintenance-center] .maintenance-center-actions button[data-maintenance-action]:hover {
-    background: color-mix(in srgb, var(--admin-accent, #315f9b) 8%, transparent);
-    color: var(--admin-accent, #315f9b);
+    margin: 0;
 }
 
 .admin-maintenance-center {
     display: grid;
-    gap: .25rem;
+    gap: .3rem;
     min-width: 0;
 }
 
-.admin-maintenance-center,
-.admin-maintenance-center * {
-    box-sizing: border-box;
-}
+.admin-maintenance-center h2,
+.admin-maintenance-center h3 { margin: 0; }
 
-.admin-maintenance-center [hidden] {
-    display: none !important;
-}
-
-.admin-page .admin-maintenance-center .panel {
-    min-width: 0;
-    margin: 0;
-    padding: .4rem .6rem;
-    border-radius: .65rem;
-    border: 0;
-    background: color-mix(in srgb, var(--admin-surface, white) 52%, transparent);
-    backdrop-filter: blur(8px);
-    box-shadow: none;
-}
-
-.admin-page .admin-maintenance-center h2,
-.admin-page .admin-maintenance-center h3 {
-    margin: 0;
-}
-
-.admin-page .admin-maintenance-center h2 {
+.admin-maintenance-center h2 {
     font-size: .95rem;
     line-height: 1.3;
-}
-
-.admin-maintenance-center .admin-kicker {
-    margin: 0 0 .1rem;
-    font-size: .68rem;
-}
-
-.admin-maintenance-center p {
-    margin: .25rem 0 0;
 }
 
 .maintenance-center-status-card {
@@ -190,23 +90,11 @@
 }
 
 .maintenance-center-status-card > [data-maintenance-report] {
-    padding: .35rem 0 !important;
-    border: 0;
-    border-top: 1px solid var(--border-color, rgb(127 127 127 / 18%));
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
+    padding: .35rem 0;
+    margin-top: .25rem;
 }
 
-.maintenance-center-status-card > .maintenance-center-review {
-    margin-top: .25rem;
-    padding: .3rem 0 0 !important;
-    border: 0;
-    border-top: 1px solid var(--border-color, rgb(127 127 127 / 18%));
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-}
+.maintenance-center-status-card > .maintenance-center-review { margin-top: .35rem; }
 
 .maintenance-center-status-heading {
     display: grid;
@@ -215,60 +103,12 @@
     align-items: center;
 }
 
-.maintenance-center-status-heading > div:first-child {
-    min-width: 0;
-}
-
-.admin-page .admin-maintenance-center .maintenance-center-status-heading h2 {
-    font-size: .98rem;
-}
-
-.maintenance-center-status-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: .1rem .35rem;
-    border: 1px solid var(--border-color, rgb(127 127 127 / 30%));
-    border-radius: 999px;
-    font-size: .64rem;
-    font-weight: 700;
-    letter-spacing: .03em;
-    text-transform: uppercase;
-}
-
-.maintenance-center-status-badge[data-status="running"],
-.maintenance-center-status-badge[data-status="analyzing"] {
-    border-color: var(--accent, currentColor);
-}
-
-.maintenance-center-status-badge[data-status="failed"] {
-    border-color: var(--danger, #b42318);
-}
-
 .maintenance-center-actions {
-    display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    gap: .25rem;
-    margin: 0;
 }
 
-.maintenance-center-progress {
-    height: .35rem;
-    margin-top: .25rem;
-    overflow: hidden;
-    border-radius: 999px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-}
-
-.maintenance-center-progress > span {
-    display: block;
-    width: 0;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--accent, currentColor);
-    transition: width .18s ease;
-}
+.maintenance-center-progress { margin-top: .3rem; }
 
 .maintenance-center-progress-meta,
 .maintenance-center-current {
@@ -276,237 +116,87 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: .12rem .55rem;
-    margin-top: .15rem;
-    font-size: .74rem;
+    gap: .15rem .55rem;
+    margin-top: .2rem;
+    font-size: .8rem;
 }
+
+.maintenance-center-progress-meta[hidden],
+.maintenance-center-current[hidden],
+.maintenance-center-full-optimize[hidden] { display: none; }
 
 .maintenance-center-current {
     justify-content: flex-start;
-    padding: .15rem 0;
-    border-top: 1px solid var(--border-color, rgb(127 127 127 / 20%));
-    border-bottom: 1px solid var(--border-color, rgb(127 127 127 / 20%));
+    padding-block: .2rem;
+    border-block: 1px solid var(--ui-border);
 }
 
-.maintenance-center-current > span,
-.maintenance-center-progress-label {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.maintenance-center-cancel-note {
-    margin-top: .3rem !important;
-    font-size: .74rem;
-}
-
-.maintenance-center-review > summary {
-    display: flex;
-    align-items: center;
-    gap: .25rem .5rem;
-    min-height: 1.65rem;
-    cursor: pointer;
-    list-style: none;
-    text-decoration: none;
-}
-
-.maintenance-center-review > summary::-webkit-details-marker {
-    display: none;
-}
-
-.maintenance-center-review > summary::before {
-    content: "▸";
-}
-
-.maintenance-center-review[open] > summary::before {
-    content: "▾";
-}
-
-.maintenance-center-review > summary strong {
-    font-size: .92rem;
-}
+.maintenance-center-current > span { min-width: 0; overflow-wrap: anywhere; }
+.maintenance-center-cancel-note { margin-top: .3rem; }
 
 .maintenance-center-review-summary {
-    margin-left: auto;
-    color: var(--muted, currentColor);
-    font-size: .72rem;
+    margin-inline-start: auto;
+    color: var(--ui-text-muted);
+    font-size: .8rem;
     font-variant-numeric: tabular-nums;
 }
 
 .maintenance-center-review-content {
     display: grid;
-    gap: .3rem;
+    gap: .35rem;
     min-width: 0;
-    margin-top: .25rem;
 }
 
 .maintenance-center-plan-toolbar {
+    position: relative;
     display: flex;
     justify-content: flex-end;
-    gap: .25rem;
-    min-height: 0;
-    margin-bottom: -1.65rem;
-    z-index: 1;
-    pointer-events: none;
 }
 
-.maintenance-center-plan-toolbar > details {
-    pointer-events: auto;
-}
-
-.maintenance-center-plan-toolbar > .admin-inline-help > summary,
-.maintenance-center-task-help > summary {
-    width: 1.35rem;
-    min-width: 1.35rem;
-    height: 1.35rem;
-    font-size: .78rem;
-}
-
-.admin-page :is(.admin-maintenance-center, .admin-maintenance-center-hero) .admin-inline-help > summary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.5rem;
-    min-width: 1.5rem;
-    height: 1.5rem;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    color: var(--admin-accent, #315f9b);
-}
-
-.maintenance-center-plan-toolbar .admin-inline-help-content,
-.maintenance-center-task-help .admin-inline-help-content {
-    width: min(22rem, calc(100vw - 2.5rem));
-    padding: .55rem .7rem;
-    font-size: .78rem;
-    border: 0;
-}
+.maintenance-center-plan-toolbar > details { position: static; }
 
 .maintenance-center-plan-totals {
     display: grid;
-    gap: .1rem;
+    gap: .15rem;
+    margin-bottom: .35rem;
 }
 
 .maintenance-center-plan-totals > span {
     display: flex;
     justify-content: space-between;
     gap: .5rem;
-    padding: .2rem 0;
-    border-bottom: 1px solid var(--border-color, rgb(127 127 127 / 16%));
+    padding-block: .2rem;
+    border-block-end: 1px solid var(--ui-border);
 }
 
-.maintenance-center-plan-totals small {
-    opacity: .72;
-}
+.maintenance-center-plan-totals small { color: var(--ui-text-muted); }
 
-.admin-maintenance-center [data-maintenance-plan-warnings] .notice {
-    margin: .2rem 0;
-    padding: .35rem .5rem;
-    font-size: .78rem;
-}
-
-.maintenance-center-automatic {
-    margin: 0;
-    padding: .25rem .4rem;
-    border: 1px solid var(--border-color, rgb(127 127 127 / 20%));
-    border-radius: .5rem;
-    font-size: .76rem;
-}
-
-.maintenance-center-automatic > summary {
-    cursor: pointer;
-    font-weight: 700;
-    list-style: none;
-}
-
-.maintenance-center-automatic > summary::-webkit-details-marker {
-    display: none;
-}
-
-.maintenance-center-automatic > summary::before {
-    content: "▸";
-    display: inline-block;
-    width: 1rem;
-}
-
-.maintenance-center-automatic[open] > summary::before {
-    content: "▾";
+.admin-maintenance-center :is([data-maintenance-plan-warnings], [data-maintenance-diagnostics]) {
+    display: grid;
+    gap: .25rem;
 }
 
 .maintenance-center-automatic-task {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     gap: .12rem .5rem;
-    padding: .25rem .1rem;
-    border-top: 1px solid var(--border-color, rgb(127 127 127 / 15%));
-    font-size: .76rem;
+    padding-block: .25rem;
+    border-block-end: 1px solid var(--ui-border);
 }
+
+.maintenance-center-automatic-task:last-child { border-block-end: 0; }
 
 .maintenance-center-automatic-task small {
     grid-column: 1 / -1;
-    color: var(--muted, currentColor);
+    color: var(--ui-text-muted);
     overflow-wrap: anywhere;
 }
 
-.maintenance-center-automatic-task .is-error {
-    color: var(--danger, #b42318);
-}
-
-.maintenance-center-automatic-task .is-complete {
-    color: var(--success, #16803c);
-}
-
-.maintenance-center-task-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .2rem;
-    padding-bottom: .2rem;
-    border-bottom: 1px solid var(--border-color, rgb(127 127 127 / 20%));
-}
-
-.admin-page [data-maintenance-center] button.maintenance-center-task-tab[role="tab"] {
-    min-width: 0;
-    min-height: 1.75rem;
-    padding: .18rem .5rem;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: .4rem .4rem 0 0;
-    background: transparent;
-    color: inherit;
-    font-size: .78rem;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: none;
-}
-
-.admin-page [data-maintenance-center] button.maintenance-center-task-tab[aria-selected="true"] {
-    border-bottom-color: var(--admin-accent, #315f9b);
-    background: color-mix(in srgb, var(--admin-accent, #315f9b) 5%, transparent);
-}
-
-.admin-page [data-maintenance-center] button.maintenance-center-task-tab:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--admin-accent, #315f9b) 8%, transparent);
-    color: var(--admin-ink, #182230);
-}
-
-.maintenance-center-task-tab:focus-visible,
-.maintenance-center-task-help > summary:focus-visible,
-.maintenance-center-task input[role="switch"]:focus-visible,
-.maintenance-center-full-optimize input[role="switch"]:focus-visible {
-    outline: 2px solid var(--accent, currentColor);
-    outline-offset: 2px;
-}
-
 .maintenance-center-task-panels,
-.maintenance-center-task-panel {
-    min-width: 0;
-}
+.maintenance-center-task-panel { min-width: 0; }
 
-.maintenance-center-task-panel {
-    padding-top: .3rem;
-}
+.maintenance-center-task-panel { padding-top: .3rem; }
 
 .maintenance-center-task-grid {
     display: grid;
@@ -522,91 +212,48 @@
     align-items: center;
     gap: .2rem;
     min-width: 0;
-    padding: .1rem .2rem;
-    border: 0;
-    border-radius: .45rem;
-    background: transparent;
 }
 
-.admin-page .maintenance-center-task {
+.maintenance-center-task {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: .35rem;
+    gap: .3rem;
     min-width: 0;
-    min-height: 1.7rem;
-    padding: .18rem .25rem;
-    border-radius: .3rem;
-    background: transparent;
-    font-size: .76rem;
-    line-height: 1.2;
-    text-decoration: none;
+    min-height: var(--ui-control-height);
+    padding: .15rem .25rem;
+    font-size: .82rem;
 }
 
 .maintenance-center-task-title {
+    flex: 1 1 6rem;
     min-width: 0;
     font-weight: 650;
     overflow-wrap: anywhere;
 }
 
-.maintenance-center-task-state,
-.maintenance-center-task-requirement,
-.maintenance-center-task-unavailable {
-    flex: 0 0 auto;
-    font-size: .64rem;
-    line-height: 1.2;
-}
-
-.maintenance-center-task-state {
-    color: var(--muted, currentColor);
-}
-
-.maintenance-center-task-unavailable {
-    color: var(--danger, #b42318);
-}
-
-.maintenance-center-task-help {
-    align-self: center;
-}
-
-.maintenance-center-task-help .admin-inline-help-content ul {
-    margin: .3rem 0 0;
-    padding-left: 1rem;
-}
-
-.maintenance-center-task-help .admin-inline-help-content li {
-    margin: .08rem 0;
-}
-
-.maintenance-center-task input[role="switch"]:disabled {
-    cursor: default;
-    opacity: .6;
-}
+.maintenance-center-task-item > .maintenance-center-task-help { position: static; }
+.maintenance-center-task-help ul { margin-block: .3rem 0; padding-inline-start: 1rem; }
+.maintenance-center-task-help li { margin-block: .1rem; }
 
 .maintenance-center-full-optimize {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: .35rem;
     margin-top: .3rem;
-    padding: .3rem .4rem;
-    border: 0;
-    background: color-mix(in srgb, var(--accent, currentColor) 5%, transparent);
-    font-size: .76rem;
 }
 
 .maintenance-center-full-optimize label {
     display: flex;
     align-items: center;
     gap: .35rem;
+    min-height: var(--ui-control-height);
     margin: 0;
-    font-size: .76rem;
-    font-weight: 600;
 }
 
-.maintenance-center-full-optimize p {
-    margin: .15rem 0 0 2.35rem;
-    font-size: .7rem;
-}
+.maintenance-center-full-optimize > details { position: static; }
 
 .maintenance-center-lower-grid {
     display: grid;
@@ -615,42 +262,13 @@
     gap: .3rem;
 }
 
-.maintenance-center-lower-grid > .panel {
-    padding: .35rem .5rem !important;
-}
-
-.admin-page .admin-maintenance-center .maintenance-center-lower-grid h2 {
-    margin: 0;
-    font-size: .85rem;
-}
-
-.maintenance-center-activity-panel > summary {
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-    list-style: none;
-}
-
-.maintenance-center-activity-panel > summary::-webkit-details-marker {
-    display: none;
-}
-
-.maintenance-center-activity-panel > summary::before {
-    content: "▸";
-    display: inline-block;
-    width: .9rem;
-}
-
-.maintenance-center-activity-panel[open] > summary::before {
-    content: "▾";
-}
+.maintenance-center-diagnostics h2 { margin-bottom: .25rem; }
 
 .maintenance-center-activity {
     display: grid;
     gap: .15rem;
     max-height: 8rem;
-    margin: .2rem 0 0;
-    padding: 0;
+    margin: 0;
     overflow: auto;
     list-style: none;
 }
@@ -660,23 +278,17 @@
     grid-template-columns: 3.4rem minmax(0, 1fr);
     gap: .25rem;
     padding: .12rem .1rem;
-    border-bottom: 1px solid var(--border-color, rgb(127 127 127 / 16%));
-    font-size: .72rem;
+    border-block-end: 1px solid var(--ui-border);
+    font-size: .78rem;
 }
 
 .maintenance-center-activity time {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    opacity: .65;
+    color: var(--ui-text-muted);
 }
 
-.maintenance-center-activity li > span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.maintenance-center-activity .is-warning {
-    font-weight: 600;
-}
+.maintenance-center-activity li > span { min-width: 0; overflow-wrap: anywhere; }
+.maintenance-center-activity .is-warning { font-weight: 600; }
 
 .admin-maintenance-center .metric-grid {
     display: grid;
@@ -685,24 +297,20 @@
     margin-top: .3rem;
 }
 
-.admin-maintenance-center .metric-card {
+.maintenance-center-result-metric {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: .35rem;
-    min-height: 0;
     padding: .25rem .35rem;
+    overflow-wrap: anywhere;
 }
 
-.admin-maintenance-center .metric-card strong {
-    flex: 0 0 auto;
-    font-size: .92rem;
-}
-
-.admin-maintenance-center .metric-card span {
+.maintenance-center-result-metric span {
     min-width: 0;
-    font-size: .72rem;
-    text-align: right;
+    color: var(--ui-text-muted);
+    font-size: .8rem;
+    text-align: end;
 }
 
 .maintenance-center-report-breakdown {
@@ -713,76 +321,37 @@
     margin-top: .3rem;
 }
 
-.maintenance-center-report-breakdown section,
-.maintenance-center-report-detail {
-    min-width: 0;
-    padding: .3rem .4rem;
-    border: 1px solid var(--border-color, rgb(127 127 127 / 20%));
-    border-radius: .5rem;
-}
-
-.maintenance-center-report-breakdown h3 {
-    margin: 0 0 .25rem;
-    font-size: .82rem;
-}
-
-.maintenance-center-report-breakdown ul,
-.maintenance-center-report-detail ul {
-    margin: .25rem 0 0;
-    padding-left: 1rem;
-    font-size: .76rem;
-    overflow-wrap: anywhere;
-}
-
-.maintenance-center-report-breakdown li {
-    break-inside: avoid;
-}
-
-.maintenance-center-report-detail > summary {
-    cursor: pointer;
-    font-size: .78rem;
-    font-weight: 700;
-    overflow-wrap: anywhere;
-}
-
 .maintenance-center-report-detail ul {
     max-height: 10rem;
+    margin: 0;
+    padding-inline-start: 1.45rem;
+    font-size: .8rem;
     overflow: auto;
+    overflow-wrap: anywhere;
 }
 
-.maintenance-center-history-note {
-    margin-top: .3rem;
-    font-size: .76rem;
-}
-
-.admin-maintenance-center a,
-.admin-maintenance-center summary,
-.admin-maintenance-center-hero a {
-    text-decoration: none;
-}
+.maintenance-center-history-note { margin-top: .3rem; }
 
 @media (max-width: 720px) {
-    .admin-maintenance-center .maintenance-center-status-heading {
-        grid-template-columns: minmax(0, 1fr) auto;
-    }
+    .maintenance-center-status-heading { grid-template-columns: minmax(0, 1fr) auto; }
 
     .maintenance-center-status-heading .maintenance-center-actions {
         grid-column: 1 / -1;
         justify-content: flex-start;
     }
 
-    .maintenance-center-navigation {
-        justify-content: flex-start;
-    }
-
-    .maintenance-center-lower-grid {
-        grid-template-columns: 1fr;
-    }
+    .maintenance-center-lower-grid { grid-template-columns: minmax(0, 1fr); }
 
     .maintenance-center-task-grid {
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     }
 }
+
+@media (max-width: 640px), (pointer: coarse) {
+    .maintenance-center-task,
+    .maintenance-center-full-optimize label { min-height: var(--ui-touch-height); }
+}
+
 /* Preserve the existing Overview health signal without a full-width badge. */
 .admin-page .admin-maintenance-center-card a.admin-maintenance-health-warning {
     display: inline-flex;

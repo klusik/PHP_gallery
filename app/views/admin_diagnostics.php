@@ -74,7 +74,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
     $sourcePolicyOptions = (array) ($viewModel['source_policy_options'] ?? []);
     $colorPolicyOptions = (array) ($viewModel['color_policy_options'] ?? []);
     echo
-        '<section class="hero"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--flat admin-operational-hero"><div><p class="admin-kicker">'
             . e(t('admin.diagnostics.kicker', 'Advanced tools'))
             . '</p><h1>'
             . e(t('admin.diagnostics.title', 'Runtime diagnostics'))
@@ -83,14 +83,14 @@ function view_render_admin_diagnostics_page(array $viewModel): void
                 'admin.diagnostics.description',
                 'Use this page to check whether the current hosting environment can read HEIC, DNG, and WebP through PHP. This page is admin-only and intended for troubleshooting image conversion support.',
             ))
-            . '</p></div><div class="admin-hero-actions"><a class="button secondary" href="'
+            . '</p></div><div class="admin-hero-actions"><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_search_diagnostics'))
             . '">'
             . e(t(
                 'admin.search_diagnostics.open_button',
                 'Open search diagnostics',
             ))
-            . '</a><a class="button secondary" href="'
+            . '</a><a class="ui-button ui-button--secondary" href="'
             . e(url_for('admin_update'))
             . '#admin-update-tab-advanced">'
             . e(t(
@@ -99,36 +99,36 @@ function view_render_admin_diagnostics_page(array $viewModel): void
             ))
             . '</a></div></section>';
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.diagnostics.copy_kicker', 'Clipboard'))
-            . '</p><h2>'
+            . '</p><h2 id="admin-runtime-diagnostics-copy-title">'
             . e(t('admin.diagnostics.copy_title', 'Copy full report'))
-            . '</h2></div><div class="admin-hero-actions"><button type="button" class="secondary" data-diagnostics-copy>'
+            . '</h2></div><div class="admin-hero-actions"><button type="button" class="ui-button ui-button--secondary" data-diagnostics-copy>'
             . e(t('admin.diagnostics.copy_button', 'Copy everything'))
             . '</button></div></div><p class="muted">'
             . e(t(
                 'admin.diagnostics.copy_hint',
                 'Copies a plain-text report that is safe to paste into chat or issue reports.',
             ))
-            . '</p><textarea readonly class="admin-diagnostics-copy-source" data-diagnostics-copy-source rows="18">'
+            . '</p><textarea readonly class="admin-diagnostics-copy-source ui-field__control" aria-labelledby="admin-runtime-diagnostics-copy-title" data-diagnostics-copy-source rows="18">'
             . e($reportText)
             . '</textarea></section>';
 
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="saved" role="status">' . e($notice) . '</div>';
     }
 
     view_render_admin_runtime_support_card(
         (array) ($viewModel['runtime_support_status'] ?? []),
-        'panel admin-maintenance-card',
+        'ui-surface ui-surface--translucent admin-runtime-diagnostics-panel admin-runtime-health-card',
     );
     view_render_admin_image_move_pending_card(
         (array) ($viewModel['image_move_pending_status'] ?? []),
-        'panel admin-maintenance-card',
+        'ui-surface ui-surface--translucent admin-runtime-diagnostics-panel admin-runtime-health-card',
     );
 
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t(
                 'admin.diagnostics.security_schema_kicker',
                 'Database protection',
@@ -150,12 +150,13 @@ function view_render_admin_diagnostics_page(array $viewModel): void
         }
         $state = (string) ($schemaHealth['state'] ?? 'unknown');
         echo
-            '<div class="account-settings-readiness '
-                . (
-                    $state === 'available' || $state === 'disabled'
-                        ? 'is-ready'
-                        : 'is-incomplete'
-                )
+            '<div class="admin-runtime-schema-status ui-feedback" data-ui-state="'
+                . match ($state) {
+                    'available' => 'success',
+                    'disabled' => 'info',
+                    'missing' => 'warning',
+                    default => 'uncertain',
+                }
                 . '"><strong>'
                 . e($schemaFeatureLabels[$feature] ?? $feature)
                 . '</strong> ';
@@ -231,7 +232,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t(
                 'admin.diagnostics.mutation_schema_kicker',
                 'Mutation safety',
@@ -253,8 +254,13 @@ function view_render_admin_diagnostics_page(array $viewModel): void
         }
         $state = (string) ($schemaHealth['state'] ?? 'unknown');
         echo
-            '<div class="account-settings-readiness '
-                . ($state === 'available' ? 'is-ready' : 'is-incomplete')
+            '<div class="admin-runtime-schema-status ui-feedback" data-ui-state="'
+                . match ($state) {
+                    'available' => 'success',
+                    'disabled' => 'info',
+                    'missing' => 'warning',
+                    default => 'uncertain',
+                }
                 . '"><strong>'
                 . e(
                     (string) (
@@ -267,7 +273,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
         if (isset($schemaHealth['message'])) {
             if (in_array($state, ['missing', 'unknown'], true)) {
                 echo
-                    '<span class="admin-tab-badge">'
+                    '<span class="ui-chip-badge" data-ui-state="caution">'
                         . e(t('admin.dashboard.badge_action', 'Action'))
                         . '</span>';
             }
@@ -317,7 +323,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t(
                 'admin.diagnostics.presentation_schema_kicker',
                 'Optional features',
@@ -339,12 +345,13 @@ function view_render_admin_diagnostics_page(array $viewModel): void
         }
         $state = (string) ($schemaHealth['state'] ?? 'unknown');
         echo
-            '<div class="account-settings-readiness '
-                . (
-                    $state === 'available' || $state === 'disabled'
-                        ? 'is-ready'
-                        : 'is-incomplete'
-                )
+            '<div class="admin-runtime-schema-status ui-feedback" data-ui-state="'
+                . match ($state) {
+                    'available' => 'success',
+                    'disabled' => 'info',
+                    'missing' => 'warning',
+                    default => 'uncertain',
+                }
                 . '"><strong>'
                 . e($schemaFeatureLabels[$feature] ?? $feature)
                 . '</strong> ';
@@ -398,7 +405,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><div class="admin-panel-heading"><div><p class="admin-kicker">'
             . e(t('admin.diagnostics.dng_policy_kicker', 'DNG conversion'))
             . '</p><h2>'
             . e(t(
@@ -413,9 +420,9 @@ function view_render_admin_diagnostics_page(array $viewModel): void
             . '</p></div>';
     echo '<form method="post" class="settings-form">' . csrf_field();
     echo
-        '<div class="form-grid"><label><span>'
+        '<div class="form-grid"><label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.diagnostics.dng_source_policy', 'Source policy'))
-            . '</span><select name="dng_conversion_source_policy">';
+            . '</span><select name="dng_conversion_source_policy" class="ui-field__control">';
     $sourceLabels = [
         'auto_fallback' => t(
             'admin.diagnostics.dng_source_auto',
@@ -441,9 +448,9 @@ function view_render_admin_diagnostics_page(array $viewModel): void
                 . '</option>';
     }
     echo
-        '</select></label><label><span>'
+        '</select></label><label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.diagnostics.dng_color_policy', 'Color handling'))
-            . '</span><select name="dng_conversion_color_policy">';
+            . '</span><select name="dng_conversion_color_policy" class="ui-field__control">';
     $colorLabels = [
         'force_srgb' => t(
             'admin.diagnostics.dng_color_srgb',
@@ -474,17 +481,17 @@ function view_render_admin_diagnostics_page(array $viewModel): void
             . e((string) ($dngPolicy['status']['reason'] ?? ''))
             . '</p>';
     echo
-        '<div class="bulk-row"><button type="submit">'
+        '<div class="bulk-row"><button type="submit" class="ui-button">'
             . e(t('admin.diagnostics.dng_policy_save', 'Save DNG policy'))
             . '</button></div></form></section>';
 
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><h2>'
             . e(t('admin.diagnostics.summary_title', 'Environment summary'))
             . '</h2><div class="admin-metric-grid">';
     foreach ($diagnostics as $row) {
         echo
-            '<article class="admin-metric-card"><span>'
+            '<article class="admin-metric-card ui-surface ui-surface--flat"><span>'
                 . e((string) $row['label'])
                 . '</span><strong>'
                 . e((string) $row['value'])
@@ -493,7 +500,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
     echo '</div></section>';
 
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><h2 id="admin-runtime-diagnostics-imagick-title">'
             . e(t('admin.diagnostics.imagick_title', 'Imagick format support'))
             . '</h2>';
     if (!$imagickLoaded) {
@@ -506,9 +513,9 @@ function view_render_admin_diagnostics_page(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<div class="admin-language-table-wrap"><table class="admin-table"><thead><tr><th>'
+            '<div class="admin-runtime-diagnostics-table" tabindex="0" role="region" aria-labelledby="admin-runtime-diagnostics-imagick-title"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
                 . e(t('admin.diagnostics.format', 'Format'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.diagnostics.support', 'Support'))
                 . '</th></tr></thead><tbody>';
         foreach ($imagickFormats as $format => $formats) {
@@ -516,9 +523,9 @@ function view_render_admin_diagnostics_page(array $viewModel): void
                 ? t('admin.diagnostics.support_yes', 'Yes')
                 : t('admin.diagnostics.support_no', 'No');
             echo
-                '<tr><td><code>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                     . e($format)
-                    . '</code></td><td>'
+                    . '</code></th><td class="ui-table__cell">'
                     . e($supported)
                     . '</td></tr>';
         }
@@ -534,7 +541,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--translucent admin-runtime-diagnostics-panel"><h2 id="admin-runtime-diagnostics-gd-title">'
             . e(t('admin.diagnostics.gd_title', 'GD capabilities'))
             . '</h2>';
     if (empty($gdInfo)) {
@@ -547,9 +554,9 @@ function view_render_admin_diagnostics_page(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<div class="admin-language-table-wrap"><table class="admin-table"><thead><tr><th>'
+            '<div class="admin-runtime-diagnostics-table" tabindex="0" role="region" aria-labelledby="admin-runtime-diagnostics-gd-title"><table class="ui-table"><thead><tr class="ui-table__row"><th class="ui-table__heading" scope="col">'
                 . e(t('admin.diagnostics.metric', 'Metric'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.diagnostics.value', 'Value'))
                 . '</th></tr></thead><tbody>';
         foreach ($gdInfo as $label => $value) {
@@ -560,9 +567,9 @@ function view_render_admin_diagnostics_page(array $viewModel): void
                 ));
             }
             echo
-                '<tr><td>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                     . e((string) $label)
-                    . '</td><td>'
+                    . '</th><td class="ui-table__cell">'
                     . e((string) $value)
                     . '</td></tr>';
         }

@@ -11,7 +11,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
-import {setGalleryRowHiddenReason} from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import {setGalleryRowHiddenReason} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 const installedRoots = new WeakSet();
 const pendingRows = new WeakSet();
@@ -192,7 +192,10 @@ async function mutate(owner, action, password = '') {
     );
     buttons.forEach(/** Lock native row controls during the request. @param {HTMLButtonElement} button Owned native button. @return {void} */ (button) => { button.disabled = true; });
     owner.setAttribute('aria-busy', 'true');
-    if (status) status.textContent = '';
+    if (status) {
+        status.dataset.uiState = 'saving';
+        status.textContent = '';
+    }
     const data = new FormData();
     const csrf = owner.closest('form')?.querySelector('input[name="csrf_token"]') || document.querySelector('input[name="csrf_token"]');
     if (csrf) data.set('csrf_token', csrf.value);
@@ -212,11 +215,17 @@ async function mutate(owner, action, password = '') {
         if (input) input.value = '';
         const editor = row.querySelector('[data-admin-gallery-password-editor]');
         if (editor) closePopup(editor);
-        if (status) status.textContent = String(result.message || '');
+        if (status) {
+            status.dataset.uiState = 'saved';
+            status.textContent = String(result.message || '');
+        }
         await completeAdminMutation(result);
         document.dispatchEvent(new CustomEvent('adminGalleryWorkspaceMutation', {detail: result}));
     } catch (error) {
-        if (status) status.textContent = error instanceof Error ? error.message : String(owner.dataset.errorMessage || 'Save failed.');
+        if (status) {
+            status.dataset.uiState = 'error';
+            status.textContent = error instanceof Error ? error.message : String(owner.dataset.errorMessage || 'Save failed.');
+        }
     } finally {
         pendingRows.delete(row);
         owner.removeAttribute('aria-busy');
@@ -290,7 +299,10 @@ export function setupAdminGalleryQuickAccess(root = document) {
                 } else if (input) {
                     if (input.value.trim() === '') {
                         const status = owner.closest('tr[data-gallery-id]')?.querySelector('[data-admin-gallery-quick-status]');
-                        if (status) status.textContent = String(owner.dataset.passwordRequired || 'Enter a gallery password.');
+                        if (status) {
+                            status.dataset.uiState = 'error';
+                            status.textContent = String(owner.dataset.passwordRequired || 'Enter a gallery password.');
+                        }
                         input.focus();
                     } else if (input.reportValidity()) {
                         void mutate(owner, 'enable', input.value);

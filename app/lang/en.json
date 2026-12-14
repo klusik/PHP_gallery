@@ -2103,6 +2103,7 @@
     "admin.gallery_migration.checking_status": "{message} Checking target status before retry.",
     "admin.gallery_migration.complete": "Migration complete. {received}/{total} assets received.",
     "admin.gallery_migration.completed_successfully": "Migration completed successfully.",
+    "admin.gallery_migration.confirming": "Confirming the migration with the target gallery…",
     "admin.gallery_migration.connection_interrupted": "Connection interrupted during ZIP package transfer.",
     "admin.gallery_migration.connection_interval": "Connection refresh interval: {seconds} seconds.",
     "admin.gallery_migration.connection_refresh_reached": "Connection refresh reached {seconds} seconds during {action}.",

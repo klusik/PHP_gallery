@@ -544,7 +544,7 @@ namespace {
                     );
                     if ($state !== 'available' || $pendingState !== 'clear') {
                         maintenance_health_assert(
-                            str_contains($html, 'admin-tab-badge'),
+                            str_contains($html, 'class="ui-chip-badge" data-ui-state="caution"'),
                             'Action-required states have a visible badge.',
                         );
                     }
@@ -636,7 +636,7 @@ namespace {
             'Storage snapshots never claim the whole system has been tested.',
         );
         maintenance_health_assert(
-            str_contains($html, 'admin-tab-badge') === $attention,
+            str_contains($html, 'class="ui-chip-badge" data-ui-state="caution"') === $attention,
             'Warnings remain actionable while disabled integrations remain quiet.',
         );
         maintenance_health_assert(
@@ -701,7 +701,7 @@ namespace {
     maintenance_health_assert(
         substr_count(
             $healthyHtml,
-            '<details class="admin-system-health-details">',
+            '<details class="admin-system-health-details ui-disclosure"><summary class="ui-disclosure__summary">',
         ) === 2,
         'Healthy runtime and move guidance uses native compact disclosures.',
     );

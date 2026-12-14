@@ -31,7 +31,7 @@
  *   2026-09-02
  */
 
-import {escapeHtmlAttribute, escapeHtmlText, i18n} from './admin-core.js?v=20260614-upload-order-v2-20261203-r1';
+import {escapeHtmlAttribute, escapeHtmlText, i18n} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import {captureAdminPanelOwner} from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 let metadataOrganizerReady = false;
@@ -127,7 +127,7 @@ async function previewMetadataOrganizerDraft(form, submitter) {
     let done = false;
 
     setFormDisabled(form, true);
-    setProgress(root, 3, i18n('admin.metadata_organizer.progress_preview_start', 'Preparing date preview batches...'));
+    setProgress(root, null, i18n('admin.metadata_organizer.progress_preview_start', 'Preparing date preview batches...'), 'preparing');
     revealProgressArea(root);
     clearLog(root);
     appendLog(root, i18n('admin.metadata_organizer.log_preview_start', 'Preview started. Reading image metadata from the database only.'));
@@ -158,7 +158,7 @@ async function previewMetadataOrganizerDraft(form, submitter) {
             offset = Number(batch.next_offset || (offset + returned));
             done = Boolean(batch.done) || returned <= 0;
 
-            const percent = total > 0 ? Math.min(92, 5 + Math.round((Math.min(offset, total) / total) * 87)) : 92;
+            const percent = total > 0 ? Math.round((Math.min(offset, total) / total) * 100) : null;
             setProgress(root, percent, i18n('admin.metadata_organizer.progress_preview_batch', 'Previewed {processed}/{total} image row(s)...', {
                 processed: String(Math.min(offset, total)),
                 total: String(total),
@@ -171,10 +171,10 @@ async function previewMetadataOrganizerDraft(form, submitter) {
         }
 
         renderPreviewResults(root, form, aggregate);
-        setProgress(root, 100, i18n('admin.metadata_organizer.progress_preview_done', 'Preview draft ready. Review it before applying moves.'));
+        setProgress(root, 100, i18n('admin.metadata_organizer.progress_preview_done', 'Preview draft ready. Review it before applying moves.'), 'complete');
         appendLog(root, i18n('admin.metadata_organizer.log_preview_done', 'Preview completed. No files were moved.'));
     } catch (error) {
-        setProgress(root, 100, error instanceof Error ? error.message : String(error));
+        setProgress(root, null, error instanceof Error ? error.message : String(error), 'failed');
         appendLog(root, error instanceof Error ? error.message : String(error));
     } finally {
         setFormDisabled(form, false);
@@ -196,7 +196,7 @@ async function applyMetadataOrganizerDraft(form, submitter) {
     const panelOwner = captureAdminPanelOwner(form.closest('[data-admin-side-panel]'));
     const confirmInput = form.querySelector('input[name="confirm_metadata_organizer"]');
     if (confirmInput instanceof HTMLInputElement && !confirmInput.checked) {
-        setProgress(rootForForm(form), 100, i18n('admin.metadata_organizer.confirm_required', 'Confirm that you reviewed the organizer draft before moving files.'));
+        setProgress(rootForForm(form), null, i18n('admin.metadata_organizer.confirm_required', 'Confirm that you reviewed the organizer draft before moving files.'), 'failed');
         return;
     }
 
@@ -211,9 +211,9 @@ async function applyMetadataOrganizerDraft(form, submitter) {
     let requestNumber = 0;
 
     setFormDisabled(form, true);
-    setProgress(root, 5, i18n('admin.metadata_organizer.progress_apply_start', 'Starting physical move batches. One browser request moves at most {limit} photo(s).', {
+    setProgress(root, null, i18n('admin.metadata_organizer.progress_apply_start', 'Starting physical move batches. One browser request moves at most {limit} photo(s).', {
         limit: String(batchSize),
-    }));
+    }), 'preparing');
     revealProgressArea(root);
     clearLog(root);
     appendLog(root, i18n('admin.metadata_organizer.log_apply_start', 'Apply started. The browser now controls the loop and the server receives only small AJAX move requests.'));
@@ -226,9 +226,9 @@ async function applyMetadataOrganizerDraft(form, submitter) {
                 batch: String(requestNumber),
                 limit: String(batchSize),
             }));
-            setProgress(root, Math.min(96, 8 + requestNumber), i18n('admin.metadata_organizer.progress_apply_waiting', 'Request {batch} is running. Waiting for the server response...', {
+            setProgress(root, null, i18n('admin.metadata_organizer.progress_apply_waiting', 'Request {batch} is running. Waiting for the server response...', {
                 batch: String(requestNumber),
-            }));
+            }), 'waiting');
             await yieldToBrowser();
 
             const clientStartedAt = Date.now();
@@ -258,7 +258,7 @@ async function applyMetadataOrganizerDraft(form, submitter) {
             const moved = Number(result.moved_images || 0);
             done = Boolean(result.done) || remaining <= 0;
             const processed = Math.max(0, total - remaining);
-            const percent = total > 0 ? Math.min(96, 8 + Math.round((processed / total) * 88)) : 96;
+            const percent = total > 0 ? Math.round((processed / total) * 100) : null;
             setProgress(root, percent, i18n('admin.metadata_organizer.progress_apply_batch_rich', 'Moved {done}/{total} photo(s). Batch {batch}: {batch_moved} photo(s), {originals} original(s), {derivatives} derivative(s), server {server}, browser wait {client}. Remaining: {remaining}.', {
                 done: String(Number(aggregate.moved_images || 0)),
                 total: String(total),
@@ -277,13 +277,13 @@ async function applyMetadataOrganizerDraft(form, submitter) {
             await yieldToBrowser();
         }
 
-        setProgress(root, 100, applySummaryText(aggregate));
+        setProgress(root, 100, applySummaryText(aggregate), 'complete');
         appendLog(root, i18n('admin.metadata_organizer.log_apply_done', 'Apply completed. Refreshing the gallery view now.'));
         renderApplySummary(root, aggregate);
         refreshAfterApply(root, aggregate, panelOwner);
     } catch (error) {
         // A failed or uncertain batch cannot claim any completion percentage.
-        setProgress(root, 0, error instanceof Error ? error.message : String(error));
+        setProgress(root, null, error instanceof Error ? error.message : String(error), 'failed');
         appendLog(root, error instanceof Error ? error.message : String(error));
         setFormDisabled(form, false);
     } finally {
@@ -469,19 +469,26 @@ function metadataOrganizerPanelTopOffset(panel) {
  * Update organizer progress text and meter.
  *
  * @param {HTMLElement|null} root Organizer root.
- * @param {number} percent Percent complete.
+ * @param {number|null} percent Confirmed percentage, or null until measurable.
  * @param {string} text Human-readable status.
+ * @param {string} [state] Current progress phase.
  * @returns {void} Updates the visible progress meter and text when the progress surface exists.
  */
-function setProgress(root, percent, text) {
+function setProgress(root, percent, text, state = 'transferring') {
     const progress = progressForRoot(root);
     if (!(progress instanceof HTMLElement)) {
         return;
     }
     progress.hidden = false;
+    progress.dataset.uiState = state;
     const bar = progress.querySelector('[data-admin-metadata-organizer-progress-bar]');
     if (bar instanceof HTMLProgressElement) {
-        bar.value = Math.max(0, Math.min(100, percent));
+        bar.hidden = state === 'failed';
+        if (percent === null) {
+            bar.removeAttribute('value');
+        } else {
+            bar.value = Math.max(0, Math.min(100, percent));
+        }
     }
     const label = progress.querySelector('[data-admin-metadata-organizer-progress-text]');
     if (label instanceof HTMLElement) {
@@ -693,7 +700,7 @@ function renderPreviewResults(root, sourceForm, aggregate) {
             : i18n('admin.metadata_organizer.status_new', 'New gallery will be created');
         const hiddenCount = Math.max(0, Number(group.image_count || 0) - group.samples.length);
         const sample = group.samples.join(', ') + (hiddenCount > 0 ? `${group.samples.length > 0 ? ', ' : ''}${i18n('admin.metadata_organizer.more_files', '+{count} more', {count: String(hiddenCount)})}` : '');
-        return `<tr><td><strong>${escapeHtmlText(group.title)}</strong><br><span class="muted">${escapeHtmlText(group.date)}</span></td><td>${escapeHtmlText(status)}</td><td>${Number(group.image_count || 0)}</td><td>${escapeHtmlText(sample)}</td></tr>`;
+        return `<tr class="ui-table__row"><td class="ui-table__cell"><strong>${escapeHtmlText(group.title)}</strong><br><span class="muted">${escapeHtmlText(group.date)}</span></td><td class="ui-table__cell">${escapeHtmlText(status)}</td><td class="ui-table__cell">${Number(group.image_count || 0)}</td><td class="ui-table__cell">${escapeHtmlText(sample)}</td></tr>`;
     }).join('');
 
     results.innerHTML = `${previewHeadingHtml(summary)}${previewTableHtml(rows)}${applyFormHtml(sourceForm, aggregate)}`;
@@ -716,7 +723,7 @@ function previewHeadingHtml(summary) {
  * @return {string} HTML fragment.
  */
 function previewTableHtml(rows) {
-    return `<div class="admin-metadata-organizer-table-wrap"><table><thead><tr><th>${escapeHtmlText(i18n('admin.metadata_organizer.target_gallery', 'Target subgallery'))}</th><th>${escapeHtmlText(i18n('admin.metadata_organizer.status', 'Status'))}</th><th>${escapeHtmlText(i18n('admin.metadata_organizer.photos', 'Photos'))}</th><th>${escapeHtmlText(i18n('admin.metadata_organizer.sample', 'Sample'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return `<div class="admin-metadata-organizer-table-wrap"><table class="ui-table"><thead><tr><th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.metadata_organizer.target_gallery', 'Target subgallery'))}</th><th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.metadata_organizer.status', 'Status'))}</th><th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.metadata_organizer.photos', 'Photos'))}</th><th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.metadata_organizer.sample', 'Sample'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 /**
@@ -743,7 +750,7 @@ function applyFormHtml(sourceForm, aggregate) {
         <input type="hidden" name="min_date" value="${escapeHtmlAttribute(minDate)}">
         <input type="hidden" name="max_date" value="${escapeHtmlAttribute(maxDate)}">
         <label class="checkbox-label"><input type="checkbox" name="confirm_metadata_organizer" value="1" required> ${escapeHtmlText(i18n('admin.metadata_organizer.confirm_label', 'I reviewed the draft and want to create/reuse these subgalleries and move the matching photos now.'))}</label>
-        <div class="admin-edit-gallery-savebar"><button type="submit" data-admin-metadata-organizer-apply-button>${escapeHtmlText(i18n('admin.metadata_organizer.apply_button', 'Apply draft and move photos'))}</button><span class="muted">${escapeHtmlText(i18n('admin.metadata_organizer.apply_help', 'The operation uses the same physical move path as the existing bulk image move tool.'))}</span></div>
+        <div class="admin-edit-gallery-savebar"><button type="submit" class="ui-button ui-button--danger" data-admin-metadata-organizer-apply-button>${escapeHtmlText(i18n('admin.metadata_organizer.apply_button', 'Apply draft and move photos'))}</button><span class="muted">${escapeHtmlText(i18n('admin.metadata_organizer.apply_help', 'The operation uses the same physical move path as the existing bulk image move tool.'))}</span></div>
     </form>`;
 }
 
@@ -763,9 +770,9 @@ function renderApplySummary(root, aggregate) {
         const status = String(group.destination_status || '') === 'created'
             ? i18n('admin.metadata_organizer.status_created', 'Created gallery')
             : i18n('admin.metadata_organizer.status_existing_short', 'Existing gallery');
-        return `<tr><td><strong>${escapeHtmlText(String(group.title || ''))}</strong><br><span class="muted">${escapeHtmlText(String(group.date || ''))}</span></td><td>${escapeHtmlText(status)}</td><td>${Number(group.moved || 0)}</td></tr>`;
+        return `<tr class="ui-table__row"><td class="ui-table__cell"><strong>${escapeHtmlText(String(group.title || ''))}</strong><br><span class="muted">${escapeHtmlText(String(group.date || ''))}</span></td><td class="ui-table__cell">${escapeHtmlText(status)}</td><td class="ui-table__cell">${Number(group.moved || 0)}</td></tr>`;
     }).join('');
-    results.innerHTML = `<h3>${escapeHtmlText(i18n('admin.metadata_organizer.apply_done_title', 'Organizer applied'))}</h3><p class="muted">${escapeHtmlText(applySummaryText(aggregate))}</p>${rows ? `<div class="admin-metadata-organizer-table-wrap"><table><thead><tr><th>${escapeHtmlText(i18n('admin.metadata_organizer.target_gallery', 'Target subgallery'))}</th><th>${escapeHtmlText(i18n('admin.metadata_organizer.status', 'Status'))}</th><th>${escapeHtmlText(i18n('admin.metadata_organizer.photos', 'Photos'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
+    results.innerHTML = `<h3>${escapeHtmlText(i18n('admin.metadata_organizer.apply_done_title', 'Organizer applied'))}</h3><p class="muted">${escapeHtmlText(applySummaryText(aggregate))}</p>${rows ? `<div class="admin-metadata-organizer-table-wrap"><table class="ui-table"><thead><tr><th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.metadata_organizer.target_gallery', 'Target subgallery'))}</th><th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.metadata_organizer.status', 'Status'))}</th><th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.metadata_organizer.photos', 'Photos'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}`;
 }
 
 /**
@@ -828,7 +835,7 @@ function refreshAfterApply(root, aggregate, panelOwner) {
         detail,
     }));
     if (!detail.handled) {
-        setProgress(root, 100, i18n('admin.metadata_organizer.refresh_unavailable', 'The organizer completed, but the visible gallery could not be synchronized. Reopen the page later to verify the saved result.'));
+        setProgress(root, 100, i18n('admin.metadata_organizer.refresh_unavailable', 'The organizer completed, but the visible gallery could not be synchronized. Reopen the page later to verify the saved result.'), 'complete');
     }
 }
 

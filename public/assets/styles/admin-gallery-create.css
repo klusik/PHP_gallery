@@ -223,11 +223,6 @@
 
 .gallery-create-page .admin-simbrief-description {
     margin-top: 10px;
-    padding: 10px;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 7px;
-    background: var(--admin-surface-muted, #f7f9fc);
-    box-shadow: none;
 }
 
 .gallery-create-page .admin-simbrief-description-main {

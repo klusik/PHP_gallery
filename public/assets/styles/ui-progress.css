@@ -26,7 +26,7 @@
 
 .ui-progress__value { font-variant-numeric: tabular-nums; }
 
-.ui-progress__bar {
+:is(.ui-progress__bar, .thumbnail-progress-bar) {
     display: block;
     appearance: none;
     inline-size: 100%;
@@ -38,17 +38,22 @@
     border-radius: var(--ui-control-radius);
 }
 
-.ui-progress__bar::-webkit-progress-bar { background: transparent; }
-.ui-progress__bar::-webkit-progress-value { background: currentColor; }
-.ui-progress__bar::-moz-progress-bar { background: currentColor; }
+:is(.ui-progress__bar, .thumbnail-progress-bar)::-webkit-progress-bar { background: transparent; }
+:is(.ui-progress__bar, .thumbnail-progress-bar)::-webkit-progress-value { background: currentColor; }
+:is(.ui-progress__bar, .thumbnail-progress-bar)::-moz-progress-bar { background: currentColor; }
+
+/* Cached markup and current upload metrics share the compact track. */
+:is(.ui-progress__bar--compact, .thumbnail-progress-bar--compact) {
+    block-size: 0.25rem;
+}
 
 /* A steady pattern conveys activity without implying a measured fraction. */
-.ui-progress__bar:indeterminate {
+:is(.ui-progress__bar, .thumbnail-progress-bar):indeterminate {
     background-image: repeating-linear-gradient(
         135deg, transparent 0 4px, var(--ui-border) 4px 8px
     );
 }
-.ui-progress__bar:indeterminate::-moz-progress-bar { background: transparent; }
+:is(.ui-progress__bar, .thumbnail-progress-bar):indeterminate::-moz-progress-bar { background: transparent; }
 
 .ui-progress__actions {
     display: flex;
@@ -58,17 +63,18 @@
 
 .ui-progress[hidden],
 .ui-progress__bar[hidden],
+.thumbnail-progress-bar[hidden],
 .ui-progress__actions[hidden] { display: none; }
 
 @media (forced-colors: active) {
-    .ui-progress__bar {
+    :is(.ui-progress__bar, .thumbnail-progress-bar) {
         forced-color-adjust: none;
         color: Highlight;
         background: Canvas;
         border-color: CanvasText;
     }
 
-    .ui-progress__bar:indeterminate {
+    :is(.ui-progress__bar, .thumbnail-progress-bar):indeterminate {
         background-image: repeating-linear-gradient(
             135deg, Canvas 0 4px, CanvasText 4px 8px
         );

@@ -29,7 +29,7 @@
  *   - Only one continuation request may be in flight for a job in this browser document.
  */
 
-import {setupAdminUpdateNotes, refreshUpdateNotes} from './admin-update-notes.js?v=20261016-readability-v1-20261203-r1';
+import {setupAdminUpdateNotes, refreshUpdateNotes} from './admin-update-notes.js?v=20261214-stage5b-r1';
 
 /**
  * Own at most one continuation request per durable updater job id.
@@ -140,15 +140,24 @@ function ensureScopeMarkup(scope) {
     scope.innerHTML = `
         <div class="admin-update-job-heading">
             <div><p class="admin-kicker">Resumable update job</p><h3 data-update-job-title></h3></div>
-            <strong data-update-job-percent>0%</strong>
+            <strong data-update-job-percent hidden></strong>
         </div>
-        <div class="admin-update-job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-update-job-progress></span></div>
-        <p class="muted" data-update-job-message></p>
-        <details class="admin-update-job-details"><summary>Status · <code data-update-job-code></code></summary><p class="muted"><strong data-update-job-stage-label>Stage:</strong> <span data-update-job-stage></span> · <strong data-update-job-runs-label>Processing runs:</strong> <span data-update-job-attempts></span></p><p class="muted" data-update-job-runs-hint></p><p class="muted" data-update-job-retry-reference hidden></p></details>
-        <div class="notice" data-update-job-error hidden></div>
-        <div class="notice" data-update-job-warnings hidden></div>
-        <div class="notice" data-update-job-complete hidden>Update completed successfully.</div>
-        <div class="notice" data-update-job-cancelled hidden>Update job stopped.</div>
+        <div class="admin-update-job-progress ui-progress" data-ui-state="preparing">
+            <progress class="ui-progress__bar" data-update-job-progress max="100" aria-label="Status"></progress>
+        </div>
+        <p class="ui-feedback" data-ui-state="working" data-update-job-message></p>
+        <details class="admin-update-job-details ui-disclosure">
+            <summary class="ui-disclosure__summary">Status · <code data-update-job-code></code></summary>
+            <div class="ui-disclosure__body">
+                <p class="muted"><strong data-update-job-stage-label>Stage:</strong> <span data-update-job-stage></span> · <strong data-update-job-runs-label>Processing runs:</strong> <span data-update-job-attempts></span></p>
+                <p class="muted" data-update-job-runs-hint></p>
+                <p class="muted" data-update-job-retry-reference hidden></p>
+            </div>
+        </details>
+        <div class="ui-feedback ui-feedback--notice" data-ui-state="error" data-update-job-error hidden></div>
+        <div class="ui-feedback ui-feedback--notice" data-ui-state="warning" data-update-job-warnings hidden></div>
+        <div class="ui-feedback ui-feedback--notice" data-ui-state="success" data-update-job-complete hidden>Update completed successfully.</div>
+        <div class="ui-feedback ui-feedback--notice" data-ui-state="info" data-update-job-cancelled hidden>Update job stopped.</div>
         <div data-update-job-actions></div>`;
 }
 
@@ -297,6 +306,7 @@ async function checkRelease(summary, force = false) {
  */
 function renderJobInScope(scope, job) {
     ensureScopeMarkup(scope);
+    scope.classList.add('ui-surface', 'ui-surface--subtle');
     scope.hidden = false;
     scope.dataset.updateJobId = String(job.id);
     scope.dataset.updateJobStatus = String(job.status || '');
@@ -304,10 +314,6 @@ function renderJobInScope(scope, job) {
     scope.dataset.updateJobAutoResume = '1';
 
     const progress = job.progress || {};
-    const percent = Number.isFinite(Number(progress.percent)) ? Number(progress.percent) : Number(job.stage_percent || 0);
-    const safePercent = Math.max(0, Math.min(100, Math.round(percent)));
-    const percentLabel = scope.querySelector('[data-update-job-percent]');
-    if (percentLabel) percentLabel.textContent = `${safePercent}%`;
     scope.querySelector('[data-update-job-title]').textContent = stageLabel(job.stage);
     const page = scope.closest('.admin-updates-page');
     const runsLabel = scope.querySelector('[data-update-job-runs-label]');
@@ -319,6 +325,18 @@ function renderJobInScope(scope, job) {
     if (stageHeading) stageHeading.textContent = (page?.dataset.updateJobStageLabel || 'Stage') + ':';
     const title = scope.querySelector('[data-update-job-title]');
     const retryAt = Number(job.retry_at) || 0;
+    const waiting = retryAt > 0 || job.runtime_waiting || job.replacement_waiting
+        || job.status === 'paused';
+    const ended = job.status === 'failed' || job.status === 'cancelled';
+    const observed = progress.percent ?? job.stage_percent;
+    const measured = !waiting && !ended && observed !== undefined && observed !== null
+        && String(observed).trim() !== '' && Number.isFinite(Number(observed));
+    const safePercent = measured ? Math.max(0, Math.min(100, Math.round(Number(observed)))) : null;
+    const percentLabel = scope.querySelector('[data-update-job-percent]');
+    if (percentLabel) {
+        percentLabel.hidden = !measured;
+        percentLabel.textContent = measured ? `${safePercent}%` : '';
+    }
     if (retryAt > 0) {
         title.textContent = page?.dataset.updateJobRetryWaiting || 'Update will continue automatically';
     } else if (job.status === 'failed') {
@@ -334,6 +352,7 @@ function renderJobInScope(scope, job) {
     scope.querySelector('[data-update-job-stage]').textContent = stageLabel(job.stage);
     scope.querySelector('[data-update-job-attempts]').textContent = String(job.attempts || 0);
     const message = scope.querySelector('[data-update-job-message]');
+    message.dataset.uiState = waiting ? 'waiting' : 'working';
     message.textContent = job.replacement_waiting
         ? page?.dataset.updateJobReplacementWaiting || 'Waiting to replace the previous updater job.'
         : job.runtime_waiting
@@ -346,9 +365,15 @@ function renderJobInScope(scope, job) {
         message.textContent = template.replace('{time}', time);
     }
     const progressBar = scope.querySelector('[data-update-job-progress]');
-    if (progressBar) progressBar.style.width = `${safePercent}%`;
-    const progressShell = progressBar?.parentElement;
-    if (progressShell) progressShell.setAttribute('aria-valuenow', String(safePercent));
+    if (progressBar instanceof HTMLProgressElement) {
+        if (measured) progressBar.value = safePercent;
+        else progressBar.removeAttribute('value');
+        progressBar.setAttribute('aria-label', page?.dataset.updateJobProgressLabel || 'Status');
+        progressBar.parentElement.dataset.uiState = retryAt > 0 ? 'retrying'
+            : waiting ? 'waiting'
+                : ended ? 'failed'
+                    : job.status === 'completed' ? 'complete' : 'preparing';
+    }
 
     const errorBox = scope.querySelector('[data-update-job-error]');
     if (errorBox) {
@@ -380,7 +405,7 @@ function renderJobInScope(scope, job) {
         if (job.can_reset && !job.replacement_waiting) {
             const reset = document.createElement('button');
             reset.type = 'button';
-            reset.className = 'button secondary';
+            reset.className = 'ui-button ui-button--secondary';
             reset.textContent = page?.dataset.updateJobReset || 'Reset updater / finish FTP update';
             reset.dataset.updateJobControlAction = 'reset_updater';
             actions.append(reset);
@@ -388,7 +413,7 @@ function renderJobInScope(scope, job) {
         if (job.status === 'running' || job.status === 'paused') {
             const control = document.createElement('button');
             control.type = 'button';
-            control.className = 'button secondary';
+            control.className = 'ui-button ui-button--secondary';
             control.textContent = job.status === 'paused'
                 ? page?.dataset.updateJobResume || 'Continue update'
                 : page?.dataset.updateJobPause || 'Pause';
@@ -398,13 +423,14 @@ function renderJobInScope(scope, job) {
         if (job.status === 'failed' && retryAt <= 0 && job.can_resume !== false) {
             const retry = document.createElement('button');
             retry.type = 'button';
-            retry.className = 'button secondary';
+            retry.className = 'ui-button ui-button--secondary';
             retry.textContent = page?.dataset.updateJobRetry || 'Try to continue';
             retry.dataset.updateJobRetry = String(job.id);
             actions.append(retry);
         } else if (job.status === 'running') {
             const status = document.createElement('span');
-            status.className = 'muted';
+            status.className = 'ui-feedback';
+            status.dataset.uiState = job.runtime_waiting ? 'waiting' : 'working';
             status.textContent = job.runtime_waiting
                 ? page?.dataset.updateJobWaitingRuntime || 'Waiting for other website requests to finish.'
                 : page?.dataset.updateJobContinuing || 'The update is continuing automatically.';
@@ -413,7 +439,7 @@ function renderJobInScope(scope, job) {
         if (job.can_cancel) {
             const cancel = document.createElement('button');
             cancel.type = 'button';
-            cancel.className = 'button secondary';
+            cancel.className = 'ui-button ui-button--secondary';
             cancel.textContent = 'Cancel prepared update';
             cancel.dataset.updateJobCancel = String(job.id);
             actions.append(cancel);
@@ -421,7 +447,7 @@ function renderJobInScope(scope, job) {
         if (job.can_rollback) {
             const rollback = document.createElement('button');
             rollback.type = 'button';
-            rollback.className = 'button secondary';
+            rollback.className = 'ui-button ui-button--secondary';
             rollback.textContent = 'Rollback application files';
             rollback.dataset.updateJobRollback = String(job.id);
             actions.append(rollback);

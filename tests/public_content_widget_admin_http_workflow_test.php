@@ -200,7 +200,7 @@ try {
             ->item(0);
         $discard = $xpath
             ->query(
-                './/a[contains(concat(" ", normalize-space(@class), " "), " button ") and contains(concat(" ", normalize-space(@class), " "), " secondary ")]',
+                './/a[@data-widget-discard][@href]',
                 $form,
             )
             ->item(0);

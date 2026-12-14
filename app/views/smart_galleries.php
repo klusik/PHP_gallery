@@ -48,16 +48,19 @@ use function Gallery\Services\t;
 /**
  * Render the complete Smart Gallery administration page.
  *
- * @param array<string,mixed> $viewModel Controller-prepared admin page state.
+ * @param array{page_title?:string,create_url?:string,notice?:string,error?:string,
+ *     rows?:list<array{title:string,slug:string,url:string,public_url:string,
+ *     status_label:string,placement_label:string}>,editor?:array<string,mixed>}
+ *     $viewModel Prepared index rows and optional editor model.
  * @return void Emits the compact list and optional editor workspace.
  */
 function view_render_admin_smart_galleries(array $viewModel): void
 {
     render_header((string) ($viewModel['page_title'] ?? ''));
     echo
-        '<div class="admin-smart-galleries-page"><header class="admin-smart-galleries-toolbar"><h1>'
+        '<div class="admin-smart-galleries-page"><header class="ui-surface ui-surface--translucent admin-smart-galleries-toolbar"><h1>'
             . e(t('smart_gallery.admin_title', 'Smart Galleries'))
-            . '</h1><a class="button" href="'
+            . '</h1><a class="ui-button" href="'
             . e((string) ($viewModel['create_url'] ?? ''))
             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="smart-gallery" data-admin-side-panel-title="'
             . e(t('smart_gallery.create', 'Create Smart Gallery'))
@@ -75,38 +78,41 @@ function view_render_admin_smart_galleries(array $viewModel): void
     $notice = (string) ($viewModel['notice'] ?? '');
     $error = (string) ($viewModel['error'] ?? '');
     if ($notice !== '') {
-        echo '<p class="success">' . e($notice) . '</p>';
+        echo '<p class="ui-feedback" data-ui-state="success" role="status">'
+            . e($notice) . '</p>';
     }
     if ($error !== '') {
-        echo '<p class="error">' . e($error) . '</p>';
+        echo '<p class="ui-feedback" data-ui-state="error" role="alert">'
+            . e($error) . '</p>';
     }
 
     $rows = (array) ($viewModel['rows'] ?? []);
     $editor = $viewModel['editor'] ?? null;
     if (is_array($editor)) {
         echo
-            '<details class="panel admin-smart-gallery-index"><summary>'
+            '<details class="ui-disclosure admin-smart-gallery-index"><summary class="ui-disclosure__summary">'
                 . e(t('smart_gallery.existing', 'Existing Smart Galleries'))
-                . ' <span class="admin-smart-gallery-count">'
+                . ' <span class="ui-chip-badge admin-smart-gallery-count" data-ui-state="neutral">'
                 . count($rows)
                 . '</span></summary>';
     } else {
         echo
-            '<section class="panel admin-smart-gallery-index"><h2>'
+            '<section class="ui-surface ui-surface--translucent admin-smart-gallery-index"><h2>'
                 . e(t('smart_gallery.existing', 'Existing Smart Galleries'))
-                . ' <span class="admin-smart-gallery-count">'
+                . ' <span class="ui-chip-badge admin-smart-gallery-count" data-ui-state="neutral">'
                 . count($rows)
                 . '</span></h2>';
     }
     if ($rows === []) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'smart_gallery.none',
                     'No Smart Galleries have been created.',
                 ))
                 . '</p>';
     }
+    echo '<ul class="ui-list admin-smart-gallery-list">';
     foreach ($rows as $row) {
         $editAttributes =
             ' href="'
@@ -115,7 +121,7 @@ function view_render_admin_smart_galleries(array $viewModel): void
             . e((string) ($row['title'] ?? ''))
             . '"';
         echo
-            '<article class="admin-smart-gallery-row"><div class="admin-smart-gallery-row-name"><a'
+            '<li><div class="ui-list__group admin-smart-gallery-row"><div class="admin-smart-gallery-row-name"><a'
                 . $editAttributes
                 . '><strong>'
                 . e((string) ($row['title'] ?? ''))
@@ -123,7 +129,7 @@ function view_render_admin_smart_galleries(array $viewModel): void
                 . e((string) ($row['slug'] ?? ''))
                 . '</small></div>';
         echo
-            '<div class="admin-smart-gallery-row-state"><span class="admin-smart-gallery-state">'
+            '<div class="admin-smart-gallery-row-state"><span class="ui-chip-badge admin-smart-gallery-state" data-ui-state="neutral">'
                 . e((string) ($row['status_label'] ?? ''))
                 . '</span><small>'
                 . e((string) ($row['placement_label'] ?? ''))
@@ -133,16 +139,16 @@ function view_render_admin_smart_galleries(array $viewModel): void
             (string) ($row['public_url'] ?? ''),
         );
         echo
-            '<a class="button secondary"'
+            '<a class="ui-button ui-button--secondary"'
                 . $editAttributes
                 . '>'
                 . e(t('smart_gallery.edit', 'Edit'))
-                . '</a></div></article>';
+            . '</a></div></div></li>';
     }
-    echo is_array($editor) ? '</details>' : '</section>';
+    echo is_array($editor) ? '</ul></details>' : '</ul></section>';
     if (is_array($editor)) {
         echo
-            '<section class="panel admin-smart-gallery-workspace" data-smart-gallery-editor-workspace>';
+            '<section class="ui-surface ui-surface--translucent admin-smart-gallery-workspace" data-smart-gallery-editor-workspace>';
         view_render_smart_gallery_editor($editor);
         echo '</section>';
     }
@@ -160,7 +166,7 @@ function view_render_smart_gallery_open_link(string $publicUrl): void
 {
     if ($publicUrl !== '') {
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e($publicUrl)
                 . '" target="_blank" rel="noopener" data-smart-gallery-open-public>'
                 . e(t('smart_gallery.view_gallery', 'View gallery'))
@@ -184,7 +190,18 @@ function view_render_smart_gallery_open_link(string $publicUrl): void
 /**
  * Render the Smart Gallery editor workspace, including prepared presentation controls.
  *
- * @param array<string,mixed> $viewModel Controller-prepared editor state.
+ * @param array{gallery?:array{title?:string,slug?:string,description?:string,
+ *     visibility?:string,sort_direction?:string},existing?:bool,gallery_id?:int,
+ *     public_url?:string,form_action?:string,csrf_html?:string,enabled?:bool,
+ *     catalog_json?:string,tags_json?:string,photo_tags_json?:string,
+ *     galleries_json?:string,rules_json?:string,
+ *     placement_modes?:list<array{value:string,label:string,selected:bool}>,
+ *     sort_modes?:list<array{value:string,label:string,selected:bool}>,
+ *     presentation_controls?:array<string,mixed>,preview_count?:?int,
+ *     preview_cards?:array<string,mixed>,placements?:list<array{id:int,
+ *     title:string,folder_path:string,edit_url:string,parent_restricted:bool,
+ *     relationship_valid:bool,placement:string,placement_order:int}>}
+ *     $viewModel Prepared fields, rule catalog, preview and placement state.
  * @return void Emits compact controls while preserving every form field and panel-owned action.
  */
 function view_render_smart_gallery_editor(array $viewModel): void
@@ -253,15 +270,15 @@ function view_render_smart_gallery_editor(array $viewModel): void
     echo (string) ($viewModel['csrf_html'] ?? '');
     echo '<div class="admin-smart-gallery-identity">';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.title', 'Title'))
-            . '<input name="title" required value="'
+            . '</span><input class="ui-field__control" name="title" required value="'
             . e((string) ($gallery['title'] ?? ''))
             . '"></label>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.slug', 'Public URL slug'))
-            . '<input name="slug" title="'
+            . '</span><input class="ui-field__control" name="slug" title="'
             . e(t(
                 'smart_gallery.slug_help',
                 'Leave blank to generate it automatically from the title.',
@@ -270,17 +287,17 @@ function view_render_smart_gallery_editor(array $viewModel): void
             . e((string) ($gallery['slug'] ?? ''))
             . '"></label>';
     echo
-        '<label class="admin-smart-gallery-description">'
+        '<label class="ui-field admin-smart-gallery-description"><span class="ui-field__label">'
             . e(t('smart_gallery.description', 'Description'))
-            . '<textarea name="description" rows="2">'
+            . '</span><textarea class="ui-field__control" name="description" rows="2">'
             . e((string) ($gallery['description'] ?? ''))
             . '</textarea></label></div>';
     echo
         '<fieldset class="admin-smart-gallery-placement"><legend>'
             . e(t('smart_gallery.placement', 'Public placement'))
-            . '</legend><label>'
+            . '</legend><label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.placement_mode', 'Show this Smart Gallery as'))
-            . '<select name="placement_mode" data-smart-gallery-placement-mode>';
+            . '</span><select class="ui-field__control" name="placement_mode" data-smart-gallery-placement-mode>';
     foreach ((array) ($viewModel['placement_modes'] ?? []) as $option) {
         echo
             '<option value="'
@@ -292,7 +309,7 @@ function view_render_smart_gallery_editor(array $viewModel): void
                 . '</option>';
     }
     echo
-        '</select></label><p class="muted">'
+        '</select></label><p class="ui-field__description">'
             . e(t(
                 'smart_gallery.placement_help',
                 'Root lists the Smart Gallery on the homepage. Subgallery mode lets you attach it beneath any number of physical galleries from each gallery editor.',
@@ -304,17 +321,17 @@ function view_render_smart_gallery_editor(array $viewModel): void
             . (!empty($viewModel['enabled']) ? ' checked' : '')
             . '> '
             . e(t('smart_gallery.active_label', 'Gallery active'))
-            . '</label><label>'
+            . '</label><label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.visibility', 'Visibility'))
-            . '<select name="visibility"><option value="private">'
+            . '</span><select class="ui-field__control" name="visibility"><option value="private">'
             . e(t('smart_gallery.private', 'Private'))
             . '</option><option value="public"'
             . (($gallery['visibility'] ?? '') === 'public' ? ' selected' : '')
             . '>'
             . e(t('smart_gallery.public', 'Published'))
-            . '</option></select></label><label>'
+            . '</option></select></label><label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.sort', 'Sort'))
-            . '<select name="sort_mode">';
+            . '</span><select class="ui-field__control" name="sort_mode">';
     foreach ((array) ($viewModel['sort_modes'] ?? []) as $option) {
         echo
             '<option value="'
@@ -326,15 +343,15 @@ function view_render_smart_gallery_editor(array $viewModel): void
                 . '</option>';
     }
     echo
-        '</select></label><label>'
+        '</select></label><label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.direction', 'Direction'))
-            . '<select name="sort_direction"><option value="desc">'
+            . '</span><select class="ui-field__control" name="sort_direction"><option value="desc">'
             . e(t('smart_gallery.desc', 'Descending'))
             . '</option><option value="asc"'
             . (($gallery['sort_direction'] ?? '') === 'asc' ? ' selected' : '')
             . '>'
             . e(t('smart_gallery.asc', 'Ascending'))
-            . '</option></select></label></div><p class="muted">'
+            . '</option></select></label></div><p class="ui-field__description">'
             . e(t(
                 'smart_gallery.enabled_help',
                 'Public viewing requires an active, published gallery. Switching it off keeps its settings and rules.',
@@ -351,7 +368,8 @@ function view_render_smart_gallery_editor(array $viewModel): void
             ))
             . '</p><input type="hidden" name="rules_json" value="'
             . e((string) ($viewModel['rules_json'] ?? ''))
-            . '" data-smart-gallery-rules><div class="smart-rule-builder" data-smart-rule-builder></div><noscript><p class="error">'
+            . '" data-smart-gallery-rules><div class="smart-rule-builder" data-smart-rule-builder></div>'
+            . '<noscript><p class="ui-feedback" data-ui-state="warning">'
             . e(t(
                 'smart_gallery.javascript_required',
                 'JavaScript is required for the visual nested rule editor. Existing rules remain safe and can still be previewed or saved unchanged.',
@@ -360,19 +378,19 @@ function view_render_smart_gallery_editor(array $viewModel): void
 
     $presentationControls = (array) ($viewModel['presentation_controls'] ?? []);
     echo
-        '<details class="admin-smart-gallery-details"><summary>'
-            . e(t('smart_gallery.presentation', 'Presentation'))
+        '<details class="ui-disclosure admin-smart-gallery-details"><summary class="ui-disclosure__summary"><span>'
+            . e(t('smart_gallery.presentation', 'Presentation')) . '</span>'
             . '<span class="muted">'
             . e((string) ($presentationControls['source_label'] ?? ''))
-            . '</span></summary>';
+            . '</span></summary><div class="ui-disclosure__body">';
     view_render_smart_gallery_presentation_controls($presentationControls);
-    echo '</details>';
+    echo '</div></details>';
     if (
         array_key_exists('preview_count', $viewModel)
         && $viewModel['preview_count'] !== null
     ) {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
                 . e(t(
                     'smart_gallery.preview_count',
                     'This Smart Gallery currently matches {count} images.',
@@ -399,9 +417,9 @@ function view_render_smart_gallery_editor(array $viewModel): void
         }
     }
     echo
-        '<div class="admin-smart-gallery-save-bar"><button name="action" value="preview" class="button secondary">'
+        '<div class="ui-surface admin-smart-gallery-save-bar"><button name="action" value="preview" class="ui-button ui-button--secondary">'
             . e(t('smart_gallery.preview', 'Preview'))
-            . '</button><button name="action" value="save" class="button">'
+            . '</button><button name="action" value="save" class="ui-button">'
             . e(t('smart_gallery.save', 'Save Smart Gallery'))
             . '</button></div></form>';
 
@@ -412,11 +430,11 @@ function view_render_smart_gallery_editor(array $viewModel): void
 
     $placements = (array) ($viewModel['placements'] ?? []);
     echo
-        '<details class="admin-smart-gallery-details admin-smart-gallery-placements"><summary>'
+        '<details class="ui-disclosure admin-smart-gallery-details admin-smart-gallery-placements"><summary class="ui-disclosure__summary">'
             . e(t('smart_gallery.used_in', 'Used in physical galleries'))
-            . ' <span class="admin-smart-gallery-count">'
+            . ' <span class="ui-chip-badge admin-smart-gallery-count" data-ui-state="neutral">'
             . count($placements)
-            . '</span></summary><p class="muted">'
+            . '</span></summary><div class="ui-disclosure__body"><p class="ui-field__description">'
             . e(t(
                 'smart_gallery.used_in_help',
                 'These galleries currently show this Smart Gallery as a subgallery. Removing one location does not affect the others.',
@@ -452,7 +470,7 @@ function view_render_smart_gallery_editor(array $viewModel): void
             }
             if (empty($placement['relationship_valid'])) {
                 echo
-                    '<small class="error">'
+                    '<small class="ui-feedback" data-ui-state="error">'
                         . e(t(
                             'smart_gallery.relationship_invalid_short',
                             'Relationship needs repair.',
@@ -468,12 +486,12 @@ function view_render_smart_gallery_editor(array $viewModel): void
                     . (int) ($viewModel['gallery_id'] ?? 0)
                     . '"><input type="hidden" name="gallery_id" value="'
                     . (int) ($placement['id'] ?? 0)
-                    . '"><label>'
+                    . '"><label class="ui-field"><span class="ui-field__label">'
                     . e(t(
                         'smart_gallery.attachment_placement',
                         'Placement for this parent',
                     ))
-                    . '<select name="attachment_placement"><option value="top"'
+                    . '</span><select class="ui-field__control" name="attachment_placement"><option value="top"'
                     . (
                         ($placement['placement'] ?? '') === 'top'
                             ? ' selected'
@@ -495,29 +513,29 @@ function view_render_smart_gallery_editor(array $viewModel): void
                         'smart_gallery.placement_bottom',
                         'Below gallery content',
                     ))
-                    . '</option></select></label><label>'
+                    . '</option></select></label><label class="ui-field"><span class="ui-field__label">'
                     . e(t('smart_gallery.attachment_order', 'Order'))
-                    . '<input type="number" min="-100000" max="100000" name="attachment_order" value="'
+                    . '</span><input class="ui-field__control" type="number" min="-100000" max="100000" name="attachment_order" value="'
                     . (int) ($placement['placement_order'] ?? 0)
-                    . '"></label><div class="button-row"><button name="action" value="update_placement" class="button secondary">'
+                    . '"></label><div class="button-row"><button name="action" value="update_placement" class="ui-button ui-button--secondary">'
                     . e(t('smart_gallery.save_placement', 'Save placement'))
-                    . '</button><button name="action" value="remove_placement" class="button secondary">'
+                    . '</button><button name="action" value="remove_placement" class="ui-button ui-button--secondary">'
                     . e(t('smart_gallery.hide_from_here', 'Detach'))
                     . '</button></div></form></div>';
         }
         echo '</div>';
     }
-    echo '</details>';
+    echo '</div></details>';
     echo
-        '<details class="admin-smart-gallery-details admin-smart-gallery-management"><summary>'
+        '<details class="ui-disclosure admin-smart-gallery-details admin-smart-gallery-management"><summary class="ui-disclosure__summary">'
             . e(t('smart_gallery.manage', 'Manage gallery'))
-            . '</summary><div class="button-row"><form method="post" action="'
+            . '</summary><div class="ui-disclosure__body button-row"><form method="post" action="'
             . e((string) ($viewModel['form_action'] ?? ''))
             . '" data-smart-gallery-panel-form>'
             . (string) ($viewModel['csrf_html'] ?? '')
             . '<input type="hidden" name="id" value="'
             . (int) ($viewModel['gallery_id'] ?? 0)
-            . '"><button name="action" value="duplicate" class="button secondary">'
+            . '"><button name="action" value="duplicate" class="ui-button ui-button--secondary">'
             . e(t('smart_gallery.duplicate', 'Duplicate'))
             . '</button></form><form method="post" action="'
             . e((string) ($viewModel['form_action'] ?? ''))
@@ -530,7 +548,7 @@ function view_render_smart_gallery_editor(array $viewModel): void
             . (string) ($viewModel['csrf_html'] ?? '')
             . '<input type="hidden" name="id" value="'
             . (int) ($viewModel['gallery_id'] ?? 0)
-            . '"><button name="action" value="delete" class="button danger">'
+            . '"><button name="action" value="delete" class="ui-button ui-button--danger">'
             . e(t('smart_gallery.delete', 'Delete'))
             . '</button></form></div></details></div>';
 }
@@ -540,6 +558,7 @@ function view_render_smart_gallery_editor(array $viewModel): void
  * @param array{presentation?:array<string,int|bool|string|null>,
  *     has_override?:bool,source_label?:string,max_columns?:int,max_rows?:int,
  *     items_per_page?:int,pagination_safety_limit?:int,
+ *     description_overlay?:array<string,mixed>,
  *     thumbnail_bounds?:array{values:list<int>,min_index:int,max_index:int},
  *     thumbnail_modes?:list<array{value:string,label:string,selected:bool}>,
  *     card_layouts?:list<array{value:string,label:string,selected:bool}>,
@@ -589,7 +608,7 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
 
     echo
         '<div class="admin-edit-card-grid admin-smart-gallery-presentation-fields" data-smart-gallery-presentation-fields>';
-    echo '<div class="admin-edit-card is-wide">';
+    echo '<div class="ui-surface ui-surface--flat admin-edit-card is-wide">';
     echo '<h3>' . e(t('smart_gallery.display_grid', 'Display grid')) . '</h3>';
     echo '<div class="admin-edit-range-grid">';
     echo
@@ -654,7 +673,7 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
             . '</p>';
     echo '</div>';
 
-    echo '<div class="admin-edit-card is-wide">';
+    echo '<div class="ui-surface ui-surface--flat admin-edit-card is-wide">';
     render_admin_thumbnail_bound_slider(
         'presentation_thumbnail',
         (array) ($thumbnailBounds['values'] ?? []),
@@ -678,12 +697,12 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
             . '</p>';
     echo '</div>';
 
-    echo '<div class="admin-edit-card">';
+    echo '<div class="ui-surface ui-surface--flat admin-edit-card">';
     echo '<h3>' . e(t('smart_gallery.rendering', 'Rendering')) . '</h3>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.thumbnail_renderer', 'Thumbnail renderer'))
-            . '<select name="presentation_thumbnail_rendering_mode">';
+            . '</span><select class="ui-field__control" name="presentation_thumbnail_rendering_mode">';
     foreach ((array) ($viewModel['thumbnail_modes'] ?? []) as $option) {
         echo
             '<option value="'
@@ -696,12 +715,12 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
     }
     echo '</select></label>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t(
                 'smart_gallery.placed_card_layout',
                 'Placed Smart Gallery card layout',
             ))
-            . '<select name="presentation_card_layout">';
+            . '</span><select class="ui-field__control" name="presentation_card_layout">';
     foreach ((array) ($viewModel['card_layouts'] ?? []) as $option) {
         echo
             '<option value="'
@@ -754,7 +773,7 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
             . '</label>';
     echo '</div>';
 
-    echo '<div class="admin-edit-card">';
+    echo '<div class="ui-surface ui-surface--flat admin-edit-card">';
     echo
         '<h3>'
             . e(t('smart_gallery.viewer_features', 'Viewer features'))
@@ -790,9 +809,9 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
                 . '</p>';
     }
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('smart_gallery.lightbox_mode', 'Lightbox browsing mode'))
-            . '<select name="presentation_lightbox_browsing_mode">';
+            . '</span><select class="ui-field__control" name="presentation_lightbox_browsing_mode">';
     foreach ((array) ($viewModel['lightbox_modes'] ?? []) as $option) {
         echo
             '<option value="'

@@ -38,6 +38,7 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use function Gallery\Core\render_admin_tab_panel;
+use function Gallery\Views\view_render_admin_tab_panel;
 use function Gallery\Core\url_for;
 use function Gallery\Services\feature_capability_effective_enabled;
 use function Gallery\Services\t;
@@ -60,10 +61,11 @@ function admin_edit_gallery_render_organizer_tab(
     }
     ob_start();
     render_admin_gallery_metadata_organizer_panel($gallery);
-    render_admin_tab_panel(
+    view_render_admin_tab_panel(
         'admin-edit-organizer',
         (string) ob_get_clean(),
         $activeEditTab === 'admin-edit-organizer',
+        'ui-surface ui-surface--flat',
     );
 }
 
@@ -102,10 +104,11 @@ function admin_edit_gallery_render_renamer_tab(
     )) {
         render_admin_media_renamer_gallery_panel($gallery);
     }
-    render_admin_tab_panel(
+    view_render_admin_tab_panel(
         'admin-edit-renamer',
         (string) ob_get_clean(),
         $activeEditTab === 'admin-edit-renamer',
+        'ui-surface ui-surface--flat',
     );
 }
 

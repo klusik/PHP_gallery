@@ -156,6 +156,13 @@ export function setupAdminCron(scope = document) {
                     if (cell.textContent !== record[key]) cell.textContent = record[key];
                 });
                 const stateCell = node.querySelector('[data-cell="state_label"]');
+                stateCell.dataset.uiState = {
+                    completed: 'positive',
+                    due: 'caution',
+                    paused: 'caution',
+                    unknown: 'caution',
+                    failed: 'danger',
+                }[record.state] || 'neutral';
                 stateCell.title = record.detail;
                 stateCell.setAttribute('aria-label', record.state_label + ': ' + record.detail);
                 node.querySelector('.cron-play').disabled = !record.can_run || busy.has(record.id);
@@ -260,6 +267,7 @@ export function setupAdminCron(scope = document) {
                         ? `curl -fsS '${payload.cron_url}' >/dev/null` : '';
                 }
                 feedback.textContent = payload.message ?? '';
+                feedback.dataset.uiState = response.ok && payload.ok ? 'success' : 'error';
                 if (!response.ok || !payload.ok) {
                     connection.textContent = root.dataset.connectionError;
                 }

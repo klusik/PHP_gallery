@@ -56,7 +56,7 @@ function render_admin_thumbnail_bound_slider(
 ): void {
     $maxIndex = max(0, count($values) - 1);
     echo
-        '<div class="admin-thumbnail-bound-control" data-thumbnail-bound-control data-thumbnail-bound-values="'
+        '<div class="admin-thumbnail-bound-control ui-surface ui-surface--subtle" data-thumbnail-bound-control data-thumbnail-bound-values="'
             . e(implode(',', $values))
             . '">';
     echo
@@ -64,22 +64,22 @@ function render_admin_thumbnail_bound_slider(
             . e($label)
             . '</h3><p class="muted">'
             . e($description)
-            . '</p></div><strong data-thumbnail-bound-summary>'
+            . '</p></div><span class="ui-chip-badge" data-ui-state="neutral" data-thumbnail-bound-summary>'
             . e(t('thumbnail_bounds.auto', 'Auto'))
-            . '</strong></div>';
+            . '</span></div>';
     echo '<div class="admin-thumbnail-bound-valuebar" aria-hidden="true">';
     echo
         '<span><small>'
             . e(t('thumbnail_bounds.min', 'Min'))
-            . '</small><b data-thumbnail-bound-min-display>'
+            . '</small><span class="ui-chip-badge" data-ui-state="neutral" data-thumbnail-bound-min-display>'
             . e(t('thumbnail_bounds.auto_min', 'Auto min'))
-            . '</b></span>';
+            . '</span></span>';
     echo
         '<span><small>'
             . e(t('thumbnail_bounds.max', 'Max'))
-            . '</small><b data-thumbnail-bound-max-display>'
+            . '</small><span class="ui-chip-badge" data-ui-state="neutral" data-thumbnail-bound-max-display>'
             . e(t('thumbnail_bounds.auto_max', 'Auto max'))
-            . '</b></span>';
+            . '</span></span>';
     echo '</div>';
     echo
         '<div class="admin-thumbnail-bound-slider" aria-label="'

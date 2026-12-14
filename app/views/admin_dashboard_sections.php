@@ -429,7 +429,11 @@ function view_render_admin_dashboard_discover_card(): void
             . e(t('admin.dashboard.check_folders', 'Check folders'))
             . '</button>';
     echo
-        '<div class="thumbnail-progress" data-admin-discovery-progress hidden><progress class="thumbnail-progress-bar" max="100" value="0" data-admin-discovery-progress-bar></progress><p class="muted" data-admin-discovery-status></p><p class="muted" data-admin-discovery-counts></p></div></form>';
+        '<div class="ui-progress ui-surface ui-surface--subtle" data-admin-discovery-progress data-ui-state="ready" hidden>'
+            . '<progress class="ui-progress__bar" data-admin-discovery-progress-bar aria-label="'
+            . e(t('admin.dashboard.discover_folders', 'Discover folders')) . '"></progress>'
+            . '<p class="ui-progress__label ui-feedback ui-feedback--notice" role="status" aria-atomic="true" data-ui-state="info" data-admin-discovery-status></p>'
+            . '<p class="ui-progress__value" data-admin-discovery-counts></p></div></form>';
 }
 
 /**
@@ -1612,9 +1616,9 @@ function view_render_admin_dashboard_cache_overview(array $status): void
             . e(format_bytes((int) ($status['pending_bytes'] ?? 0)))
             . '</strong></dd></div></dl>';
     echo
-        '<div class="admin-cache-wait"><span>'
+        '<div class="admin-cache-wait ui-progress" data-ui-state="waiting"><span>'
             . e($waitLabel)
-            . '</span><progress max="100"'
+            . '</span><progress class="ui-progress__bar ui-progress__bar--compact" max="100"'
             . (
                 $due > 0
                 && $now > 0
@@ -1745,7 +1749,7 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
     view_render_admin_dashboard_cache_overview($status);
     $operation = $status['operation'] ?? [];
     echo
-        '<p class="admin-cache-operation-status" role="status" data-cache-lifecycle-status data-working-label="'
+        '<p class="admin-cache-operation-status ui-feedback" data-ui-state="info" role="status" data-cache-lifecycle-status data-working-label="'
             . e(t('admin.cache_lifecycle.operation.working', 'Working…'))
             . '"'
             . ($operation === [] ? ' hidden' : '')
@@ -1755,12 +1759,12 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
                     ? e(view_admin_dashboard_cache_operation_label($operation))
                     : ''
             )
-            . '</p><progress data-cache-lifecycle-progress max="100" hidden aria-label="'
+            . '</p><div class="ui-progress" data-ui-state="ready"><progress class="ui-progress__bar ui-progress__bar--compact" data-cache-lifecycle-progress max="100" hidden aria-label="'
             . e(t(
                 'admin.cache_lifecycle.progress_label',
                 'Cache action progress',
             ))
-            . '" style="width:100%;height:4px"></progress>';
+            . '"></progress></div>';
 
     echo
         '<details class="admin-media-details"><summary>'
@@ -1936,7 +1940,7 @@ function view_render_admin_dashboard_cache_cleanup_card(array $status): void
             . e(t('admin.cache_cleanup.run', 'Clean updater cache now'))
             . '</button></form>';
     echo
-        '<p class="admin-cache-cleanup-result" role="status" aria-live="polite" data-cache-cleanup-result>'
+        '<p class="admin-cache-cleanup-result ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-cache-cleanup-result>'
             . e($label);
     if ($available) {
         echo
@@ -1951,9 +1955,9 @@ function view_render_admin_dashboard_cache_cleanup_card(array $status): void
                 ));
     }
     echo
-        '</p><progress class="admin-cache-progress" data-cache-progress max="100" hidden aria-label="'
+        '</p><div class="ui-progress" data-ui-state="ready"><progress class="admin-cache-progress ui-progress__bar ui-progress__bar--compact" data-cache-progress max="100" hidden aria-label="'
             . e(t('admin.cache_cleanup.progress_label', 'Action progress'))
-            . '"></progress><span role="status" data-cache-job-progress></span>';
+            . '"></progress></div><span class="ui-feedback" data-ui-state="info" role="status" data-cache-job-progress></span>';
     echo
         '<form method="post" action="'
             . e(url_for('admin_site_maintenance_settings'))
@@ -2230,6 +2234,7 @@ function view_render_admin_dashboard_system_tools(array $model): void
                 'A dash means the feature is disabled in configuration. Problems appear first within each group. Open a question mark for the purpose of a check and Details for database identifiers or an error reference.',
             ),
         ],
+        true,
     );
     echo '</div><div class="admin-system-health-workspace"'
         . ' data-dashboard-content-settings'
@@ -2320,15 +2325,16 @@ function view_render_admin_dashboard_system_tools(array $model): void
         ];
     }
     foreach ($tools as $route => [$url, $title, $purpose]) {
-        echo '<div class="admin-health-tool"><a href="'
+        echo '<div class="admin-health-tool"><a class="ui-list__row" href="'
             . e($url) . '">' . e($title) . '</a>';
         view_render_admin_dashboard_compact_help(
             'system-tool-' . $route,
             $title,
             [$purpose],
+            true,
         );
         if ($route === 'admin_update' && !empty($model['update_pending'])) {
-            echo '<span class="admin-tab-badge">'
+            echo '<span class="ui-chip-badge" data-ui-state="caution">'
                 . e(t('admin.dashboard.badge_action', 'Action')) . '</span>';
         }
         echo '</div>';
@@ -2469,11 +2475,13 @@ function view_render_admin_system_health_check(
         'health-' . $feature,
         $title,
         [$purpose, $stateLabel],
+        true,
     );
     echo '</div>';
     $attention = in_array($state, ['missing', 'unknown'], true);
     if ($attention) {
-        echo '<div class="admin-health-problem"><span class="admin-tab-badge">'
+        echo '<div class="admin-health-problem ui-feedback" data-ui-state="'
+            . ($state === 'unknown' ? 'uncertain' : 'warning') . '"><span class="ui-chip-badge" data-ui-state="caution">'
             . e(t('admin.dashboard.badge_action', 'Action')) . '</span> '
             . '<strong>' . e($stateLabel) . '</strong><p>'
             . e(t('admin.dashboard.health_action_' . $state, $stateLabel))
@@ -2493,8 +2501,8 @@ function view_render_admin_system_health_check(
     )));
     $requestId = trim((string) ($status['request_id'] ?? ''));
     if ($objects !== [] || $requestId !== '' || isset($status['message'])) {
-        echo '<details class="admin-system-health-details"><summary>'
-            . e(t('admin.dashboard.health_details', 'Details')) . '</summary>';
+        echo '<details class="admin-system-health-details ui-disclosure"><summary class="ui-disclosure__summary">'
+            . e(t('admin.dashboard.health_details', 'Details')) . '</summary><div class="ui-disclosure__body">';
         if (!$attention && isset($status['message'])) {
             echo '<p>' . e((string) $status['message']) . '</p>';
         }
@@ -2509,7 +2517,7 @@ function view_render_admin_system_health_check(
                 ['request_id' => $requestId],
             )) . '</p>';
         }
-        echo '</details>';
+        echo '</div></details>';
     }
     echo '</article>';
 }
@@ -2569,7 +2577,7 @@ function view_render_admin_runtime_support_card(
     echo '<strong>' . e((string) $labels['title']) . '</strong>';
     if (!empty($policy['action_required'])) {
         echo
-            '<span class="admin-tab-badge">'
+            '<span class="ui-chip-badge" data-ui-state="caution">'
                 . e((string) $labels['action'])
                 . '</span>';
     }
@@ -2579,9 +2587,9 @@ function view_render_admin_runtime_support_card(
             echo '<span>' . e((string) $labels['guidance']) . '</span>';
         }
         echo
-            '<details class="admin-system-health-details"><summary>'
+            '<details class="admin-system-health-details ui-disclosure"><summary class="ui-disclosure__summary">'
                 . e(t('admin.dashboard.health_details', 'Details'))
-                . '</summary>';
+                . '</summary><div class="ui-disclosure__body">';
     }
     foreach ($compact
         ? ['deadline', 'baseline', 'reviewed']
@@ -2603,7 +2611,7 @@ function view_render_admin_runtime_support_card(
             . '" rel="noopener noreferrer" target="_blank">'
             . e((string) $labels['reference'])
             . '</a>';
-    echo ($compact ? '</details>' : '') . '</article>';
+    echo ($compact ? '</div></details>' : '') . '</article>';
 }
 
 /**
@@ -2633,7 +2641,7 @@ function view_render_admin_image_move_pending_card(
     echo '<strong>' . e((string) ($labels['title'] ?? '')) . '</strong>';
     if (!empty($health['action_required'])) {
         echo
-            '<span class="admin-tab-badge">'
+            '<span class="ui-chip-badge" data-ui-state="caution">'
                 . e((string) ($labels['action'] ?? ''))
                 . '</span>';
     }
@@ -2641,16 +2649,16 @@ function view_render_admin_image_move_pending_card(
     $discloseGuidance = $compact && empty($health['action_required']);
     if ($discloseGuidance) {
         echo
-            '<details class="admin-system-health-details"><summary>'
+            '<details class="admin-system-health-details ui-disclosure"><summary class="ui-disclosure__summary">'
                 . e(t('admin.dashboard.health_details', 'Details'))
-                . '</summary>';
+                . '</summary><div class="ui-disclosure__body">';
     }
     foreach ($health['entries'] ?? [] as $entry) {
         echo '<span>' . e((string) $entry) . '</span>';
     }
     echo '<span>' . e((string) ($labels['guidance'] ?? '')) . '</span>';
     if ($discloseGuidance) {
-        echo '</details>';
+        echo '</div></details>';
     }
     if ((string) ($health['request_id'] ?? '') !== '') {
         echo

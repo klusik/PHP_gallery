@@ -160,7 +160,7 @@ namespace {
     $singleDocument = smart_ui_document($single);
     smart_ui_assert(
         $singleDocument->query(
-            '//article[contains(@class,"admin-smart-gallery-row")]',
+            '//ul[contains(@class,"ui-list")]/li/div[contains(@class,"admin-smart-gallery-row") and contains(@class,"ui-list__group")]',
         )->length === 1
             && !str_contains($single, 'data-smart-gallery-editor-workspace'),
         'One definition renders one useful row without an empty workspace.',
@@ -262,7 +262,8 @@ namespace {
     );
     smart_ui_assert(
         $document->query(
-            '//details[@class="admin-smart-gallery-details" and not(@open)]',
+            '//details[not(@open) and .//*[@data-smart-gallery-presentation-toggle]]'
+                . '/summary[contains(concat(" ",normalize-space(@class)," "), " ui-disclosure__summary ")]',
         )->length === 1
             && strpos($html, 'data-smart-rule-builder') < strpos(
                 $html,

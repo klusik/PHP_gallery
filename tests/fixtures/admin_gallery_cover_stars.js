@@ -11,8 +11,8 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {setupAdminGalleryImages} from '/assets/gallery-modules/admin-gallery-images.js?v=20261020-shift-range-v1';
-import {setupAdminBulkSelection} from '/assets/gallery-modules/admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
-import {setupAdminGallerySidePanel} from '/assets/gallery-modules/admin-side-panel.js?v=20261214-ui-stage5a-v4';
+import {setupAdminBulkSelection} from '/assets/gallery-modules/admin-bulk-actions.js?v=20261214-stage5-editor-r1';
+import {setupAdminGallerySidePanel} from '/assets/gallery-modules/admin-side-panel.js?v=20261214-stage5b-qualification-r3';
 import {beginAdminPanelOpen} from '/assets/gallery-modules/admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 // Purpose: Pace fixture-side state polling without delaying successful coordinator updates.
@@ -222,10 +222,10 @@ assert.equal(editForm.contains(mediaCover), false,
     assert.equal(initialOffVisual?.borderStyle, 'none',
         'The off star has no button border under the shared Admin cascade');
     assert.equal(initialSingleVisual?.state, 'single', 'The prepared cover starts as one selected star');
-    assert.equal(initialSingleVisual?.background, 'rgb(255, 244, 194)',
-        'The exclusive cover has its distinct gold surface under the real Admin button cascade');
-    assert.equal(initialSingleVisual?.color, 'rgb(146, 96, 0)',
-        'The exclusive cover keeps its gold foreground instead of inheriting the generic button color');
+    assert.notEqual(initialSingleVisual?.background, initialOffVisual?.background,
+        'The exclusive cover has a Theme-paired surface distinct from the off state');
+    assert.notEqual(initialSingleVisual?.color, initialOffVisual?.color,
+        'The exclusive cover has a Theme-paired foreground distinct from the off state');
     mediaCover.value = 'automatic';
     mediaCover.dispatchEvent(new Event('change', {bubbles: true}));
     assert.equal(bulkForm.dataset.coverSelectionMode, 'single', 'An unsaved Media draft does not change persisted star intent mode');
@@ -245,9 +245,10 @@ assert.equal(editForm.contains(mediaCover), false,
         ),
     ));
     assert.ok(multiVisuals.every(star => star?.state === 'multi'
-        && star.background === 'rgb(219, 234, 254)'
-        && star.color === 'rgb(29, 78, 216)'),
-    'Accumulated cover stars use the pale-blue multi-selection treatment after canonical refresh: '
+        && star.background !== initialOffVisual?.background
+        && star.background !== initialSingleVisual?.background
+        && star.color !== initialSingleVisual?.color),
+    'Accumulated cover stars stay distinct from off and exclusive stars after canonical refresh: '
         + JSON.stringify(multiVisuals));
     await clickAndVerify(2, 'cover_reset:2', 'single', [2]);
     await clickAndVerify(3, 'cover:3', 'single', [3]);

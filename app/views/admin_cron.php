@@ -25,12 +25,12 @@ function view_render_admin_cron(array $model): void
 {
     $title = t('admin.cron.title', 'Cron Overview');
     render_header($title);
-    echo '<section class="cron-overview" data-cron-overview data-status-url="'
+    echo '<section class="cron-overview ui-surface ui-surface--flat" data-cron-overview data-status-url="'
         . e($model['status_url']) . '" data-unknown="'
         . e(t('admin.cron.unknown', 'Unknown')) . '" data-connection-error="'
         . e(t('admin.cron.connection_error', 'Refresh failed; showing last known state.'))
-        . '"><header class="cron-heading"><h1>' . e($title)
-        . '</h1><button type="button" class="cron-icon cron-preview-toggle" hidden'
+        . '"><header class="cron-heading"><h1 id="cron-overview-title">' . e($title)
+        . '</h1><button type="button" class="cron-icon cron-preview-toggle ui-button ui-button--icon" hidden'
         . ' data-cron-preview-toggle aria-pressed="false" data-pause-label="'
         . e(t('admin.cron.pause', 'Pause live preview')) . '" data-resume-label="'
         . e(t('admin.cron.resume', 'Resume live preview')) . '" title="'
@@ -40,69 +40,75 @@ function view_render_admin_cron(array $model): void
         . '</span><span data-cron-resume-icon hidden>' . view_admin_menu_icon('play')
         . '</span></button></header><div class="cron-note">'
         . e(t('admin.cron.visitor_note', 'Jobs run when the next visitor opens the site. Hosting cron is optional.'))
-        . ' <details class="cron-help"><summary aria-label="'
+        . ' <details class="cron-help ui-help"><summary class="ui-help__trigger" aria-controls="cron-timing-help" aria-label="'
         . e(t('admin.cron.timing_help',
             'Next eligible is a threshold, not an exact execution guarantee. With no visits, jobs wait.'))
-        . '">?</summary><p>' . e(t('admin.cron.timing_help',
+        . '">?</summary><p class="ui-help__panel" id="cron-timing-help">' . e(t('admin.cron.timing_help',
             'Next eligible is a threshold, not an exact execution guarantee. With no visits, jobs wait.'))
-        . '</p></details></div><div class="cron-table-scroll"><table><thead><tr>';
+        . '</p></details></div><div class="cron-table-scroll" tabindex="0" role="region" aria-labelledby="cron-overview-title"><table class="ui-table"><thead><tr class="ui-table__row">';
     foreach (['name' => 'Task', 'cadence_seconds' => 'Cadence',
         'next_at' => 'Next eligible', 'last_at' => 'Last run', 'state' => 'State'] as $key => $fallback) {
-        echo '<th scope="col" aria-sort="' . ($key === 'next_at' ? 'ascending' : 'none')
-            . '"><button type="button" data-cron-sort="' . e($key) . '">'
+        echo '<th class="ui-table__heading" scope="col" aria-sort="' . ($key === 'next_at' ? 'ascending' : 'none')
+            . '"><button type="button" class="ui-button ui-button--quiet" data-cron-sort="' . e($key) . '">'
             . e(t('admin.cron.column.' . $key, $fallback))
             . ' <span data-sort-glyph aria-hidden="true">'
             . ($key === 'next_at' ? '↑' : '↕') . '</span></button></th>';
     }
     echo '</tr></thead><tbody>';
     foreach ($model['rows'] as $row) {
-        echo '<tr data-cron-task="' . e($row['id']) . '" data-state="'
-            . e($row['state']) . '"><td><div class="cron-task">'
+        echo '<tr class="ui-table__row" data-cron-task="' . e($row['id']) . '" data-state="'
+            . e($row['state']) . '"><th class="ui-table__row-heading" scope="row"><div class="cron-task">'
             . '<form method="post" data-cron-run action="' . e($model['run_url']) . '">'
             . '<input type="hidden" name="csrf_token" value="' . e($model['csrf']) . '">'
             . '<input type="hidden" name="task" value="' . e($row['id']) . '">'
-            . '<button type="submit" class="cron-icon cron-play" title="'
+            . '<button type="submit" class="cron-icon cron-play ui-button ui-button--quiet ui-button--icon" title="'
             . e(t('admin.cron.run_now', 'Run now') . ': ' . $row['name'])
             . '" aria-label="' . e(t('admin.cron.run_now', 'Run now') . ': ' . $row['name'])
             . '"' . ($row['can_run'] ? '' : ' disabled') . '>'
             . view_admin_menu_icon('play') . '</button></form><a data-cell="name" href="'
             . e($row['settings_url']) . '" title="'
             . e(t('admin.cron.open_settings', 'Open task settings and controls')) . '">'
-            . e($row['name']) . '</a></div></td><td data-cell="cadence">' . e($row['cadence'])
-            . '</td><td data-cell="next_label">' . e($row['next_label'])
-            . '</td><td data-cell="last_label">' . e($row['last_label'])
-            . '</td><td data-cell="state_label" aria-label="'
+            . e($row['name']) . '</a></div></th><td class="ui-table__cell" data-cell="cadence">' . e($row['cadence'])
+            . '</td><td class="ui-table__cell" data-cell="next_label">' . e($row['next_label'])
+            . '</td><td class="ui-table__cell" data-cell="last_label">' . e($row['last_label'])
+            . '</td><td class="ui-table__cell"><span class="ui-chip-badge" data-cell="state_label" data-ui-state="'
+            . match ($row['state']) {
+                'completed' => 'positive',
+                'due', 'paused', 'unknown' => 'caution',
+                'failed' => 'danger',
+                default => 'neutral',
+            } . '" aria-label="'
             . e($row['state_label'] . ': ' . $row['detail'])
             . '" title="' . e($row['detail']) . '">'
-            . e($row['state_label']) . '</td></tr>';
+            . e($row['state_label']) . '</span></td></tr>';
     }
-    echo '</tbody></table></div><p class="cron-feedback" role="status" data-cron-feedback></p>'
-        . '<p class="cron-connection" role="status" data-cron-connection></p>'
-        . '<details class="cron-host"><summary>'
-        . e(t('admin.cron.hosting', 'Optional hosting cron')) . '</summary><p>'
+    echo '</tbody></table></div><p class="cron-feedback ui-feedback" data-ui-state="info" role="status" data-cron-feedback></p>'
+        . '<p class="cron-connection ui-feedback" data-ui-state="uncertain" role="status" data-cron-connection></p>'
+        . '<details class="cron-host ui-disclosure"><summary class="ui-disclosure__summary">'
+        . e(t('admin.cron.hosting', 'Optional hosting cron')) . '</summary><div class="ui-disclosure__body"><p>'
         . e(t('admin.cron.hosting_help',
             'Optional: call this URL every 1–5 minutes. Task throttles and UTC windows still apply. Visitor scheduling always stays enabled.'))
         . '</p><p class="cron-host-safety">'
         . e(t('admin.cron.host_safety',
             'A secret 256-bit token, one accepted call per minute and shared task locks protect this URL from repeated HTTP triggers. Network-level flooding must be handled by the hosting provider.'))
-        . '</p><div class="cron-host-controls"><label>' . e(t('admin.cron.url', 'Protected URL'))
-        . '<input data-cron-url readonly type="text" autocomplete="off" value="'
-        . e($model['cron_url']) . '"></label><button type="button" class="cron-icon" data-cron-copy title="'
+        . '</p><div class="cron-host-controls"><label class="ui-field"><span class="ui-field__label">' . e(t('admin.cron.url', 'Protected URL'))
+        . '</span><input class="ui-field__control" data-cron-url readonly type="text" autocomplete="off" value="'
+        . e($model['cron_url']) . '"></label><button type="button" class="cron-icon ui-button ui-button--secondary ui-button--icon" data-cron-copy title="'
         . e(t('admin.cron.copy', 'Copy')) . '" aria-label="'
         . e(t('admin.cron.copy', 'Copy')) . '">' . view_admin_menu_icon('copy')
         . '</button><form method="post" data-cron-token action="' . e($model['token_url'])
         . '"><input type="hidden" name="csrf_token" value="' . e($model['csrf']) . '">'
-        . '<button type="submit" class="cron-icon" name="action" value="rotate" title="'
+        . '<button type="submit" class="cron-icon ui-button ui-button--secondary ui-button--icon" name="action" value="rotate" title="'
         . e(t('admin.cron.rotate', 'Create / regenerate URL')) . '" aria-label="'
         . e(t('admin.cron.rotate', 'Create / regenerate URL')) . '">'
         . view_admin_menu_icon('update') . '</button> '
-        . '<button type="submit" class="cron-icon" name="action" value="revoke" title="'
+        . '<button type="submit" class="cron-icon ui-button ui-button--danger ui-button--icon" name="action" value="revoke" title="'
         . e(t('admin.cron.revoke', 'Revoke URL')) . '" aria-label="'
         . e(t('admin.cron.revoke', 'Revoke URL')) . '">'
         . view_admin_menu_icon('trash') . '</button></form></div><pre data-cron-example>'
         . e($model['cron_url'] !== ''
             ? "curl -fsS '" . $model['cron_url'] . "' >/dev/null" : '')
-        . '</pre></details>';
+        . '</pre></div></details>';
     echo '<script type="application/json" data-cron-initial>' . json_encode(
         $model['rows'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
         . '</script></section>';

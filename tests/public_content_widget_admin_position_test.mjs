@@ -16,6 +16,12 @@ import {readFileSync} from 'node:fs';
 
 const geometrySource = readFileSync(new URL('../public/assets/gallery-modules/public-content-widgets.js', import.meta.url), 'utf8');
 const source = readFileSync(new URL('../public/assets/gallery-modules/admin-public-widgets.js', import.meta.url), 'utf8');
+const editorView = readFileSync(new URL('../app/views/admin_public_widgets.php', import.meta.url), 'utf8');
+const persistenceFixture = readFileSync(new URL('./support/public_widget_persistence_browser.js', import.meta.url), 'utf8');
+assert.match(editorView, /<a\b[^>]*\bdata-widget-discard\s+href="/,
+    'Discard uses a native editor destination with a stable action hook.');
+assert.match(persistenceFixture, /reopenedDraftForm\.querySelector\('a\[data-widget-discard\]\[href\]'\)/,
+    'The live persistence journey follows that action after switching Admin language.');
 const adminSource = source.replace(/^import \{[\s\S]*?\} from '\.\/public-content-widgets\.js\?[^']+';\r?\n/m, '');
 assert.notEqual(adminSource, source, 'Admin preview imports the shared public geometry implementation');
 const sharedModuleSource = geometrySource.replace(/^export /gm, '') + '\n' + adminSource

@@ -1030,35 +1030,36 @@ function view_render_admin_stable_reset(array $viewModel): void
 {
     render_header(t('admin.reset.title'));
     echo
-        '<section class="hero"><h1>'
+        '<header class="admin-update-hero"><h1>'
             . e(t('admin.reset.title'))
             . '</h1><nav class="nav">';
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['dashboard_url'] ?? ''))
             . '">'
             . e(t('admin.common.back_to_dashboard'))
             . '</a>';
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['updates_url'] ?? ''))
             . '">'
             . e(t('admin.reset.open_updates'))
             . '</a>';
-    echo '</nav></section>';
+    echo '</nav></header>';
     $notice = (string) ($viewModel['notice'] ?? '');
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
+            . e($notice) . '</div>';
     }
     $error = (string) ($viewModel['error'] ?? '');
     if ($error !== '') {
         echo
-            '<div class="notice">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
                 . e(t('admin.reset.failed_value', ['error' => $error]))
                 . '</div>';
     }
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--subtle"><h2>'
             . e(t('admin.reset.restore_stable_title'))
             . '</h2>';
     echo '<p>' . e(t('admin.reset.restore_stable_description')) . '</p>';
@@ -1067,7 +1068,7 @@ function view_render_admin_stable_reset(array $viewModel): void
         '<form method="post" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
-        '<button type="submit" class="button danger">'
+        '<button type="submit" class="ui-button ui-button--danger">'
             . e(t('admin.reset.button'))
             . '</button>';
     echo '</form></section>';

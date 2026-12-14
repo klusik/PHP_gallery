@@ -87,21 +87,21 @@ function render_admin_trash_page(
     $autoPurgeActive = !empty($settings['auto_purge_active']);
     if (!$panelOnly) {
         echo
-            '<section class="hero admin-trash-page-heading"><h1>'
+            '<header class="admin-trash-page-heading"><h1>'
                 . view_admin_trash_icon()
                 . e(t('admin.trash.title', 'Trash'))
                 . '</h1><nav class="nav">';
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e(url_for('admin'))
                 . '">'
                 . e(t('admin.common.back_to_dashboard', 'Back to dashboard'))
                 . '</a>';
-        echo '</nav></section>';
+        echo '</nav></header>';
     }
 
     echo
-        '<section class="panel admin-trash-workspace" data-admin-trash-panel data-admin-trash-refresh-url="'
+        '<section class="admin-trash-workspace ui-surface ui-surface--translucent" data-admin-trash-panel data-admin-trash-refresh-url="'
             . e(url_for('admin_trash', ['panel' => 1]))
             . '">';
     echo
@@ -172,16 +172,16 @@ function render_admin_trash_page(
                 . ');">'
                 . csrf_field();
         echo
-            '<button type="submit" class="danger">'
+            '<button type="submit" class="ui-button ui-button--danger">'
                 . e(t('admin.trash.empty', 'Empty trash'))
                 . '</button></form>';
     }
     echo '</header>';
-    echo '<p class="notice" data-admin-trash-status hidden></p>';
+    echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status" data-admin-trash-status hidden></p>';
 
     if (empty($summary['available'])) {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(t(
                     'admin.galleries.trash_requires_migration',
                     'The trash bin needs a database migration. Run pending migrations, then try again.',
@@ -193,7 +193,7 @@ function render_admin_trash_page(
 
     if ((int) ($summary['problem_count'] ?? 0) > 0) {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(t(
                     'admin.trash.problem_summary',
                     '{count} trash item(s) need attention or are waiting for crash recovery.',
@@ -207,31 +207,31 @@ function render_admin_trash_page(
     render_admin_trash_settings_form($settings);
     if (!$entries) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t('admin.trash.empty_state', 'The trash is empty.'))
                 . '</p></section>';
         return;
     }
 
     echo
-        '<div class="admin-trash-list admin-content-group"><h3>'
+        '<div class="admin-trash-list"><h3>'
             . e(t('admin.trash.column_gallery', 'Gallery'))
-            . '</h3><div class="table-scroll"><table class="admin-table admin-trash-table" role="table"><thead><tr>';
-    echo '<th scope="col">' . e(t('admin.trash.column_gallery', 'Gallery')) . '</th>';
-    echo '<th scope="col">' . e(t('admin.trash.column_contents', 'Contents')) . '</th>';
-    echo '<th scope="col">' . e(t('admin.trash.column_deleted', 'Deleted')) . '</th>';
-    echo '<th scope="col">' . e(t('admin.trash.column_deleted_by', 'Deleted by')) . '</th>';
-    echo '<th scope="col">' . e(t('admin.trash.column_state', 'State')) . '</th>';
+            . '</h3><div class="table-scroll"><table class="ui-table admin-trash-table" role="table"><thead role="rowgroup"><tr role="row">';
+    echo '<th scope="col" class="ui-table__heading" role="columnheader">' . e(t('admin.trash.column_gallery', 'Gallery')) . '</th>';
+    echo '<th scope="col" class="ui-table__heading" role="columnheader">' . e(t('admin.trash.column_contents', 'Contents')) . '</th>';
+    echo '<th scope="col" class="ui-table__heading" role="columnheader">' . e(t('admin.trash.column_deleted', 'Deleted')) . '</th>';
+    echo '<th scope="col" class="ui-table__heading" role="columnheader">' . e(t('admin.trash.column_deleted_by', 'Deleted by')) . '</th>';
+    echo '<th scope="col" class="ui-table__heading" role="columnheader">' . e(t('admin.trash.column_state', 'State')) . '</th>';
     echo
-        '<th scope="col">'
+        '<th scope="col" class="ui-table__heading" role="columnheader">'
             . e(
                 $autoPurgeActive
                     ? t('admin.trash.column_purges_in', 'Purges in')
                     : t('admin.trash.column_auto_purge', 'Automatic purge'),
             )
             . '</th>';
-    echo '<th scope="col">' . e(t('admin.common.actions', 'Actions')) . '</th>';
-    echo '</tr></thead><tbody>';
+    echo '<th scope="col" class="ui-table__heading" role="columnheader">' . e(t('admin.common.actions', 'Actions')) . '</th>';
+    echo '</tr></thead><tbody role="rowgroup">';
 
     foreach ($entries as $entry) {
         render_admin_trash_row($entry, $autoPurgeActive);
@@ -292,16 +292,17 @@ function render_admin_trash_row(
             : t('admin.trash.deleted_by_system', 'System / unknown');
     }
 
-    echo '<tr' . ($status !== 'trashed' ? ' class="is-attention"' : '') . '>';
+    echo '<tr class="ui-table__row' . ($status !== 'trashed' ? ' is-attention' : '') . '" role="row">';
     echo
-        '<td data-label="' . e(t('admin.trash.column_gallery', 'Gallery'))
+        '<th scope="row" class="ui-table__row-heading" role="rowheader" data-label="'
+            . e(t('admin.trash.column_gallery', 'Gallery'))
             . '"><strong>'
             . e($title)
             . '</strong><br><span class="muted">'
             . e($folderPath)
-            . '</span></td>';
+            . '</span></th>';
     echo
-        '<td data-label="' . e(t('admin.trash.column_contents', 'Contents')) . '">'
+        '<td class="ui-table__cell" role="cell" data-label="' . e(t('admin.trash.column_contents', 'Contents')) . '">'
             . e(t(
                 'admin.trash.contents_value',
                 '{galleries} folder(s), {images} photo(s), {size}',
@@ -314,12 +315,14 @@ function render_admin_trash_row(
                 ],
             ))
             . '</td>';
-    echo '<td data-label="' . e(t('admin.trash.column_deleted', 'Deleted')) . '">'
+    echo '<td class="ui-table__cell" role="cell" data-label="' . e(t('admin.trash.column_deleted', 'Deleted')) . '">'
         . e((string) ($entry['deleted_at'] ?? '')) . '</td>';
-    echo '<td data-label="' . e(t('admin.trash.column_deleted_by', 'Deleted by'))
+    echo '<td class="ui-table__cell" role="cell" data-label="' . e(t('admin.trash.column_deleted_by', 'Deleted by'))
         . '">' . e($deletedBy) . '</td>';
-    echo '<td data-label="' . e(t('admin.trash.column_state', 'State'))
-        . '"><strong>' . e(admin_trash_status_label($status)) . '</strong>';
+    echo '<td class="ui-table__cell" role="cell" data-label="' . e(t('admin.trash.column_state', 'State'))
+        . '"><span class="ui-chip-badge" data-ui-state="'
+        . ($status === 'trashed' ? 'positive' : 'caution')
+        . '">' . e(admin_trash_status_label($status)) . '</span>';
     if (
         $status !== 'trashed'
         && trim((string) ($entry['last_error_code'] ?? '')) !== ''
@@ -334,7 +337,7 @@ function render_admin_trash_row(
     echo '</td>';
     if ($status === 'trashed' && $autoPurgeActive) {
         echo
-            '<td data-label="' . e(t('admin.trash.column_purges_in', 'Purges in')) . '">'
+            '<td class="ui-table__cell" role="cell" data-label="' . e(t('admin.trash.column_purges_in', 'Purges in')) . '">'
                 . e(
                     $daysRemaining > 0
                         ? t('admin.trash.days_remaining', '{days} day(s)', [
@@ -347,7 +350,7 @@ function render_admin_trash_row(
                 . '</span></td>';
     } elseif ($status === 'trashed') {
         echo
-            '<td data-label="' . e(t('admin.trash.column_auto_purge', 'Automatic purge'))
+            '<td class="ui-table__cell" role="cell" data-label="' . e(t('admin.trash.column_auto_purge', 'Automatic purge'))
                 . '"><span title="'
                 . e(t(
                     'admin.trash.auto_purge_disabled',
@@ -358,16 +361,22 @@ function render_admin_trash_row(
                 . '</span></td>';
     } else {
         echo
-            '<td data-label="' . e(t('admin.trash.column_auto_purge', 'Automatic purge')) . '">'
+            '<td class="ui-table__cell" role="cell" data-label="' . e(t('admin.trash.column_auto_purge', 'Automatic purge')) . '">'
                 . e(t(
                     'admin.trash.auto_purge_paused',
                     'Automatic purge paused',
                 ))
                 . '</td>';
     }
-    echo '<td class="admin-trash-actions" data-label="'
+    echo '<td class="admin-trash-actions ui-table__cell" role="cell" data-label="'
         . e(t('admin.common.actions', 'Actions')) . '">';
 
+    $canPurge = !empty($entry['view_can_purge']);
+    $hasActions = $status === 'trashed' || $canPurge;
+    if ($hasActions) {
+        echo '<div class="ui-table__actions" role="group" aria-label="'
+            . e(t('admin.common.actions', 'Actions')) . '">';
+    }
     if ($status === 'trashed') {
         $restoreConfirm = t(
             'admin.trash.restore_confirm',
@@ -389,7 +398,7 @@ function render_admin_trash_row(
                 . e($token)
                 . '">';
         echo
-            '<button type="submit">'
+            '<button type="submit" class="ui-button">'
                 . e(t('admin.trash.restore', 'Restore'))
                 . '</button>';
         echo '</form>';
@@ -411,7 +420,6 @@ function render_admin_trash_row(
                 . '</span>';
     }
 
-    $canPurge = !empty($entry['view_can_purge']);
     if ($canPurge) {
         $purgeConfirm = t(
             'admin.trash.purge_confirm',
@@ -433,7 +441,7 @@ function render_admin_trash_row(
                 . e($token)
                 . '">';
         echo
-            '<button type="submit" class="danger">'
+            '<button type="submit" class="ui-button ui-button--danger">'
                 . e(t('admin.trash.purge', 'Delete permanently'))
                 . '</button>';
         echo '</form>';
@@ -447,6 +455,9 @@ function render_admin_trash_row(
                 . '</span>';
     }
 
+    if ($hasActions) {
+        echo '</div>';
+    }
     echo '</td></tr>';
 }
 
@@ -464,7 +475,7 @@ function render_admin_trash_settings_form(array $settings = []): void
         && !empty($settings['auto_purge_enabled'])
     ) {
         echo
-            '<p class="notice">'
+            '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e(t(
                     'admin.trash.auto_purge_paused_feature_disabled',
                     'Automatic purge is configured but paused while the Trash feature is disabled. Re-enabling Trash will give current recoverable items a fresh full retention period before purge resumes.',
@@ -472,7 +483,7 @@ function render_admin_trash_settings_form(array $settings = []): void
                 . '</p>';
     }
     echo
-        '<section class="admin-content-group admin-trash-settings-group"><h3>'
+        '<section class="admin-trash-settings-group ui-surface ui-surface--subtle"><h3>'
             . e(t('admin.trash.settings_title', 'Trash settings'))
             . '</h3>';
     echo
@@ -524,29 +535,27 @@ function render_admin_trash_settings_form(array $settings = []): void
     );
     echo '</div>';
     echo
-        '<label class="admin-trash-number-setting">'
+        '<div class="ui-field admin-trash-number-setting">'
+            . '<label class="ui-field__label" for="admin-trash-retention">'
             . e(t(
                 'admin.trash.retention_label',
                 'Automatic purge retention (days)',
             ))
-            . ' ';
-    echo
-        '<input type="number" name="gallery_trash_retention_days" min="1" max="365" value="'
+            . '</label><input id="admin-trash-retention" class="ui-field__control" type="number" name="gallery_trash_retention_days" min="1" max="365" value="'
             . e((string) (int) ($settings['retention_days'] ?? 30))
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label class="admin-trash-number-setting">'
+        '<div class="ui-field admin-trash-number-setting">'
+            . '<label class="ui-field__label" for="admin-trash-batch">'
             . e(t('admin.trash.purge_batch_label', 'Cleanup batch size'))
-            . ' ';
-    echo
-        '<input type="number" name="gallery_trash_purge_batch" min="1" max="100" value="'
+            . '</label><input id="admin-trash-batch" class="ui-field__control" type="number" name="gallery_trash_purge_batch" min="1" max="100" value="'
             . e((string) (int) ($settings['purge_batch_size'] ?? 20))
-            . '"></label>';
+            . '"></div>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t('admin.common.save', 'Save'))
             . '</button>';
-    echo '<span role="status" aria-live="polite" data-admin-trash-settings-status>'
+    echo '<span class="ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-admin-trash-settings-status>'
         . '</span></form></section>';
 }
 
@@ -559,12 +568,12 @@ function render_admin_trash_settings_form(array $settings = []): void
  */
 function render_admin_trash_help(string $id, string $title, string $text): void
 {
-    echo '<details class="admin-trash-help" data-admin-trash-help>'
-        . '<summary aria-label="' . e(t(
+    echo '<details class="admin-trash-help ui-help" data-admin-trash-help>'
+        . '<summary class="ui-help__trigger" aria-label="' . e(t(
             'admin.settings.workspace.help_item',
             'Help: {label}',
             ['label' => $title],
-        )) . '">?</summary><div class="admin-trash-help-panel" id="'
-        . e($id) . '"><strong>' . e($title) . '</strong><p>' . e($text)
+        )) . '" aria-controls="' . e($id) . '">?</summary>'
+        . '<div class="admin-trash-help-panel ui-help__panel" id="' . e($id) . '"><strong>' . e($title) . '</strong><p>' . e($text)
         . '</p></div></details>';
 }

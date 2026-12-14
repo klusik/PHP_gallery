@@ -9,9 +9,9 @@
  * License: MIT License
  */
 
-import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import { i18nForElement } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
-import { beginAdminPanelSave, acknowledgeAdminPanelSave } from './admin-panel-drafts.js?v=20261012-pdf-files-v1-20261203-r1';
+import { beginAdminPanelSave, acknowledgeAdminPanelSave } from './admin-panel-drafts.js?v=20261214-stage5b-qualification-r3';
 import { captureAdminPanelOwner } from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 import {
     renderPhotoDescriptionOverlay,
@@ -196,6 +196,7 @@ async function saveGalleryDisplayPreference(input, desired, state, form) {
     if (!form || !row || !status) return;
     if (state.failed || !form.isConnected) {
         state.pending--;
+        status.dataset.uiState = 'uncertain';
         status.textContent = text('admin.features.save_unknown', 'The save could not be verified. Reload current values before saving again.');
         return;
     }
@@ -215,6 +216,7 @@ async function saveGalleryDisplayPreference(input, desired, state, form) {
     body.set('ajax', '1');
     row.dataset.displaySaveState = 'saving';
     row.setAttribute('aria-busy', 'true');
+    status.dataset.uiState = 'saving';
     status.textContent = text('admin.features.saving', 'Saving…');
     try {
         const response = await fetch(form.getAttribute('action'), {
@@ -247,6 +249,7 @@ async function saveGalleryDisplayPreference(input, desired, state, form) {
             synchronizeGalleryDisplayMirrors();
         }
         row.dataset.displaySaveState = 'saved';
+        status.dataset.uiState = 'saved';
         status.textContent = text('admin.features.saved', 'Saved');
         try {
             const completion = await completeAdminMutation(result);
@@ -268,10 +271,14 @@ async function saveGalleryDisplayPreference(input, desired, state, form) {
             if (peer && peer !== row) {
                 peer.dataset.displaySaveState = 'unknown';
                 const peerStatus = peer.querySelector('[data-gallery-display-status]');
-                if (peerStatus) peerStatus.textContent = text('admin.features.save_unknown', 'The save could not be verified. Reload current values before saving again.');
+                if (peerStatus) {
+                    peerStatus.dataset.uiState = 'uncertain';
+                    peerStatus.textContent = text('admin.features.save_unknown', 'The save could not be verified. Reload current values before saving again.');
+                }
             }
         }
         row.dataset.displaySaveState = 'unknown';
+        status.dataset.uiState = 'uncertain';
         status.textContent = text('admin.features.save_unknown', 'The save could not be verified. Reload current values before saving again.');
         const latest = document.createElement('a');
         latest.href = form.getAttribute('action');

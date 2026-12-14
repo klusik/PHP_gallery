@@ -11,7 +11,7 @@
 import {
     browserThumbnailRebuildAvailable,
     runBrowserThumbnailRebuild,
-} from './admin-browser-thumbnail-rebuild.js?v=20261101-consistency-scope-v2-20261203-r1';
+} from './admin-browser-thumbnail-rebuild.js?v=20261214-stage5b-qualification-r3';
 
 /** Bound a single source decode without automatically replaying its request.
  * Type: number. Units: milliseconds. Scope: one consistency HTTP request.
@@ -328,14 +328,16 @@ export function setupGalleryConsistency() {
                 || (receipt.mode === 'repair' && receipt.status === 'complete');
             if (!browser) browserProgress.hidden = true;
             progress.hidden = !receipt.token;
-            if (receipt.phase === 'disk' || uncertain) {
+            const complete = receipt.status === 'complete';
+            progress.dataset.uiState = complete ? 'complete' : (uncertain ? 'waiting' : 'transferring');
+            if (receipt.phase === 'disk' || uncertain || (!complete && !(receipt.total > 0))) {
                 bar.removeAttribute('value');
-                count.textContent = `${labels.disk}: ${receipt.disk_checked || 0}`;
             } else {
-                bar.value = receipt.total > 0
-                    ? (receipt.processed / receipt.total) * 100 : 0;
-                count.textContent = `${receipt.processed || 0} / ${receipt.total || 0}`;
+                bar.value = complete ? 100 : (receipt.processed / receipt.total) * 100;
             }
+            count.textContent = receipt.phase === 'disk'
+                ? `${labels.disk}: ${receipt.disk_checked || 0}`
+                : `${receipt.processed || 0} / ${receipt.total || 0}`;
             const phase = labels[receipt.phase] || labels.busy;
             status.textContent = running || browser ? phase : uncertain ? labels.uncertain
                 : receipt.status === 'complete'
@@ -347,6 +349,8 @@ export function setupGalleryConsistency() {
                             + `${labels.failed}: ${receipt.failed || 0}`
                         : labels.report_done
                     : labels[receipt.status] || labels.blocked;
+            status.dataset.uiState = running || browser ? 'working' : uncertain ? 'uncertain'
+                : complete ? (receipt.failed > 0 ? 'warning' : 'success') : 'info';
             if (typeof receipt.html === 'string' && receipt.html !== '') {
                 closeHelp();
                 results.innerHTML = receipt.html;

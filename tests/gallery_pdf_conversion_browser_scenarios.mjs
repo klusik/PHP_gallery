@@ -91,7 +91,7 @@ window.addEventListener('unhandledrejection', event => {
 </script>
 <script src="/public/assets/vendor/pdfjs/pdf.min.js"></script>
 <script type="module">
-import {createPdfPngUploadStream} from '/public/assets/gallery-modules/admin-pdf-conversion.js?v=20261012-pdf-dpi-warning-v3-20261203-r1';
+import {createPdfPngUploadStream} from '/public/assets/gallery-modules/admin-pdf-conversion.js?v=20261214-stage5b-qualification-r3';
 const results = document.getElementById('results');
 try {
 const photoSequence = document.getElementById('photo-sequence');

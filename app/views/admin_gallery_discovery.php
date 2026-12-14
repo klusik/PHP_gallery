@@ -67,7 +67,7 @@ function view_render_admin_gallery_discovery_page(array $viewModel): void
 function view_render_admin_gallery_discovery_shell(array $viewModel): void
 {
     echo
-        '<section class="panel admin-discovery-panel" data-admin-discovery-panel data-discovery-endpoint="'
+        '<section class="admin-discovery-panel ui-surface ui-surface--translucent" data-admin-discovery-panel data-discovery-endpoint="'
             . e((string) ($viewModel['endpoint'] ?? ''))
             . '" data-import-url="'
             . e((string) ($viewModel['import_url'] ?? ''))
@@ -78,9 +78,11 @@ function view_render_admin_gallery_discovery_shell(array $viewModel): void
             . '">';
     echo '<p class="muted">' . e((string) ($viewModel['intro'] ?? '')) . '</p>';
     echo
-        '<div class="thumbnail-progress" data-admin-discovery-progress hidden><progress class="thumbnail-progress-bar" max="100" value="0" data-admin-discovery-progress-bar></progress><p class="muted" data-admin-discovery-status>'
+        '<div class="ui-progress ui-surface ui-surface--subtle" data-ui-state="preparing" data-admin-discovery-progress hidden><progress class="ui-progress__bar" max="100" aria-label="'
+            . e((string) ($viewModel['title'] ?? t('admin.galleries.discover_title')))
+            . '" data-admin-discovery-progress-bar></progress><p class="ui-progress__label ui-feedback ui-feedback--notice" data-ui-state="info" role="status" aria-atomic="true" data-admin-discovery-status>'
             . e((string) ($viewModel['starting_message'] ?? ''))
-            . '</p><p class="muted" data-admin-discovery-counts></p></div>';
+            . '</p><p class="ui-progress__value" data-admin-discovery-counts></p></div>';
     echo
         '<template data-admin-gallery-move-options><option value="">'
             . e((string) ($viewModel['move_placeholder'] ?? ''))

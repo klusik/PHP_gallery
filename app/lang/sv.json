@@ -2103,6 +2103,7 @@
     "admin.gallery_migration.checking_status": "{message} Kontrollerar målstatus före nytt försök.",
     "admin.gallery_migration.complete": "Migreringen är klar. {received}/{total} resurser mottagna.",
     "admin.gallery_migration.completed_successfully": "Migreringen slutfördes utan fel.",
+    "admin.gallery_migration.confirming": "Bekräftar migreringen med målgalleriet…",
     "admin.gallery_migration.connection_interrupted": "Anslutningen avbröts under överföringen av ZIP-paketet.",
     "admin.gallery_migration.connection_interval": "Intervall för anslutningsuppdatering: {seconds} sekunder.",
     "admin.gallery_migration.connection_refresh_reached": "Anslutningsuppdateringen nådde {seconds} sekunder under {action}.",

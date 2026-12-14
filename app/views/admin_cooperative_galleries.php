@@ -45,7 +45,7 @@ function view_cooperative_link(string $url, string $label, string $title): void
         return;
     }
     echo
-        '<a class="button secondary" href="'
+        '<a class="ui-button ui-button--secondary" href="'
             . e($url)
             . '" data-cooperative-refresh data-gallery-side-panel-link data-admin-side-panel-workflow="cooperative_pairing" data-admin-side-panel-title="'
             . e($title)
@@ -76,25 +76,25 @@ function view_render_admin_cooperative_galleries(array $model): void
             . e($labels['intro'])
             . '</p>';
     echo
-        '<p role="status" aria-live="polite" data-cooperative-status>'
+        '<p class="ui-feedback" data-ui-state="success" role="status" aria-live="polite" data-cooperative-status>'
             . e($model['notice'])
             . '</p>';
     echo
-        '<p role="alert" data-cooperative-error-message>'
+        '<p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert" data-cooperative-error-message>'
             . e($model['error'])
             . '</p>';
     if ($model['invitation_code'] !== '') {
         echo
-            '<div class="cooperative-card"><p>'
+            '<div class="cooperative-card ui-surface ui-surface--translucent"><p>'
                 . e($labels['share'])
-                . '</p><label>'
-                . e($labels['code']);
+                . '</p><label class="ui-field"><span class="ui-field__label">'
+                . e($labels['code']) . '</span>';
         echo
-            '<textarea readonly rows="5" autocomplete="off" spellcheck="false" data-cooperative-code>'
+            '<textarea class="ui-field__control" readonly rows="5" autocomplete="off" spellcheck="false" data-cooperative-code>'
                 . e($model['invitation_code'])
                 . '</textarea></label></div>';
     }
-    echo '<div class="cooperative-card"><h2>' . e($labels['invite']) . '</h2>';
+    echo '<div class="cooperative-card ui-surface ui-surface--translucent"><h2>' . e($labels['invite']) . '</h2>';
     echo
         '<form method="post" action="'
             . e($model['action_url'])
@@ -107,17 +107,17 @@ function view_render_admin_cooperative_galleries(array $model): void
             . e($model['request_id'])
             . '">';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e($labels['url'])
-            . '<input type="url" name="base_url" required maxlength="1024" placeholder="https://gallery.example" autocomplete="url" value="'
+            . '</span><input class="ui-field__control" type="url" name="base_url" required maxlength="1024" placeholder="https://gallery.example" autocomplete="url" value="'
             . e($model['draft']['base_url'])
             . '"></label>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e($labels['invite'])
             . '</button></fieldset></form></div>';
     echo
-        '<div class="cooperative-card"><h2>'
+        '<div class="cooperative-card ui-surface ui-surface--translucent"><h2>'
             . e($labels['import'])
             . '</h2><p class="muted">'
             . e($labels['import_help'])
@@ -130,21 +130,21 @@ function view_render_admin_cooperative_galleries(array $model): void
             . '>';
     view_cooperative_form_fields($model, 'import');
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e($labels['code'])
-            . '<textarea name="invitation_code" rows="4" maxlength="8192" required autocomplete="off" spellcheck="false">'
+            . '</span><textarea class="ui-field__control" name="invitation_code" rows="4" maxlength="8192" required autocomplete="off" spellcheck="false">'
             . e($model['draft']['invitation_code'])
             . '</textarea></label>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e($labels['import'])
             . '</button></fieldset></form></div>';
     if ($model['rows'] === [] && $model['error'] === '') {
-        echo '<p>' . e($labels['empty']) . '</p>';
+        echo '<p class="ui-feedback" data-ui-state="info">' . e($labels['empty']) . '</p>';
     }
     foreach ($model['rows'] as $row) {
         echo
-            '<article class="cooperative-card"><h2>'
+            '<article class="cooperative-card ui-surface ui-surface--translucent"><h2>'
                 . e($row['base_url'])
                 . '</h2><p><strong>'
                 . e($row['status'])
@@ -158,7 +158,7 @@ function view_render_admin_cooperative_galleries(array $model): void
                     . '</p>';
         }
         if ($row['expired']) {
-            echo '<p>' . e($labels['expired']) . '</p>';
+            echo '<p class="ui-feedback" data-ui-state="warning">' . e($labels['expired']) . '</p>';
         }
         if ($row['retry_at'] !== '') {
             echo
@@ -169,7 +169,7 @@ function view_render_admin_cooperative_galleries(array $model): void
                     . '</p>';
         }
         if ($row['error'] !== '') {
-            echo '<p class="muted">' . e($row['error']) . '</p>';
+            echo '<p class="ui-feedback" data-ui-state="error">' . e($row['error']) . '</p>';
         }
         foreach ($row['actions'] as $action) {
             echo
@@ -192,7 +192,7 @@ function view_render_admin_cooperative_galleries(array $model): void
                     . (int) $row['revision']
                     . '">';
             echo
-                '<button type="submit" class="secondary"'
+                '<button type="submit" class="ui-button ui-button--secondary"'
                     . ($action['disabled'] ? ' disabled' : '')
                     . '>'
                     . e($action['label'])
@@ -201,7 +201,7 @@ function view_render_admin_cooperative_galleries(array $model): void
         echo '</article>';
     }
     echo
-        '<p><a class="button secondary" href="'
+        '<p><a class="ui-button ui-button--secondary" href="'
             . e($model['collaborations_url'])
             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="cooperative_proposals" data-admin-side-panel-title="'
             . e($labels['collaborations'])

@@ -1393,7 +1393,7 @@ function render_admin_upload_side_panel(
             static fn(string $notice): bool => $notice !== '',
         ));
         $supportHtml = admin_upload_capture_html(static function (): void {
-            render_admin_upload_support_panel();
+            render_admin_upload_support_panel(true);
         });
     }
 
@@ -1431,22 +1431,27 @@ function admin_upload_accept_value(): string
     );
 }
 
-/** Render the upload capability table used by the full Admin upload page.
+/** Render the upload capability table used by the full Admin page or drawer.
  *
+ * @param bool $panelMode Whether the support panel is mounted in the drawer.
  * @return void Emit the prepared capability table through the view owner.
  */
-function render_admin_upload_support_panel(): void
+function render_admin_upload_support_panel(bool $panelMode = false): void
 {
-    view_render_admin_upload_support_panel(admin_upload_support_model());
+    view_render_admin_upload_support_panel(
+        admin_upload_support_model(),
+        $panelMode,
+    );
 }
 
 /**
  * Render the browser-side upload checkbox.
  *
  * @param bool $panelMode Whether to use the side-panel checkbox presentation.
+ * @param string $formMode Existing or new gallery form, for the help relationship.
  * @return void Render the browser-assisted upload checkbox with its prepared configuration.
  */
-function render_admin_upload_browser_checkbox(bool $panelMode = false): void
+function render_admin_upload_browser_checkbox(bool $panelMode, string $formMode): void
 {
     $config = function_exists('Gallery\Services\browser_upload_browser_config')
         ? browser_upload_browser_config()
@@ -1464,6 +1469,8 @@ function render_admin_upload_browser_checkbox(bool $panelMode = false): void
             ? 'admin-side-panel-browser-upload-toggle'
             : 'browser-upload-toggle',
         'encoded_config' => $encodedConfig,
+        'help_id' => 'admin-upload-' . ($panelMode ? 'panel-' : 'page-')
+            . $formMode . '-browser-help',
     ]);
 }
 
@@ -1540,7 +1547,7 @@ function render_admin_upload_existing_gallery_form(
         'browser_checkbox_html' => admin_upload_capture_html(static function () use (
             $panelMode,
         ): void {
-            render_admin_upload_browser_checkbox($panelMode);
+            render_admin_upload_browser_checkbox($panelMode, 'existing');
         }),
     ]);
 }
@@ -1596,7 +1603,7 @@ function render_admin_upload_new_gallery_form_shell(
         'browser_checkbox_html' => admin_upload_capture_html(static function () use (
             $panelMode,
         ): void {
-            render_admin_upload_browser_checkbox($panelMode);
+            render_admin_upload_browser_checkbox($panelMode, 'new');
         }),
     ]);
 }

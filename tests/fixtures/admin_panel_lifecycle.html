@@ -14,6 +14,8 @@ Author: Rudolf Klusal
 <meta charset="utf-8">
 <title>Disposable Admin panel lifecycle fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-disclosure.css">
 <link rel="stylesheet" href="/public/assets/styles/side-panel.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-gallery-api.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-cinematic.css">
@@ -34,11 +36,11 @@ Author: Rudolf Klusal
 <pre id="results">BROWSER PENDING</pre>
 <script type="module">
 import {setupAdminGallerySidePanel} from '/public/assets/gallery-modules/admin-side-panel.js';
-import {setupAdminBulkSelection} from '/public/assets/gallery-modules/admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
+import {setupAdminBulkSelection} from '/public/assets/gallery-modules/admin-bulk-actions.js?v=20261214-stage5-editor-r1';
 import {setupAdminGalleryTitleCompletion} from '/public/assets/gallery-modules/admin-gallery-title-completion.js';
 import {setupAdminGalleryCompactEditor} from '/public/assets/gallery-modules/admin-gallery-compact-editor.js';
 import {setupSimbriefDescriptionGenerator} from '/public/assets/gallery-modules/admin-simbrief-description.js';
-import {setupAdminMetadataOrganizer} from '/public/assets/gallery-modules/admin-metadata-organizer.js?v=20261105-uncertain-progress-v1-20261203-r1';
+import {setupAdminMetadataOrganizer} from '/public/assets/gallery-modules/admin-metadata-organizer.js?v=20261214-stage5b-qualification-r3';
 import {ADMIN_PANEL_DRAFT_LIMIT, ADMIN_PANEL_DRAFT_TEXT_LIMIT} from '/public/assets/gallery-modules/admin-panel-policy.js?v=20260920-panel-lifecycle-v1';
 
 /** Millisecond pause used to deliver queued promises and close transitions in Chromium. */
@@ -85,6 +87,7 @@ async function writeFixtureClipboard(value) { clipboardValue = value; }
 /** @type {Map<string, string>} Active form precondition observed as each editor GET starts. */
 const revisionAtRefreshStart = new Map();
 let posts = 0;
+let ofpUploadPosts = 0;
 let lastGalleryPostBody = null;
 let refreshes = 0;
 let assertions = 0;
@@ -178,14 +181,20 @@ function editor(id) {
         <div class="admin-edit-gallery-savebar" data-admin-gallery-savebar><button type="submit">Save gallery</button></div></form>
         <section class="panel admin-tab-panel" id="admin-edit-api" role="tabpanel" aria-labelledby="admin-edit-api-control" data-admin-tab-panel>
         <div data-admin-copy-row><label>Endpoint<input data-admin-copy-input readonly value="https://fixture.invalid/upload/${id}"></label><button type="button" data-admin-copy-button data-copy-success="Copied" aria-label="Copy endpoint"><span aria-hidden="true">⧉</span></button><span class="visually-hidden" data-admin-copy-status role="status"></span></div><form><button type="button">Generate API key</button></form>
-        <section data-simbrief-legacy-panel>
+        <details class="ui-disclosure admin-simbrief-legacy-disclosure" open>
+        <summary class="ui-disclosure__summary">Flight plan <span class="admin-simbrief-legacy-summary-status">Original OFP attached</span></summary>
+        <section class="ui-disclosure__body" data-simbrief-legacy-panel>
             <a href="/fixture-ofp?id=${id}">View OFP</a>
             <button type="button" data-simbrief-dispatch-open>Prepare revised OFP in SimBrief</button>
             <p>The current PDF remains unchanged until you explicitly upload and confirm a replacement.</p>
             <details class="admin-simbrief-legacy-replace"><summary>Replace existing OFP PDF</summary>
-                <form data-simbrief-ofp-upload-form><input type="file" name="simbrief_ofp_pdf" accept=".pdf,application/pdf" required>
+                <form method="post" action="/fixture-ofp-upload?id=${id}" data-simbrief-ofp-upload-form>
+                    <input type="hidden" name="csrf_token" value="fixture-ofp"><input type="hidden" name="id" value="${id}">
+                    <input type="hidden" name="simbrief_action" value="replace_pdf">
+                    <input type="file" name="simbrief_ofp_pdf" accept=".pdf,application/pdf" required>
                     <select name="ofp_provenance"><option value="retrospective_user_generated">Newly generated retrospective OFP</option><option value="manually_supplied">Manually supplied document</option></select>
-                    <input type="checkbox" name="confirm_replace" required><button type="submit">Replace PDF</button>
+                    <input type="checkbox" name="confirm_replace" value="1" required><button type="submit">Replace PDF</button>
+                    <output data-simbrief-ofp-upload-status role="status" aria-live="polite"></output>
                 </form>
             </details>
             <template data-simbrief-dispatch-template>
@@ -202,7 +211,7 @@ function editor(id) {
                     </form>
                 </dialog>
             </template>
-        </section></section>
+        </section></details></section>
         ${toolForms(id)}<div data-gallery-search-picker data-search-url="/picker" data-page-size="30" data-search-delay="0">
         <input data-gallery-search-picker-value type="hidden" value="0"><input id="destination" data-gallery-search-picker-input aria-expanded="false">
         <div data-gallery-search-picker-menu hidden><button type="button" data-gallery-search-picker-option data-gallery-search-picker-root data-gallery-id="0" data-gallery-label="Root">Root</button></div>
@@ -300,6 +309,20 @@ function gated(kind, id, options, response) {
 async function fetchPanelFixture(value, options = {}) {
     const url = new URL(value, location.href);
     const id = url.searchParams.get('id') || '1';
+    if (url.pathname === '/fixture-ofp-upload' && options.method === 'POST') {
+        ofpUploadPosts++;
+        const payload = options.body;
+        check(payload instanceof FormData && payload.get('ajax') === '1' && payload.get('id') === id
+            && payload.get('csrf_token') === 'fixture-ofp' && payload.get('simbrief_action') === 'replace_pdf'
+            && payload.get('confirm_replace') === '1' && payload.get('ofp_provenance') === 'manually_supplied'
+            && payload.get('simbrief_ofp_pdf') instanceof File && !payload.has('title'),
+            'The disposable upload sends its own file, provenance and consent separately from gallery settings');
+        const stored = new DOMParser().parseFromString(editor(id), 'text/html')
+            .querySelector('.admin-simbrief-legacy-disclosure');
+        stored.querySelector('.admin-simbrief-legacy-summary-status').textContent = 'Replacement OFP attached';
+        return new Response(JSON.stringify({ok: true, panel_html: stored.outerHTML, message: 'Fixture attachment replaced.'}),
+            {headers: {'Content-Type': 'application/json'}});
+    }
     if (url.pathname === '/picker') {
         return {ok: true, /** Return one bounded synthetic destination page. @return {Promise<{ok: boolean, rows: Array<{id: string, title: string, label: string, path: string, depth: number}>, next_after_id: null}>} Picker results without live catalog access. */ json: async () => ({ok: true, rows: [{id: '9', title: 'Destination', label: 'Destination #9', path: 'destination', depth: 0}], next_after_id: null})};
     }
@@ -909,6 +932,26 @@ try {
         await checkReviewDismissed(nextReview, 'Cancel cycle ' + cycle);
     }
     check(posts === postsBeforeCancelCycles, 'Cancel cycles never submit or persist a dispatch');
+    const ofp = reviewButton.closest('.admin-simbrief-legacy-disclosure');
+    const ofpSummary = ofp.querySelector(':scope > summary');
+    ofp.querySelector('.admin-simbrief-legacy-replace').open = true;
+    const ofpForm = ofp.querySelector('[data-simbrief-ofp-upload-form]');
+    const fileSelection = new DataTransfer();
+    fileSelection.items.add(new File(['disposable attachment fixture'], 'fixture.pdf', {type: 'application/pdf'}));
+    ofpForm.querySelector('input[type="file"]').files = fileSelection.files;
+    ofpForm.querySelector('[name="ofp_provenance"]').value = 'manually_supplied';
+    const ofpSubmit = ofpForm.querySelector('button[type="submit"]');
+    ofpForm.requestSubmit(ofpSubmit);
+    check(ofpUploadPosts === 0, 'Replacement does not submit without the existing required consent');
+    ofpForm.querySelector('[name="confirm_replace"]').checked = true;
+    ofpSubmit.focus();
+    ofpForm.requestSubmit(ofpSubmit);
+    await waitUntil(() => !ofpForm.isConnected, 'Disposable OFP refresh did not replace its card');
+    check(ofpUploadPosts === 1 && ofp.open && document.activeElement === ofpSummary
+        && ofpSummary.querySelector('.admin-simbrief-legacy-summary-status').textContent === 'Replacement OFP attached'
+        && ofp.querySelector('[data-simbrief-ofp-upload-status]').dataset.uiState === 'success'
+        && ofp.querySelector('[data-simbrief-ofp-upload-status]').textContent === 'Fixture attachment replaced.',
+        'The same open disclosure shows its fresh status and keeps a keyboard focus target after upload');
     tabBody.querySelector('[data-admin-tab-target="admin-edit-access"]').click();
     check(tabBody.querySelector('[data-admin-tab-target="admin-edit-access"]').getAttribute('aria-selected') === 'true' && !tabBody.querySelector('#admin-edit-access').hidden && tabBody.querySelector('#admin-edit-api').hidden, 'Access anchor switches back into the shared settings form');
     check(getComputedStyle(savebar).display !== 'none', 'Access shows the shared settings save bar');

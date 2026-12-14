@@ -32,7 +32,7 @@
  *   2026-06-10
  */
 
-import { i18n, updateThumbnailProgress } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n, updateThumbnailProgress } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Normalized endpoint, worker and encoder settings for the existing pipeline.

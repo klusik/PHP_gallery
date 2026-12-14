@@ -66,7 +66,7 @@ function view_render_admin_gallery_migration_panel(
         ? t('gallery_migration.import_tab', 'Import gallery')
         : t('gallery_migration.title', 'Migrate gallery via API');
     echo
-        '<section class="panel admin-gallery-migration-panel" data-gallery-migration data-gallery-migration-endpoint="'
+        '<section class="admin-gallery-migration-panel ui-surface ui-surface--translucent" data-gallery-migration data-gallery-migration-endpoint="'
             . e(url_for('admin_gallery_migration'))
             . '" data-gallery-id="'
             . $galleryId
@@ -76,11 +76,11 @@ function view_render_admin_gallery_migration_panel(
     echo
         '<div class="admin-gallery-api-tool-heading"><h3>'
             . e($title)
-            . '</h3><details data-gallery-media-widget class="admin-inline-help"><summary aria-label="'
+            . '</h3><details data-gallery-media-widget class="ui-help"><summary class="ui-help__trigger" aria-label="'
             . e($title)
             . '" title="'
             . e($title)
-            . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="ui-help__panel">'
             . e(t(
                 'gallery_migration.help',
                 'Move gallery trees between PHP Gallery instances using gallery-scoped API keys. Transfers are staged, version-checked, and use resumable ZIP packages containing originals and existing thumbnails.',
@@ -94,7 +94,7 @@ function view_render_admin_gallery_migration_panel(
         echo
             '<form method="post" action="'
                 . e(url_for('admin_gallery_migration'))
-                . '" class="admin-gallery-migration-card" data-gallery-migration-form data-gallery-migration-mode="source_push">';
+                . '" class="admin-gallery-migration-card ui-surface ui-surface--flat" data-gallery-migration-form data-gallery-migration-mode="source_push">';
         echo csrf_field();
         echo '<input type="hidden" name="gallery_id" value="' . $galleryId . '">';
         echo
@@ -103,7 +103,7 @@ function view_render_admin_gallery_migration_panel(
                     'gallery_migration.source_push_title',
                     'Export this gallery to another instance',
                 ))
-                . '</h4><details data-gallery-media-widget class="admin-inline-help"><summary aria-label="'
+                . '</h4><details data-gallery-media-widget class="ui-help"><summary class="ui-help__trigger" aria-label="'
                 . e(t(
                     'gallery_migration.source_push_title',
                     'Export this gallery to another instance',
@@ -113,27 +113,27 @@ function view_render_admin_gallery_migration_panel(
                     'gallery_migration.source_push_title',
                     'Export this gallery to another instance',
                 ))
-                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="ui-help__panel">'
                 . e(t(
                     'gallery_migration.source_push_help',
                     'Use this gallery as the export root. Enter the target instance URL and an API key generated for the receiving parent gallery. The exported root will be created as a new child below that target.',
                 ))
                 . '</div></details></div>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t('gallery_migration.target_url', 'Target PHP Gallery URL'))
-                . '<input name="target_url" type="url" placeholder="https://example.com/Galerie" autocomplete="off" required></label>';
+                . '</span><input class="ui-field__control" name="target_url" type="url" placeholder="https://example.com/Galerie" autocomplete="off" required></label>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t('gallery_migration.target_api_key', 'Target API key'))
-                . '<input name="target_api_key" type="password" autocomplete="off" required></label>';
+                . '</span><input class="ui-field__control" name="target_api_key" type="password" autocomplete="off" required></label>';
         echo
             '<div class="admin-gallery-api-checkbox"><label class="admin-checkbox-row"><input class="ui-switch" name="include_subgalleries" type="checkbox" value="1" checked> <span>'
                 . e(t(
                     'gallery_migration.include_subgalleries',
                     'Include subgalleries',
                 ))
-                . '</span></label><details data-gallery-media-widget class="admin-inline-help"><summary aria-label="'
+                . '</span></label><details data-gallery-media-widget class="ui-help"><summary class="ui-help__trigger" aria-label="'
                 . e(t(
                     'gallery_migration.include_subgalleries',
                     'Include subgalleries',
@@ -143,21 +143,21 @@ function view_render_admin_gallery_migration_panel(
                     'gallery_migration.include_subgalleries',
                     'Include subgalleries',
                 ))
-                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="ui-help__panel">'
                 . e(t(
                     'gallery_migration.include_subgalleries_help',
                     'Enabled by default. The complete descendant tree is recreated below the imported root gallery.',
                 ))
                 . '</div></details></div>';
         echo
-            '<div class="admin-gallery-api-field admin-gallery-api-reconnect"><label>'
+            '<div class="admin-gallery-api-field admin-gallery-api-reconnect"><label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'gallery_migration.reconnect_seconds',
                     'Reconnect interval seconds',
                 ))
-                . '<input name="reconnect_seconds" type="number" min="5" max="300" step="1" value="'
+                . '</span><input class="ui-field__control" name="reconnect_seconds" type="number" min="5" max="300" step="1" value="'
                 . $reconnectSeconds
-                . '" inputmode="numeric"></label><details data-gallery-media-widget class="admin-inline-help admin-gallery-api-field-help"><summary aria-label="'
+                . '" inputmode="numeric"></label><details data-gallery-media-widget class="ui-help admin-gallery-api-field-help"><summary class="ui-help__trigger" aria-label="'
                 . e(t(
                     'gallery_migration.reconnect_seconds',
                     'Reconnect interval seconds',
@@ -167,20 +167,22 @@ function view_render_admin_gallery_migration_panel(
                     'gallery_migration.reconnect_seconds',
                     'Reconnect interval seconds',
                 ))
-                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="ui-help__panel">'
                 . e(t(
                     'gallery_migration.reconnect_seconds_help',
                     'Each ZIP transfer request is refreshed after this many seconds. After a timeout or interrupted connection, the active instance asks the target which assets it already received before retrying the package.',
                 ))
                 . '</div></details></div>';
         echo
-            '<div class="admin-gallery-migration-actions"><button type="submit" class="button secondary">'
+            '<div class="admin-gallery-migration-actions"><button type="submit" class="ui-button ui-button--secondary">'
                 . e(t('gallery_migration.start_export', 'Export via API'))
-                . '</button><button type="button" class="secondary" data-gallery-migration-cancel hidden>'
+                . '</button><button type="button" class="ui-button ui-button--quiet" data-gallery-migration-cancel hidden>'
                 . e(t('gallery_migration.cancel', 'Cancel'))
                 . '</button></div>';
         echo
-            '<div class="thumbnail-progress admin-gallery-migration-progress" data-gallery-migration-progress hidden><progress class="thumbnail-progress-bar" data-gallery-migration-progress-fill value="0" max="100"></progress><p class="muted" role="status" aria-live="polite" data-gallery-migration-progress-text></p></div>';
+            '<div class="ui-progress admin-gallery-migration-progress" data-ui-state="ready" data-gallery-migration-progress hidden><progress class="ui-progress__bar" data-gallery-migration-progress-fill max="100" aria-label="'
+                . e(t('gallery_migration.title', 'Migrate gallery via API'))
+                . '"></progress><p class="ui-progress__label" role="status" data-gallery-migration-progress-text></p></div>';
         echo
             '<pre class="admin-gallery-migration-log" data-gallery-migration-log hidden></pre>';
         echo '</form>';
@@ -189,7 +191,7 @@ function view_render_admin_gallery_migration_panel(
     echo
         '<form method="post" action="'
             . e(url_for('admin_gallery_migration'))
-            . '" class="admin-gallery-migration-card" data-gallery-migration-form data-gallery-migration-mode="target_pull">';
+            . '" class="admin-gallery-migration-card ui-surface ui-surface--flat" data-gallery-migration-form data-gallery-migration-mode="target_pull">';
     echo csrf_field();
     echo '<input type="hidden" name="gallery_id" value="' . $galleryId . '">';
     if ($importOnly) {
@@ -211,7 +213,7 @@ function view_render_admin_gallery_migration_panel(
                     'gallery_migration.target_pull_title',
                     'Import into this gallery from another instance',
                 ))
-                . '</h4><details data-gallery-media-widget class="admin-inline-help"><summary aria-label="'
+                . '</h4><details data-gallery-media-widget class="ui-help"><summary class="ui-help__trigger" aria-label="'
                 . e(t(
                     'gallery_migration.target_pull_title',
                     'Import into this gallery from another instance',
@@ -221,7 +223,7 @@ function view_render_admin_gallery_migration_panel(
                     'gallery_migration.target_pull_title',
                     'Import into this gallery from another instance',
                 ))
-                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="ui-help__panel">'
                 . e(t(
                     'gallery_migration.target_pull_help',
                     'Use this gallery as the receiving parent. Enter the source instance URL and an API key generated for the source gallery. The source root will be created as a new child below this gallery.',
@@ -229,20 +231,20 @@ function view_render_admin_gallery_migration_panel(
                 . '</div></details></div>';
     }
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('gallery_migration.source_url', 'Source PHP Gallery URL'))
-            . '<input name="source_url" type="url" placeholder="https://example.com/Galerie" autocomplete="off" required></label>';
+            . '</span><input class="ui-field__control" name="source_url" type="url" placeholder="https://example.com/Galerie" autocomplete="off" required></label>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('gallery_migration.source_api_key', 'Source API key'))
-            . '<input name="source_api_key" type="password" autocomplete="off" required></label>';
+            . '</span><input class="ui-field__control" name="source_api_key" type="password" autocomplete="off" required></label>';
     echo
         '<div class="admin-gallery-api-checkbox"><label class="admin-checkbox-row"><input class="ui-switch" name="include_subgalleries" type="checkbox" value="1" checked> <span>'
             . e(t(
                 'gallery_migration.include_subgalleries',
                 'Include subgalleries',
             ))
-            . '</span></label><details data-gallery-media-widget class="admin-inline-help"><summary aria-label="'
+            . '</span></label><details data-gallery-media-widget class="ui-help"><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'gallery_migration.include_subgalleries',
                 'Include subgalleries',
@@ -252,7 +254,7 @@ function view_render_admin_gallery_migration_panel(
                 'gallery_migration.include_subgalleries',
                 'Include subgalleries',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="ui-help__panel">'
             . e(t(
                 'gallery_migration.include_subgalleries_help',
                 'Enabled by default. The complete descendant tree is recreated below the imported root gallery.',
@@ -260,18 +262,18 @@ function view_render_admin_gallery_migration_panel(
             . '</div></details></div>';
     echo
         ($importOnly
-            ? '<details class="admin-gallery-import-options"><summary>'
+            ? '<details class="admin-gallery-import-options ui-disclosure"><summary class="ui-disclosure__summary">'
                 . e(t('gallery_migration.connection_options', 'Connection options'))
-                . '</summary>'
+                . '</summary><div class="ui-disclosure__body">'
             : '')
-            . '<div class="admin-gallery-api-field admin-gallery-api-reconnect"><label>'
+            . '<div class="admin-gallery-api-field admin-gallery-api-reconnect"><label class="ui-field"><span class="ui-field__label">'
             . e(t(
                 'gallery_migration.reconnect_seconds',
                 'Reconnect interval seconds',
             ))
-            . '<input name="reconnect_seconds" type="number" min="5" max="300" step="1" value="'
+            . '</span><input class="ui-field__control" name="reconnect_seconds" type="number" min="5" max="300" step="1" value="'
             . $reconnectSeconds
-            . '" inputmode="numeric"></label><details data-gallery-media-widget class="admin-inline-help admin-gallery-api-field-help"><summary aria-label="'
+            . '" inputmode="numeric"></label><details data-gallery-media-widget class="ui-help admin-gallery-api-field-help"><summary class="ui-help__trigger" aria-label="'
             . e(t(
                 'gallery_migration.reconnect_seconds',
                 'Reconnect interval seconds',
@@ -281,23 +283,25 @@ function view_render_admin_gallery_migration_panel(
                 'gallery_migration.reconnect_seconds',
                 'Reconnect interval seconds',
             ))
-            . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="admin-inline-help-content">'
+            . '"><span aria-hidden="true">?</span></summary><div data-gallery-media-panel class="ui-help__panel">'
             . e(t(
                 'gallery_migration.reconnect_seconds_help',
                 'Each ZIP transfer request is refreshed after this many seconds. After a timeout or interrupted connection, the active instance asks the target which assets it already received before retrying the package.',
             ))
             . '</div></details></div>';
     if ($importOnly) {
-        echo '</details>';
+        echo '</div></details>';
     }
     echo
-        '<div class="admin-gallery-migration-actions"><button type="submit" class="button secondary">'
+        '<div class="admin-gallery-migration-actions"><button type="submit" class="ui-button ui-button--secondary">'
             . e(t('gallery_migration.start_import', 'Import from API'))
-            . '</button><button type="button" class="secondary" data-gallery-migration-cancel hidden>'
+            . '</button><button type="button" class="ui-button ui-button--quiet" data-gallery-migration-cancel hidden>'
             . e(t('gallery_migration.cancel', 'Cancel'))
             . '</button></div>';
     echo
-        '<div class="thumbnail-progress admin-gallery-migration-progress" data-gallery-migration-progress hidden><progress class="thumbnail-progress-bar" data-gallery-migration-progress-fill value="0" max="100"></progress><p class="muted" role="status" aria-live="polite" data-gallery-migration-progress-text></p></div>';
+        '<div class="ui-progress admin-gallery-migration-progress" data-ui-state="ready" data-gallery-migration-progress hidden><progress class="ui-progress__bar" data-gallery-migration-progress-fill max="100" aria-label="'
+            . e(t('gallery_migration.title', 'Migrate gallery via API'))
+            . '"></progress><p class="ui-progress__label" role="status" data-gallery-migration-progress-text></p></div>';
     echo
         '<pre class="admin-gallery-migration-log" data-gallery-migration-log hidden></pre>';
     echo '</form>';

@@ -21,16 +21,10 @@
  * Notes:
  *   - Loaded after the shared Admin stylesheet so these rules stay local to Access.
  */
-.admin-page #admin-edit-access,
-.admin-side-panel[data-admin-side-panel-workflow="gallery-edit"] #admin-edit-access {
-    box-sizing: border-box;
+#admin-edit-access {
     min-width: 0;
     margin: 0;
     padding: 0 0 0.5rem;
-    border: 0;
-    border-radius: 0;
-    background: #fff;
-    box-shadow: none;
 }
 
 .admin-access-compact {
@@ -42,10 +36,6 @@
 .admin-access-protection,
 .admin-access-share {
     min-width: 0;
-    padding: 0.65rem;
-    border: 0;
-    border-radius: 0.45rem;
-    background: color-mix(in srgb, var(--admin-border, #d4dde7) 12%, transparent);
 }
 
 .admin-access-main {
@@ -78,7 +68,10 @@
 }
 
 #admin-edit-access .admin-access-field-title {
-    padding-right: 1.4rem;
+    display: flex;
+    align-items: center;
+    min-block-size: var(--ui-control-height);
+    padding-inline-end: var(--ui-control-height);
 }
 
 #admin-edit-access [data-publication-timezone],
@@ -87,7 +80,7 @@
     font-size: 0.72rem;
     font-weight: 400;
     line-height: 1.35;
-    color: var(--muted, #64748b);
+    color: var(--ui-text-muted);
 }
 
 #admin-edit-access [data-publication-timezone] {
@@ -103,48 +96,20 @@
 
 #admin-edit-access .admin-access-time-preview[hidden] { display: none; }
 
-#admin-edit-access .admin-access-publication > .admin-inline-help {
+#admin-edit-access .admin-access-publication > .ui-help {
     position: absolute;
-    top: 0;
-    right: 0;
+    inset-block-start: 0;
+    inset-inline-end: 0;
 }
 
-#admin-edit-access .admin-inline-help > summary {
-    width: 1.25rem;
-    min-width: 1.25rem;
-    height: 1.25rem;
-    min-height: 1.25rem;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    font-size: 0.85rem;
+#admin-edit-access .admin-access-publication > .ui-help > :where(.ui-help__panel:not([popover])) {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
 }
 
-.admin-page #admin-edit-access .admin-access-main label,
-.admin-page #admin-edit-access .admin-access-share label,
-.admin-side-panel[data-admin-side-panel-workflow="gallery-edit"] #admin-edit-access .admin-access-main label,
-.admin-side-panel[data-admin-side-panel-workflow="gallery-edit"] #admin-edit-access .admin-access-share label {
-    display: grid;
-    gap: 0.2rem;
-    min-width: 0;
-    margin: 0;
-    font-size: 0.85rem;
-}
-
-.admin-page #admin-edit-access .admin-access-main input,
-.admin-page #admin-edit-access .admin-access-main select,
-.admin-page #admin-edit-access .admin-access-share input,
-.admin-side-panel[data-admin-side-panel-workflow="gallery-edit"] #admin-edit-access .admin-access-main input,
-.admin-side-panel[data-admin-side-panel-workflow="gallery-edit"] #admin-edit-access .admin-access-main select,
-.admin-side-panel[data-admin-side-panel-workflow="gallery-edit"] #admin-edit-access .admin-access-share input {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    min-height: 2rem;
-    height: 2rem;
-    padding: 0.3rem 0.45rem;
-    font-size: 0.85rem;
+#admin-edit-access .admin-access-publication > small:first-child {
+    min-block-size: var(--ui-control-height);
+    padding-inline-end: var(--ui-control-height);
 }
 
 .admin-access-inline-options {
@@ -185,20 +150,10 @@
     gap: 0.35rem;
 }
 
-.admin-access-share-actions button {
-    min-height: 2rem;
-    padding: 0.3rem 0.55rem;
-    font-size: 0.82rem;
-}
-
 .admin-access-share-url {
     display: grid;
     gap: 0.2rem;
     min-width: 0;
-}
-
-.admin-access-share-url input {
-    font-size: 0.8rem;
 }
 
 .admin-access-share-empty {
@@ -206,16 +161,14 @@
     font-size: 0.8rem;
 }
 
-.admin-access-compact .notice {
-    margin: 0;
-    padding: 0.5rem 0.65rem;
-    font-size: 0.8rem;
-}
+@media (max-width: 700px), (pointer: coarse) {
+    #admin-edit-access :is(.admin-access-field-title, .admin-access-publication > small:first-child) {
+        min-block-size: var(--ui-touch-height);
+        padding-inline-end: var(--ui-touch-height);
+    }
 
-@media (max-width: 640px) {
-    #admin-edit-access :is(input:not([type="hidden"]):not([type="checkbox"]), select, button),
-    #admin-edit-access .admin-access-inline-options .checkbox-label {
-        min-height: 44px;
+    .admin-access-inline-options .checkbox-label {
+        min-block-size: var(--ui-touch-height);
     }
 }
 

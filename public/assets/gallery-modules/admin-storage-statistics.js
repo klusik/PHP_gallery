@@ -31,7 +31,7 @@
  *   2026-10-04
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
  * Attach the shared storage refresh action to the active storage page.
@@ -68,7 +68,7 @@ async function runStorageRefresh(panel, button) {
     const endpoint = panel.dataset.updateUrl || '';
     const csrfToken = panel.dataset.csrfToken || '';
     if (!endpoint || !csrfToken) {
-        updateStorageStatus(panel, i18n('admin.storage.update_all_failed', 'Storage update failed: required request details are unavailable.'));
+        updateStorageStatus(panel, i18n('admin.storage.update_all_failed', 'Storage update failed: required request details are unavailable.'), 'error');
         return;
     }
 
@@ -78,7 +78,7 @@ async function runStorageRefresh(panel, button) {
     if (buttonLabel) {
         buttonLabel.textContent = i18n('admin.storage.update_all_running', 'Updating all…');
     }
-    setStorageProgress(panel, 0, i18n('admin.storage.update_all_starting', 'Preparing the storage update.'));
+    setStorageProgress(panel, null, i18n('admin.storage.update_all_starting', 'Preparing the storage update.'));
     let stages = [];
 
     try {
@@ -113,19 +113,18 @@ async function runStorageRefresh(panel, button) {
         let terminalStatus = '';
         if (payload.workflow_status === 'partial' || stages.some((stage) => stage.status === 'partial' || stage.status === 'failed')) {
             terminalStatus = formatPartialStorageStatus(stages);
-            updateStorageStatus(panel, terminalStatus);
+            updateStorageStatus(panel, terminalStatus, 'warning');
         } else {
             terminalStatus = i18n('admin.storage.update_all_complete', 'Storage data updated.');
-            setStorageProgress(panel, 100, terminalStatus);
+            setStorageProgress(panel, 100, terminalStatus, '', 'success');
         }
         if (!refreshed) {
             const refreshFailure = i18n('admin.storage.update_all_view_refresh_failed', 'The update finished, but this view could not be refreshed. Reload the page to see the latest results.');
-            updateStorageStatus(panel, `${terminalStatus} ${refreshFailure}`);
+            updateStorageStatus(panel, `${terminalStatus} ${refreshFailure}`, 'warning');
         }
     } catch (error) {
         const errorMessage = i18n('admin.storage.update_all_failed', 'Storage update failed. Please retry.');
-        setStorageProgress(panel, 0, errorMessage);
-        updateStorageStatus(panel, errorMessage);
+        setStorageProgress(panel, null, errorMessage, '', 'error');
     } finally {
         button.disabled = false;
         if (buttonLabel) {
@@ -234,7 +233,8 @@ function normalizeStorageStages(value, fallback = []) {
  * @return {void}
  */
 function updateStorageProgressFromPayload(panel, payload) {
-    const percent = Number(payload.overall_percent || 0);
+    const reported = Number(payload.overall_percent);
+    const percent = payload.overall_percent != null && Number.isFinite(reported) ? reported : null;
     const phaseKey = {
         files: 'admin.storage.update_all_files',
         database: 'admin.storage.update_all_database_metadata',
@@ -256,7 +256,11 @@ function updateStorageProgressFromPayload(panel, payload) {
             total: Number(payload.total || 0),
         })
         : '';
-    setStorageProgress(panel, percent, message, count);
+    const state = {
+        complete: 'success',
+        partial: 'warning',
+    }[payload.workflow_status] || 'info';
+    setStorageProgress(panel, percent, message, count, state);
 }
 
 /**
@@ -282,24 +286,29 @@ function formatPartialStorageStatus(stages) {
  * Set the shared progress bar, status copy, and processed count.
  *
  * @param {HTMLElement} panel Shared storage refresh toolbar.
- * @param {number} percent Overall progress percentage.
+ * @param {number|null} percent Overall progress percentage when measured.
  * @param {string} label Human-readable stage status.
  * @param {string} count Optional processed-count copy.
+ * @param {string} state Feedback presentation state.
  * @return {void}
  */
-function setStorageProgress(panel, percent, label, count = '') {
+function setStorageProgress(panel, percent, label, count = '', state = 'info') {
     const progress = panel.querySelector('[data-admin-storage-progress]');
     if (progress instanceof HTMLElement) {
-        progress.hidden = false;
+        progress.hidden = state === 'error';
+        progress.dataset.uiState = {
+            success: 'complete',
+            warning: 'complete',
+            error: 'failed',
+        }[state] || (percent === null ? 'preparing' : 'running');
     }
-    const bar = panel.querySelector('[role="progressbar"]');
-    const boundedPercent = Math.max(0, Math.min(100, percent));
-    if (bar instanceof HTMLElement) {
-        bar.setAttribute('aria-valuenow', String(Math.round(boundedPercent)));
-    }
-    const fill = panel.querySelector('[data-admin-storage-progress-fill]');
-    if (fill instanceof HTMLElement) {
-        fill.style.setProperty('--admin-storage-progress', `${boundedPercent.toFixed(1)}%`);
+    const bar = panel.querySelector('[data-admin-storage-progress-fill]');
+    if (bar instanceof HTMLProgressElement) {
+        if (percent === null) {
+            bar.removeAttribute('value');
+        } else {
+            bar.value = percent;
+        }
     }
     const labelTarget = panel.querySelector('[data-admin-storage-progress-label]');
     if (labelTarget) {
@@ -309,7 +318,7 @@ function setStorageProgress(panel, percent, label, count = '') {
     if (countTarget) {
         countTarget.textContent = count;
     }
-    updateStorageStatus(panel, label);
+    updateStorageStatus(panel, label, state);
 }
 
 /**
@@ -317,11 +326,13 @@ function setStorageProgress(panel, percent, label, count = '') {
  *
  * @param {HTMLElement} panel Shared storage refresh toolbar.
  * @param {string} label Human-readable state.
+ * @param {string} state Feedback presentation state.
  * @return {void}
  */
-function updateStorageStatus(panel, label) {
+function updateStorageStatus(panel, label, state) {
     const status = panel.querySelector('[data-admin-storage-status]');
     if (status) {
         status.textContent = label;
+        status.dataset.uiState = state;
     }
 }
