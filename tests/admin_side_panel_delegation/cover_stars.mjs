@@ -40,8 +40,8 @@ assert.match(source, /settingsForm\?\.elements\.namedItem\('cover_image_id'\)/,
 assert.match(source, /php-gallery:side-panel-success/);
 assert.match(source, /aria-pressed/);
 assert.match(sharedButtonStyles,
-    /\.admin-page button,/,
-    'The visual fixture must retain the shared Admin button baseline.');
+    /\.admin-page button:where\(:not\(\.ui-help__trigger\)\),\s*\.admin-page input\[type="submit"\],/,
+    'Ordinary Admin buttons and submit inputs must retain their shared baseline while help owns its trigger.');
 assert.match(sharedButtonStyles,
     /#admin-edit-images \.admin-image-row-actions \.public-admin-card-action-button\s*\{/,
     'Image-row actions must use the shared borderless contextual variant.');

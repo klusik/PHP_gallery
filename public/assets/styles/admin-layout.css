@@ -83,7 +83,7 @@
 }
 
 .admin-page .hero,
-.admin-page .panel {
+.admin-page .panel:where(:not(.ui-surface)) {
     padding: 1rem;
     border-color: #c3c4c7;
     background: #fff;
@@ -114,9 +114,8 @@
     font-weight: 600;
 }
 
-.admin-page input:where(:not([type="submit"]):not([type="button"])),
-.admin-page textarea,
-.admin-page select {
+.admin-page input:where(:not([type="submit"], [type="button"], .ui-field__control)),
+.admin-page :is(textarea, select):where(:not(.ui-field__control)) {
     min-height: 2rem;
     padding: 0.35rem 0.5rem;
     border-color: #8c8f94;

@@ -403,7 +403,7 @@ function cms_theme_css(): void
     echo
         '.lightbox .lightbox-toolbar .lightbox-vote-panel button.is-active{border-color:rgba(255,253,248,.9)!important;background:var(--accent)!important;color:#fffdf8!important;}';
     echo
-        '.hero,.panel,.gallery-card,.image-card,.admin-page .hero,.admin-page .panel{background:var(--panel);border-color:var(--line);border-radius:var(--radius);}';
+        '.hero,.panel:where(:not(.ui-surface)),.gallery-card,.image-card,.admin-page .hero,.admin-page .panel:where(:not(.ui-surface)){background:var(--panel);border-color:var(--line);border-radius:var(--radius);}';
     echo
         '.public-page .hero{background:rgba(255,255,255,0.18);backdrop-filter:blur(10px) saturate(1.06);-webkit-backdrop-filter:blur(10px) saturate(1.06);position:relative;overflow:hidden;border-color:rgba(255,255,255,0.28);padding:clamp(.75rem,1.7vw,1.2rem) clamp(.9rem,2.2vw,1.45rem);margin-bottom:.75rem;}';
     echo '.public-page .hero > *{position:relative;z-index:1;}';
@@ -418,9 +418,9 @@ function cms_theme_css(): void
     echo
         '.inline-editor{border-color:var(--line);background:var(--field);border-radius:var(--radius);}';
     echo
-        'input,textarea,select{background:var(--field);border-color:var(--line);border-radius:var(--radius);color:var(--ink);}';
+        'input:where(:not(.ui-field__control)),textarea:where(:not(.ui-field__control)),select:where(:not(.ui-field__control)){background:var(--field);border-color:var(--line);border-radius:var(--radius);color:var(--ink);}';
     echo
-        'input:focus,textarea:focus,select:focus{border-color:var(--accent);outline-color:color-mix(in srgb,var(--accent) 22%,transparent);}';
+        'input:where(:not(.ui-field__control)):focus,textarea:where(:not(.ui-field__control)):focus,select:where(:not(.ui-field__control)):focus{border-color:var(--accent);outline-color:color-mix(in srgb,var(--accent) 22%,transparent);}';
     echo
         '.tag{border-color:var(--accent);background:var(--field);color:var(--accent-dark);}';
     echo

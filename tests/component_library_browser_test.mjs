@@ -1,0 +1,198 @@
+/**
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: tests/component_library_browser_test.mjs
+ * Module Type: Browser Regression Test
+ * Purpose: Verify real shared UI controls under the production stylesheet cascade.
+ * Responsibilities: Compare catalog and pilot presentation, native states and retained screenshots.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const executable = process.argv[2];
+const php = process.argv[3] || process.env.PHP_BINARY || 'php';
+if (!executable || executable === 'disabled') {
+    console.log('SKIP component library browser: Chromium executable unavailable.');
+    process.exit(0);
+}
+
+/**
+ * Desktop and narrow sample viewports.
+ * Type: objects with width and height in CSS pixels. Units: pixels.
+ * Scope: the two owned catalog screenshot journeys. Consumers: Chromium fixture.
+ * Rationale: compare a normal Admin viewport to a 390px mobile/coarse viewport.
+ */
+const viewports = {desktop: {width: 1280, height: 900}, narrow: {width: 390, height: 844}};
+/**
+ * Bound one fixture journey.
+ * Type: integer. Units: milliseconds. Scope: one browser startup and assertion sequence.
+ * Consumers: runHeadlessBrowserFixture(). Rationale: allow confined iframe loads,
+ *   production help activation and screenshot capture with room for cleanup.
+ */
+const deadlineMs = 25000;
+/**
+ * Minimum coarse-pointer target and test override to distinguish shared role geometry.
+ * Type: integers. Units: CSS pixels. Scope: fixture control size assertions.
+ * Consumers: catalog and pilot geometry check. Rationale: 44 is the design minimum;
+ *   52 is an intentionally distinguishable Custom CSS token value above that minimum.
+ */
+const minimumTouchTarget = 44;
+const overrideControlHeight = 52;
+const evidence = path.join(root, 'cache', 'test-audit', 'component-library');
+const fixture = path.join(root, 'tests/support/component_library_render_fixture.php');
+const pages = new Map();
+for (const mode of [
+    'catalog-light', 'catalog-dark', 'settings', 'mounted', 'standalone',
+    'anonymous-login', 'authenticated-login', 'preview-login',
+]) {
+    pages.set(`/${mode}`, execFileSync(php, [fixture, mode], {encoding: 'utf8', windowsHide: true}));
+}
+
+const server = createServer(async (request, response) => {
+    const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+    if (pages.has(pathname) && request.method === 'GET') {
+        response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(pages.get(pathname));
+        return;
+    }
+    if (!/^\/public\/assets\/[\w/-]+\.(?:css|js|jpg)$/.test(pathname)) {
+        response.writeHead(404).end();
+        return;
+    }
+    try {
+        const type = pathname.endsWith('.css') ? 'text/css'
+            : (pathname.endsWith('.js') ? 'text/javascript' : 'image/jpeg');
+        const bytes = await readFile(path.join(root, pathname.slice(1)));
+        response.writeHead(200, {'Content-Type': type}).end(bytes);
+    } catch (error) {
+        response.writeHead(error.code === 'ENOENT' ? 404 : 500).end();
+    }
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+await mkdir(evidence, {recursive: true});
+
+try {
+    for (const [mode, viewport] of Object.entries(viewports)) {
+        const narrow = mode === 'narrow';
+        const palette = narrow ? 'dark' : 'light';
+        const {result} = await runHeadlessBrowserFixture(executable,
+            `${origin}/catalog-${palette}`, 'component-library-', {
+                viewport, timeoutMs: deadlineMs, touchEmulation: narrow,
+                identity: `component-library-${mode}`,
+                interact: async ({evaluate, key, captureScreenshot}) => {
+                    const initial = await evaluate(`(async () => {
+                        if (document.readyState !== 'complete') {
+                            await new Promise(resolve => window.addEventListener('load', resolve, {once:true}));
+                        }
+                        await document.querySelector('.component-catalog-photo img').decode();
+                        const field = document.getElementById('catalog-email');
+                        const required = document.getElementById('catalog-required');
+                        const hidden = document.querySelector('[data-catalog-section=actions] button[hidden]');
+                        const help = document.querySelector('[data-catalog-section=help] button.ui-help__trigger');
+                        const checks = {
+                            palette: document.querySelector('[data-catalog-palette]').dataset.catalogPalette,
+                            height: field.getBoundingClientRect().height,
+                            helpWidth: help.getBoundingClientRect().width,
+                            helpHeight: help.getBoundingClientRect().height,
+                            hidden: getComputedStyle(hidden).display === 'none',
+                            disabled: document.getElementById('catalog-disabled').disabled,
+                            readonly: document.getElementById('catalog-readonly').readOnly,
+                            invalid: field.getAttribute('aria-invalid') === 'true' && !field.validity.valid,
+                            required: required.validity.valueMissing && required.labels.length === 1,
+                            description: field.getAttribute('aria-describedby').split(' ').every(id => !!document.getElementById(id)),
+                            lacksForms: document.querySelector('[data-component-catalog] form') === null,
+                            nativeSelect: document.querySelector('#catalog-select').options.length,
+                            fits: document.documentElement.scrollWidth <= innerWidth,
+                        };
+                        required.focus();
+                        return checks;
+                    })()`);
+                    assert.equal(initial.palette, palette);
+                    for (const key of ['hidden', 'disabled', 'readonly', 'invalid', 'required', 'description', 'lacksForms', 'fits']) {
+                        assert.equal(initial[key], true, `${mode} ${key}`);
+                    }
+                    assert.ok(initial.nativeSelect > 1, 'select lists real options');
+                    if (narrow) {
+                        assert.ok(initial.height >= minimumTouchTarget, 'field meets touch geometry');
+                        assert.ok(Math.min(initial.helpWidth, initial.helpHeight) >= minimumTouchTarget, 'help meets touch geometry');
+                    }
+                    await key('keyDown', 'Tab');
+                    await key('keyUp', 'Tab');
+                    assert.ok(await evaluate(`document.activeElement.matches('.ui-field__control:focus-visible') && parseFloat(getComputedStyle(document.activeElement).outlineWidth) > 0`), 'native tab shows focus');
+                    await evaluate(`document.querySelector('[data-catalog-section=help] button').click()`);
+                    assert.equal(await evaluate(`document.getElementById('catalog-layout-help').matches(':popover-open')`), true);
+                    await key('keyDown', 'Escape');
+                    await key('keyUp', 'Escape');
+                    assert.equal(await evaluate(`document.getElementById('catalog-layout-help').matches(':popover-open')`), false);
+                    await writeFile(path.join(evidence, `${palette}-${mode}.png`), Buffer.from(await captureScreenshot(), 'base64'));
+
+                    const pilotStyles = await evaluate(`(async () => {
+                        const read = async (mode, selector) => {
+                            const frame = document.createElement('iframe');
+                            frame.title = mode;
+                            const ready = new Promise(resolve => frame.addEventListener('load', resolve, {once:true}));
+                            frame.src = '/' + mode;
+                            document.body.append(frame);
+                            await ready;
+                            const doc = frame.contentDocument;
+                            const control = doc.querySelector(selector);
+                            const before = control.getBoundingClientRect().height;
+                            const style = doc.createElement('style');
+                            style.textContent = ':root { --ui-control-height: ${overrideControlHeight}px; --ui-surface-subtle: #182028; }';
+                            doc.head.append(style);
+                            const after = control.getBoundingClientRect().height;
+                            const assets = [...doc.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
+                            const validation = mode.endsWith('-login')
+                                ? control.validity.valueMissing && control.labels.length === 1
+                                    && !!doc.querySelector('input[name=viewer_csrf_token]') : true;
+                            let settingsHelp;
+                            if (mode === 'settings') {
+                                const trigger = doc.querySelector('.ui-help__trigger');
+                                const panel = doc.querySelector('.ui-help__panel');
+                                const toggled = new Promise(resolve => panel.addEventListener('toggle', resolve, {once:true}));
+                                trigger.click();
+                                await toggled;
+                                const bounds = panel.getBoundingClientRect();
+                                const workspace = doc.querySelector('.admin-settings-page').getBoundingClientRect();
+                                settingsHelp = bounds.left >= workspace.left && bounds.right <= workspace.right;
+                            }
+                            const surface = control.closest('.ui-surface');
+                            const surfaceColor = surface && frame.contentWindow.getComputedStyle(surface).backgroundColor;
+                            frame.remove();
+                            return {before, after, assets, validation, settingsHelp, surfaceColor};
+                        };
+                        return Promise.all([
+                            read('settings', '#admin-setting-site_name'),
+                            read('mounted', '.ui-disclosure__summary'),
+                            read('anonymous-login', '#viewer-login-email'),
+                            read('authenticated-login', '#viewer-login-email'),
+                            read('preview-login', '#viewer-login-email'),
+                        ]);
+                    })()`);
+                    for (const pilot of pilotStyles) {
+                        assert.ok(pilot.after > pilot.before && pilot.after >= overrideControlHeight, 'one shared token reaches each pilot');
+                        assert.ok(pilot.validation, 'viewer form keeps its native validation, label and CSRF');
+                    }
+                    assert.deepEqual(pilotStyles[2].assets, pilotStyles[4].assets, 'anonymous preview uses public assets');
+                    assert.equal(pilotStyles[0].surfaceColor, 'rgb(24, 32, 40)', 'Settings section selects the canonical surface');
+                    assert.equal(pilotStyles[2].surfaceColor, pilotStyles[0].surfaceColor, 'public login uses the same surface role');
+                    assert.equal(pilotStyles[0].settingsHelp, true, 'Settings help fits in its usable workspace');
+                    assert.ok(pilotStyles[3].assets.includes('/public/assets/styles/side-panel.css'), 'authenticated public carries mounted Admin assets');
+                    await writeFile(path.join(evidence, `${palette}-${mode}.json`), JSON.stringify({initial, pilotStyles, viewport}, null, 2));
+                    await evaluate(`document.getElementById('results').textContent = 'BROWSER PASS ${mode} Component Library';`);
+                },
+            });
+        assert.match(result, /^BROWSER PASS /);
+    }
+} finally {
+    await new Promise(resolve => server.close(resolve));
+}
+console.log('PASS production component library, shared token propagation and responsive browser states');

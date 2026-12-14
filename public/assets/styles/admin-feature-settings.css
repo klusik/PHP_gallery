@@ -134,7 +134,9 @@
     #admin-maintenance-content, #admin-maintenance-media,
     #admin-maintenance-navigation, #admin-maintenance-system,
     .admin-trash-workspace)
-    :is(button, input, select, textarea, a, summary):focus-visible {
+    :is(button, input, select, textarea, a, summary):focus-visible:where(
+        :not(.ui-field__control, .ui-help__trigger, .ui-disclosure__summary)
+    ) {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
     box-shadow: none;
@@ -145,7 +147,7 @@
     #admin-maintenance-content, #admin-maintenance-media,
     #admin-maintenance-navigation, #admin-maintenance-system,
     .admin-trash-workspace)
-    :is(button, input, select):disabled {
+    :is(button, input, select):disabled:where(:not(.ui-field__control)) {
     opacity: .5;
     cursor: default;
 }
@@ -153,7 +155,7 @@
 .admin-page :is(.admin-settings-page, .admin-smart-gallery-editor,
     #music-manager) :is(input:not([type="checkbox"], [type="hidden"],
     [type="radio"], [type="range"], [type="submit"]),
-    select, textarea) {
+    select, textarea):where(:not(.ui-field__control)) {
     box-sizing: border-box;
     min-width: 0;
     min-height: 28px;
@@ -189,7 +191,7 @@
 }
 
 .admin-page .admin-settings-page :is(.admin-settings-toolbar,
-    .admin-settings-section.panel, .admin-settings-savebar,
+    .admin-settings-savebar,
     .admin-settings-search-results) {
     border-color: var(--feature-settings-line);
     border-radius: min(var(--radius, 8px), 8px);
@@ -305,39 +307,8 @@
     box-shadow: inset 2px 0 var(--accent);
 }
 
-/* Help is a native light-dismiss popover. The workspace positions it beside
- * the owning question mark even inside long or dynamically replaced forms. */
-.admin-page :is(.admin-settings-page, #music-manager) button.admin-settings-help {
-    flex: 0 0 auto;
-    min-width: 28px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--feature-settings-muted);
-    font-weight: 400;
-    box-shadow: none;
-}
-
-.admin-settings-help-panel {
-    position: fixed;
-    inset: auto;
-    box-sizing: border-box;
-    width: min(280px, calc(100vw - 16px));
-    max-height: calc(100dvh - 16px);
-    overflow: auto;
-    margin: 0;
-    padding: 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    color: var(--ink);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
-    backdrop-filter: blur(16px);
-    font-size: .82rem;
-    line-height: 1.5;
-}
-
-.admin-settings-help-panel::backdrop { background: transparent; }
+/* Settings positions the shared help popover beside its trigger after each
+ * open, including help returned by an in-place section save. */
 
 /* Permanent progressive enhancement owned by Settings: older browsers retain
  * inline descriptions instead of inaccessible popover triggers. Usage is
@@ -359,6 +330,7 @@
         border: 0;
         background: transparent;
         box-shadow: none;
+        -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
 }
@@ -1530,12 +1502,11 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
         .admin-trash-workspace)
         :is(button, .button, summary, select,
         input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
-        label:has(input[type="checkbox"])) {
+        label:has(input[type="checkbox"])):where(
+            :not(.ui-field__control, .ui-help__trigger, .ui-disclosure__summary)
+        ) {
         min-height: 44px;
     }
-
-    .admin-page :is(.admin-settings-page, #music-manager)
-        button.admin-settings-help { min-width: 44px; }
 
     .admin-page .admin-settings-page .admin-settings-toolbar {
         position: static;
@@ -1565,7 +1536,7 @@ html[data-admin-trash-preferences-ready='1'] .admin-trash-settings
 
 /* Native system controls remain the supported high-contrast presentation. */
 @media (forced-colors: active) {
-    .admin-settings-help-panel, .admin-dashboard-help-panel,
+    .admin-dashboard-help-panel,
     .admin-trash-help-panel {
         background: Canvas;
         color: CanvasText;

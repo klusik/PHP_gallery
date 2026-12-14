@@ -209,13 +209,13 @@ function view_render_content_localization_fields(
         echo '</div>';
     }
     echo
-        '<details class="admin-content-translations"><summary><span aria-hidden="true">&#127760;</span><span>'
+        '<details class="ui-disclosure admin-content-translations"><summary class="ui-disclosure__summary"><span aria-hidden="true">&#127760;</span><span>'
             . e(t(
                 'admin.content_localization.other_languages',
                 'Other languages',
             ))
             . '</span></summary>';
-    echo '<div class="admin-content-translation-list">';
+    echo '<div class="ui-disclosure__body admin-content-translation-list">';
     foreach ($languages as $language) {
         $row = is_array($translations[$language] ?? null)
             ? $translations[$language]
@@ -224,18 +224,18 @@ function view_render_content_localization_fields(
             $presentation[$language]['name'] ?? strtoupper((string) $language)
         );
         echo
-            '<fieldset class="admin-content-translation" data-content-translation-language="'
+            '<fieldset class="ui-surface ui-surface--flat admin-content-translation" data-content-translation-language="'
                 . e((string) $language)
                 . '"><legend>'
                 . e($name . ' (' . strtoupper((string) $language) . ')')
                 . '</legend>';
         echo
-            '<label><span>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.content_localization.translated_title',
                     'Translated title',
                 ))
-                . '</span><input name="translations['
+                . '</span><input class="ui-field__control" name="translations['
                 . e((string) $language)
                 . '][title]" value="'
                 . e((string) ($row['title'] ?? ''))
@@ -250,12 +250,12 @@ function view_render_content_localization_fields(
             $formModel,
         );
         echo
-            '<label><span>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.content_localization.translated_description',
                     'Translated description',
                 ))
-                . '</span><textarea name="translations['
+                . '</span><textarea class="ui-field__control" name="translations['
                 . e((string) $language)
                 . '][description]" rows="4" data-content-translation-description="'
                 . e((string) $language)

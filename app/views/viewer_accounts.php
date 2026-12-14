@@ -482,31 +482,35 @@ function view_render_viewer_login(array $viewModel): void
         echo '<div class="notice">' . e($error) . '</div>';
     }
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-login ui-surface ui-surface--subtle"><h1>'
             . e(t('viewer.login.title', 'Viewer login'))
             . '</h1>';
     echo
         '<form method="post" class="form-grid">'
             . (string) ($viewModel['csrf_html'] ?? '');
+    echo view_ui_field(
+        'viewer-login-email', t('viewer.common.email', 'Email'), 'input',
+        attributes: ['type' => 'email', 'name' => 'email', 'required' => true, 'autocomplete' => 'username'],
+    );
+    echo view_ui_field(
+        'viewer-login-password', t('viewer.common.password', 'Password'), 'input',
+        attributes: ['type' => 'password', 'name' => 'password', 'required' => true, 'autocomplete' => 'current-password'],
+    );
     echo
-        '<label>'
-            . e(t('viewer.common.email', 'Email'))
-            . '<input type="email" name="email" required autocomplete="username"></label>';
-    echo
-        '<label>'
-            . e(t('viewer.common.password', 'Password'))
-            . '<input type="password" name="password" required autocomplete="current-password"></label>';
-    echo
-        '<label class="account-settings-toggle account-settings-compact-toggle"><input type="checkbox" name="remember_me" value="1"> <span><strong>'
+        '<label class="viewer-login-remember">'
+            . '<input type="checkbox" class="ui-switch" name="remember_me"'
+            . ' value="1" aria-describedby="viewer-login-remember-description">'
+            . '<span>'
             . e(t('viewer.login.remember_me', 'Remember me'))
-            . '</strong><small>'
+            . '</span></label>'
+            . '<p class="ui-field__description" id="viewer-login-remember-description">'
             . e(t(
                 'viewer.login.remember_help',
                 'Uses a dedicated rotating viewer token. It does not create administrator authentication or recent reauthentication.',
             ))
-            . '</small></span></label>';
+            . '</p>';
     echo
-        '<button type="submit">'
+        '<button class="ui-button" type="submit">'
             . e(t('viewer.login.button', 'Sign in'))
             . '</button></form>';
     echo

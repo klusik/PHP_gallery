@@ -97,6 +97,11 @@ function shared_layout_admin_stylesheet_files(): array
 {
     return [
         'assets/styles/base.css',
+        'assets/styles/ui-tokens.css',
+        'assets/styles/ui-field.css',
+        'assets/styles/ui-surface.css',
+        'assets/styles/ui-help.css',
+        'assets/styles/ui-disclosure.css',
         'assets/styles/public.css',
         'assets/styles/ui-button.css',
         'assets/styles/lightbox.css',
@@ -153,6 +158,11 @@ function shared_layout_public_stylesheet_files(): array
 {
     return [
         'assets/styles/base.css',
+        'assets/styles/ui-tokens.css',
+        'assets/styles/ui-field.css',
+        'assets/styles/ui-surface.css',
+        'assets/styles/ui-help.css',
+        'assets/styles/ui-disclosure.css',
         'assets/styles/public.css',
         'assets/styles/ui-button.css',
         'assets/styles/lightbox.css',

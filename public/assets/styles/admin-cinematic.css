@@ -23,7 +23,8 @@
  * Added on 2026-06-08 to keep Admin zone and Admin panel presentation aligned.
  */
 
-.admin-page {
+.admin-page,
+:where([data-ui-theme-scope]) {
     /* Shared Admin surfaces and controls follow the configured Theme palette. */
     --admin-canvas: var(--paper);
     --admin-surface: var(--panel);
@@ -46,6 +47,9 @@
     --admin-sidebar-text: var(--admin-ink);
     --admin-sidebar-muted: var(--admin-muted-text);
     --admin-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.admin-page {
     background: var(--admin-canvas);
     color: var(--admin-ink);
     font-family: var(--font-family, "Segoe UI", Roboto, Arial, sans-serif);
@@ -185,9 +189,8 @@
     color: var(--admin-brand);
 }
 
-.admin-page input:where(:not([type="submit"]):not([type="button"])),
-.admin-page textarea,
-.admin-page select {
+.admin-page input:where(:not([type="submit"], [type="button"], .ui-field__control)),
+.admin-page :is(textarea, select):where(:not(.ui-field__control)) {
     min-height: 32px;
     padding: 5px 8px;
     border-color: var(--admin-border);
@@ -201,7 +204,7 @@
     opacity: 1;
 }
 
-.admin-page fieldset {
+.admin-page fieldset:where(:not(.ui-surface, .admin-settings-group-form > fieldset)) {
     min-width: 0;
     margin: 0;
     padding: 8px 10px 10px;
@@ -229,10 +232,10 @@
     background: #f8fafc;
 }
 
-.admin-page .panel,
+.admin-page .panel:where(:not(.ui-surface)),
 .admin-page .hero,
 .admin-gallery-command-panel,
-.admin-edit-card,
+.admin-edit-card:where(:not(.ui-surface)),
 .admin-side-panel-card,
 .admin-side-panel-loading {
     border-color: var(--admin-border);
@@ -414,7 +417,7 @@
     transform: translateY(0);
 }
 
-.admin-page .admin-tab-panel.panel {
+.admin-page .admin-tab-panel.panel:where(:not(.ui-surface)) {
     padding: 10px;
     border-radius: 10px;
 }

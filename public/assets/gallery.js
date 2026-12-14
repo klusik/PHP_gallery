@@ -80,12 +80,12 @@ import { setupAdminNavigationDataPanel } from './gallery-modules/admin-navdata-p
 import { setupOpenAITextAssist } from './gallery-modules/admin-openai-text-assist.js?v=20261003-admin-scoped-i18n-v1-20261203-r1';
 import { setupPublicHomeSearch } from './gallery-modules/public-home-search.js?v=20261022-search-keyboard-v2-20261203-r1';
 import { setupAdminSettingsSearch } from './gallery-modules/admin-settings-search.js?v=20261002-settings-workspace-v1-20261203-r1';
-import { setupThemeAppearanceWorkspace } from './gallery-modules/admin-theme-appearance-workspace.js?v=20261027-compact-appearance-v2-20261203-r1';
+import { setupThemeAppearanceWorkspace } from './gallery-modules/admin-theme-appearance-workspace.js?v=20261214-component-library';
 import { setupThemeLanguageWorkspace } from './gallery-modules/admin-theme-language-workspace.js?v=20261027-compact-language-v3-20261203-r1';
 import { setupAdminTelemetryWorkspace } from './gallery-modules/admin-telemetry-workspace.js?v=20261027-compact-telemetry-v2-20261203-r1';
 import { setupAdminTagsWorkspace } from './gallery-modules/admin-tags-workspace.js?v=20261027-compact-tags-v2';
 import { setupAdminFeatures } from './gallery-modules/admin-features.js?v=20261113-account-release-email-v1-20261203-r1';
-import { setupAdminSettingsWorkspace } from './gallery-modules/admin-settings-workspace.js?v=20261027-compact-feature-settings-v1-20261203-r1';
+import { setupAdminSettingsWorkspace } from './gallery-modules/admin-settings-workspace.js?v=20261214-settings-help-bounds';
 import { setupAdminDashboardWorkspace } from './gallery-modules/admin-dashboard-workspace.js?v=20261212-photo-editor-save-v1';
 import { setupAdminSetupWizard } from './gallery-modules/admin-setup-wizard.js?v=20261009-visual-editor-overlay-routing-20261203-r1';
 import { setupAdminLanguageSelectorDesign } from './gallery-modules/admin-language-selector-design.js?v=20261002-theme-language-v1-20261203-r1';

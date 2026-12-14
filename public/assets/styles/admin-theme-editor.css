@@ -17,6 +17,7 @@
  * Notes:
  *   - Keep comments and docstrings intact when modifying this file.
  */
+
 /*
  * admin-theme-editor.css
  * Theme editor layout styles.
@@ -1236,4 +1237,117 @@
     .theme-advanced-control { grid-template-columns: minmax(0, 1fr) 4.5rem; }
     .theme-advanced-control > button { grid-column: 2; }
     .theme-advanced-control > select { grid-column: 1 / -1; }
+}
+
+/* Catalog layout and disposable preview palettes. Shared rules render the controls. */
+.admin-component-catalog {
+    display: grid;
+    gap: 8px;
+}
+
+.component-catalog-header,
+.component-catalog-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+}
+
+.component-catalog-header h1,
+.component-catalog-family h2,
+.component-catalog-intro {
+    margin: 0;
+}
+
+.component-catalog-header h1 { font-size: 1.25rem; }
+.component-catalog-family h2 { font-size: 1rem; }
+
+.component-catalog-samples {
+    columns: 22rem;
+    column-gap: 24px;
+    padding: 8px;
+    background: var(--paper);
+    color: var(--ui-text);
+}
+
+.component-catalog-samples[data-catalog-palette="light"] {
+    color-scheme: light;
+    --paper: #f5f2eb;
+    --panel: #fffaf0;
+    --field: #fffdf8;
+    --ink: #202124;
+    --muted: #585e69;
+    --line: #ded4c2;
+    --accent: #a5481c;
+    --accent-dark: #713414;
+}
+
+.component-catalog-samples[data-catalog-palette="dark"] {
+    color-scheme: dark;
+    --paper: #131b23;
+    --panel: #1c2834;
+    --field: #17212b;
+    --ink: #eef4fa;
+    --muted: #b6c4d2;
+    --line: #495c6d;
+    --accent: #9dc9ed;
+    --accent-dark: #c4e3fa;
+}
+
+.component-catalog-family {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    align-content: start;
+    break-inside: avoid;
+    margin-block-end: 16px;
+}
+
+.component-catalog-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 8px;
+    align-items: start;
+}
+
+.component-catalog-choice {
+    min-height: var(--ui-control-height);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.component-catalog-photo {
+    display: grid;
+    position: relative;
+    isolation: isolate;
+    align-items: end;
+    justify-items: start;
+    min-height: 7rem;
+    padding: 8px;
+}
+
+.component-catalog-photo img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: -1;
+}
+
+.component-catalog-notes { margin: 0; }
+.component-catalog-notes dd { margin: 0 0 6px; }
+.component-catalog-family pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .component-catalog-choice { min-height: var(--ui-touch-height); }
+}
+
+@supports not selector(:popover-open) {
+    .component-catalog-family [popover] { display: none; }
 }

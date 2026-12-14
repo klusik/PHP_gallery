@@ -160,7 +160,7 @@ button.is-update-pending {
 /* Panels, cards, and gallery grids */
 
 .hero,
-.panel,
+.panel:where(:not(.ui-surface)),
 .gallery-card,
 .image-card {
     background: rgba(255, 250, 240, 0.88);
@@ -169,7 +169,7 @@ button.is-update-pending {
 }
 
 .hero,
-.panel {
+.panel:where(:not(.ui-surface)) {
     padding: clamp(1rem, 3vw, 2rem);
     margin-bottom: 1rem;
     border-radius: var(--radius, 16px);
@@ -461,9 +461,9 @@ label {
     font-weight: 700;
 }
 
-input:where(:not([type="submit"]):not([type="button"])),
-textarea,
-select {
+input:where(:not([type="submit"], [type="button"], .ui-field__control)),
+textarea:where(:not(.ui-field__control)),
+select:where(:not(.ui-field__control)) {
     width: 100%;
     padding: 0.6rem;
     border: 1px solid var(--line);
@@ -472,7 +472,7 @@ select {
     font: inherit;
     border-radius: var(--radius, 16px);
 }
-textarea {
+textarea:where(:not(.ui-field__control)) {
     min-height: 8rem;
 }
 input[type="checkbox"] {
@@ -483,6 +483,29 @@ input[type="checkbox"] {
     border-radius: 3px;
     cursor: pointer;
     accent-color: var(--accent);
+}
+
+.viewer-login {
+    max-inline-size: 32rem;
+    margin-inline: auto;
+}
+
+.viewer-login .form-grid > button {
+    justify-self: start;
+}
+
+.viewer-login-remember {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    justify-self: start;
+    min-height: var(--ui-control-height);
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .viewer-login-remember {
+        min-height: var(--ui-touch-height);
+    }
 }
 
 /* Tags */

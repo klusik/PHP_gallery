@@ -39,6 +39,7 @@ namespace Gallery\Controllers;
 use function Gallery\Core\request_method;
 use function Gallery\Core\require_admin;
 use function Gallery\Services\feature_capability_effective_enabled;
+use function Gallery\Views\view_render_admin_component_catalog;
 
 require_once __DIR__ . '/admin_theme_actions.php';
 require_once __DIR__ . '/admin_theme_appearance.php';
@@ -56,6 +57,20 @@ require_once __DIR__ . '/admin_public_widgets.php';
 function cms_admin_theme(): void
 {
     require_admin();
+    if (array_key_exists('components', $_GET)) {
+        if (request_method() !== 'GET') {
+            header('Allow: GET');
+            http_response_code(405);
+            return;
+        }
+        $palette = match ($_GET['palette'] ?? '') {
+            'light' => 'light',
+            'dark' => 'dark',
+            default => 'active',
+        };
+        view_render_admin_component_catalog($palette);
+        return;
+    }
     if (
         ($_GET['widgets'] ?? null) === '1'
         || array_key_exists('widget_action', $_POST)

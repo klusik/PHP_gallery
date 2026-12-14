@@ -1,0 +1,57 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-surface.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Provide semantic shared surface variants.
+ * Responsibilities:
+ *   - Define flat, subtle, translucent and elevated surface treatments.
+ *   - Respect Theme tokens and system contrast.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+.ui-surface {
+    min-width: 0;
+    padding: var(--ui-surface-padding);
+    color: var(--ui-text);
+    background: var(--ui-surface-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-surface-radius);
+}
+
+.ui-surface--flat {
+    background: transparent;
+    border-color: transparent;
+}
+
+.ui-surface--subtle {
+    background: var(--ui-surface-subtle);
+}
+
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+    .ui-surface--translucent,
+    .ui-surface--media {
+        background: var(--ui-surface-translucent);
+        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(12px);
+    }
+
+    /* A photograph can put a very bright or very dark pixel under the text. */
+    .ui-surface--media {
+        background: var(--ui-surface-media);
+    }
+}
+
+.ui-surface--elevated {
+    box-shadow: var(--ui-surface-shadow);
+}
+
+.ui-surface[hidden] { display: none; }
+
+@media (forced-colors: active) {
+    .ui-surface {
+        border-color: CanvasText;
+        background: Canvas;
+        color: CanvasText;
+    }
+}

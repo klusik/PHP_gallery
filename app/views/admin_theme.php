@@ -48,7 +48,7 @@ use function Gallery\Services\t;
 /**
  * Render the Theme administration body around controller-prepared tab fragments.
  *
- * @param array{grid_reset_notice?:string|null,tabs?:list<array{id:string,label:string}>,tab_fragments?:array<string,string>,settings_url?:string,csrf_html?:string,override_csrf_html?:string,labels?:array<string,string>} $viewModel Prepared labels, URLs, independent CSRF fields and trusted tab fragments.
+ * @param array{grid_reset_notice?:string|null,tabs?:list<array{id:string,label:string}>,tab_fragments?:array<string,string>,settings_url?:string,components_url?:string,csrf_html?:string,override_csrf_html?:string,labels?:array<string,string>} $viewModel Prepared labels, URLs, independent CSRF fields and trusted tab fragments.
  * @return void Emits the shared Theme form with one floating save action.
  */
 function view_render_admin_theme_page(array $viewModel): void
@@ -79,7 +79,12 @@ function view_render_admin_theme_page(array $viewModel): void
                         ?? 'Open centralized settings'
                     ),
                 )
-                . '</a>',
+                . '</a>'
+                . (isset($viewModel['components_url'])
+                    ? '<a class="ui-button ui-button--secondary" href="'
+                        . e($viewModel['components_url']) . '">'
+                        . e($labels['components_catalog'] ?? 'Component Library') . '</a>'
+                    : ''),
     ]);
 
     render_admin_tabs($tabs, 'admin-theme-tab-appearance');

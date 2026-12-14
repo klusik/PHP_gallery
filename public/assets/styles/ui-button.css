@@ -16,19 +16,19 @@
  * without requiring JavaScript or changing form and link behavior. Admin
  * scope outranks legacy site-wide button rules; targeted custom rules can
  * still override these defaults. */
-button,
+button:where(:not(.ui-help__trigger)),
 input[type="submit"],
 input[type="button"],
 .button,
 .ui-button,
 .nav a:where(:not(.public-language-button):not(.public-header-action)),
 .admin-page .nav a:where(:not(.public-language-button):not(.public-header-action)),
-.admin-page button,
+.admin-page button:where(:not(.ui-help__trigger)),
 .admin-page input[type="submit"],
 .admin-page input[type="button"],
 .admin-page .button,
 .admin-page .ui-button,
-.admin-side-panel button,
+.admin-side-panel button:where(:not(.ui-help__trigger)),
 .admin-side-panel input[type="submit"],
 .admin-side-panel input[type="button"],
 .admin-side-panel .button,
@@ -73,6 +73,28 @@ input[type="button"][hidden],
     display: none;
 }
 
+.ui-button.ui-button--secondary {
+    color: var(--ui-text);
+    background: var(--ui-surface-subtle);
+    border-color: var(--ui-border);
+}
+
+.ui-button--secondary[aria-current="page"] {
+    box-shadow: inset 0 -2px var(--ui-accent);
+}
+
+.ui-button.ui-button--icon {
+    min-width: var(--ui-control-height);
+    padding-inline: 0;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .ui-button.ui-button--icon {
+        min-width: var(--ui-touch-height);
+        min-height: var(--ui-touch-height);
+    }
+}
+
 button.danger,
 input[type="submit"].danger,
 input[type="button"].danger,
@@ -92,9 +114,9 @@ input[type="button"].danger,
     color: var(--admin-danger, #b42318);
 }
 
-:where(button, input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])),
-.admin-page :where(button, input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])),
-.admin-side-panel :where(button, input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])) {
+:where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])),
+.admin-page :where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])),
+.admin-side-panel :where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):hover:where(:not(:disabled):not([aria-disabled="true"])) {
     background: color-mix(in srgb, var(--accent) 8%, var(--admin-surface, var(--panel)));
 }
 
@@ -134,30 +156,30 @@ input[type="button"].danger,
     background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-:where(button, input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):focus-visible {
+:where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
 
-:where(button, input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):is(:disabled, [aria-disabled="true"]) {
+:where(button:where(:not(.ui-help__trigger)), input[type="submit"], input[type="button"], .button, .ui-button, .nav a:where(:not(.public-language-button):not(.public-header-action))):is(:disabled, [aria-disabled="true"]) {
     opacity: .5;
     cursor: default;
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-    button,
+    button:where(:not(.ui-help__trigger)),
     input[type="submit"],
     input[type="button"],
     .button,
     .ui-button,
     .nav a:where(:not(.public-language-button):not(.public-header-action)),
     .admin-page .nav a:where(:not(.public-language-button):not(.public-header-action)),
-    .admin-page button,
+    .admin-page button:where(:not(.ui-help__trigger)),
     .admin-page input[type="submit"],
     .admin-page input[type="button"],
     .admin-page .button,
     .admin-page .ui-button,
-    .admin-side-panel button,
+    .admin-side-panel button:where(:not(.ui-help__trigger)),
     .admin-side-panel input[type="submit"],
     .admin-side-panel input[type="button"],
     .admin-side-panel .button,
@@ -167,7 +189,7 @@ input[type="button"].danger,
 }
 
 @media (forced-colors: active) {
-    button,
+    button:where(:not(.ui-help__trigger)),
     input[type="submit"],
     input[type="button"],
     .button,
@@ -179,7 +201,7 @@ input[type="button"].danger,
     input[type="button"].danger,
     .button.danger,
     .ui-button--danger,
-    .admin-page button,
+    .admin-page button:where(:not(.ui-help__trigger)),
     .admin-page input[type="submit"],
     .admin-page input[type="button"],
     .admin-page .button,
@@ -189,7 +211,7 @@ input[type="button"].danger,
     .admin-page input[type="button"].danger,
     .admin-page .button.danger,
     .admin-page .ui-button--danger,
-    .admin-side-panel button,
+    .admin-side-panel button:where(:not(.ui-help__trigger)),
     .admin-side-panel input[type="submit"],
     .admin-side-panel input[type="button"],
     .admin-side-panel .button,

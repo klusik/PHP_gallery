@@ -1,0 +1,48 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ *
+ * File: public/assets/styles/ui-tokens.css
+ * Module Type: Stylesheet
+ *
+ * Purpose:
+ *   Define semantic tokens for shared UI component owners.
+ *
+ * Responsibilities:
+ *   - Map shared field, surface, help, and disclosure roles to the active Theme
+ *   - Provide stable component-level values without changing legacy selectors
+ *
+ * Author:
+ *   Rudolf Klusal
+ *
+ * License:
+ *   MIT License (see LICENSE file in repository)
+ */
+
+:root {
+    --ui-control-height: 28px;
+    --ui-touch-height: 44px;
+    --ui-field-padding-x: 8px;
+    --ui-surface-padding: 12px;
+}
+
+:root,
+:where([data-ui-theme-scope]) {
+    --ui-text: var(--ink);
+    --ui-text-muted: var(--muted);
+    --ui-accent: var(--accent);
+    --ui-focus-ring: color-mix(in srgb, var(--accent) 60%, var(--ink));
+    --ui-border: var(--line);
+    --ui-field-border: color-mix(in srgb, var(--ink) 49%, var(--field));
+    --ui-field-bg: var(--field);
+    --ui-danger: color-mix(in srgb, #b42318 58%, var(--ink));
+
+    --ui-control-radius: min(var(--radius), 8px);
+
+    --ui-surface-bg: var(--panel);
+    --ui-surface-subtle: color-mix(in srgb, var(--panel) 95%, var(--ink));
+    --ui-surface-translucent: color-mix(in srgb, var(--panel) 42%, transparent);
+    --ui-surface-media: color-mix(in srgb, var(--panel) 82%, transparent);
+    --ui-surface-radius: min(var(--radius), 8px);
+    --ui-surface-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 12%, transparent);
+}

@@ -77,24 +77,41 @@ function setupAdminSettingsWorkspaceRoot(root) {
     root.classList.add('is-enhanced');
     // Native popovers own Escape, outside-click dismissal and trigger focus.
     // Delegation also covers help returned by an in-place section save.
-    root.addEventListener('toggle', event => {
-        const panel = event.target;
-        if (!(panel instanceof HTMLElement)
-            || !panel.classList.contains('admin-settings-help-panel')
-            || !panel.matches(':popover-open')) return;
-        const trigger = root.querySelector(
-            `[popovertarget="${CSS.escape(panel.id)}"]`,
-        );
-        if (!(trigger instanceof HTMLButtonElement)) return;
-        const rect = trigger.getBoundingClientRect();
-        const gap = SETTINGS_HELP_GAP_PX;
-        panel.style.left = `${Math.max(gap, Math.min(
-            rect.left, window.innerWidth - panel.offsetWidth - gap,
-        ))}px`;
-        panel.style.top = `${Math.max(gap, Math.min(
-            rect.bottom + gap, window.innerHeight - panel.offsetHeight - gap,
-        ))}px`;
-    }, true);
+    if ('showPopover' in HTMLElement.prototype) {
+        const positionOpenHelp = () => {
+            if (!root.isConnected) {
+                window.removeEventListener('resize', positionOpenHelp);
+                window.removeEventListener('scroll', positionOpenHelp, true);
+                return;
+            }
+            const viewport = document.documentElement;
+            const gap = SETTINGS_HELP_GAP_PX;
+            const workspace = root.getBoundingClientRect();
+            const leftEdge = Math.max(0, workspace.left);
+            const rightEdge = Math.min(viewport.clientWidth, workspace.right);
+            for (const panel of root.querySelectorAll('.admin-settings-help-panel:popover-open')) {
+                const trigger = root.querySelector(`[popovertarget="${CSS.escape(panel.id)}"]`);
+                if (!(trigger instanceof HTMLButtonElement)) continue;
+                const rect = trigger.getBoundingClientRect();
+                panel.style.maxWidth = `${rightEdge - leftEdge - gap - gap}px`;
+                const below = rect.bottom + gap;
+                const above = rect.top - panel.offsetHeight - gap;
+                const top = below + panel.offsetHeight <= viewport.clientHeight - gap ? below : above;
+                panel.style.left = `${Math.max(leftEdge + gap, Math.min(
+                    rect.left, rightEdge - panel.offsetWidth - gap,
+                ))}px`;
+                panel.style.top = `${Math.max(gap, Math.min(
+                    top, viewport.clientHeight - panel.offsetHeight - gap,
+                ))}px`;
+            }
+        };
+        root.addEventListener('toggle', event => {
+            if (event.target instanceof HTMLElement
+                && event.target.matches('.admin-settings-help-panel:popover-open')) positionOpenHelp();
+        }, true);
+        window.addEventListener('resize', positionOpenHelp);
+        window.addEventListener('scroll', positionOpenHelp, true);
+    }
     const selector = root.querySelector('[data-admin-settings-category]');
     const formStates = new WeakMap();
     const mobilePending = new WeakSet();

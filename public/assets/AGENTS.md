@@ -39,6 +39,9 @@ Read `docs/ADMIN_DESIGN.md` for the canonical values and responsive requirements
 
 Before adding a visible action, switch, field, contextual panel, or dialog,
 identify and reuse the canonical component with the same meaning. Check
+the [component catalog](../../docs/UI_COMPONENT_CATALOG.md) for Theme role
+tokens, Phase 3A families, shared PHP examples and the CSS ownership check.
+Check
 `styles/ui-button.css` and its `.ui-button`, `.ui-button--quiet`, and semantic
 variants; `styles/ui-switch.css`; PHP markup and icon helpers in
 `../../app/views/admin_ui.php` (including `view_admin_menu_icon()`); configured

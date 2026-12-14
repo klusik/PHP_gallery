@@ -71,16 +71,12 @@ html:has(.admin-settings-page) { scrollbar-gutter: stable; }
 .admin-settings-group-form > fieldset > legend { padding: 0; font-size: 0.9rem; font-weight: 700; }
 .admin-settings-page .admin-settings-field, .admin-settings-summary-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 0.8fr); gap: 24px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--admin-border, #ccd7e3); }
 .admin-settings-field-copy { display: grid; min-width: 0; gap: 4px; }
-.admin-settings-field-copy > label, .admin-settings-field-copy > strong { font-weight: 650; line-height: 1.4; }
+.admin-settings-field-copy > label:where(:not(.ui-field__label)), .admin-settings-field-copy > strong { font-weight: 650; line-height: 1.4; }
 .admin-settings-field-copy > .muted { font-size: 0.86rem; line-height: 1.45; }
 .admin-settings-field-control { display: grid; min-width: 0; gap: 4px; }
 .admin-settings-field-control > input, .admin-settings-field-control > select { width: 100%; box-sizing: border-box; }
 .admin-settings-page .admin-settings-group-form .admin-settings-field { grid-template-columns: minmax(105px, 0.45fr) minmax(0, 1fr); gap: 10px; padding: 8px 0; }
 .admin-settings-page .admin-settings-group-form .admin-settings-field-copy { display: flex; align-items: center; gap: 6px; }
-.admin-settings-help { position: relative; flex-shrink: 0; font-size: 0.85rem; font-weight: 400; }
-.admin-settings-help > summary { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--admin-border, #ccd7e3); border-radius: 50%; color: var(--admin-muted-text, #52616f); cursor: pointer; list-style: none; }
-.admin-settings-help > summary::-webkit-details-marker { display: none; }
-.admin-settings-help > span { position: absolute; top: 25px; left: 0; z-index: 20; display: block; width: min(260px, 55vw); padding: 10px; border: 1px solid var(--admin-border, #ccd7e3); border-radius: 7px; background: var(--admin-surface, #fff); box-shadow: var(--admin-shadow); color: var(--admin-ink, #182230); line-height: 1.45; }
 .admin-settings-toggle { display: flex; align-items: center; gap: 8px; width: fit-content; padding: 5px 0; }
 .admin-settings-toggle input { width: 18px; height: 18px; margin: 0; }
 .admin-settings-field.has-error { border-bottom-color: var(--admin-danger, #a33a2f); }

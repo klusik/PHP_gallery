@@ -617,30 +617,31 @@ function view_render_admin_gallery_identity_tab(array $viewModel): void
     ob_start();
     echo '<div class="admin-edit-card-grid admin-gallery-identity-layout">';
     echo
-        '<div class="admin-edit-card is-wide admin-gallery-identity-card" data-content-localization><div class="admin-gallery-identity-text"><div class="admin-gallery-identity-title"><div class="admin-gallery-identity-title-heading"><label for="admin-gallery-title">'
+        '<div class="ui-surface ui-surface--subtle admin-edit-card is-wide admin-gallery-identity-card" data-content-localization><div class="admin-gallery-identity-text"><div class="admin-gallery-identity-title"><div class="admin-gallery-identity-title-heading"><label class="ui-field__label" for="admin-gallery-title">'
             . e((string) ($labels['title'] ?? 'Title'))
             . '</label>'
             . (string) ($viewModel['source_language_html'] ?? '')
-            . '</div><input id="admin-gallery-title" name="title" value="'
+            . '</div><input class="ui-field__control" id="admin-gallery-title" name="title" value="'
             . e((string) ($gallery['title'] ?? ''))
             . '" autocomplete="off" required></div>';
     echo
-        '<div class="admin-editor-description-field"><label><span>'
+        '<div class="admin-editor-description-field ui-field"><label class="ui-field__label" for="admin-gallery-description">'
             . e((string) ($labels['description'] ?? 'Description'))
-            . '</span><textarea name="description" data-gallery-description-textarea data-openai-description-textarea>'
+            . '</label><textarea class="ui-field__control" id="admin-gallery-description"'
+            . ' name="description" rows="4" data-gallery-description-textarea data-openai-description-textarea>'
             . e((string) ($gallery['description'] ?? ''))
-            . '</textarea></label>';
+            . '</textarea>';
     echo (string) ($viewModel['description_hint_html'] ?? '') . '</div>';
     echo
-        '<label class="admin-gallery-identity-tags">'
+        '<div class="ui-field admin-gallery-identity-tags"><label class="ui-field__label" for="admin-gallery-tags">'
             . e((string) ($labels['tags'] ?? 'Tags'))
-            . '<input name="tags" value="'
+            . '</label><input class="ui-field__control" id="admin-gallery-tags" name="tags" value="'
             . e((string) ($viewModel['tags'] ?? ''))
-            . '" list="tag-suggestions" data-tag-input'
+            . '" list="tag-suggestions" aria-describedby="admin-gallery-tags-hint" data-tag-input'
             . (string) ($viewModel['tag_suggestions_attribute'] ?? '')
-            . '><span class="muted">'
+            . '><span class="ui-field__description" id="admin-gallery-tags-hint">'
             . e((string) ($labels['tags_help'] ?? ''))
-            . '</span></label></div>';
+            . '</span></div></div>';
     echo
         '<div class="admin-gallery-identity-tools"><div class="admin-editor-date">'
             . (string) ($viewModel['date_fields_html'] ?? '')

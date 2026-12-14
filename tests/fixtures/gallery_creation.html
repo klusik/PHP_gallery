@@ -70,7 +70,8 @@ window.fetch=async(input,options={})=>{
     if(url.pathname==='/fixture-editor') {
         check(!options.method || options.method==='GET','canonical editor refresh is read-only'); editorGets++;
         const id=url.searchParams.get('id'), markup=find('#production-simbrief-editor').innerHTML.replaceAll('value="170"','value="'+id+'"').replaceAll('data-gallery-id="170"','data-gallery-id="'+id+'"').replace('__ROUTE__',savedEditorRoute);
-        return new Response('<section data-admin-edit-panel-workspace="gallery-edit"><h2 data-fixture-editor>Gallery editor '+id+'</h2>'+markup+'</section>',{headers:{'Content-Type':'text/html'}});
+        const localization=find('#production-localization').innerHTML;
+        return new Response('<section data-admin-edit-panel-workspace="gallery-edit"><h2 data-fixture-editor>Gallery editor '+id+'</h2>'+markup+localization+'</section>',{headers:{'Content-Type':'text/html'}});
     }
     throw new Error('Unexpected fixture request '+url.pathname);
 };
@@ -158,6 +159,28 @@ try {
         await until(()=>editorSaves===pass && !editorForm.isConnected);
         check(find('[name="flight_route_text"]',panel).value===completeRoute && panel.getAttribute('aria-hidden')==='false' && location.href===originalUrl,'saved complete route survives in-place panel refresh');
     }
+    const localization=find('[data-fixture-localization]',panel), disclosure=find('.ui-disclosure.admin-content-translations',localization), summary=find('.ui-disclosure__summary',disclosure);
+    check(!disclosure.open && find('[data-content-translation-language="de"]',disclosure),'actual production Other languages starts collapsed and contains localized rows');
+    summary.focus();
+    check((await fetch('/__key?key=Enter')).ok, 'browser sent native Enter to the focused summary');
+    await until(()=>disclosure.open);
+    check(disclosure.open && find('.ui-disclosure__body',disclosure).getBoundingClientRect().height>0,'native keyboard opens the actual Other languages disclosure');
+    const backgrounds=[];
+    for (const [mode,ink,panel] of [['light','#202124','#fffaf0'],['dark','#f2f4f8','#171b22']]) {
+        localization.style.setProperty('--ink',ink); localization.style.setProperty('--panel',panel);
+        const foreground=getComputedStyle(summary).color;
+        const background=getComputedStyle(disclosure).backgroundColor;
+        backgrounds.push(background);
+        const rgb=value=>value.match(/[\d.]+/g).slice(0,3).map(Number);
+        const linear=value=>{const channel=value/255; return channel<=0.04045?channel/12.92:((channel+0.055)/1.055)**2.4;};
+        const [fr,fg,fb]=rgb(foreground).map(linear), [br,bg,bb]=rgb(background).map(linear);
+        const luminance=(r,g,b)=>0.2126*r+0.7152*g+0.0722*b, l1=luminance(fr,fg,fb), l2=luminance(br,bg,bb), ratio=(Math.max(l1,l2)+0.05)/(Math.min(l1,l2)+0.05);
+        check(ratio>=4.5,mode+' Other languages text contrast is '+ratio.toFixed(2)+':1');
+    }
+    check(backgrounds[0]!==backgrounds[1], 'both palettes reach the same production surface owner');
+    check((await fetch('/__viewport?width=390')).ok, 'browser set the actual narrow viewport');
+    await settle();
+    check(summary.getBoundingClientRect().height>=44,'Other languages disclosure has a 44px narrow-screen target');
     document.getElementById('results').textContent='BROWSER PASS '+assertions+' gallery creation assertions';
 } catch(error) { document.getElementById('results').textContent='BROWSER FAIL '+error.message+'\n'+error.stack; }
 </script></body></html>

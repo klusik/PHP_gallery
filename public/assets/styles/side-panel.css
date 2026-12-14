@@ -212,9 +212,7 @@
     font-size: 0.84rem;
     font-weight: 800;
 }
-.admin-side-panel-field input,
-.admin-side-panel-field select,
-.admin-side-panel-field textarea,
+.admin-side-panel-field :is(input, select, textarea):where(:not(.ui-field__control)),
 .admin-side-panel-file-drop input[type="file"] {
     width: 100%;
     min-height: 2.55rem;
@@ -224,7 +222,7 @@
     color: #111827;
     box-shadow: inset 0 1px 0 rgba(15, 23, 42, 0.02);
 }
-.admin-side-panel-field textarea {
+.admin-side-panel-field textarea:where(:not(.ui-field__control)) {
     min-height: 5.6rem;
     resize: vertical;
 }
@@ -914,6 +912,9 @@ body.has-admin-side-panel {
     display: grid;
     align-content: start;
     gap: 0.75rem;
+}
+
+.admin-edit-card:where(:not(.ui-surface)) {
     padding: 1rem;
     border: 1px solid var(--admin-border);
     border-radius: 14px;
@@ -998,7 +999,7 @@ body.has-admin-side-panel {
     margin: 0;
 }
 
-.admin-edit-card textarea {
+.admin-edit-card textarea:where(:not(.ui-field__control)) {
     min-height: 8rem;
 }
 
@@ -1741,7 +1742,7 @@ body.has-admin-side-panel {
 .admin-side-panel .admin-edit-card-grid {
     gap: 0.8rem;
 }
-.admin-side-panel .admin-edit-card {
+.admin-side-panel .admin-edit-card:where(:not(.ui-surface)) {
     padding: 0.95rem;
     border-radius: 18px;
 }
@@ -2350,33 +2351,18 @@ body.has-admin-side-panel {
 }
 
 .admin-content-translations {
-    border: 1px solid var(--border, #d8d2c8);
-    border-radius: 12px;
-    background: var(--surface, #fff);
-}
-
-.admin-content-translations > summary {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    padding: 12px 14px;
-    cursor: pointer;
-    font-weight: 700;
+    min-width: 0;
 }
 
 .admin-content-translation-list {
     display: grid;
     gap: 12px;
-    padding: 0 14px 14px;
 }
 
 .admin-content-translation {
     display: grid;
     gap: 10px;
     margin: 0;
-    padding: 12px;
-    border: 1px solid var(--border, #d8d2c8);
-    border-radius: 10px;
 }
 
 
@@ -2389,12 +2375,12 @@ body.has-admin-side-panel {
 .admin-editor-description-field {
     position: relative;
 }
-.admin-editor-description-field > label {
+.admin-editor-description-field > label:where(:not(.ui-field__label)) {
     display: grid;
     gap: 0.35rem;
     font-weight: 700;
 }
-.admin-editor-description-field textarea {
+.admin-editor-description-field textarea:where(:not(.ui-field__control)) {
     width: 100%;
     min-height: 7rem;
 }
@@ -3015,11 +3001,6 @@ body.has-admin-side-panel {
     grid-template-rows: auto auto;
     align-items: start;
     gap: 0.75rem 1.25rem;
-    padding: 0.75rem;
-    border: 0;
-    border-radius: 8px;
-    background: #fff;
-    box-shadow: none;
     min-width: 0;
 }
 .admin-gallery-identity-text {
@@ -3097,9 +3078,8 @@ body.has-admin-side-panel {
 .admin-content-language-choices > button[aria-pressed="true"] { border-color: #b9cde5; background: #eff6ff; }
 .admin-content-language-options .admin-content-remember { display: flex; gap: 0.35rem; align-items: center; margin: 0.5rem 0 0; white-space: normal; font-size: 0.8rem; }
 .admin-content-language-options > .muted { margin: 0.5rem 0 0; }
-.admin-gallery-identity-card input:not([type="checkbox"]),
-.admin-gallery-identity-card select,
-.admin-gallery-identity-card textarea {
+.admin-gallery-identity-card input:not([type="checkbox"]):where(:not(.ui-field__control)),
+.admin-gallery-identity-card :is(select, textarea):where(:not(.ui-field__control)) {
     width: 100%;
     min-width: 0;
     min-height: 2rem;
@@ -3109,7 +3089,7 @@ body.has-admin-side-panel {
     border-radius: 6px;
     font-size: 0.9rem;
 }
-.admin-gallery-identity-card .admin-editor-description-field textarea {
+.admin-gallery-identity-card .admin-editor-description-field textarea:where(:not(.ui-field__control)) {
     height: 7.5rem;
     min-height: 6rem;
     resize: vertical;
@@ -3210,9 +3190,7 @@ body.has-admin-side-panel {
 .admin-gallery-identity-language { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
 .admin-gallery-identity-language:empty,
 .admin-gallery-identity-simbrief:empty { display: none; }
-.admin-gallery-identity-language .admin-content-translations { border-radius: 6px; background: #fff; }
-.admin-gallery-identity-language .admin-content-translations > summary { padding: 0.5rem 0.6rem; font-size: 0.85rem; }
-.admin-gallery-identity-language .admin-content-translation-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; padding: 0.6rem; }
+.admin-gallery-identity-language .admin-content-translation-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
 .admin-gallery-identity-language > .muted { margin: 0; }
 .admin-gallery-identity-layout > .admin-gallery-advanced-settings,
 .admin-side-panel .admin-gallery-identity-layout > .admin-gallery-advanced-settings {

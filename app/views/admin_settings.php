@@ -149,7 +149,7 @@ function view_render_admin_settings_page(array $model): void
             ),
         );
         echo
-            '<section class="panel admin-tab-panel admin-settings-section'
+            '<section class="panel ui-surface ui-surface--subtle admin-tab-panel admin-settings-section'
                 . ($isActive ? ' is-active' : '')
                 . '" id="'
                 . e($panelId)
@@ -617,19 +617,19 @@ function view_render_admin_settings_input(
     $describedBy = $helpId . ($error !== '' ? ' ' . $errorId : '');
 
     echo
-        '<div class="admin-settings-field'
+        '<div class="ui-field admin-settings-field'
             . ($error !== '' ? ' has-error' : '')
             . '" id="admin-setting-result-'
             . e($id)
             . '" data-admin-setting-target tabindex="-1"><div class="admin-settings-field-copy">';
     echo
-        '<label for="'
+        '<label class="ui-field__label" for="'
             . e($inputId)
             . '">'
             . e(view_admin_settings_entry_label($entry))
             . '</label>';
     echo
-        '<button type="button" class="admin-settings-help" popovertarget="'
+        '<button type="button" class="ui-help__trigger admin-settings-help" popovertarget="'
             . e($helpId)
             . '" aria-controls="'
             . e($helpId)
@@ -637,7 +637,7 @@ function view_render_admin_settings_input(
             . e(t('admin.settings.workspace.help_item', 'Help: {label}', [
                 'label' => view_admin_settings_entry_label($entry),
             ]))
-            . '">?</button><span popover class="admin-settings-help-panel" id="'
+            . '">?</button><span popover class="ui-help__panel admin-settings-help-panel" id="'
             . e($helpId)
             . '">'
             . e(view_admin_settings_entry_description($entry))
@@ -684,7 +684,7 @@ function view_render_admin_settings_input(
         echo
             '<input id="'
                 . e($inputId)
-                . '" type="number" name="settings['
+                . '" class="ui-field__control" type="number" name="settings['
                 . e($id)
                 . ']" value="'
                 . e((string) $current)
@@ -699,7 +699,7 @@ function view_render_admin_settings_input(
         echo
             '<select id="'
                 . e($inputId)
-                . '" name="settings['
+                . '" class="ui-field__control" name="settings['
                 . e($id)
                 . ']" aria-describedby="'
                 . e($describedBy)
@@ -733,7 +733,7 @@ function view_render_admin_settings_input(
         echo
             '<input id="'
                 . e($inputId)
-                . '" type="text" name="settings['
+                . '" class="ui-field__control" type="text" name="settings['
                 . e($id)
                 . ']" value="'
                 . e((string) $current)
@@ -746,7 +746,7 @@ function view_render_admin_settings_input(
                 . '>';
     }
     echo
-        '<span class="error" id="'
+        '<span class="ui-field__feedback" id="'
             . e($errorId)
             . '" data-admin-settings-field-error="'
             . e($id)

@@ -1,0 +1,106 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: public/assets/styles/ui-help.css
+ * Module Type: Shared UI Stylesheet
+ * Purpose: Style compact trigger-anchored contextual help.
+ * Responsibilities:
+ *   - Share presentation between native details and popover help.
+ *   - Keep panels readable, bounded and keyboard accessible.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+.ui-help {
+    position: relative;
+    display: inline-flex;
+    vertical-align: middle;
+}
+
+.ui-help__trigger {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    min-width: var(--ui-control-height);
+    min-height: var(--ui-control-height);
+    padding: 0;
+    color: var(--ui-text);
+    background: transparent;
+    border: 0;
+    border-radius: var(--ui-control-radius);
+    font: inherit;
+    font-weight: 400;
+    list-style: none;
+    cursor: pointer;
+}
+
+.ui-help__trigger::-webkit-details-marker { display: none; }
+
+.ui-help__trigger:hover { color: var(--ui-accent); }
+
+.ui-help__trigger:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
+
+.ui-help__panel {
+    position: absolute;
+    z-index: 20;
+    inset-block-start: calc(100% + 5px);
+    inset-inline-start: 0;
+    box-sizing: border-box;
+    width: min(280px, calc(100vw - 16px));
+    max-height: min(360px, calc(100dvh - 16px));
+    overflow: auto;
+    padding: 10px 12px;
+    color: var(--ui-text);
+    background: var(--ui-surface-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-surface-radius);
+    box-shadow: var(--ui-surface-shadow);
+    font-size: .82rem;
+    line-height: 1.5;
+}
+
+.ui-help__panel:where([popover]) {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+}
+
+.ui-help__panel::backdrop { background: transparent; }
+
+.ui-help__trigger[hidden],
+.ui-help__panel[hidden],
+.ui-help[hidden] {
+    display: none;
+}
+
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+    .ui-help__panel {
+        background: var(--ui-surface-translucent);
+        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(12px);
+    }
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .ui-help__trigger {
+        min-width: var(--ui-touch-height);
+        min-height: var(--ui-touch-height);
+    }
+}
+
+@media (forced-colors: active) {
+    .ui-help__panel {
+        color: CanvasText;
+        background: Canvas;
+        border: 1px solid CanvasText;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .ui-help__trigger { color: ButtonText; }
+    .ui-help__trigger:focus-visible {
+        outline-color: Highlight;
+    }
+}

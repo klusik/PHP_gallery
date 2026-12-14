@@ -18,6 +18,10 @@ irreversible confirmations only for the selected operation that needs consent.
 Verify consent on the server for that operation.
 
 ## Coding Style & Naming Conventions
+
+Use the [component catalog](../docs/UI_COMPONENT_CATALOG.md) when composing
+shared fields, surfaces, inline help, or disclosures. Keep native form
+semantics, request authority and feature-owned hooks at the existing boundary.
 Use `declare(strict_types=1);` in new PHP files and follow the existing 4-space
 indentation style. Keep functions small and explicit. New or materially
 refactored features should follow the project MVC boundary: models own SQL/data

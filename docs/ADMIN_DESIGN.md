@@ -1,5 +1,10 @@
 # Shared public and Admin UI design contract
 
+The single versioned catalog of reusable Web UI families, owners, variants and
+migration status is [UI_COMPONENT_CATALOG.md](UI_COMPONENT_CATALOG.md). Keep
+that inventory and its source-contract guidance aligned when shared component
+ownership changes; this document remains the broader visual design authority.
+
 Gallery folder cards apply the selected aspect ratio to their cover image;
 the shared folder tab and rim extend around that image. Never fit the entire
 folder silhouette to the photo ratio. The WinApp central artwork owner supplies
