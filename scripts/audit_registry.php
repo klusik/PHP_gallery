@@ -470,6 +470,9 @@ $registry = [
         'gallery_consistency_proposals_test.mjs' => [],
         'gallery_consistency_browser_test.mjs' => [],
         'develop_integration_test.mjs' => [],
+        // Historical policy fixtures are retained for immutable #490 investigations.
+        'develop_log_capacity_test.mjs' => ['diagnostic_only' => true],
+        'log_capacity_policy_test.mjs' => ['diagnostic_only' => true],
         'feature_qualification_test.mjs' => [],
         'runtime_plan_admission_test.mjs' => [],
         'integration_status_test.mjs' => [],
@@ -478,8 +481,6 @@ $registry = [
         'coverage_artifacts_test.mjs' => [],
         'release_qualification_record_test.mjs' => [],
         'hosted_release_policy_test.mjs' => [],
-        'develop_log_capacity_test.mjs' => [],
-        'log_capacity_policy_test.mjs' => [],
         'release_reconciliation_test.mjs' => [],
         'release_origin_test.mjs' => [],
         'linear_release_graph_test.mjs' => [],

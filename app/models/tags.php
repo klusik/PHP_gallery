@@ -1295,20 +1295,26 @@ function tag_model_find_by_slug(
  * @param bool $accessListingReady Whether the optional access_listing column is
  *     available for public listing filtering.
  * @param bool $mediaTypeReady Whether tags.media_type is confirmed available; defaults to true.
+ * @param bool $allowNsfw Whether the audience can discover NSFW photo tags, defaults to true for legacy model consumers.
  * @return list<array{id:int|string,title:string,slug:string,url_path:string,folder_path:string,image_count:int|string}> Public gallery rows and image counts.
  */
 function tag_model_public_galleries(
     int $tagId,
     bool $accessListingReady,
     bool $mediaTypeReady = true,
+    bool $allowNsfw = true,
 ): array
 {
+    $taggedNsfwFilter = $allowNsfw
+        ? '' : ' AND COALESCE(tagged_image.nsfw_enabled, 0) = 0';
+    $countNsfwFilter = $allowNsfw
+        ? '' : ' AND COALESCE(i.nsfw_enabled, 0) = 0';
     $listing =
         "g.visibility = 'public'"
         . ($accessListingReady ? " AND g.access_listing = 'listed'" : '');
     $stmt = db()->prepare("SELECT g.*, COUNT(i.id) AS image_count
         FROM galleries g
-        LEFT JOIN images i ON i.gallery_id = g.id AND i.visibility = 'public' AND i.relative_path NOT LIKE '%/%'
+        LEFT JOIN images i ON i.gallery_id = g.id AND i.visibility = 'public' AND i.relative_path NOT LIKE '%/%'$countNsfwFilter
         WHERE "
         . $listing
         . ($mediaTypeReady
@@ -1316,7 +1322,7 @@ function tag_model_public_galleries(
             : '')
         . ' AND (
             EXISTS (SELECT 1 FROM gallery_tags gt WHERE gt.gallery_id = g.id AND gt.tag_id = ?)
-            OR EXISTS (SELECT 1 FROM image_tags it JOIN images tagged_image ON tagged_image.id = it.image_id WHERE tagged_image.gallery_id = g.id AND it.tag_id = ?)
+            OR EXISTS (SELECT 1 FROM image_tags it JOIN images tagged_image ON tagged_image.id = it.image_id WHERE tagged_image.gallery_id = g.id AND it.tag_id = ? AND tagged_image.visibility = \'public\'' . $taggedNsfwFilter . ')
         )
         GROUP BY g.id
         ORDER BY g.sort_order, g.title');
@@ -1334,6 +1340,8 @@ function tag_model_public_galleries(
  * @param bool $accessListingReady Whether the optional access_listing column is
  *     available for public listing filtering.
  * @param bool $mediaTypeReady Whether tags.media_type is confirmed available; defaults to true.
+ * @param bool $allowNsfw Whether the audience may discover NSFW photo tags, defaults to true.
+ * @param list<int>|null $authorizedGalleryIds Accessible source IDs, or null for the existing unrestricted model scope.
  * @return list<array{id:int|string,name:string,slug:string}> Distinct matching tag rows.
  */
 function tag_model_contained_for_gallery(
@@ -1341,7 +1349,20 @@ function tag_model_contained_for_gallery(
     bool $publicOnly,
     bool $accessListingReady,
     bool $mediaTypeReady = true,
+    bool $allowNsfw = true,
+    ?array $authorizedGalleryIds = null,
 ): array {
+    if ($authorizedGalleryIds === []) {
+        return [];
+    }
+    $sourceFilter = $authorizedGalleryIds === null
+        ? '' : ' AND g.id IN ('
+            . implode(',', array_fill(0, count($authorizedGalleryIds), '?'))
+            . ')';
+    $scopeParams = array_merge(
+        [$folderPath . '/%'],
+        $authorizedGalleryIds ?? [],
+    );
     $mediaFilter = $mediaTypeReady
         ? " AND t.media_type = 'image'"
         : '';
@@ -1351,8 +1372,10 @@ function tag_model_contained_for_gallery(
             " AND g.visibility = 'public'"
             . ($accessListingReady ? " AND g.access_listing = 'listed'" : '');
     }
+    $galleryVisibility .= $sourceFilter;
     $imageVisibility = $publicOnly
         ? " AND tagged_image.visibility = 'public'"
+            . ($allowNsfw ? '' : ' AND COALESCE(tagged_image.nsfw_enabled, 0) = 0')
         : '';
     $stmt = db()->prepare(
         'SELECT DISTINCT t.id, t.name, t.slug
@@ -1376,6 +1399,6 @@ function tag_model_contained_for_gallery(
             . '
         ORDER BY name',
     );
-    $stmt->execute([$folderPath . '/%', $folderPath . '/%']);
+    $stmt->execute(array_merge($scopeParams, $scopeParams));
     return $stmt->fetchAll() ?: [];
 }

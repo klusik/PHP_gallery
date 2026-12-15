@@ -348,6 +348,8 @@ function cms_gallery(): void
     public_render_profile_set_gallery((int) $gallery['id']);
     // Variable $publicOnly stores this steps working value.
     $publicOnly = !$viewer;
+    // Off-page mutation verification is an Admin-only response contract.
+    $mutationMetadata = ($viewer['role'] ?? '') === 'admin';
     // $lightboxExcludesRestrictedNsfw stores whether the async lightbox list must omit restricted rows.
     $lightboxExcludesRestrictedNsfw = gallery_lightbox_excludes_restricted_nsfw(
         $gallery,
@@ -365,7 +367,8 @@ function cms_gallery(): void
     // $imageTotalCount stores the complete top-level photo count used by public pagination.
     $imageTotalCount = (int) ($imageStateSummary['count'] ?? 0);
     // $imageStateRevision verifies all-page image mutations without requiring the changed image to be visible on this pagination page.
-    $imageStateRevision = (string) ($imageStateSummary['revision'] ?? '');
+    $imageStateRevision = $mutationMetadata
+        ? (string) ($imageStateSummary['revision'] ?? '') : '';
     // $lightboxTotalCount stores the async lightbox count after visitor-specific restrictions are applied.
     $lightboxTotalCount = public_render_profile_db(
         'gallery_lightbox_count_query',
@@ -430,7 +433,7 @@ function cms_gallery(): void
     $allChildren = $children;
     // $subgalleryStateRevision exposes an aggregate child revision for off-page mutation verification.
     $subgalleryStateRevision = '';
-    foreach ($allChildren as $childGallery) {
+    foreach ($mutationMetadata ? $allChildren : [] as $childGallery) {
         $candidateRevision = trim((string) ($childGallery['updated_at'] ?? ''));
         if ($candidateRevision > $subgalleryStateRevision) {
             $subgalleryStateRevision = $candidateRevision;
@@ -443,8 +446,12 @@ function cms_gallery(): void
     // Variable $mapsAllowed stores whether the shared map UI can be opened from any source.
     $mapsAllowed = $photoMapsAllowed || $galleryMapAvailable;
     // Variable $galleryMapUrl stores the lazily loaded gallery map endpoint.
+    $galleryMapParams = ['id' => $gallery['id']];
+    if ($anonymousPreview) {
+        $galleryMapParams['view_as'] = 'anonymous';
+    }
     $galleryMapUrl = $galleryMapAvailable
-        ? url_for('gallery_map_data', ['id' => $gallery['id']])
+        ? url_for('gallery_map_data', $galleryMapParams)
         : '';
     // Variable $votingAllowed stores this steps working value.
     $votingAllowed = gallery_voting_allowed($gallery);
@@ -758,15 +765,16 @@ function cms_gallery(): void
         'visibility' => gallery_effective_visibility($gallery),
         'updated_at' => (string) ($gallery['updated_at'] ?? ''),
         'cover_image_id' => max(0, (int) ($gallery['cover_image_id'] ?? 0)),
-        'cover_selection_revision' =>
-            gallery_cover_selection_revision($gallery),
+        'cover_selection_revision' => $mutationMetadata
+            ? gallery_cover_selection_revision($gallery) : '',
+        'mutation_metadata' => $mutationMetadata,
         'image_count' => $imageTotalCount,
         'image_revision' => $imageStateRevision,
         'subgallery_count' => count($allChildren),
         'subgallery_revision' => $subgalleryStateRevision,
         'smart_gallery_count' =>
             count($topSmartChildren) + count($bottomSmartChildren),
-        'canonical_url' => gallery_public_url($gallery),
+        'canonical_url' => $heroAdminActionsHtml !== '' ? gallery_public_url($gallery) : '',
         'branding_header_html' => $brandingHeaderHtml,
         'description_documents_html' => $descriptionDocumentsHtml,
         'breadcrumbs_html' => $breadcrumbsHtml,
@@ -809,7 +817,7 @@ function cms_gallery(): void
         $publicPageReorderEnabled && $subgalleryDateSortMode === '';
     // $pictureManagerEnabled stores whether the logged-in viewer can select and manage visible photos.
     $pictureManagerEnabled =
-        current_user()
+        public_picture_manager_actor_allowed($viewer)
         && !admin_anonymous_preview_active()
         && (
             !function_exists(
@@ -898,6 +906,7 @@ function cms_gallery(): void
             'gallery_id' => (int) $gallery['id'],
             'total_count' => count($allChildren),
             'revision' => $subgalleryStateRevision,
+            'mutation_metadata' => $mutationMetadata,
             'current_page' => (int) ($childPagination['current_page'] ?? 1),
             'total_pages' => (int) ($childPagination['total_pages'] ?? 1),
             'sort_toolbar_html' => $subgallerySortToolbarHtml,
@@ -987,6 +996,7 @@ function cms_gallery(): void
         $images,
         $gallery,
         $publicOnly,
+        $mutationMetadata,
         $photoMapsAllowed,
         $imageTagsById,
         $votesById,
@@ -1023,6 +1033,7 @@ function cms_gallery(): void
                 $adminControlsHtml = (string) ob_get_clean();
                 \Gallery\Views\view_render_public_gallery_nsfw_image_card([
                     'image_id' => (int) $image['id'],
+                    'mutation_metadata' => $mutationMetadata,
                     'visibility' => (string) ($image['visibility'] ?? ''),
                     'nsfw' => (int) ($image['nsfw_enabled'] ?? 0) === 1,
                     'updated_at' => (string) ($image['updated_at'] ?? ''),
@@ -1194,6 +1205,7 @@ function cms_gallery(): void
                 'class' => $imageCardClass,
                 'image_id' => (int) $image['id'],
                 'source_gallery_id' => (int) $gallery['id'],
+                'mutation_metadata' => $mutationMetadata,
                 'quick_tag_enabled' => $quickTagEnabled,
                 'quick_photo_tags' => $quickPhotoTagsById[
                     (int) $image['id']
@@ -1238,6 +1250,7 @@ function cms_gallery(): void
         'gallery_id' => (int) $gallery['id'],
         'total_count' => $imageTotalCount,
         'revision' => $imageStateRevision,
+        'mutation_metadata' => $mutationMetadata,
         'current_page' => (int) (
             $photoPagination['current_page'] ?? $photoCurrentPage
         ),

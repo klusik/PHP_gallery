@@ -727,13 +727,14 @@ function shared_layout_browser_i18n_cache_key(?string $language = null): string
             $latest = max($latest, (int) filemtime($path));
         }
     }
-    return substr(sha1($resolvedLanguage . ':' . (string) $latest), 0, 12);
+    // Retire cached catalogs from before public/admin audience separation.
+    return substr(sha1('audience-v1:' . $resolvedLanguage . ':' . $defaultLanguage . ':' . (string) $latest), 0, 12);
 }
 
 /**
  * Return the cacheable browser-i18n asset URL for one page family.
  *
- * @param bool $isAdminPage Whether the current route renders an admin page.
+ * @param bool $isAdminPage Whether the current audience is authorized for the admin catalog.
  * @param ?string $language Requested language code.
  * @return string Route URL for the browser translation asset.
  */
@@ -759,14 +760,16 @@ function shared_layout_footer_model(string $page): array
 {
     $isAdminPage = str_starts_with($page, 'admin') || $page === 'setup';
     $user = current_user();
+    $anonymousPreview = admin_anonymous_preview_active();
+    $adminCatalog = ($user['role'] ?? '') === 'admin' && !$anonymousPreview;
     return [
         'has_admin_shell' => $isAdminPage && (bool) $user,
         'github_project_url' => cms_github_project_url(),
         'is_admin_page' => $isAdminPage,
         'user' => is_array($user) ? $user : null,
-        'anonymous_preview' => admin_anonymous_preview_active(),
+        'anonymous_preview' => $anonymousPreview,
         'browser_i18n_asset_url' => shared_layout_browser_i18n_asset_url(
-            $isAdminPage,
+            $adminCatalog,
             translation_active_language(),
         ),
         'admin_test_run_panel' => admin_test_run_panel_model(),

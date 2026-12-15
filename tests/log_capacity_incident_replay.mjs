@@ -12,7 +12,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import assert from 'node:assert/strict';
-import {readFileSync,mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {copyFileSync,existsSync,readFileSync,mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
@@ -530,6 +530,11 @@ function prepareArchivedBase(repositoryRoot,baseSha) {
             {cwd:repositoryRoot}).trim());
         mkdirSync(join(sourceRoot,'.git','objects','info'),{recursive:true});
         writeFileSync(join(sourceRoot,'.git','objects','info','alternates'),objects+'\n');
+        // Alternates share objects, but Git still needs the originating
+        // checkout's shallow boundaries to walk the available history.
+        const shallow=resolve(repositoryRoot,run('git',['rev-parse','--git-path','shallow'],
+            {cwd:repositoryRoot}).trim());
+        if (existsSync(shallow)) copyFileSync(shallow,join(sourceRoot,'.git','shallow'));
         run('git',['update-ref','refs/heads/immutable-base',baseSha],{cwd:sourceRoot});
         run('git',['symbolic-ref','HEAD','refs/heads/immutable-base'],{cwd:sourceRoot});
         return {temporaryRoot,sourceRoot};
@@ -651,6 +656,60 @@ function replayRegistryOnlyDelta(repositoryRoot,record,originalOnly) {
     }
 }
 
+/** Compare an original read-only plan and corrected policy for an immutable incident.
+ * @param {string} repositoryRoot Working repository root containing the exact source trees.
+ * @param {{name:string,base_sha:string,candidate_sha:string,frozen_decisions:Record<string,string>,frozen_unresolved_paths:string[],frozen_relevant_paths?:Record<string,string>,impact_artifact?:{id:string,digest:string},projection_check?:{path:string,retained_symbol:string,unreached_symbols:string[]}}} record Tracked provider and Git identities and optional closure assertions.
+ * @param {string|null} evidenceDir Directory for optional verification of original provider ZIP bytes.
+ * @param {boolean} originalOnly Whether to evaluate only the installed historical authority.
+ * @returns {Record<string,unknown>} Frozen decision, corrected selection and optional provider authentication.
+ */
+function replayApplicabilityPlan(repositoryRoot,record,evidenceDir,originalOnly) {
+    const frozen=replayImmutableBase(repositoryRoot,record.base_sha,record.candidate_sha);
+    const checkOriginal=impact=>{
+        assert.deepEqual(impact.decisions,record.frozen_decisions,record.name+' original decisions');
+        assert.deepEqual(impact.unresolved_paths,record.frozen_unresolved_paths,record.name+' original unresolved paths');
+        if (record.frozen_relevant_paths) {
+            assert.deepEqual(Object.fromEntries(impact.changes.filter(change=>change.owners.length)
+                .map(change=>[change.path,change.reason])),record.frozen_relevant_paths,record.name+' original relevance reasons');
+        }
+    };
+    checkOriginal(frozen.impact);
+    if (evidenceDir && record.impact_artifact) {
+        const zip=verifyArtifactZip(evidenceDir,record.impact_artifact);
+        const provider=JSON.parse(unzipEntry(zip,'log-capacity-impact.json')).analysis;
+        assert.equal(provider.base_sha,record.base_sha,record.name+' provider base SHA');
+        assert.equal(provider.candidate_sha,record.candidate_sha,record.name+' provider candidate SHA');
+        checkOriginal(provider);
+    }
+    const working=originalOnly ? null : readCapacityImpact(record.base_sha,record.candidate_sha);
+    if (working) {
+        assert.deepEqual(working.impact.decisions,{archive:'not_applicable',export:'not_applicable'},record.name+' corrected decisions');
+        assert.deepEqual(working.owners,[],record.name+' corrected owner selection');
+        assert.deepEqual(working.impact.unresolved_paths,[],record.name+' corrected unresolved paths');
+        for (const owner of ['archive','export']) {
+            const fingerprint=working.before.inputs[owner].fingerprint;
+            assert.match(fingerprint,/^sha256:[a-f0-9]{64}$/,record.name+' '+owner+' complete before fingerprint');
+            assert.equal(working.after.inputs[owner].fingerprint,fingerprint,record.name+' '+owner+' unchanged effective inputs');
+            if (record.projection_check) {
+                const {path,retained_symbol,unreached_symbols}=record.projection_check;
+                for (const tree of [working.before,working.after]) {
+                    const runtime=tree.runtime[owner];
+                    assert.ok(runtime.paths.has(path),record.name+' '+owner+' still loads '+path);
+                    assert.ok(runtime.reachableSymbols.get(retained_symbol)?.has(path),
+                        record.name+' '+owner+' reaches unchanged '+retained_symbol);
+                    assert.ok(unreached_symbols.every(symbol=>!runtime.reachableSymbols.get(symbol)?.has(path)),
+                        record.name+' '+owner+' does not reach the edited declarations');
+                }
+            }
+        }
+    }
+    return {
+        name:record.name,base_sha:record.base_sha,candidate_sha:record.candidate_sha,
+        frozen:frozen.impact.decisions,working:working?.impact.decisions??null,
+        provider_verified:Boolean(evidenceDir && record.impact_artifact),
+    };
+}
+
 /** Run exact-base and current-tree issue 490 replays with no hosted API or dispatch adapters.
  * @param {string} repositoryRoot Root of the checked-out repository and immutable object database.
  * @param {string} evidenceDir Directory containing the original Actions ZIPs, or an empty string in replay-only mode.
@@ -708,9 +767,11 @@ function replayIssue490(repositoryRoot,evidenceDir,originalOnly) {
                 changed_paths:relevantImpactPaths(current.impact.changes)} : {status:'not_evaluated_original_only'}});
     }
     const registryOnly=replayRegistryOnlyDelta(repositoryRoot,fixture.registry_only_delta,originalOnly);
+    const plans=[fixture.deployment_entry_preflight,fixture.archive_view_preflight,fixture.public_tag_preflight]
+        .map(record=>replayApplicabilityPlan(repositoryRoot,record,evidenceDir,originalOnly));
     return {mode:originalOnly?'issue_490_original_only':'issue_490_historical_and_working_policy',
         elapsed_ms:Math.round(performance.now()-started),evidence:historical,reuse,scenarios,
-        registry_only_delta:registryOnly,unavailable_artifacts:fixture.unavailable_artifacts,
+        registry_only_delta:registryOnly,applicability_plans:plans,unavailable_artifacts:fixture.unavailable_artifacts,
         not_collected_artifacts:fixture.not_collected_artifacts,hosted_api_calls:0,
         workflow_dispatch_calls:0,working_repository_git_mutations:0};
 }

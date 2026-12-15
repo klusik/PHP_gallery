@@ -41,6 +41,11 @@ use function Gallery\Controllers\shared_layout_stylesheet_files_for_context;
 use function Gallery\Views\view_script_asset_for_context;
 
 require_once __DIR__ . '/../app/controllers/shared_layout.php';
+require_once __DIR__ . '/../app/helpers_page_rendering.php';
+
+if (\Gallery\Core\cms_browser_i18n_strings() !== []) {
+    throw new RuntimeException('An unavailable browser formatter must not expose a raw dictionary.');
+}
 
 if (!function_exists('e')) {
     /**
@@ -355,6 +360,53 @@ if (!str_contains(
     throw new RuntimeException(
         'Logged-in entrypoint does not initialize the Admin-only public thumbnail diagnostics panel.',
     );
+}
+
+// Public browser catalogs must never inherit new private translation keys.
+foreach (['en', 'cs', 'de', 'sv'] as $language) {
+    $strings = json_decode(
+        (string) file_get_contents(__DIR__ . '/../app/lang/' . $language . '.json'),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
+    );
+    $strings['private.fixture.unclassified'] = 'Private fixture value';
+    $public = \Gallery\Views\view_cms_browser_i18n_strings($strings);
+    $admin = \Gallery\Views\view_cms_browser_i18n_strings($strings, true);
+    assert_public_asset_same(false, isset($public['private.fixture.unclassified']), 'Unclassified public key');
+    assert_public_asset_same(false, isset($public['admin.simbrief.js_html_response']), 'Public diagnostic exclusion');
+    assert_public_asset_same(false, isset($public['admin.bulk.select_gallery_delete']), 'Public mutation exclusion');
+    assert_public_asset_same('Private fixture value', $admin['private.fixture.unclassified'], 'Authorized catalog retains existing keys');
+    assert_public_asset_same(true, isset($admin['admin.bulk.select_gallery_delete']), 'Authorized mutation translations');
+    // Include alternatives selected dynamically by the lightbox and download modules.
+    foreach ([
+        'votes.liked',
+        'votes.no_like',
+        'lightbox.no_gps_title',
+        'lightbox.map_route_start',
+        'lightbox.map_route_end',
+        'lightbox.map_waypoint',
+        'lightbox.photo_location',
+        'viewer.favourites.add',
+        'viewer.favourites.remove',
+        'viewer.favourites.unavailable',
+        'download.progress.failed',
+        'download.progress.committed',
+        'download.progress.handed_off',
+    ] as $key) {
+        assert_public_asset_same(true, isset($public[$key]), 'Required browser consumer ' . $language . ':' . $key);
+    }
+    foreach ($public as $key => $value) {
+        assert_public_asset_same($admin[$key], $value, 'Localized public consumer ' . $language . ':' . $key);
+    }
+    assert_public_asset_same(false, isset($public['lightbox.description_edit']), 'Public description-editor exclusion');
+    $prefix = 'window.PHP_GALLERY_I18N = ';
+    foreach ([false, true] as $adminScope) {
+        $script = \Gallery\Views\view_browser_i18n_javascript($language, $strings, $adminScope);
+        $payload = json_decode(substr($script, strlen($prefix), -1), true, 512, JSON_THROW_ON_ERROR);
+        assert_public_asset_same($language, $payload['language'], 'Browser language');
+        assert_public_asset_same($adminScope ? $admin : $public, $payload['strings'], 'Browser audience serialization');
+    }
 }
 
 echo "Public asset loading model tests passed.\n";

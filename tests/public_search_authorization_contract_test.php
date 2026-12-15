@@ -28,6 +28,17 @@
 
 declare(strict_types=1);
 
+namespace Gallery\Core;
+
+/**
+ * Select the fixture's explicit anonymous-preview audience.
+ * @return bool Whether Admin bypass must be suppressed for this request.
+ */
+function admin_anonymous_preview_active(): bool
+{
+    return !empty($GLOBALS['public_search_fixture_preview']);
+}
+
 namespace Gallery\Services;
 
 require_once __DIR__ . '/support/php_source.php';
@@ -49,6 +60,17 @@ function gallery_is_public_listed(array $gallery): bool
  */
 function visitor_can_access_gallery(array $gallery): bool
 {
+    return !empty($gallery['test_admin_bypass'])
+        || visitor_can_access_gallery_without_admin_bypass($gallery);
+}
+
+/**
+ * Check only the fixture's ordinary visitor grant.
+ * @param array{test_access_granted?:bool} $gallery Simulated gallery grant.
+ * @return bool Whether the visitor has independent access.
+ */
+function visitor_can_access_gallery_without_admin_bypass(array $gallery): bool
+{
     return !empty($gallery['test_access_granted']);
 }
 
@@ -63,11 +85,26 @@ function public_image_visible_to_current_visitor(
     array $image,
     array $gallery,
 ): bool {
-    return (
-        (string) ($image['visibility'] ?? '') === 'public'
-            && !empty($gallery['test_access_granted'])
-            && empty($image['test_nsfw_blocked'])
-    );
+    return (string) ($image['visibility'] ?? '') === 'public'
+        && (!empty($gallery['test_admin_bypass'])
+            || public_image_visible_to_current_visitor_without_admin_bypass(
+                $image, $gallery,
+            ));
+}
+
+/**
+ * Evaluate public image access without the fixture's administrator identity.
+ * @param array{visibility?:string,test_nsfw_blocked?:bool} $image Visibility and guard state.
+ * @param array{test_access_granted?:bool} $gallery Independent gallery grant.
+ * @return bool Whether the ordinary visitor may access this image.
+ */
+function public_image_visible_to_current_visitor_without_admin_bypass(
+    array $image,
+    array $gallery,
+): bool {
+    return (string) ($image['visibility'] ?? '') === 'public'
+        && visitor_can_access_gallery_without_admin_bypass($gallery)
+        && empty($image['test_nsfw_blocked']);
 }
 
 require_once dirname(__DIR__) . '/app/services/public_search.php';
@@ -123,6 +160,31 @@ public_search_authorization_assert(
     ),
     'Search must delegate image/gallery NSFW policy to canonical image authorization.',
 );
+
+// The same authenticated identity must not grant access in visitor preview.
+$adminOnlyGallery = ['test_listed' => true, 'test_admin_bypass' => true];
+$publicImage = ['visibility' => 'public'];
+public_search_authorization_assert(
+    public_search_gallery_visible_to_current_visitor($adminOnlyGallery)
+        && public_search_image_visible_to_current_visitor($publicImage, $adminOnlyGallery),
+    'Ordinary Admin search retains authorized access.',
+);
+$GLOBALS['public_search_fixture_preview'] = true;
+public_search_authorization_assert(
+    !public_search_gallery_visible_to_current_visitor($adminOnlyGallery)
+        && !public_search_image_visible_to_current_visitor($publicImage, $adminOnlyGallery),
+    'Anonymous preview must not inherit Admin gallery or image authority.',
+);
+$visitorGallery = $adminOnlyGallery + ['test_access_granted' => true];
+public_search_authorization_assert(
+    public_search_gallery_visible_to_current_visitor($visitorGallery)
+        && public_search_image_visible_to_current_visitor($publicImage, $visitorGallery)
+        && !public_search_image_visible_to_current_visitor(
+            $publicImage + ['test_nsfw_blocked' => true], $visitorGallery,
+        ),
+    'Preview retains independent grants but not the Admin NSFW bypass.',
+);
+unset($GLOBALS['public_search_fixture_preview']);
 
 $compatibilitySource = (string) file_get_contents(
     dirname(__DIR__) . '/app/services/public_search.php',

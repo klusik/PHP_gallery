@@ -38,6 +38,7 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use Throwable;
+use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\current_user;
 use function Gallery\Core\url_for;
 use function Gallery\Services\admin_log_event;
@@ -51,6 +52,7 @@ use function Gallery\Services\public_search_phase_supported;
 use function Gallery\Services\public_search_query_length;
 use function Gallery\Services\public_search_results;
 use function Gallery\Services\t;
+use function Gallery\Services\visitor_can_access_gallery_without_admin_bypass;
 
 /**
  * Prepare the public-search bar presentation model for one public page.
@@ -71,7 +73,8 @@ function public_search_bar_view_model(?array $gallery = null): array
 
     return [
         'enabled' => $enabled,
-        'search_url' => url_for('public_search'),
+        'search_url' => url_for('public_search', admin_anonymous_preview_active()
+            ? ['view_as' => 'anonymous'] : []),
         'search_id' => $searchId,
         'context_id' => $contextId,
         'gallery_id' => $galleryId > 0 ? $galleryId : null,
@@ -126,14 +129,15 @@ function cms_public_search(): void
     try {
         $phase = trim((string) ($_GET['phase'] ?? ''));
         $contextGallery = public_search_context_from_request();
-        $saveSmartGalleryUrl = current_user()
-        && feature_capability_effective_enabled('smart_galleries')
-            ? url_for('admin_smart_galleries', ['from_search' => $query])
-            : null;
-        $saveSmartGalleryLabel = current_user()
-        && feature_capability_effective_enabled('smart_galleries')
-            ? t('smart_gallery.save_search', 'Save search as Smart Gallery')
-            : null;
+        $adminAction = [];
+        if ((current_user()['role'] ?? '') === 'admin'
+            && !admin_anonymous_preview_active()
+            && feature_capability_effective_enabled('smart_galleries')) {
+            $adminAction = [
+                'save_smart_gallery_url' => url_for('admin_smart_galleries', ['from_search' => $query]),
+                'save_smart_gallery_label' => t('smart_gallery.save_search', 'Save search as Smart Gallery'),
+            ];
+        }
 
         if ($phase !== '') {
             if (!public_search_phase_supported($phase)) {
@@ -153,9 +157,7 @@ function cms_public_search(): void
                     14,
                     $contextGallery,
                 ),
-                'save_smart_gallery_url' => $saveSmartGalleryUrl,
-                'save_smart_gallery_label' => $saveSmartGalleryLabel,
-            ]);
+            ] + $adminAction);
             return;
         }
 
@@ -163,9 +165,7 @@ function cms_public_search(): void
             'ok' => true,
             'query' => $query,
             'results' => public_search_results($query, 14, $contextGallery),
-            'save_smart_gallery_url' => $saveSmartGalleryUrl,
-            'save_smart_gallery_label' => $saveSmartGalleryLabel,
-        ]);
+        ] + $adminAction);
     } catch (Throwable $exception) {
         admin_log_event(
             'warning',
@@ -182,6 +182,7 @@ function cms_public_search(): void
 
 /**
  * Return a public search context model from the current request.
+ * Anonymous preview cannot scope a search using administrator-only access.
  *
  * @return ?array Structured result data for the caller.
  */
@@ -194,7 +195,9 @@ function public_search_context_from_request(): ?array
     }
 
     $gallery = find_gallery($galleryId, true);
-    if (!$gallery || !gallery_allows_direct_public_request($gallery)) {
+    if (!$gallery || !gallery_allows_direct_public_request($gallery)
+        || (admin_anonymous_preview_active()
+            && !visitor_can_access_gallery_without_admin_bypass($gallery))) {
         return null;
     }
 

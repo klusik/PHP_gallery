@@ -37,6 +37,7 @@ declare(strict_types=1);
 
 namespace Gallery\Services;
 
+use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\gallery_public_url;
 use function Gallery\Core\image_public_url;
 use function Gallery\Models\public_search_model_compatibility_gallery_rows;
@@ -368,6 +369,7 @@ function public_search_listing_requires_listed(): bool
  * Search is a discovery surface, so direct-URL reachability is not sufficient:
  * the gallery must be publicly listed and the current visitor must satisfy the
  * same inherited password, share-link, and NSFW policy as the gallery page.
+ * Anonymous preview uses the existing visitor-only authorization boundary.
  *
  * @param array<string,mixed> $gallery Canonical gallery row checked against public listing and visitor access policy.
  * @return bool True when the gallery may appear in public search results.
@@ -376,7 +378,9 @@ function public_search_gallery_visible_to_current_visitor(array $gallery): bool
 {
     return (
         gallery_is_public_listed($gallery)
-            && visitor_can_access_gallery($gallery)
+            && (admin_anonymous_preview_active()
+                ? visitor_can_access_gallery_without_admin_bypass($gallery)
+                : visitor_can_access_gallery($gallery))
     );
 }
 
@@ -385,7 +389,8 @@ function public_search_gallery_visible_to_current_visitor(array $gallery): bool
  *
  * The gallery must remain publicly listed, while image visibility, inherited
  * gallery authorization, and image/gallery NSFW policy are delegated to the
- * canonical public-image authorization helper.
+ * canonical public-image authorization helper. Anonymous preview deliberately
+ * uses the visitor-only variant rather than the administrator bypass.
  *
  * @param array<string,mixed> $image Search image row checked against public visibility policy.
  * @param array<string,mixed> $gallery Canonical owning gallery row used for inherited access checks.
@@ -397,7 +402,11 @@ function public_search_image_visible_to_current_visitor(
 ): bool {
     return (
         gallery_is_public_listed($gallery)
-            && public_image_visible_to_current_visitor($image, $gallery)
+            && (admin_anonymous_preview_active()
+                ? public_image_visible_to_current_visitor_without_admin_bypass(
+                    $image, $gallery,
+                )
+                : public_image_visible_to_current_visitor($image, $gallery))
     );
 }
 
@@ -445,6 +454,12 @@ function public_search_gallery_results(
         && content_localization_schema_ready('gallery');
     $tagMediaTypeState = tag_media_type_schema_state();
 
+    nsfw_guard_assert_public_policy_available();
+    $allowNsfw = !nsfw_guard_schema_ready()
+        || (admin_anonymous_preview_active()
+            ? visitor_can_access_nsfw_content_without_admin_bypass()
+            : visitor_can_access_nsfw_content());
+
     $galleryRows = public_search_model_compatibility_gallery_rows(
         $query,
         $listedOnly,
@@ -454,6 +469,7 @@ function public_search_gallery_results(
         $contentLanguage,
         $tagMediaTypeState,
         $limit,
+        $allowNsfw,
     );
     $authorizedGalleryRows = [];
     foreach ($galleryRows as $gallery) {

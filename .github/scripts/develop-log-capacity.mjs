@@ -1823,9 +1823,10 @@ export async function main(argv=process.argv.slice(2),env=process.env) {
     return report;
 }
 
+// Older workflow revisions load this entry point from the frozen develop tree.
+// Reject that invocation before planning, provider requests or receipt creation.
+// Replay original evidence against its immutable historical workflow revision.
 if (process.argv[1] && fileURLToPath(import.meta.url)===process.argv[1]) {
-    main().catch(error=>{
-        process.stderr.write(String(error?.message ?? error)+'\n');
-        process.exitCode=1;
-    });
+    process.stderr.write('BLOCKED automatic log capacity qualification was retired in #490. Select the current integration workflow.\n');
+    process.exitCode=1;
 }

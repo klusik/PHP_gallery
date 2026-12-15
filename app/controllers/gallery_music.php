@@ -392,7 +392,7 @@ function gallery_music_present_playlist(
     return [
         'gallery_id' => $galleryId,
         'editor' => $editor,
-        'action_url' => $galleryId > 0
+        'action_url' => $editor && $galleryId > 0
             ? $base
             . '?'
             . http_build_query(
@@ -407,11 +407,11 @@ function gallery_music_present_playlist(
             : '',
         'csrf_html' => $editor ? \Gallery\Core\csrf_field() : '',
         'revision' => $state['revision'],
-        'write_revision' => (string) ($state['write_revision'] ?? $state['revision']),
+        'write_revision' => $editor ? (string) ($state['write_revision'] ?? $state['revision']) : '',
         'enabled' => $state['enabled'],
         'error' => $error,
         'tracks' => $tracks,
-        'sources' => $state['sources'] ?? [],
+        'sources' => $editor ? ($state['sources'] ?? []) : [],
         'unavailable' => (int) ($state['unavailable'] ?? 0),
         'omitted' => (int) ($state['omitted'] ?? 0),
         'partial' => (bool) ($state['partial'] ?? false),

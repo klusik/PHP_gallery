@@ -301,7 +301,7 @@ lightbox_metadata_assert(
 lightbox_metadata_assert(
     str_contains(
         $galleryEndpointSource,
-        '$nsfwAllowed = visitor_can_access_nsfw_content();',
+        '$nsfwAllowed = !$excludeRestrictedNsfw;',
     ),
     'Normal lightbox endpoint must capture NSFW authorization before releasing the session lock.',
 );

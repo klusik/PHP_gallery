@@ -57,7 +57,7 @@ try {
     $sharedFull = $arguments === ['--shared-full'];
     $phpOnly = $arguments === ['--php-regression'] || $galleryRequest;
     check(!$sharedFull || getenv('GALLERY_WORKFLOW_CI_CAPACITY_POLICY') === 'log-capacity-v1',
-        'Shared FULL requires a workflow revision with the protected log capacity policy.');
+        'Shared FULL requires a workflow revision with the registered database regression profiles.');
     if ($sharedFull || $logCapacity) {
         $database = getenv('GALLERY_WORKFLOW_CI_DATABASE');
         $browserRequired = getenv('GALLERY_WORKFLOW_BROWSER_REQUIRED');

@@ -28,160 +28,37 @@ Provider visibility that cannot be reconciled blocks with a specific
 diagnostic. Once preparation changes the candidate SHA, only fresh BASIC for
 that final SHA can qualify it.
 
-## Regression and capacity qualification
+## Owner-requested Admin log capacity
 
-Every effective test owner is classified in the central audit inventory by
-owner, purpose, workload class and permitted profile. Workload classes are
-source/unit contract, functional/integration regression, and
-capacity/stress/soak/benchmark. Classification covers delegated children,
-recursive discovery, wrappers and build/install tools; an unclassified or
-conflicting execution fails its audit contract. Workflow YAML is not a second
-test registry.
+The central audit registry classifies each effective owner by purpose,
+workload and permitted profile. It covers delegated children, discovery,
+wrappers and build tools. Unknown or conflicting execution fails its audit
+contract. An ordinary FULL run retains the real bounded archive and export
+regressions and all other mandatory owners. Running a capacity profile
+through a nested owner is invalid.
 
-Ordinary FULL always runs the short, real functional and security regressions
-needed for the candidate. It must not execute a full-scale capacity workload
-directly or through an aggregate, test wrapper, discovery path, database lane,
-retry or resume. The two Admin log test files retain their complete 200,000-row
-capacity workloads and assertions. Their no-argument invocation is the short
-regression variant, and the explicit `--capacity` variant is admitted only by
-the corresponding central `log-archive-capacity` or `log-export-capacity`
-profile. Both use the production owner/entrypoint and preserve real database,
-filesystem, scheduler, process and artifact behavior. The archive and export
-regression dataset sizes follow their respective internal boundaries, not one
-shared arbitrary row count.
+The repository owner retired automatic Admin log capacity qualification in
+#490 after repeated false activations, instability and excessive integration
+cost. Develop integration and release preparation have no capacity dispatch,
+wait, decision or historical proof requirement, including for changes to
+archive and export. Report meaningful capacity impact and recommend specific
+workloads to the owner. Only an explicit owner request can start them.
 
-Capacity profiles remain independently runnable on request and are mandatory
-when candidate changes can affect their contract. Compute relevance from an
-immutable base SHA to the exact candidate SHA using central dependency and
-ownership contracts. Consider service/model call paths, schema and SQL,
-scheduler/admission, checkpoint persistence, filesystem/storage, compression,
-verification/integrity, locking/concurrency, shared runtime, test/config
-changes, and path additions, renames or removals. An existing PHP view can be
-classified as disjoint when both generated plans register it and exclude it
-from the archive, maintenance and Admin Logs dependency closures. The gate
-preserves both paths of a rename and treats unresolved changes conservatively.
-When impact is unclear, require the relevant profile or record an explicit
-reviewed resolution. A disjoint candidate records authenticated
-`not_applicable` evidence per profile. That decision is distinct from SKIP,
-PASS, waiver and missing evidence.
+Use direct **Isolated gallery workflows** dispatch from the current policy
+revision with `log_capacity` (`archive`, `export` or `all`), the exact prepared
+`checkout_ref` and its `source_base`. Admission and each workload job check
+the initiating and triggering actor. Each selected profile runs independently
+on pinned MariaDB 10.11, MariaDB 11.4 and MySQL 8.4 through the central audit.
+Each lane verifies the original 200,000-row workload, PASS, exact test and
+arguments, candidate/base/workflow SHA, run/attempt, environment and raw
+report digest. Preserve failure diagnostics and each successful lane's
+attestation. Find invocation details in [TESTING.md](../TESTING.md).
 
-Capacity qualification requires a demonstrated change to a workload, its
-actual runtime/test dependencies, or the qualification contract. A new release,
-version constant, ordinary application change, routine regression assertion,
-or generated integrity metadata does not establish impact. Runtime-closure
-membership alone is not evidence: compare immutable before/after content and
-explain the behavioral effect using trusted test ownership and dependency
-evidence. Keep archive and export owners independent. Resolve routine changes
-precisely while retaining fail-closed handling for genuinely unknown impact;
-do not add catch-all rules for tests, controllers, PHP files or version bumps.
-Each integration report must give the base and candidate SHAs, changed paths,
-per-owner classification and reason, dependency evidence, unresolved inputs,
-dispatch/reuse rationale and final decision for archive and export. A qualified
-change to this decision policy must be qualified once under the currently
-trusted policy; later disjoint changes use the now-trusted policy's ordinary
-impact decision. Applicability and equivalence are separate per-owner decisions.
-The trusted evaluator fingerprints the effective workload from immutable trees,
-including resolved runtime and test dependency closures, generated plans,
-workload parameters, registry/policy inputs and required engine matrix. It
-compares original and target fingerprints under the same frozen develop parent;
-unresolved inputs block equivalence. Archive and export may therefore reuse
-independently when one owner's inputs remain identical. This is owner-level
-qualification evidence reuse, not reuse of ordinary FULL or a relaxation of
-the candidate/base requirements for protected publication.
+Historical #490 workflow runs, dispositions and provider ZIPs retain their
+original identities. Use the matching historical source for replay. See the
+[historical CI notes](AGENT_CI_HISTORY.md#admin-log-capacity-policy-retirement-490).
 
-Shared source containers contribute their executable inputs per owner. The
-central registry contributes the selected capacity row, test requirements and
-launcher/admission logic. Routine rows can change independently when their
-declarations are inert. Workflow projections retain admission for all jobs and
-complete blocks for jobs that can participate in capacity execution, authority
-or publication. Include transitively loaded helpers that can affect those
-blocks. Evaluate a new shared root by tracing its actual consumers.
-
-For loaded PHP, bind top-level effects and the reachable declarations. Keep
-complete source whenever a callable target or load boundary cannot be proved.
-The workload graph distinguishes a literal, unused-result `require_once` from
-the behavior of its target. A complete owner graph may omit that load and its
-file identity when the target contains only unobservable project declarations
-and similarly proved loads. The same projection determines the owner's order
-and source edges in valid generated runtime metadata. Selected module roots,
-observed callable names, top-level effects, observable file loads and
-unsupported or unresolved inputs retain their identities. The impact report
-keeps the original Git object identities and the reason each owner excluded
-the declaration files.
-For a modified standalone deployment PHP page, compare regular objects of
-the same mode and verify the request and document envelope in both trees.
-Require complete, equal capacity inputs and prove the disposable source copy
-and loopback startup boundary. The checkout PHP execution scope follows loads
-through the registered workload and its helpers. A call to an application
-declaration loaded from the validated copy retains that filesystem origin.
-Keep root entries selected by either owner, entries copied into either
-fixture, and explicit or unresolved checkout observations in qualification.
-The recorded standalone page decision identifies both Git objects. Other
-root PHP changes remain subject to the ordinary conservative path rules.
-Catalog input identities include the effective owner lookup values, fallback
-readers and the supported parser and resource shape. Named probes for dynamic
-lookups report their source sites. Compare actual mode and object identity as
-well as the projection. Root-anchored ignore rules can be independent when
-they cannot match any consumed checkout or disposable fixture source path.
-
-Input equivalence also includes the execution environment. Capacity jobs use
-the pinned checkout, PHP setup and artifact-upload action revisions, plus
-digest-pinned database images. The trusted evaluator observes the target PHP
-patch, hosted runner OS/image version and architecture. Version-2 capacity
-attestations bind each lane's observed PHP patch, runner identity and database
-image digest alongside the authenticated central audit report. Reuse requires
-every original lane for that owner to match the trusted target observation and
-the declared engine matrix. If the target probe is unavailable, or any lane's
-PHP patch, runner image/architecture or database digest differs, the old result
-is not equivalent; qualify that owner afresh. Do not infer the target runtime
-from an old artifact or from mutable action/image tags.
-
-Schema-1 attestations remain readable for the transition in which the trusted
-develop parent still dispatches the prior capacity workflow. Such evidence can
-support a fresh exact-candidate result under that transition workflow; it does
-not establish cross-SHA environment equivalence because it has no authenticated
-runner/database identity. Once the version-2 producer is trusted, only its
-complete environment-bound attestations can be reused across sibling SHAs.
-
-Selection and publication run the capacity evaluator from the immutable
-protected develop parent. Integrate changes to that evaluator through the
-previously trusted workflow before relying on its decisions. The
-`log-capacity-impact` Actions artifact records the Git objects behind each
-decision, including `not_applicable`, with its dispatch count and any reuse
-reason. The integration record binds the report digest and provider artifact
-identity. Publication recomputes the impact and authenticates the report bytes.
-
-The immutable qualification evidence binds base and candidate SHAs, workflow
-revision, central policy/classifier version, authorized owner dispatch,
-effective test inventory and arguments, required platform coverage, run and
-attempt identity, and original per-test results/artifacts. Protected
-integration validates relevance, completeness, authentication, exact identity
-and required PASS results. Any relevant missing, failed, stale, invalid or
-mismatched result blocks integration. Evidence reuse requires identical
-relevant code, tests, configuration and policy inputs and verified artifact
-identity; historic success for the same test name is not sufficient. Run a
-fresh qualification when reuse cannot be proved. A capacity cost exception
-requires named owner review, measurements and documented rationale, and does
-not waive correctness, security or lifecycle coverage.
-
-The gate discovers eligible provider runs automatically, can join compatible
-in-flight work, and also supports an explicitly supplied evidence run. Discovery
-is bounded to the 14-day evidence window. A marker is only a lookup
-aid: Git identities and the full successful original run/attempt, workflow,
-owner/engine jobs, reports, attestations and provider artifacts are
-independently authenticated. The receipt identifies original and target SHAs,
-the owner fingerprint comparison and the evidence provenance. Reused work is
-never represented as having executed against the target SHA. The prepared
-candidate still needs its own BASIC and FULL.
-
-Apply the same classification to PHP, Node, Chromium, WinApp, build/install
-and benchmark owners. A longer runtime alone does not make a functional,
-security or compatibility test a capacity test. Reclassification must keep
-ordinary required behavior covered and update central admission checks,
-effective-inventory validation, evidence rules and negative tests together.
-Those negative tests reject an unclassified or renamed capacity workload,
-direct or nested invocation from FULL, duplicate qualification, optionalizing a
-required profile, and missing, failed, stale or mismatched relevant evidence.
+## Exact source admission
 
 Integration authenticates the exact successful BASIC check run and its
 associated suite's branch, SHA and Actions App identity. GitHub may associate a
@@ -195,7 +72,10 @@ feature branch** in GitHub's workflow-ref selector, then select the source
 branch.
 An explicit repository-owner dispatch authorizes that immutable workflow/test
 revision. Ordinary test, registry and evaluator changes need no preliminary main
-installation. The selected workflow actually executes its changed tests.
+installation. The selected workflow executes its changed tests. Use the current
+feature workflow while main still contains the former Admin log capacity gate.
+An older workflow trying to start that gate from a frozen post-retirement
+develop tree fails before planning or dispatch.
 
 The final source must be one commit S above observed develop P. Unprivileged
 selection also compares complete tracked WinApp installer inputs against the
@@ -305,10 +185,10 @@ The read-only **Retain integration execution** job uploads the original
 `qualify_only` performs preparation and complete qualification without writing
 develop. To finish later, supply its run ID as `qualified_run`.
 
-An unselected issue 445 desktop workflow or isolated capacity call can leave a
-skipped job row in GitHub Actions. The execution seal admits each known skipped
-placeholder at most once on the current run and attempt. The separate capacity
-gate must succeed and the normal FULL inventory rejects any capacity execution.
+A disabled issue 445 desktop owner or a manual-only job in a reusable workflow
+can appear as a skipped row. The execution seal admits each known skipped
+placeholder at most once on the current run and attempt. The normal FULL
+inventory rejects any capacity execution.
 
 Reuse requires the identical candidate SHA, complete Git input tree and develop
 base. The original native owner IDs, run/attempt, workflow revision, explicit
@@ -339,7 +219,7 @@ owner-dispatched workflow from protected `develop`, naming the retained successf
 publication run. This cleanup-only path authenticates the original publication
 attempt, schema-2 integration record, complete paginated Checks, exact status and
 current `develop == candidate`, then deletes only the leased source ref. It
-cannot publish to develop or repeat FULL/capacity work. A cleanup failure does
+cannot publish to develop or repeat FULL work. A cleanup failure does
 not undo the completed integration or its retained evidence; a moved source
 branch remains intact.
 
@@ -359,9 +239,8 @@ omits a record, it waits for the exact ID using read-only requests.
 
 `qualified_run` is publish-only recovery for an already sealed successful
 execution. It reuses the authenticated original BASIC and FULL provenance,
-including the FULL owner set, capacity decision/evidence, run and attempt,
-workflow identity, artifacts and candidate/base/tree. It does not generate a
-new candidate, dispatch FULL, or rerun capacity qualification. Preparation is
+including the FULL owner set, run and attempt, workflow identity, artifacts
+and candidate/base/tree. It skips candidate generation and FULL. Preparation is
 skipped; the exact candidate and source/develop leases are revalidated before
 the protected publication. Any changed candidate, base, tree, invalid seal,
 missing original artifact or failed owner blocks reuse. If a later API reply is
@@ -393,7 +272,7 @@ records for the exact attempt (including paginated `/attempts/{attempt}/jobs`)
 and preserve native job IDs, names, conclusion, timestamps and URLs. Include a
 sample only when it completed the ordinary fresh FULL path and successful
 publication; exclude `qualify_only`, `qualified_run`, `recover_existing`,
-cleanup-only, failed/incomplete, diagnostic-only and fresh-capacity executions.
+cleanup-only, failed/incomplete and diagnostic-only executions.
 Record exclusions and their timing and conclusions separately.
 
 For each included run report dispatch-to-completion elapsed time, parent
@@ -401,9 +280,8 @@ workflow active span, FULL wall time and critical path, sum of native FULL job
 time, and per-owner queue/setup/test timing when available. Keep provider queue
 time and waits on other workflows separate from active runner work. Report
 provider-accounted minutes only when explicitly available; summed job seconds
-are runner time, not billed minutes. Report fresh capacity dispatch/runtime,
-advisory macOS, BASIC, and any queue/wait components in separate columns or
-tables; never fold them into ordinary FULL time. Preserve the raw run/job links
+are reported as runner time. Report advisory macOS, BASIC and queue or wait
+components independently of ordinary FULL time. Preserve the raw run/job links
 and publication record identifiers alongside any derived table.
 
 At n=30, publish sample count and missing-field counts, median and nearest-rank
@@ -425,31 +303,13 @@ Each pair used the same A/P/W and preserved all 114 selected child identities,
 invocations and expected skips in shard 1 of 4. These are sample checkout
 durations for two representative lanes. [Matched diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/48758035254)
 
-## Capacity admission and FULL failure lifecycle
+## Develop integration concurrency
 
-All develop integrations share one `develop-integration` concurrency group with
+Develop integration uses a shared `develop-integration` concurrency group with
 `cancel-in-progress: false`. Admission and protected publication are serialized
-for develop. A read-only job derives applicability from the frozen develop
-policy while ordinary FULL runs. The capacity gate accepts that job's sealed
-non-applicability report or checks for authentic evidence after ordinary FULL
-succeeds. It dispatches only an applicable owner still lacking evidence. This
-adds the FULL interval to the critical path of fresh capacity qualifications.
-Failed FULL attempts consume zero new capacity runner time. Compare actual
-provider job times by disposition and record the time spent analyzing inputs
-and authenticating evidence independently.
-
-When a frozen workflow runs capacity alongside FULL, the existing failure
-lifecycle may cancel queued capacity work carrying the exact exclusive
-integration and attempt marker. It preserves started, shared and manual work.
-Completed successful evidence remains reusable after unrelated FULL or
-integration failure. A later candidate still needs its own successful BASIC
-and FULL and a complete result for every applicable capacity owner.
-
-The capacity receipt reports one state per owner: `not_applicable`,
-`applicable_reused`, `applicable_fresh`, or a concrete unresolved/blocked or
-failed outcome. The integration record also retains exact dispatch counts and
-the original evidence identities. Do not claim hosted success or measured time
-savings from local fixtures or policy tests.
+for develop. Execution seals require successful exact-candidate BASIC and FULL.
+A manual capacity request has its own per-run group and cannot cancel the
+required matrix or affect publication.
 
 ## CI-only installation on main
 

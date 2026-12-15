@@ -120,6 +120,7 @@ function public_search_model_listing_scope(
  * @param string $contentLanguage Active content language.
  * @param string $tagMediaTypeState Confirmed tags.media_type state: available, missing, or unknown; unknown fails closed.
  * @param int $limit Maximum rows returned.
+ * @param bool $allowNsfw Whether the current audience may search NSFW photo metadata, defaults to true for confirmed legacy callers.
  * @return list<array{id:int|string,title:string,description:?string,gallery_tag_names:?string,image_tag_names:?string,exact_title_score:int|string,title_score:int|string,gallery_tag_score:int|string,image_name_score:int|string,ai_score:int|string}> Gallery rows with joined tag labels and relevance scores.
  */
 function public_search_model_compatibility_gallery_rows(
@@ -131,6 +132,7 @@ function public_search_model_compatibility_gallery_rows(
     string $contentLanguage,
     string $tagMediaTypeState,
     int $limit,
+    bool $allowNsfw = true,
 ): array {
     $limit = max(1, min(90, $limit));
     $like = public_search_model_like_pattern($query);
@@ -139,6 +141,7 @@ function public_search_model_compatibility_gallery_rows(
         $listedOnly,
         $contextGallery,
     );
+    $nsfwPhotoFilter = $allowNsfw ? '' : ' AND COALESCE(public_image.nsfw_enabled, 0) = 0';
     $aiJoin = $aiSearchReady
         ? 'LEFT JOIN image_ai_metadata public_image_ai ON public_image_ai.image_id = public_image.id'
         : '';
@@ -167,7 +170,7 @@ function public_search_model_compatibility_gallery_rows(
             MAX(CASE WHEN public_image.filename LIKE ? OR public_image.title LIKE ? THEN 16 ELSE 0 END) AS image_name_score
             $aiScoreSql
         FROM galleries g
-        LEFT JOIN images public_image ON public_image.gallery_id = g.id AND public_image.visibility = 'public'
+        LEFT JOIN images public_image ON public_image.gallery_id = g.id AND public_image.visibility = 'public'$nsfwPhotoFilter
         $aiJoin
         LEFT JOIN gallery_tags gt ON gt.gallery_id = g.id
         LEFT JOIN tags gallery_tag ON gallery_tag.id = gt.tag_id$galleryTagTypeCondition

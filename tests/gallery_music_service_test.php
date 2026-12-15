@@ -150,6 +150,20 @@ namespace Gallery\Services {
     }
 
     /**
+     * Resolve the independent visitor's grants, even during Admin preview.
+     * @param array{id:int} $gallery Source identity from canonical fixture rows.
+     * @return bool Whether the independent visitor can access the source.
+     */
+    function visitor_can_access_gallery_without_admin_bypass(array $gallery): bool
+    {
+        return !in_array(
+            $gallery['id'],
+            $GLOBALS['music_preview_denied_sources'] ?? [],
+            true,
+        );
+    }
+
+    /**
      * Resolve the fixture gallery path.
      * @param string $relative Fixture-relative gallery folder.
      * @return string Absolute fixture gallery path.
@@ -685,6 +699,16 @@ namespace {
         ob_start();
         \Gallery\Views\view_render_gallery_music($viewModel);
         $publicHtml = (string) ob_get_clean();
+        $editorAttributes = [
+            'data-music-error', 'data-music-refresh-error',
+            'data-music-preference-saving', 'data-music-preference-saved',
+            'data-music-search-error', 'data-selection-status-url',
+            'data-music-batch-progress', 'data-music-batch-complete',
+            'data-music-batch-failed', 'data-music-batch-limit',
+        ];
+        foreach ($editorAttributes as $attribute) {
+            music_assert(!str_contains($publicHtml, $attribute . '='), 'Public music must omit ' . $attribute);
+        }
         music_assert(
             str_contains($publicHtml, ' download title=')
                 && str_contains($publicHtml, 'data-music-duration')
@@ -768,6 +792,9 @@ namespace {
         ob_start();
         \Gallery\Views\view_render_gallery_music($viewModel);
         $adminHtml = (string) ob_get_clean();
+        foreach ($editorAttributes as $attribute) {
+            music_assert(str_contains($adminHtml, $attribute . '='), 'Music editor must retain ' . $attribute);
+        }
         music_assert(
             str_contains($adminHtml, 'value="download_all"')
                 && str_contains($adminHtml, 'value="download"')
@@ -1031,6 +1058,27 @@ namespace {
         music_assert(
             array_column($attachmentSources, 'id') === [102, 101],
             'PDF and music membership must share the complete authorized sources.',
+        );
+        // Prime ordinary Admin source selection, then switch to an independent
+        // preview audience within the same request-local fixture.
+        music_assert(
+            \Gallery\Services\smart_gallery_accessible_gallery_ids(true) === [101, 102],
+            'Ordinary source scope must preserve listing and current access.',
+        );
+        $GLOBALS['music_anonymous_preview'] = true;
+        $GLOBALS['music_preview_denied_sources'] = [102, 104];
+        music_assert(
+            \Gallery\Services\smart_gallery_accessible_gallery_ids(true) === [101]
+                && array_column(
+                    \Gallery\Services\smart_gallery_attachment_sources([101, 102, 104]),
+                    'id',
+                ) === [101],
+            'Preview source membership and attachments must not reuse Admin grants or cached IDs.',
+        );
+        $GLOBALS['music_anonymous_preview'] = false;
+        music_assert(
+            \Gallery\Services\smart_gallery_accessible_gallery_ids(true) === [101, 102],
+            'Leaving preview must restore ordinary authorized source selection.',
         );
         $sources = \Gallery\Services\smart_gallery_music_sources([
             102,

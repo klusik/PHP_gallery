@@ -108,6 +108,7 @@ namespace Gallery\Services {
             'music.lock_all' => 'Disable all downloads',
             'music.allow_download' => 'Allow download',
             'music.lock_download' => 'Disable download',
+            'music.partial_notice' => 'Some live album items are outside the bounded playlist. Only listed tracks can be played.',
             'music.up' => 'Move up',
             'music.down' => 'Move down',
             'music.remove' => 'Remove source',

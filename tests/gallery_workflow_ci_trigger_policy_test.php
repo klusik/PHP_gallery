@@ -411,6 +411,42 @@ namespace {
             && str_contains($workflowHeader, 'default: full'),
         'The central CI workflow must remain reusable with full as its safe default profile and explicit release SHA/base inputs.',
     );
+    $reusableInputs = strstr($workflowHeader, "\n  workflow_call:\n");
+    check(
+        is_string($reusableInputs)
+            && !str_contains($reusableInputs, 'log_capacity:')
+            && !str_contains($workflow, 'capacity_request')
+            && str_contains($workflow, "github.event_name == 'workflow_dispatch' && github.workflow == 'Isolated gallery workflows' && inputs.log_capacity")
+            && str_contains($workflow, '"${GITHUB_ACTOR}" != "${GITHUB_REPOSITORY_OWNER}"')
+            && str_contains($workflow, '"${GITHUB_TRIGGERING_ACTOR}" != "${GITHUB_REPOSITORY_OWNER}"')
+            && str_contains($workflow, "needs.capacity-input-check.result == 'success' && inputs.log_capacity && !inputs.advisory_macos\n"
+                . '          && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner'),
+        'Only an explicit isolated workflow dispatch by the owner may admit log capacity.',
+    );
+    $manualCapacity = strstr($workflow, "\n  log-capacity:\n");
+    $manualCapacity = is_string($manualCapacity)
+        ? strstr($manualCapacity, "\n  real-database-browser:\n", true)
+        : false;
+    check(
+        is_string($manualCapacity)
+            && str_contains($manualCapacity, 'fail-fast: false')
+            && str_contains($manualCapacity, 'image: mariadb:10.11')
+            && str_contains($manualCapacity, 'image: mariadb:11.4')
+            && str_contains($manualCapacity, 'image: mysql:8.4')
+            && str_contains($manualCapacity, 'php scripts/gallery_workflow_ci.php "--log-capacity=${CAPACITY_OWNER}"')
+            && str_contains($manualCapacity, "'workload': 200000")
+            && str_contains($manualCapacity, "'schema_version': 2")
+            && str_contains($manualCapacity, 'Show structured capacity failure details')
+            && str_contains($manualCapacity, 'Upload PASS-only capacity report and attestation'),
+        'The independent manual workflow must preserve the complete database matrix, workload, diagnostics and attestation.',
+    );
+    foreach (glob($workflowDirectory . '/release*.yml') ?: [] as $releaseWorkflow) {
+        check(
+            !preg_match('/log_capacity\s*:|capacity_evidence_run|capacity_request|log-capacity-plan|develop-log-capacity/',
+                (string) file_get_contents($releaseWorkflow)),
+            'Release preparation must leave manual capacity unselected.',
+        );
+    }
     $runner = (string) file_get_contents(
         dirname(__DIR__) . '/scripts/gallery_workflow_run.php',
     );
@@ -758,8 +794,7 @@ namespace {
         . "&& inputs.audit_profile == 'full' "
         . "&& inputs.checkout_ref != '' "
         . "&& inputs.source_base != '' "
-        . "&& inputs.log_capacity == '' "
-        . "&& inputs.capacity_request == '' "
+        . "&& !inputs.log_capacity "
         . '&& !inputs.advisory_macos';
     check(
         str_contains(

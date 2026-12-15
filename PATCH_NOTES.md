@@ -1,5 +1,59 @@
 # Patch notes
 
+## Version 1.12.9
+
+PHP Gallery tightened the separation between public and Admin gallery
+responses. It also made large Admin log capacity checks available through
+standalone maintainer requests and stabilized archive tests across UTC midnight.
+
+### Highlights
+
+#### Public gallery and Admin views
+
+- Restricted gallery editing metadata, editor messages, and the search save
+  action to authorized Admin views. Public pages kept their playback controls
+  and visitor translations. [#522](https://github.com/klusik/PHP_gallery/issues/522)
+- Applied the visitor's gallery, photo, listing, and NSFW permissions to tags,
+  search, Gallery Visit Progress, and Smart Gallery sources. Maps and lightbox
+  results followed the same permissions in anonymous preview.
+
+### Technical Details
+
+#### Response authorization and caching
+
+- Used a shared allowlist for public browser translations across English,
+  Czech, German, and Swedish. Kept session-specific map responses private and
+  non-storable, with separate request caches for Admin and visitor-preview
+  data.
+- Checked Picture Manager and PDF management actions against the existing Admin
+  Support permissions. Preserved viewing and download links for attachments the
+  current session could read.
+- Extended HTTP and database regressions for authorized and denied responses,
+  language changes, session isolation, cache revalidation, and secondary
+  gallery data.
+
+#### Qualification and tests
+
+- Removed automatic Admin log capacity dispatch and evidence checks from
+  integration and release preparation. Retained the 200,000-row archive and
+  export profiles for explicit owner requests on MariaDB 10.11, MariaDB 11.4,
+  and MySQL 8.4. Routine BASIC and FULL retained bounded archive and export
+  regressions. [#490](https://github.com/klusik/PHP_gallery/issues/490)
+- Fixed the archive scheduler and crash recovery fixtures to use one UTC
+  reference day. Added a controlled rollover case for the scheduler.
+
+### User Impact
+
+#### For visitors
+
+- Browsed tags, search results, maps, and lightboxes with the same gallery
+  access and content settings throughout the session.
+
+#### For administrators
+
+- Used anonymous preview to check what gallery content and actions visitors
+  could access. Authorized editors retained their controls in Admin views.
+
 ## Version 1.12.8
 
 PHP Gallery expanded its shared web components across the public gallery and

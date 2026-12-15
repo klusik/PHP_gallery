@@ -58,6 +58,7 @@ use function Gallery\Services\gallery_allows_gps_maps;
 use function Gallery\Services\gallery_benchmark_record_auxiliary_render;
 use function Gallery\Services\gallery_benchmark_request_trace_enabled;
 use function Gallery\Services\gallery_benchmark_trace_mark;
+use function Gallery\Services\gallery_lightbox_excludes_restricted_nsfw;
 use function Gallery\Services\gallery_lightbox_fetch_images;
 use function Gallery\Services\gallery_lightbox_image_position;
 use function Gallery\Services\gallery_lightbox_total_count;
@@ -75,7 +76,7 @@ use function Gallery\Services\thumbnail_bundle_url;
 use function Gallery\Services\lightbox_zoom_quality_candidates;
 use function Gallery\Services\translation_active_language;
 use function Gallery\Services\visitor_can_access_gallery;
-use function Gallery\Services\visitor_can_access_nsfw_content;
+use function Gallery\Services\visitor_can_access_gallery_without_admin_bypass;
 use function Gallery\Services\viewer_favourites_for_image_ids;
 use function Gallery\Services\viewer_favourites_storage_available;
 use function Gallery\Services\viewer_source_image_can_reference;
@@ -176,11 +177,6 @@ function gallery_lightbox_json_item(
             && feature_capability_effective_enabled('inline_administration');
     }
     $descriptionEditEnabled = $imageId > 0 && $descriptionEditorAllowed;
-    $sourceDescription = (string) ($image['source_description'] ?? $image['description'] ?? '');
-    $revisionImage = $image;
-    $revisionImage['description'] = $image['source_description']
-        ?? $image['description'] ?? null;
-
     $item = [
         'id' => $imageId,
         'index' => $index,
@@ -219,6 +215,10 @@ function gallery_lightbox_json_item(
         'quick_photo_tags' => $quickPhotoTags,
     ];
     if ($descriptionEditEnabled) {
+        $sourceDescription = (string) ($image['source_description'] ?? $image['description'] ?? '');
+        $revisionImage = $image;
+        $revisionImage['description'] = $image['source_description']
+            ?? $image['description'] ?? null;
         $item['description_edit_enabled'] = true;
         $item['source_description'] = $sourceDescription;
         $item['description_source'] = (string) (
@@ -292,7 +292,9 @@ function cms_gallery_lightbox_data(): void
         ], 404);
         return;
     }
-    if (!$viewer && !visitor_can_access_gallery($gallery)) {
+    if ($publicOnly && !($anonymousPreview
+        ? visitor_can_access_gallery_without_admin_bypass($gallery)
+        : visitor_can_access_gallery($gallery))) {
         gallery_lightbox_json_response([
             'ok' => false,
             'error' => 'forbidden',
@@ -301,7 +303,15 @@ function cms_gallery_lightbox_data(): void
     }
 
     $limit = max(1, min(80, (int) ($_GET['limit'] ?? 60)));
-    $total = gallery_lightbox_total_count($gallery, $publicOnly, true);
+    $excludeRestrictedNsfw = gallery_lightbox_excludes_restricted_nsfw(
+        $gallery,
+        $publicOnly,
+    );
+    $total = gallery_lightbox_total_count(
+        $gallery,
+        $publicOnly,
+        $excludeRestrictedNsfw,
+    );
     $offset = max(0, (int) ($_GET['offset'] ?? 0));
     // $targetImageId optionally asks the endpoint for the window containing one map-selected photo.
     $targetImageId = max(0, (int) ($_GET['target_image_id'] ?? 0));
@@ -314,7 +324,7 @@ function cms_gallery_lightbox_data(): void
                 $targetImage,
                 $gallery,
                 $publicOnly,
-                true,
+                $excludeRestrictedNsfw,
             );
             if ($candidateIndex >= 0) {
                 $targetIndex = $candidateIndex;
@@ -334,7 +344,7 @@ function cms_gallery_lightbox_data(): void
         $publicOnly,
         $offset,
         $limit,
-        true,
+        $excludeRestrictedNsfw,
     );
     $contentLanguage = translation_active_language();
     $imageIds = array_map(
@@ -362,7 +372,7 @@ function cms_gallery_lightbox_data(): void
             );
         }
     }
-    $viewerPrincipal = current_viewer();
+    $viewerPrincipal = $anonymousPreview ? null : current_viewer();
     $viewerFavouriteStates = $viewerPrincipal !== null
     && viewer_favourites_storage_available()
         ? viewer_favourites_for_image_ids(
@@ -374,7 +384,7 @@ function cms_gallery_lightbox_data(): void
         is_array($viewerFavouriteStates) && $viewer !== null;
     $mapsAllowed = gallery_allows_gps_maps($gallery);
     $votingAllowed = gallery_voting_allowed($gallery);
-    $nsfwAllowed = visitor_can_access_nsfw_content();
+    $nsfwAllowed = !$excludeRestrictedNsfw;
     if ($votingAllowed) {
         csrf_token();
     }

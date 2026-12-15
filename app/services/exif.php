@@ -872,8 +872,8 @@ function gallery_map_cache_fingerprint(
     return hash('sha256', json_encode(
         [
             'gallery_id' => (int) $gallery['id'],
-            // Version 3 adds canonical photo-page URLs and gallery IDs to marker payloads.
-            'payload_version' => 3,
+            // Version 4 separates reusable Admin map payloads from visitor projections.
+            'payload_version' => 4,
             // Translated marker text belongs to one effective request language and
             // must not survive an authored-content OFF or unavailable-schema state.
             'content_language' => translation_active_language(),
@@ -1053,15 +1053,22 @@ function gallery_has_map_payload(
  * represents the whole simflying gallery. When GPS photo points are available,
  * they are layered onto the route without changing the stored route geometry.
  *
- * @param array<string,mixed> $gallery Gallery row with canonical identity and map policy.
- * @param bool $publicOnly Public only value.
- * @param bool $recursive Recursive value.
- * @return array<string,mixed> Localized gallery title, authorized map points and optional route geometry.
+ * @param array{id:int|string,title:string,folder_path?:string,...} $gallery Physical gallery with its map and access policy.
+ * @param bool $publicOnly Whether to project markers using current visitor access.
+ * @param bool $recursive Whether to include permitted descendant gallery markers.
+ * @param bool $allowAdminCache Whether an ordinary Admin request may reuse markers.
+ * @return array{gallery_id:int,title:string,source_type:string,map_source_type:string,
+ *     points:list<array{id:int|string,lat:float,lng:float,...}>,
+ *     geometry:?array{type:string,points:list<array{id:string,lat:float,lng:float,...}>},
+ *     route_points?:list<array{id:string,lat:float,lng:float,...}>,
+ *     photo_points?:list<array{id:int,lat:float,lng:float,...}>,...}
+ *     Localized map with authorized photo markers and optional flight geometry.
  */
 function gallery_map_payload(
     array $gallery,
     bool $publicOnly,
     bool $recursive = true,
+    bool $allowAdminCache = true,
 ): array {
     $gallery = content_localize_entity('gallery', $gallery);
     if (
@@ -1077,6 +1084,7 @@ function gallery_map_payload(
                 $gallery,
                 $publicOnly,
                 $recursive,
+                $allowAdminCache,
             );
             if ($photoPoints) {
                 $flightPayload['route_points'] =
@@ -1093,7 +1101,7 @@ function gallery_map_payload(
         }
     }
 
-    $points = gallery_map_points($gallery, $publicOnly, $recursive);
+    $points = gallery_map_points($gallery, $publicOnly, $recursive, $allowAdminCache);
     return [
         'gallery_id' => (int) $gallery['id'],
         'title' => (string) $gallery['title'],
@@ -1107,15 +1115,20 @@ function gallery_map_payload(
 /**
  * Return GPS map points for one gallery, optionally including subgalleries.
  *
- * @param array<string,mixed> $gallery Gallery row with canonical identity and map policy.
- * @param bool $publicOnly Public only value.
- * @param bool $recursive Recursive value.
- * @return list<array<string,mixed>> Authorized localized photo markers in canonical map order.
+ * @param array{id:int|string,title:string,folder_path?:string,...} $gallery Physical gallery with its map and access policy.
+ * @param bool $publicOnly Whether to project markers using current visitor access.
+ * @param bool $recursive Whether to include permitted descendant gallery markers.
+ * @param bool $allowAdminCache Whether an ordinary Admin request may reuse markers.
+ * @return list<array{id:int,lat:float,lng:float,title:string,description:string,
+ *     image:string,page_url:string,gallery_id:int,gallery:string,type:string,
+ *     point_type:string,source_type:string,map_source_type:string,thumb?:string}>
+ *     Authorized localized photo markers in canonical map order.
  */
 function gallery_map_points(
     array $gallery,
     bool $publicOnly,
     bool $recursive = true,
+    bool $allowAdminCache = true,
 ): array {
     if (!gallery_allows_gps_maps($gallery)) {
         return [];
@@ -1125,29 +1138,35 @@ function gallery_map_points(
         $gallery,
         $publicOnly,
         $recursive,
+        $allowAdminCache,
     ): array {
-        // $fingerprint stores the cache identity derived from current image and gallery metadata.
-        $fingerprint = gallery_map_cache_fingerprint(
-            $gallery,
-            $publicOnly,
-            $recursive,
-        );
-        // $cacheFile stores the concrete JSON payload path for this gallery map.
-        $cacheFile = gallery_map_cache_file(
-            $gallery,
-            $publicOnly,
-            $recursive,
-            $fingerprint,
-        );
-        if (is_file($cacheFile)) {
-            public_render_profile_count('gallery_map_cache_hits');
-            $cached = json_decode((string) file_get_contents($cacheFile), true);
-            if (is_array($cached)) {
-                return $cached;
+        // A rendered visitor map is a grant-dependent projection. Its cache
+        // fingerprint cannot establish current password, share or NSFW authority.
+        // Ordinary Admin maps remain reusable; preview URLs are request-specific.
+        $cacheFile = null;
+        if (!$publicOnly && $allowAdminCache) {
+            // $fingerprint stores the cache identity derived from current image and gallery metadata.
+            $fingerprint = gallery_map_cache_fingerprint(
+                $gallery,
+                $publicOnly,
+                $recursive,
+            );
+            // $cacheFile stores the concrete JSON payload path for this gallery map.
+            $cacheFile = gallery_map_cache_file(
+                $gallery,
+                $publicOnly,
+                $recursive,
+                $fingerprint,
+            );
+            if (is_file($cacheFile)) {
+                public_render_profile_count('gallery_map_cache_hits');
+                $cached = json_decode((string) file_get_contents($cacheFile), true);
+                if (is_array($cached)) {
+                    return $cached;
+                }
             }
+            public_render_profile_count('gallery_map_cache_misses');
         }
-
-        public_render_profile_count('gallery_map_cache_misses');
         $scope = gallery_map_query_parts($gallery, $publicOnly, $recursive);
         $rows = public_render_profile_db('gallery_map_points_db', static function () use (
             $scope,
@@ -1167,15 +1186,15 @@ function gallery_map_points(
         foreach ($rows as $image) {
             $imageGalleryId = (int) $image['gallery_id'];
             if (!array_key_exists($imageGalleryId, $galleryCache)) {
-                $galleryCache[$imageGalleryId] = find_gallery($imageGalleryId)
-                ?: $gallery;
+                $galleryCache[$imageGalleryId] = find_gallery($imageGalleryId);
             }
             $imageGallery = $galleryCache[$imageGalleryId];
             if (
-                !gallery_allows_gps_maps($imageGallery)
+                !$imageGallery
+                || !gallery_allows_gps_maps($imageGallery)
                 || (
                     $publicOnly
-                    && !public_image_visible_to_current_visitor(
+                    && !public_image_visible_to_current_visitor_without_admin_bypass(
                         $image,
                         $imageGallery,
                     )
@@ -1189,7 +1208,7 @@ function gallery_map_points(
         // Resolve both metadata owners in batches only after map/access policy
         // has selected the visible rows; source lookup caches remain untouched.
         $localizedGalleries = array_column(
-            content_localize_entities('gallery', array_values($galleryCache)),
+            content_localize_entities('gallery', array_values(array_filter($galleryCache))),
             null,
             'id',
         );
@@ -1202,7 +1221,7 @@ function gallery_map_points(
             );
         }
 
-        if (is_dir(gallery_map_cache_dir())) {
+        if ($cacheFile !== null && is_dir(gallery_map_cache_dir())) {
             @file_put_contents($cacheFile, json_encode(
                 $points,
                 JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,

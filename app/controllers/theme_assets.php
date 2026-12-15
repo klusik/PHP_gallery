@@ -37,6 +37,7 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use InvalidArgumentException;
+use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\current_user;
 use function Gallery\Core\css_value;
 use function Gallery\Views\view_browser_i18n_javascript;
@@ -66,8 +67,16 @@ use function Gallery\Services\theme_settings;
  */
 function cms_browser_i18n(): void
 {
-    $adminScopeJson =
-        (string) ($_GET['format'] ?? '') === 'json'
+    // The requested scope is not an authorization credential.
+    $adminScope = (string) ($_GET['page'] ?? '') === 'admin_browser_i18n';
+    if ($adminScope && ((current_user()['role'] ?? '') !== 'admin'
+        || admin_anonymous_preview_active())) {
+        send_asset_cache_control('private, no-store, max-age=0');
+        http_response_code(403);
+        return;
+    }
+    $adminScopeJson = $adminScope
+        && (string) ($_GET['format'] ?? '') === 'json'
         && (string) ($_GET['scope'] ?? '') === 'admin';
     $i18nModel = shared_layout_browser_i18n_model(
         (string) ($_GET['lang'] ?? ''),
@@ -77,7 +86,7 @@ function cms_browser_i18n(): void
     if ($adminScopeJson) {
         $payload = [
             'language' => (string) ($i18nModel['language'] ?? 'en'),
-            'strings' => view_cms_browser_i18n_strings($strings),
+            'strings' => view_cms_browser_i18n_strings($strings, true),
         ];
         $body = json_encode(
             $payload,
@@ -89,13 +98,23 @@ function cms_browser_i18n(): void
         $body = view_browser_i18n_javascript(
             (string) ($i18nModel['language'] ?? 'en'),
             $strings,
+            $adminScope,
         );
         $contentType = 'application/javascript; charset=utf-8';
     }
+    // Only a versioned, explicit public language has a shared cache identity.
+    $requestedLanguage = (string) ($_GET['lang'] ?? '');
+    $versionedPublic = !$adminScope
+        && $requestedLanguage !== ''
+        && $requestedLanguage === ($i18nModel['language'] ?? '')
+        && (string) ($_GET['v'] ?? '') === shared_layout_browser_i18n_cache_key($requestedLanguage);
+    $cacheControl = $versionedPublic
+        ? 'public, max-age=31536000, immutable'
+        : 'private, no-store, max-age=0';
     $etag = '"' . sha1($body) . '"';
-    if ((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) {
+    if ($versionedPublic && (string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) {
         header('ETag: ' . $etag);
-        send_asset_cache_control('public, max-age=31536000, immutable');
+        send_asset_cache_control($cacheControl);
         http_response_code(304);
         return;
     }
@@ -103,7 +122,7 @@ function cms_browser_i18n(): void
     header('Content-Type: ' . $contentType);
     header('ETag: ' . $etag);
     header('Content-Length: ' . (string) strlen($body));
-    send_asset_cache_control('public, max-age=31536000, immutable');
+    send_asset_cache_control($cacheControl);
     echo $body;
 }
 

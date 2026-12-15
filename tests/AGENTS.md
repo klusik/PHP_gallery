@@ -36,34 +36,18 @@ as practical. Do not infer the archive and export regression sizes from one
 another; derive each from its actual boundaries. Do not nest or indirectly
 invoke a capacity path from an ordinary owner.
 
-Capacity selection is based on immutable base/candidate impact and the owning
-dependency contract. Relevant or unclear impact requires the applicable
-capacity run; unrelated changes need an authenticated `not_applicable`
-decision, which is not PASS, SKIP or a waiver. Keep the candidate, base, test
-inventory, platforms, audit policy and original results together in immutable
-evidence. Do not reuse stale, incomplete or unbound evidence. Cost exceptions
-require owner-reviewed measurements and justification; watchdog increases
-alone are not justification.
+A standalone Admin log capacity run requires an explicit request from the
+repository owner. Integration and release preparation keep the ordinary
+archive and export regressions and have no capacity gate. Explain meaningful
+capacity impact to the owner and recommend the specific test before any run.
 
-Admission regressions must prove the policy is enforced against effective
-execution, including an unclassified or renamed capacity test, direct and
-wrapper/nested invocation from an ordinary profile, duplicate qualification,
-and a relevant capacity run that is skipped, fails or has stale evidence.
-Changing only a test's label or making its profile optional must not satisfy
-the contract.
-
-Test capacity applicability and input equivalence as separate decisions.
-Fixtures cover owner-specific effective input fingerprints, dynamic or
-unresolved dependency edges, automatic discovery/join within artifact
-retention, and explicit manual dispatch. Verify every original successful
-run's required owners, database lanes, attempt identity, provider artifacts and
-attestations before issuing a target receipt. Exercise not-applicable,
-applicable/reused, applicable/fresh, unresolved/blocked and failed states.
-Cover FULL failure before dispatch and after dispatch: only queued automatic
-work exclusively owned by that attempt may be cancelled. Started, manual and
-shared work continues, and completed successful evidence remains reusable.
-Exact markers are lookup hints, never equivalence proof. Branch policy,
-declaration and ABI checks remain independent mandatory coverage.
+Keep regression tests for effective workload admission, including unclassified
+or renamed tests and direct, nested or wrapper invocation from a routine
+profile. Verify that only direct owner dispatch admits the manual profiles,
+with the exact source SHA and base, original workload, all database lanes and
+complete PASS evidence. Historical findings remain tied to their original
+workflow and run. The ordinary BASIC, FULL, declaration and ABI checks still
+apply to the exact candidate.
 
 For other PHP, Node, Chromium, WinApp, build/install and benchmark owners,
 classify from actual workload and assertions. Preserve bounded functional,

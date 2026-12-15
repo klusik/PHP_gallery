@@ -93,6 +93,10 @@ function cms_tag(): void
     }
     // Variable $galleries stores this steps working value.
     $galleries = public_galleries_for_tag((int) $tag['id']);
+    if ($galleries === [] && (!current_user() || admin_anonymous_preview_active())) {
+        cms_not_found();
+        return;
+    }
     // $tagGridSettings stores the Theme override dedicated to public tag pages.
     $tagGridSettings = tag_page_gallery_grid_settings();
     // $tagPagination stores page links and slicing bounds for the tagged gallery list.
@@ -151,6 +155,7 @@ function cms_tag(): void
     render_back_to_top_button();
     $backToTopHtml = (string) ob_get_clean();
 
+    $adminActions = public_tag_admin_actions_view_model($tag);
     $viewModel = [
         'title' => $pageTitle,
         'breadcrumbs' => \Gallery\Services\breadcrumb_view_model(
@@ -166,8 +171,8 @@ function cms_tag(): void
         ),
         'tag_id' => (int) $tag['id'],
         'gallery_count' => count($galleries),
-        'canonical_url' => $canonicalUrl,
-        'admin_actions' => public_tag_admin_actions_view_model($tag),
+        'canonical_url' => !empty($adminActions['enabled']) ? $canonicalUrl : '',
+        'admin_actions' => $adminActions,
         'description_enabled' => tag_description_schema_ready(),
         'description' => (string) ($tag['description'] ?? ''),
         'gallery_count_label' => t(

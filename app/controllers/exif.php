@@ -36,10 +36,13 @@ declare(strict_types=1);
 
 namespace Gallery\Controllers;
 
+use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\current_user;
+use function Gallery\Services\current_user_is_known_under_18;
 use function Gallery\Services\find_gallery;
 use function Gallery\Services\gallery_map_payload;
-use function Gallery\Services\visitor_can_access_gallery;
+use function Gallery\Services\public_visual_preview_is_active;
+use function Gallery\Services\visitor_can_access_gallery_without_admin_bypass;
 
 /**
  * EXIF and GPS endpoint controller module.
@@ -61,20 +64,25 @@ function cms_gallery_map_data(): void
 {
     // Variable $gallery stores this steps working value.
     $gallery = find_gallery((int) ($_GET['id'] ?? 0));
+    // Resolve the request audience independently of the administrator session.
+    $publicOnly = !current_user()
+        || admin_anonymous_preview_active()
+        || current_user_is_known_under_18();
     if (
         !$gallery
-        || (
-            !visitor_can_access_gallery($gallery)
-            && !current_user()
-        )
+        || ($publicOnly && !visitor_can_access_gallery_without_admin_bypass($gallery))
     ) {
+        header('Cache-Control: private, no-store, max-age=0');
         cms_not_found();
         return;
     }
-    // Variable $publicOnly stores this steps working value.
-    $publicOnly = !current_user();
     // Variable $payload stores this steps working value.
-    $payload = gallery_map_payload($gallery, $publicOnly, true);
+    $payload = gallery_map_payload(
+        $gallery,
+        $publicOnly,
+        allowAdminCache: !public_visual_preview_is_active($_GET),
+    );
+    header('Cache-Control: private, no-store, max-age=0');
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 }

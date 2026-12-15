@@ -538,7 +538,8 @@ function send_security_headers(): void
     if ($isAnonymousGet && $isPublicHtmlCacheCandidate) {
         // Public gallery pages include theme-controlled HTML classes, for example the horizontal/vertical
         // gallery description layout. Require revalidation so a Theme save is visible on a normal refresh.
-        header('Cache-Control: no-cache, must-revalidate, max-age=0');
+        // A public route can still carry session-specific access and capability state.
+        header('Cache-Control: private, no-cache, must-revalidate, max-age=0');
         header('Pragma: no-cache');
         header('Expires: 0');
         header('X-Theme-Content-Revision: '

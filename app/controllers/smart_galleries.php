@@ -1405,7 +1405,8 @@ function smart_gallery_image_cards_view_model(
     array $quickTags = [],
     bool $quickTagEnabled = false,
 ): array {
-    $viewerPrincipal = $interactive ? current_viewer() : null;
+    $viewerPrincipal = $interactive && !admin_anonymous_preview_active()
+        ? current_viewer() : null;
     $viewerFavouriteControlsEnabled =
         $viewerPrincipal !== null && viewer_favourites_storage_available();
     // Smart Gallery source discovery historically honors an administrator principal. Favourites do not.
@@ -1771,6 +1772,8 @@ function cms_smart_gallery(): void
     if (!public_presentation_restore('smart', $gallery)) return;
     smart_gallery_release_anonymous_session();
     $sourceGalleryId = max(0, (int) ($_GET['source_gallery_id'] ?? 0));
+    $audienceParams = admin_anonymous_preview_active()
+        ? ['view_as' => 'anonymous'] : [];
     try {
         if ($testRunActive)
             admin_test_run_mark('smart_gallery_source_summary_begin', [
@@ -1829,7 +1832,7 @@ function cms_smart_gallery(): void
     $paginationBaseQuery = [
         'page' => 'smart_gallery',
         'slug' => $gallery['slug'],
-    ];
+    ] + $audienceParams;
     if ($sourceGalleryId > 0)
         $paginationBaseQuery['source_gallery_id'] = $sourceGalleryId;
     if ($usePagination) {
@@ -2007,7 +2010,7 @@ function cms_smart_gallery(): void
             );
         }
     }
-    $mapParams = ['id' => (int) $gallery['id']];
+    $mapParams = ['id' => (int) $gallery['id']] + $audienceParams;
     if ($sourceGalleryId > 0)
         $mapParams['source_gallery_id'] = $sourceGalleryId;
     $mapUrl = $mapAvailable
@@ -2058,17 +2061,17 @@ function cms_smart_gallery(): void
     $sourceSummaryView = $sourceSummary;
     $sourceSummaryView['clear_url'] = url_for('smart_gallery', [
         'slug' => (string) $gallery['slug'],
-    ]);
+    ] + $audienceParams);
     foreach ((array) ($sourceSummaryView['items'] ?? []) as $index => $item) {
         $filterGalleryId = (int) ($item['gallery_id'] ?? 0);
         $sourceSummaryView['items'][$index]['filter_url'] = $filterGalleryId > 0
             ? url_for('smart_gallery', [
                 'slug' => (string) $gallery['slug'],
                 'source_gallery_id' => $filterGalleryId,
-            ])
+            ] + $audienceParams)
             : '';
     }
-    $lightboxEndpointParams = ['id' => (int) $gallery['id']];
+    $lightboxEndpointParams = ['id' => (int) $gallery['id']] + $audienceParams;
     if ($sourceGalleryId > 0)
         $lightboxEndpointParams['source_gallery_id'] = $sourceGalleryId;
 
@@ -2133,7 +2136,7 @@ function cms_smart_gallery(): void
         $launchParams = [
             'slug' => (string) $gallery['slug'],
             'lang' => $contentLanguage,
-        ];
+        ] + $audienceParams;
         if ($sourceGalleryId > 0) {
             $launchParams['source_gallery_id'] = $sourceGalleryId;
         }
@@ -2432,7 +2435,7 @@ function cms_smart_gallery_lightbox_data(): void
     $votes = !empty($presentation['voting_enabled'])
         ? current_votes_for_images($imageIds)
         : [];
-    $viewerPrincipal = current_viewer();
+    $viewerPrincipal = admin_anonymous_preview_active() ? null : current_viewer();
     $viewerFavouriteStates = $viewerPrincipal !== null
     && viewer_favourites_storage_available()
         ? viewer_favourites_for_image_ids(

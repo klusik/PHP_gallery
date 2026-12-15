@@ -23,9 +23,99 @@ namespace Gallery\Core {
     }
 }
 
+namespace Gallery\Services {
+    /**
+     * Resolve the synthetic gallery's independent public discovery decision.
+     * @param array{fixture_listed?:int|string} $gallery Fixture policy row.
+     * @return bool Whether ordinary public discovery is allowed.
+     */
+    function gallery_is_public_listed(array $gallery): bool
+    {
+        return !empty($gallery['fixture_listed']);
+    }
+
+    /**
+     * Resolve the synthetic visitor grant without Admin bypass.
+     * @param array{fixture_access?:int|string} $gallery Fixture policy row.
+     * @return bool Whether the isolated visitor can access the source.
+     */
+    function visitor_can_access_gallery_without_admin_bypass(array $gallery): bool
+    {
+        return !empty($gallery['fixture_access']);
+    }
+
+    /**
+     * Supply the independent fixture NSFW authorization decision.
+     * @return bool False because this visitor has not accepted NSFW content.
+     */
+    function visitor_can_access_nsfw_content_without_admin_bypass(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Enable the Smart Gallery projection in this disposable fixture.
+     * @param string $capability Requested feature capability key.
+     * @return bool True only for the Smart Gallery capability.
+     */
+    function feature_capability_effective_enabled(string $capability): bool
+    {
+        return $capability === 'smart_galleries';
+    }
+
+    /**
+     * Supply known-ready Smart Gallery fixture storage.
+     * @return bool True for the synthetic inventory.
+     */
+    function smart_gallery_schema_ready(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Supply known-ready placement fixture storage.
+     * @return bool True for the synthetic placement table.
+     */
+    function smart_gallery_attachment_schema_ready(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Accept the fixture-owned Smart definition, without testing rule parsing.
+     * @param array{id:int|string} $gallery Synthetic Smart Gallery row.
+     * @return void Returns normally for this fixture.
+     */
+    function smart_gallery_assert_runtime_safe(array $gallery): void
+    {
+    }
+
+    /**
+     * Supply the already-created content index storage status.
+     * @return array{state:string} Known-ready fixture status.
+     */
+    function presentation_gallery_visit_content_schema_status(): array
+    {
+        return ['state' => 'available'];
+    }
+
+    /**
+     * Accept the known-ready isolated content index for projection reads.
+     * @param array{state:string} $status Synthetic storage status.
+     * @param string $operation Requested read operation.
+     * @return bool Whether the fixture's projection read is ready.
+     */
+    function presentation_schema_render_available(array $status, string $operation): bool
+    {
+        return $status['state'] === 'available' && $operation === 'gallery_visit_content.read';
+    }
+}
+
 namespace {
     require_once dirname(__DIR__) . '/app/models/galleries.php';
     require_once dirname(__DIR__) . '/app/models/music_catalog.php';
+    require_once dirname(__DIR__) . '/app/models/smart_galleries.php';
+    require_once dirname(__DIR__) . '/app/services/gallery_lookup.php';
 
     /**
      * Refuse a failed content-index behavior with a bounded fixture message.
@@ -143,5 +233,43 @@ namespace {
     visit_content_assert(\Gallery\Models\music_catalog_model_visit_dirty_sources(
         1, ['songs' => [10], 'galleries' => [3]], true,
     ) === [1, 2], 'Combined music source selection must obey its sentinel bound.');
+    // Real projection and model reads over independent access/discovery inputs.
+    // Source 2 has a direct visitor grant but is not independently discoverable.
+    // Source 3 is listed but inaccessible. Stored evidence must not override
+    // either decision; the separately opened source retains its own evidence.
+    $pdo->exec('ALTER TABLE galleries ADD COLUMN parent_id INTEGER');
+    $pdo->exec('ALTER TABLE galleries ADD COLUMN fixture_listed INTEGER DEFAULT 1');
+    $pdo->exec('ALTER TABLE galleries ADD COLUMN fixture_access INTEGER DEFAULT 1');
+    $pdo->exec('UPDATE galleries SET fixture_listed=0 WHERE id=2');
+    $pdo->exec('UPDATE galleries SET fixture_access=0 WHERE id=3');
+    $pdo->exec('CREATE TABLE smart_galleries (id INTEGER PRIMARY KEY,'
+        . 'enabled INTEGER,visibility TEXT,placement_mode TEXT)');
+    $pdo->exec("INSERT INTO smart_galleries VALUES (1,1,'public','root')");
+    $pdo->exec('CREATE TABLE smart_gallery_placements (smart_gallery_id INTEGER,gallery_id INTEGER)');
+    $pdo->exec("INSERT INTO gallery_visit_content_members VALUES "
+        . "('s:1','i:1','m:1:0',10),"
+        . "('s:1','i:2','m:2:0',11),"
+        . "('s:1','pdf:2','a:2',12),"
+        . "('s:1','i:3','m:3:0',13),"
+        . "('s:1','i:4','m:4:2',14),"
+        . "('g:2','i:2','m:2:0',11),"
+        . "('g:1','i:2','m:2:0',11)");
+    $projection = \Gallery\Services\gallery_visit_projection('', ['g:2', 'g:3']);
+    $nodes = $projection['nodes'];
+    visit_content_assert($projection['ready']
+        && isset($nodes['g:1'], $nodes['s:1'])
+        && !isset($nodes['g:2']) && !isset($nodes['g:3']),
+        'Observed identities must obey current discovery and access decisions.');
+    visit_content_assert(($nodes['s:1']['watermark']['m:1:0'] ?? null) === 10
+        && !isset($nodes['s:1']['watermark']['m:2:0'])
+        && !isset($nodes['s:1']['watermark']['a:2'])
+        && !isset($nodes['s:1']['watermark']['m:3:0'])
+        && !isset($nodes['s:1']['watermark']['m:4:2'])
+        && !isset($nodes['g:1']['watermark']['m:2:0']),
+        'Current source and NSFW policy must constrain all stored watermarks.');
+    $direct = \Gallery\Services\gallery_visit_projection('g:2')['nodes'];
+    visit_content_assert(($direct['g:2']['watermark']['m:2:0'] ?? null) === 11
+        && !isset($direct['s:1']['watermark']['m:2:0']),
+        'An independently granted detail retains its own evidence without Smart discovery.');
     echo "gallery_visit_content_model_test: ok\n";
 }

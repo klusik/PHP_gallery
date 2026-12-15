@@ -1684,10 +1684,10 @@ owner outcomes, queue and elapsed times, and available artifact identity. It is
 read-only and nonblocking; missing provider fields stay unknown and its report
 cannot turn missing qualification into PASS.
 
-`qualified_run` resumes publication from an original authenticated seal only:
-it verifies the same candidate/tree/base, BASIC and all FULL owner and relevant
-capacity evidence, run/attempt, workflow identity and original artifacts, then
-skips generation, FULL and capacity dispatch. Changed or incomplete provenance
+`qualified_run` resumes publication from the original authenticated seal. It
+verifies the same candidate/tree/base, BASIC, all FULL owners, run/attempt,
+workflow identity and original artifacts, then skips generation and FULL.
+Changed or incomplete provenance
 blocks. If publication succeeded but source cleanup failed, `cleanup_run` is a
 separate owner-dispatched cleanup-only mode. It authenticates the retained
 successful publication, exact checks/status and `develop == candidate`, and
@@ -1936,7 +1936,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.12.8. Release verification uses the
+This guide applies to PHP Gallery Version 1.12.9. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -5335,7 +5335,9 @@ other extensions from the runtime's primary or scanned PHP configuration.
 The disposable archive crash fixture stops owned PHP workers with `SIGKILL`
 around publication and after the database commits before the deletion receipt
 is written. It then uses actual maintenance to verify the retained ZIPs, recover
-the durable receipt, and establish idempotent exact-row cleanup.
+the durable receipt, and establish idempotent exact-row cleanup. It derives its
+publication, receipt and database-retry dates from one reference day, keeping
+them distinct even if the wall clock crosses midnight during setup.
 
 The ordinary complete TXT case crosses the 200-row worker boundary with 240
 matching entries, three excluded entries and an independent 201-row mutation
@@ -5352,89 +5354,35 @@ The central execution inventory records the actual command arguments, class
 and capacity workload. A routine profile or nested audit cannot admit an
 explicit capacity suite.
 
-Run an independent capacity owner with
-`php scripts/gallery_workflow_run.php --log-capacity=archive` or
-`php scripts/gallery_workflow_run.php --log-capacity=export` against the existing
-disposable database setup. The **Isolated gallery workflows** dispatch accepts
-`log_capacity: archive`, `export` or `all`, the exact prepared `checkout_ref`
-and `source_base`. It runs each selected owner independently on MariaDB 10.11,
-MariaDB 11.4 and MySQL 8.4. Protected integration derives the selection from
-the immutable base/candidate diff, authenticates the separate run and accepts
-only complete exact PASS evidence. An unrelated change receives an explicit
-`not_applicable` decision and ordinary FULL coverage. See the
-[CI coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md).
+The archive scheduler fixture captures one reference day before its writes
+begin and binds that cutoff in the cleanup and live-row checks. Its database
+regression inserts fixtures from both sides of UTC midnight and the preceding
+day, then verifies the counts for both explicit reference days. This runs in
+the existing ordinary and capacity variants. The lock-backoff logger check
+uses the timestamps surrounding that invocation. Export fixture rows already
+use a single seed timestamp per scenario and their assertions compare row
+identity, ordering and content across export batches.
 
-The capacity decision is tied to actual workload impact. Version-only changes,
-routine application edits, ordinary regressions and generated integrity
-metadata must not qualify solely because their paths appear in a runtime
-closure. Decisions use immutable base/candidate contents, central test
-ownership and dependency evidence. A routine test outside the capacity owners
-must remain in FULL without dispatching archive or export. Reports explain the
-change and reason for each owner's decision, including unresolved dependencies
-and any evidence reuse. Policy changes receive one qualification under the
-currently trusted classifier; subsequent disjoint candidates use the trusted
-classifier. Applicability and equivalence are independent, per-owner decisions.
-Shared test registries contribute each owner's chosen workload, requirements
-and actual execution contract. An ordinary fixture edit remains independent
-when its immutable dependency proof excludes both capacity owners. For a PHP
-module shared with ordinary work, the proof includes loaded effects and the
-reachable declarations. An unsupported lookup or callable edge can still
-require qualification. The impact report records each effective digest and
-the reason for qualifying or retaining full input bytes.
+The repository owner can run **Isolated gallery workflows** directly on the
+current policy revision. Set `log_capacity` to `archive`, `export` or `all`,
+`checkout_ref` to the exact prepared SHA and `source_base` to its immutable
+base. Each selected owner runs on pinned MariaDB 10.11, MariaDB 11.4 and
+MySQL 8.4. The central orchestrator records the actual test, arguments and
+verified row count. The job checks PASS and records the source, base, workflow,
+attempt, environment and report digest in each lane's attestation. Inspect the
+selected lanes and their artifacts together when reporting a result. The
+ordinary database regression continues to require each short fixture to pass.
 
-Capacity planning reads the frozen authority alongside required FULL. A newly
-dispatched owner requires successful ordinary FULL and a missing equivalent
-result. The retention checks continue to accept complete original evidence
-from an earlier applicable run under the same trust contract.
+Integration and release preparation have no capacity selection, dispatch,
+wait or evidence condition. If a change can materially affect archive or
+export capacity, explain the effect and recommend the corresponding workload
+to the owner. Dispatch only on the owner's explicit request. See the
+[CI coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md#owner-requested-admin-log-capacity).
 
-The trusted evaluator fingerprints each archive/export workload from immutable
-trees, including its resolved runtime/test closure and qualification policy;
-unresolved inputs remain conservative. It may discover or join a successful
-equivalent run automatically, or accept an explicit evidence run, only while
-the original evidence is within the 14-day discovery window. Manual capacity
-dispatch remains available. Reuse reauthenticates the original successful
-provider run/attempt, complete owner and engine lanes, and artifact bytes, then
-records the original and target SHAs and the equivalence proof. It is not a new
-test execution or a FULL PASS. Ordinary FULL still must pass for publication.
-
-Capacity equivalence also binds the observed environment. Capacity jobs pin
-their checkout, PHP setup and artifact-upload action revisions and use pinned
-database image digests. Version-2 attestations include the authenticated audit
-PHP patch, hosted runner OS/image version and architecture, and database image
-digest. The trusted evaluator probes the target PHP patch and initial runner
-identity. Every reused original owner lane must match that observation and the
-required engine identity. A missing target probe or any environment drift
-prevents reuse and requires a fresh owner qualification; an old artifact cannot
-stand in for a current environment observation.
-
-Version-1 attestations remain readable during the first transition from the
-trusted parent’s prior capacity workflow. They may prove a fresh result for
-their exact candidate in that transition, but lack the environment identity
-needed for cross-SHA reuse. Cross-SHA reuse requires complete version-2 lane
-attestations. The archive manifest stores `CMS_VERSION` as producer metadata.
-Capacity fixtures assert measured rows and verified output independently of
-that version label.
-
-The manual `tests/log_capacity_incident_replay.mjs` harness checks the original
-UI incidents, the frozen #510, #513 and #519 decisions, and the registry-only
-counterfactual. The #519 replay requires its complete prepared commit and
-verifies both owner fingerprints, including the shared view loader and
-generated runtime plan. Supply `--issue-490-evidence-dir` to validate the
-original provider ZIPs and retained receipts alongside the Git replay.
-The `deployment_entry_preflight` record supplies the two immutable Git
-identities for the Stage 5A standalone deployment page. With both commits
-available, run the established read-only capacity `plan` under the recorded
-frozen authority and under the corrected policy. Compare the candidate and
-base identities, owner decisions and unresolved paths for the same pair.
-The central policy test covers independent deployment presentation, an
-entry loaded by an owner, direct and computed checkout observations, and an
-unproved fixture startup or copy boundary.
-`--issue-490-original-only` verifies original receipts, provider digests and
-original applicability without evaluating the working classifier. Omitting
-that flag also checks corrected applicability against the same immutable Git
-inputs. Historical job seconds come from the original provider job timestamps.
-The replay makes no workflow dispatches. Hosted BASIC, FULL and applicable
-capacity remain the protected acceptance evidence.
+The earlier #490 incident replay and provider ZIP verification are historical.
+Reproduce them from the immutable trial revision and the matching evidence
+inventory. The original capacities, test results and decisions retain their
+recorded identity. [Historical replay source](https://github.com/klusik/PHP_gallery/tree/46dfb2069110316bc24e76eb962d95fd2353f9f2/tests) · [Issue #490](https://github.com/klusik/PHP_gallery/issues/490)
 
 No TeX manual impact. This policy changes maintainer qualification only.
 
@@ -10015,8 +9963,7 @@ navigation and Features fixtures check the real PHP renderers, responsive
 links, local preference, current-page state, focus, help and native form
 behavior. Compare the same Theme, locale, viewport and data across the source
 checkpoint and the baseline. Use the existing exact-candidate BASIC and FULL
-owners for qualification. Read-only log capacity applicability uses the frozen
-develop policy and the exact hosted prepared candidate before FULL.
+owners for qualification.
 
 For Admin workspaces, keep the same Gallery, selection and supplied draft in
 standalone and mounted captures. Compare the same Theme, locale and viewport.

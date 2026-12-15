@@ -78,6 +78,7 @@ function view_public_gallery_description_layout_hook(string $layout): string
  *     collage_picture_html?:list<string>,
  *     cover_loading_attributes?:string,
  *     cover_selection_revision?:string,
+ *     mutation_metadata?:bool,
  *     updated_at?:string,
  *     description?:string,
  *     description_links?:array<string,array{icon_id:?string,cached_url:?string}>,
@@ -154,16 +155,18 @@ function view_render_public_gallery_card(array $viewModel): void
                     . $galleryId
                     . '" aria-selected="false"'
                     : ''
-            )
-            . ' data-gallery-visibility="'
+            );
+    if (!empty($viewModel['mutation_metadata'])) {
+        echo ' data-gallery-visibility="'
             . e($visibility)
             . '" data-gallery-updated-at="'
             . e((string) ($viewModel['updated_at'] ?? ''))
             . '" data-public-cover-selection-revision="'
             . e((string) ($viewModel['cover_selection_revision'] ?? ''))
             . '" data-public-gallery-order-item data-public-order-id="'
-            . $galleryId
-            . '">';
+            . $galleryId . '"';
+    }
+    echo '>';
     if ($showUnpublishedMarker) {
         echo
             '<span class="admin-gallery-visibility-marker" title="'

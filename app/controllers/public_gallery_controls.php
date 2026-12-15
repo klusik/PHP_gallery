@@ -336,6 +336,38 @@ function render_public_page_reorder_toolbar(
 }
 
 /**
+ * Check whether the authenticated actor can receive the complete manager UI.
+ *
+ * The feature's controls share one selection state. Delegated actors must
+ * have all underlying routes allowed by the existing support route policy;
+ * individual endpoints still enforce their own authorization and CSRF.
+ *
+ * @param array{role?:string,support_access?:bool}|null $user Current authenticated actor.
+ * @return bool Whether the manager's route set is available to this actor.
+ */
+function public_picture_manager_actor_allowed(?array $user): bool
+{
+    if ($user === null) {
+        return false;
+    }
+    if (empty($user['support_access'])) {
+        return true;
+    }
+    foreach ([
+        'picture_manager_move',
+        'picture_manager_copy',
+        'picture_manager_create_gallery',
+        'picture_manager_delete',
+        'picture_manager_download_selection',
+    ] as $route) {
+        if (!\Gallery\Services\admin_support_route_allowed($route, 'POST')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Render the logged-in public gallery Picture manager toolbar.
  *
  * The toolbar keeps discovery visible instead of relying only on hidden
@@ -351,7 +383,7 @@ function render_picture_manager_toolbar(
     bool $hasVisibleDropTargets,
 ): void {
     $user = current_user();
-    if (!$user || admin_anonymous_preview_active()) {
+    if (!public_picture_manager_actor_allowed($user) || admin_anonymous_preview_active()) {
         return;
     }
 

@@ -93,6 +93,25 @@ function archive_scheduler_db_check(bool $condition, string $message): void
     }
 }
 
+/**
+ * Count fixture events since the start of the scenario's reference day.
+ * @param PDO $pdo Owned disposable database connection.
+ * @param string $eventKey Exact fixture event identity.
+ * @param string $referenceDayStart SQL timestamp for midnight on the day captured before writes begin.
+ * @return int Number of matching rows from that day onward.
+ */
+function archive_scheduler_db_fresh_row_count(
+    PDO $pdo,
+    string $eventKey,
+    string $referenceDayStart,
+): int {
+    $count = $pdo->prepare(
+        'SELECT COUNT(*) FROM admin_logs WHERE event_key = ? AND created_at >= ?',
+    );
+    $count->execute([$eventKey, $referenceDayStart]);
+    return (int) $count->fetchColumn();
+}
+
 /** Return a SQL-status delta using only scalar per-session counters.
  * @param PDO $pdo The generated workflow connection.
  * @return array<string,int> Monotonic SQL counters for this PHP request.
@@ -996,8 +1015,10 @@ try {
     $checks++;
     $archiveRoot = $root . '/data/admin-log-archives';
     $cacheStatePath = $root . '/cache/admin-log-archive-maintenance-state.json';
-    $dateLarge = (new DateTimeImmutable('today'))->modify('-9 days')->format('Y-m-d');
-    $dateSmall = (new DateTimeImmutable('today'))->modify('-10 days')->format('Y-m-d');
+    $referenceTime = time();
+    $referenceDayStart = date('Y-m-d 00:00:00', $referenceTime);
+    $dateLarge = date('Y-m-d', (int) strtotime('-9 days', $referenceTime));
+    $dateSmall = date('Y-m-d', (int) strtotime('-10 days', $referenceTime));
     mkdir($root . '/tmp', 0700, true);
 
     $stage = '200,000-row MariaDB seed';
@@ -1015,6 +1036,27 @@ try {
         'The seven-day retention fixture or unknown archive-expiry history was not preserved.',
     );
     $checks++;
+    $stage = 'UTC midnight live-row cutoff regression';
+    // Model a writer spanning UTC midnight independently of the runner clock.
+    // The row from a previous day must stay outside the reference-day window.
+    $probeEvent = 'archive_scheduler_midnight_probe';
+    $insertProbe = $pdo->prepare(
+        "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
+            . " VALUES (NULL, 'info', ?, 'Archive fixture clock probe', '{}', ?)",
+    );
+    foreach (['2026-01-07 23:59:59', '2026-01-08 23:59:59', '2026-01-09 00:00:00'] as $timestamp) {
+        $insertProbe->execute([$probeEvent, $timestamp]);
+    }
+    $metrics['midnight_cutoff_counts'] = [
+        'scenario_day' => archive_scheduler_db_fresh_row_count($pdo, $probeEvent, '2026-01-08 00:00:00'),
+        'next_day' => archive_scheduler_db_fresh_row_count($pdo, $probeEvent, '2026-01-09 00:00:00'),
+    ];
+    archive_scheduler_db_check(
+        $metrics['midnight_cutoff_counts'] === ['scenario_day' => 2, 'next_day' => 1],
+        'The reference day must include both sides of midnight and exclude the preceding day.',
+    );
+    $checks++;
+    $stage = '200,000-row MariaDB seed';
     $pdo->exec('TRUNCATE TABLE admin_logs');
     $insert = $pdo->prepare(
         "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
@@ -1116,12 +1158,14 @@ try {
             && ($busyReceipt['outcome'] ?? '') === 'busy',
         'A held archive lease did not persist a busy logs-owner receipt.',
     );
+    $backoffStarted = date('Y-m-d H:i:s');
     $backoffLogger = archive_scheduler_db_run_worker(
         __FILE__,
         ['--backoff-logger'],
         $environment,
         $root,
     );
+    $backoffFinished = date('Y-m-d H:i:s');
     archive_scheduler_db_check(
         !empty($backoffLogger['ok']),
         'Production logger failed while the archive scheduler was in lock backoff.',
@@ -1130,15 +1174,13 @@ try {
         "SELECT id, message, created_at FROM admin_logs "
             . "WHERE event_key = 'archive_scheduler_logger_backoff' ORDER BY id ASC",
     )->fetchAll(PDO::FETCH_ASSOC);
+    $backoffCreatedAt = (string) ($backoffLoggerRows[0]['created_at'] ?? '');
     archive_scheduler_db_check(
         count($backoffLoggerRows) === 1
             && (int) ($backoffLoggerRows[0]['id'] ?? 0) > 0
             && ($backoffLoggerRows[0]['message'] ?? '')
                 === 'Production logger wrote during scheduler lock backoff'
-            && str_starts_with(
-                (string) ($backoffLoggerRows[0]['created_at'] ?? ''),
-                date('Y-m-d'),
-            ),
+            && $backoffCreatedAt >= $backoffStarted && $backoffCreatedAt <= $backoffFinished,
         'The backoff logger receipt did not correspond to one exact fresh live row.',
     );
     archive_scheduler_db_check(
@@ -1616,24 +1658,24 @@ try {
     $freshCount = (int) $pdo->query(
         "SELECT COUNT(*) FROM admin_logs WHERE event_key = 'archive_scheduler_fresh'",
     )->fetchColumn();
-    $freshLoggerCount = (int) $pdo->query(
-        "SELECT COUNT(*) FROM admin_logs WHERE event_key = 'archive_scheduler_fresh_logger' AND created_at >= CURRENT_DATE()",
-    )->fetchColumn();
+    $freshLoggerCount = archive_scheduler_db_fresh_row_count(
+        $pdo, 'archive_scheduler_fresh_logger', $referenceDayStart,
+    );
     $writerCount = is_file($root . '/tmp/archive-writer-count')
         ? (int) file_get_contents($root . '/tmp/archive-writer-count') : -1;
     // Bind values through a prepared query so the test uses the same fixed cutoff as maintenance.
     $eligible = $pdo->prepare('SELECT COUNT(*) FROM admin_logs WHERE event_key = ? AND created_at < ?');
     $eligible->execute([
         'auth.schema_inspection_unavailable',
-        (new DateTimeImmutable('today'))->modify('-7 days')->format('Y-m-d 00:00:00'),
+        date('Y-m-d 00:00:00', (int) strtotime('-7 days', $referenceTime)),
     ]);
     $eligibleRemaining = (int) $eligible->fetchColumn();
     archive_scheduler_db_check($eligibleRemaining === 0, 'Eligible seeded log rows remain after archive cleanup.');
     archive_scheduler_db_check($freshCount > 0, 'Concurrent writer did not create ineligible rows.');
     archive_scheduler_db_check($freshCount === $writerCount, 'A concurrently committed fresh row was not retained.');
-    $freshRows = (int) $pdo->query(
-        "SELECT COUNT(*) FROM admin_logs WHERE event_key = 'archive_scheduler_fresh' AND created_at >= CURRENT_DATE()",
-    )->fetchColumn();
+    $freshRows = archive_scheduler_db_fresh_row_count(
+        $pdo, 'archive_scheduler_fresh', $referenceDayStart,
+    );
     archive_scheduler_db_check($freshRows === $freshCount, 'A concurrent current-day log was removed by historical cleanup.');
     archive_scheduler_db_check(
         $freshLoggerCount > 0,

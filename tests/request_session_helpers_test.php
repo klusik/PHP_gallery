@@ -25,6 +25,24 @@ namespace Gallery\Core {
         $GLOBALS['request_session_helper_base_url_calls'][] = $path;
         return 'https://gallery.test/' . ltrim($path, '/');
     }
+
+    /**
+     * Supply the authenticated principal selected by the rendering fixture.
+     * @return array{role:string}|null Fixture principal, or null for a visitor.
+     */
+    function current_user(): ?array
+    {
+        return $GLOBALS['request_session_helper_user'] ?? null;
+    }
+
+    /**
+     * Supply the resolved anonymous preview state for the rendering fixture.
+     * @return bool Whether the fixture selected an anonymous preview.
+     */
+    function admin_anonymous_preview_active(): bool
+    {
+        return $GLOBALS['request_session_helper_anonymous_preview'] ?? false;
+    }
 }
 
 namespace Gallery\Controllers {
@@ -54,9 +72,9 @@ namespace Gallery\Controllers {
     }
 
     /**
-     * Return a fixture browser localization asset URL for one page family.
+     * Return a fixture browser localization asset URL for an audience.
      *
-     * @param bool $isAdminPage Whether the selected page is an Admin page.
+     * @param bool $isAdminPage Whether the actor can receive Admin translations.
      * @return string Fixture localization URL.
      */
     function shared_layout_browser_i18n_asset_url(bool $isAdminPage): string
@@ -253,13 +271,31 @@ namespace {
     );
     render_browser_i18n_script();
     request_session_helpers_assert(
+        ($GLOBALS['request_session_helper_i18n_view_url'] ?? '')
+            === '/public-i18n.js',
+        'A visitor on an Admin route must receive the public localization asset.',
+    );
+    $GLOBALS['request_session_helper_user'] = ['role' => 'admin'];
+    render_browser_i18n_script();
+    request_session_helpers_assert(
         ($GLOBALS['request_session_helper_i18n_admin'] ?? false) === true,
-        'Admin page must select the Admin localization asset.',
+        'An authenticated Admin must receive the Admin localization asset.',
     );
     request_session_helpers_assert(
         ($GLOBALS['request_session_helper_i18n_view_url'] ?? '')
             === '/admin-i18n.js',
         'Selected localization asset must reach the view.',
+    );
+    $GLOBALS['request_session_helper_anonymous_preview'] = true;
+    render_browser_i18n_script();
+    request_session_helpers_assert(
+        ($GLOBALS['request_session_helper_i18n_view_url'] ?? '')
+            === '/public-i18n.js',
+        'An Admin using anonymous preview must receive the public localization asset.',
+    );
+    unset(
+        $GLOBALS['request_session_helper_user'],
+        $GLOBALS['request_session_helper_anonymous_preview'],
     );
     render_footer();
     request_session_helpers_assert(
