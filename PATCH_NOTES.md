@@ -1,5 +1,13 @@
 # Patch notes
 
+## Unreleased
+
+- Reduced the HTML and lazy viewer data sent by physical and Smart Galleries.
+  Photo captions share gallery defaults, map markers reuse photo metadata, and
+  the viewer uses its existing media URLs for zoom and preloading. Native photo
+  links, responsive thumbnails, and authorized editing remain available.
+  [#522](https://github.com/klusik/PHP_gallery/issues/522)
+
 ## Version 1.12.9
 
 PHP Gallery tightened the separation between public and Admin gallery

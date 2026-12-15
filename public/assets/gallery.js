@@ -130,7 +130,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20261214-stage5b-qualification-r3';
+} from './gallery-modules/admin-operations.js?v=20261215-public-payload';
 
 /**
  * Runs a setup callback after the DOM is ready.

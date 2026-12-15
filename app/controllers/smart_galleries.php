@@ -1365,6 +1365,7 @@ function smart_gallery_capture_html(callable $renderer): string
  * @param bool $interactive Whether visitor actions are available for these cards.
  * @param array<int,list<array{id:int,name:string,slug:string}>> $quickTags Direct photo tags keyed by image ID.
  * @param bool $quickTagEnabled Whether authorized administrators may quick-tag these photos.
+ * @param ?array<string,bool|int|string> $overlayDefaults Caption defaults already present in the enclosing gallery config, or null for a standalone grid.
  * @return array{
  *     grid_class:string,
  *     cards:list<array{
@@ -1404,6 +1405,7 @@ function smart_gallery_image_cards_view_model(
     bool $interactive,
     array $quickTags = [],
     bool $quickTagEnabled = false,
+    ?array $overlayDefaults = null,
 ): array {
     $viewerPrincipal = $interactive && !admin_anonymous_preview_active()
         ? current_viewer() : null;
@@ -1428,6 +1430,8 @@ function smart_gallery_image_cards_view_model(
         : [];
 
     $columns = (int) ($presentation['grid_columns'] ?? 3);
+    $captionDefaults = $overlayDefaults
+        ?? \Gallery\Services\description_overlay_public_defaults($presentation);
     $sizesAttribute = pagination_photo_thumbnail_sizes_attribute([
         'enabled' => true,
         'columns' => $columns,
@@ -1528,7 +1532,8 @@ function smart_gallery_image_cards_view_model(
                     $sourceGalleryContext,
                     $quickTagEnabled,
                     $quickTags[$imageId] ?? [],
-                    $presentation,
+                    overlayDefaults: $captionDefaults,
+                    sharedOverlayDefaults: $overlayDefaults !== null,
                 ),
             );
         }
@@ -2017,6 +2022,9 @@ function cms_smart_gallery(): void
         ? url_for('smart_gallery_map_data', $mapParams)
         : '';
     $lightboxEnabled = !empty($presentation['lightbox_enabled']) && $total > 0;
+    $overlayDefaults = $lightboxEnabled
+        ? \Gallery\Services\description_overlay_public_defaults($presentation)
+        : [];
     $lightboxHtml = $lightboxEnabled
         ? smart_gallery_capture_html(static function () use (
             $presentation,
@@ -2165,6 +2173,7 @@ function cms_smart_gallery(): void
             true,
             $quickTags,
             (bool) $quickTagEnabled,
+            $overlayDefaults,
         ),
     );
     $sourceContextCardCount = 0;
@@ -2202,6 +2211,7 @@ function cms_smart_gallery(): void
         'quick_tag_csrf' => $quickTagCsrf,
         'quick_tag_catalog' => $quickTagCatalog,
         'lightbox_enabled' => $lightboxEnabled,
+        'description_overlay_defaults' => $overlayDefaults,
         'lightbox_endpoint' => url_for(
             'smart_gallery_lightbox_data',
             $lightboxEndpointParams,
@@ -2473,6 +2483,7 @@ function cms_smart_gallery_lightbox_data(): void
                 $sourceContexts[$sourceId];
     }
     thumbnail_bundles_preload($images);
+    $overlayDefaults = \Gallery\Services\description_overlay_public_defaults($presentation);
     $items = [];
     foreach ($images as $rowIndex => $image) {
         $source = $sourceGalleries[(int) ($image['gallery_id'] ?? 0)] ?? null;
@@ -2491,7 +2502,7 @@ function cms_smart_gallery_lightbox_data(): void
             !empty($presentation['source_gallery_visible']),
             $quickTagEnabled,
             $quickTagsById[(int) $image['id']] ?? [],
-            $presentation,
+            $overlayDefaults,
         );
         if (
             is_array($viewerFavouriteStates)
@@ -2509,6 +2520,7 @@ function cms_smart_gallery_lightbox_data(): void
     gallery_lightbox_json_response([
         'ok' => true,
         'smart_gallery_id' => (int) $gallery['id'],
+        ...($overlayDefaults !== [] ? ['description_overlay_defaults' => $overlayDefaults] : []),
         'total' => $total,
         'offset' => $offset,
         'limit' => $limit,

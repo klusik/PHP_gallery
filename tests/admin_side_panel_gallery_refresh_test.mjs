@@ -297,6 +297,19 @@ assert.match(canonicalRefreshSource, /completeAdminMutation\(result, \{/);
 assert.match(canonicalRefreshSource, /replaceOwnedPublicGalleryFragments\(parsed,/);
 assert.doesNotMatch(canonicalRefreshSource, /window\.location\.(?:href\s*=|reload\s*\()/);
 
+// Reconciliation retains keyed card nodes and their loaded images while adopting
+// the server's canonical native link and shared viewer defaults. These are source
+// contract checks because the production routine coordinates several DOM owners.
+const identityReconcileSource = extractFunction(sidePanelSource, 'reconcileImageGridByIdentity');
+assert.match(identityReconcileSource,
+    /retained\.querySelector\('a\.image-preview-link\[href\]'\)[\s\S]*freshCard\.querySelector\('a\.image-preview-link\[href\]'\)[\s\S]*retainedLink\.setAttribute\('href', freshHref\)/,
+    'Keyed card refresh must preserve its native anchor and apply the fresh route href.');
+assert.match(identityReconcileSource,
+    /const currentConfig = context\.type === 'gallery' \? currentList : currentRoot\.querySelector\(configSelector\);[\s\S]*const freshConfig = context\.type === 'gallery' \? freshList : freshRoot\.querySelector\(configSelector\);[\s\S]*!freshConfig\.hasAttribute\(attribute\.name\)/,
+    'Physical and Smart Gallery refreshes must sync, including removing stale, shared overlay defaults.');
+assert.ok(identityReconcileSource.includes("name === 'data-description-overlay-defaults'"),
+    'Shared overlay defaults must be part of the viewer configuration attributes.');
+
 // The gallery mutation completion path must not rewrite or reload the browser URL.
 for (const functionName of [
     'submitAdminGalleryPanelCreateForm',

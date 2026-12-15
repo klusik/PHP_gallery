@@ -2539,9 +2539,17 @@ function reconcileImageGridByIdentity(parsed, context, envelope) {
             const retained = existing.get(id);
             if (!(retained instanceof HTMLElement)) return freshCard.cloneNode(true);
             existing.delete(id);
+            // A title change can move this route or another photo's colliding slug.
+            // Keep the live link and its loaded image while adopting the verified href.
+            const retainedLink = retained.querySelector('a.image-preview-link[href]');
+            const freshHref = freshCard.querySelector('a.image-preview-link[href]')?.getAttribute('href');
+            const routeChanged = retainedLink && freshHref && retainedLink.getAttribute('href') !== freshHref;
+            if (routeChanged) {
+                retainedLink.setAttribute('href', freshHref);
+            }
             const changedImage = (envelope.mutation?.entity_ids || []).map(String).includes(id);
             const syncAttribute = (name) => name.startsWith('data-')
-                && (changedImage || /order|position|index|visibility|nsfw|updated/i.test(name));
+                && (changedImage || routeChanged || /order|position|index|visibility|nsfw|updated/i.test(name));
             Array.from(retained.attributes).filter((attribute) => attribute.name.startsWith('data-')
                 && attribute.name !== 'data-picture-manager-selected'
                 && syncAttribute(attribute.name)
@@ -2618,12 +2626,14 @@ function reconcileImageGridByIdentity(parsed, context, envelope) {
         else listAnchor.after(clone);
     });
     const configSelector = '[data-lightbox-config]';
-    const currentConfig = currentRoot.querySelector(configSelector);
-    const freshConfig = freshRoot.querySelector(configSelector);
+    const currentConfig = context.type === 'gallery' ? currentList : currentRoot.querySelector(configSelector);
+    const freshConfig = context.type === 'gallery' ? freshList : freshRoot.querySelector(configSelector);
     if (currentConfig && freshConfig) {
-        Array.from(currentConfig.attributes).filter((attribute) => attribute.name.startsWith('data-lightbox-')
+        const viewerAttribute = ({name}) => name.startsWith('data-lightbox-')
+            || name === 'data-description-overlay-defaults';
+        Array.from(currentConfig.attributes).filter((attribute) => viewerAttribute(attribute)
             && !freshConfig.hasAttribute(attribute.name)).forEach((attribute) => currentConfig.removeAttribute(attribute.name));
-        Array.from(freshConfig.attributes).filter((attribute) => attribute.name.startsWith('data-lightbox-'))
+        Array.from(freshConfig.attributes).filter(viewerAttribute)
             .forEach((attribute) => {
                 if (currentConfig.getAttribute(attribute.name) !== attribute.value) {
                     currentConfig.setAttribute(attribute.name, attribute.value);

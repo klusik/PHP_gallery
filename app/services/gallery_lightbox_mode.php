@@ -604,6 +604,61 @@ function description_overlay_resolve(mixed $presentation, mixed $photoOverrides)
 }
 
 /**
+ * Project the effective gallery configuration into sparse public defaults.
+ * @param array{description_overlay?:mixed,version?:mixed,...<string,mixed>}|string|int|float|bool|null $presentation Stored physical or Smart Gallery presentation document.
+ * @return array{slideshow?:bool,fullscreen?:bool,lightbox?:bool,font?:string,size?:int,
+ *     weight?:int,color?:string,opacity?:int,position?:string,align?:string,
+ *     outline?:bool,outline_color?:string,outline_width?:int,shadow?:bool,
+ *     shadow_color?:string,shadow_blur?:int,shadow_strength?:int} Sparse values
+ *     differing from canonical defaults.
+ */
+function description_overlay_public_defaults(mixed $presentation): array
+{
+    $defaults = description_overlay_defaults();
+    $resolved = description_overlay_resolve($presentation, null)['config'];
+    $public = [];
+    foreach ($resolved as $field => $value) {
+        if ($field !== 'version' && $value !== $defaults[$field]) {
+            $public[$field] = $value;
+        }
+    }
+    return $public;
+}
+
+/**
+ * Project normalized photo settings against inherited public gallery defaults.
+ * @param array{slideshow?:bool,fullscreen?:bool,lightbox?:bool,font?:string,size?:int,
+ *     weight?:int,color?:string,opacity?:int,position?:string,align?:string,
+ *     outline?:bool,outline_color?:string,outline_width?:int,shadow?:bool,
+ *     shadow_color?:string,shadow_blur?:int,shadow_strength?:int} $publicDefaults
+ *     Sparse public gallery defaults.
+ * @param array{version?:mixed,fields?:array<string,mixed>,...<string,mixed>}|string|int|float|bool|null $photoOverrides Persisted photo override document.
+ * @return array{slideshow?:bool,fullscreen?:bool,lightbox?:bool,font?:string,size?:int,
+ *     weight?:int,color?:string,opacity?:int,position?:string,align?:string,
+ *     outline?:bool,outline_color?:string,outline_width?:int,shadow?:bool,
+ *     shadow_color?:string,shadow_blur?:int,shadow_strength?:int} Sparse photo payload.
+ */
+function description_overlay_public_overrides(
+    array $publicDefaults,
+    mixed $photoOverrides,
+): array {
+    if ($photoOverrides === null || $photoOverrides === '') {
+        return [];
+    }
+    $defaults = description_overlay_defaults();
+    unset($defaults['version']);
+    $baseline = $publicDefaults + $defaults;
+    $photoNormalized = description_overlay_overrides_normalize($photoOverrides)['fields'];
+    $photo = [];
+    foreach ($photoNormalized as $field => $value) {
+        if ($value !== null && $value !== $baseline[$field]) {
+            $photo[$field] = $value;
+        }
+    }
+    return $photo;
+}
+
+/**
  * Resolve physical-gallery defaults from its already fetched row.
  * @param array{presentation_json?:string|null} $gallery Authorized gallery row.
  * @return array{version:int,enabled:bool,autoplay:bool,music:bool,interval:string,

@@ -73,7 +73,10 @@ use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
 use function Gallery\Services\thumbnail_bundle;
 use function Gallery\Services\thumbnail_bundles_preload;
 use function Gallery\Services\thumbnail_bundle_url;
-use function Gallery\Services\lightbox_zoom_quality_candidates;
+use function Gallery\Services\lightbox_zoom_quality_dimensions;
+use function Gallery\Services\description_overlay_public_defaults;
+use function Gallery\Services\description_overlay_public_overrides;
+use function Gallery\Services\image_map_card_location;
 use function Gallery\Services\translation_active_language;
 use function Gallery\Services\visitor_can_access_gallery;
 use function Gallery\Services\visitor_can_access_gallery_without_admin_bypass;
@@ -134,8 +137,18 @@ function cms_release_gallery_lightbox_session_lock(): void
  * @param bool $includeSourceGalleryContext Whether physical-source context should be exposed to the lightbox UI.
  * @param bool $quickTagEnabled Whether the active administrator may quick-tag this source image.
  * @param list<array{id:int,name:string,slug:string}> $quickPhotoTags Direct image-tag snapshot for this source image.
- * @param ?array<string,mixed> $overlayPresentation Current physical or Smart Gallery overlay presentation context.
- * @return array{id:int,index:int,gallery_id:int,full_src:string,preview_src:string,quality_sources:list<array{src:string,width:int,height:int,kind:string}>,page_url:string,gallery_url:string,title:string,description:string,score:int,user_vote:int,width:int,height:int,map_point:?array{lat:float,lng:float},voting_allowed:bool,vote_form_html:string,source_gallery_id?:int,source_gallery_title?:string,source_gallery_breadcrumb?:string,source_gallery_url?:string,quick_tag_enabled:bool,quick_photo_tags:list<array{id:int,name:string,slug:string}>,description_edit_enabled?:bool,source_description?:string,description_source?:string,description_revision?:string,description_edit_url?:string} JSON-ready item payload.
+ * @param array<string,bool|int|string> $overlayDefaults Public caption defaults for this response window.
+ * @param bool $sharedGalleryUrl Whether the response carries a common physical gallery URL.
+ * @return array{id:int,index:int,gallery_id:int,source_gallery_id:int,full_src:string,
+ *     preview_src?:string,quality_dimensions?:array{preview?:array{int,int},full?:array{int,int}},
+ *     page_url:string,gallery_url?:string,title:string,description:string,score:int,
+ *     user_vote:int,width:int,height:int,description_overlay_override?:array<string,bool|int|string>,
+ *     map_location?:array{lat:float,lng:float,title?:string,thumb?:string},
+ *     voting_allowed:bool,vote_form_html:string,source_gallery_title?:string,
+ *     source_gallery_breadcrumb?:string,source_gallery_url?:string,quick_tag_enabled:bool,
+ *     quick_photo_tags:list<array{id:int,name:string,slug:string}>,description_edit_enabled?:bool,
+ *     source_description?:string,description_source?:string,description_revision?:string,
+ *     description_edit_url?:string} JSON-ready authorized window item.
  */
 function gallery_lightbox_json_item(
     array $image,
@@ -147,7 +160,8 @@ function gallery_lightbox_json_item(
     bool $includeSourceGalleryContext = false,
     bool $quickTagEnabled = false,
     array $quickPhotoTags = [],
-    ?array $overlayPresentation = null,
+    array $overlayDefaults = [],
+    bool $sharedGalleryUrl = false,
 ): array {
     $thumbnailBundle = public_render_profile_with_thumbnail_purpose('lazy lightbox bundle discovery', static fn(): array => thumbnail_bundle(
         $image,
@@ -166,6 +180,7 @@ function gallery_lightbox_json_item(
         ))
         : null;
     $imageId = (int) $image['id'];
+    $displayTitle = public_image_display_title($image, $gallery);
     $score = (int) ($image['score'] ?? 0);
     $vote = $votesById[$imageId] ?? 0;
     static $descriptionEditorAllowed = null;
@@ -183,27 +198,13 @@ function gallery_lightbox_json_item(
         'gallery_id' => (int) $gallery['id'],
         'source_gallery_id' => (int) $gallery['id'],
         'full_src' => $mediaUrl,
-        'preview_src' => $previewUrl,
-        'quality_sources' => lightbox_zoom_quality_candidates(
-            $image,
-            $previewUrl,
-            $mediaUrl,
-            $thumbnailBundle,
-        ),
         'page_url' => image_public_url($image, $gallery),
-        'gallery_url' => gallery_public_url($gallery),
-        'title' => public_image_display_title($image, $gallery),
+        'title' => $displayTitle,
         'description' => (string) ($image['description'] ?? ''),
-        'description_overlay' => \Gallery\Services\description_overlay_resolve(
-            $overlayPresentation
-                ?? ($gallery['presentation_json'] ?? null),
-            $image['description_overlay_json'] ?? null,
-        )['config'],
         'score' => $score,
         'user_vote' => $vote,
         'width' => (int) ($image['width'] ?? 0),
         'height' => (int) ($image['height'] ?? 0),
-        'map_point' => $mapPoint,
         'voting_allowed' => $votingAllowed,
         'vote_form_html' => render_vote_form_html(
             $imageId,
@@ -214,6 +215,33 @@ function gallery_lightbox_json_item(
         'quick_tag_enabled' => $quickTagEnabled,
         'quick_photo_tags' => $quickPhotoTags,
     ];
+    if ($previewUrl !== '' && $previewUrl !== $mediaUrl) {
+        $item['preview_src'] = $previewUrl;
+    }
+    $qualityDimensions = lightbox_zoom_quality_dimensions(
+        $image,
+        $previewUrl,
+        $mediaUrl,
+        $thumbnailBundle,
+    );
+    if ($qualityDimensions !== []) {
+        $item['quality_dimensions'] = $qualityDimensions;
+    }
+    $overlayOverride = description_overlay_public_overrides(
+        $overlayDefaults,
+        $image['description_overlay_json'] ?? null,
+    );
+    if ($overlayOverride !== []) {
+        $item['description_overlay_override'] = $overlayOverride;
+    }
+    if ($mapPoint !== null) {
+        $item['map_location'] = image_map_card_location(
+            $mapPoint,
+            $displayTitle,
+            $previewUrl,
+            $mediaUrl,
+        );
+    }
     if ($descriptionEditEnabled) {
         $sourceDescription = (string) ($image['source_description'] ?? $image['description'] ?? '');
         $revisionImage = $image;
@@ -257,6 +285,12 @@ function gallery_lightbox_json_item(
         $item['source_gallery_url'] = (string) (
             $sourceContext['url'] ?? gallery_public_url($gallery)
         );
+    }
+    if (!$sharedGalleryUrl) {
+        $galleryUrl = gallery_public_url($gallery);
+        if ($galleryUrl !== ($item['source_gallery_url'] ?? '')) {
+            $item['gallery_url'] = $galleryUrl;
+        }
     }
     return $item;
 }
@@ -405,6 +439,9 @@ function cms_gallery_lightbox_data(): void
         $renderImages[$rowIndex] = $image;
     }
     thumbnail_bundles_preload(array_values($renderImages));
+    $overlayDefaults = description_overlay_public_defaults(
+        $gallery['presentation_json'] ?? null,
+    );
     $items = [];
 
     foreach ($renderImages as $rowIndex => $image) {
@@ -418,6 +455,8 @@ function cms_gallery_lightbox_data(): void
             false,
             $quickTagEnabled,
             $quickTagsById[(int) $image['id']] ?? [],
+            overlayDefaults: $overlayDefaults,
+            sharedGalleryUrl: true,
         );
         if (
             is_array($viewerFavouriteStates)
@@ -450,6 +489,8 @@ function cms_gallery_lightbox_data(): void
     gallery_lightbox_json_response([
         'ok' => true,
         'gallery_id' => (int) $gallery['id'],
+        'gallery_url' => gallery_public_url($gallery),
+        ...($overlayDefaults !== [] ? ['description_overlay_defaults' => $overlayDefaults] : []),
         'total' => $total,
         'offset' => $offset,
         'limit' => $limit,

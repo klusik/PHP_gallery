@@ -368,6 +368,25 @@ export function teardownGalleryLightbox() {
 }
 
 /**
+ * Read the preview representation already authorized for this source card.
+ * @param {HTMLElement|null|undefined} card Visible or lazy lightbox card.
+ * @return {string} Preview URL, or the full URL when the preview is shared.
+ */
+function lightboxPreviewSource(card) {
+    return card?.dataset?.previewSrc ?? card?.dataset?.fullSrc ?? '';
+}
+
+/**
+ * Read the canonical photo route from its native link or a detached source.
+ * @param {HTMLElement|null} card Visible or lazy lightbox card.
+ * @return {string} Photo page URL as supplied by the server, or an empty string.
+ */
+function lightboxCardPageUrl(card) {
+    return card?.dataset.pageUrl
+        || card?.querySelector?.('.image-preview-link[href]')?.getAttribute('href') || '';
+}
+
+/**
  * Handle setup gallery lightbox.
  *
  * Used by browser-side gallery behavior.
@@ -428,6 +447,7 @@ export function setupGalleryLightbox() {
     );
     // lightboxGalleryMapPayloadPromises stores lazy gallery map fetches keyed by endpoint URL.
     const lightboxGalleryMapPayloadPromises = new Map();
+    let galleryMapConfig = lightboxConfig;
 
     // Monotonic render identity; closing/replacing a split invalidates its awaits.
     let lightboxMapSplitGeneration = 0;
@@ -536,7 +556,11 @@ export function setupGalleryLightbox() {
         cancelMapPhotoNavigation();
         lightboxOrderRefreshGeneration += 1;
         const refreshGeneration = lightboxOrderRefreshGeneration;
-        lightboxConfig = document.querySelector('[data-lightbox-config]');
+        const nextConfig = document.querySelector('[data-lightbox-config]');
+        if (lightboxConfig !== nextConfig) {
+            lightboxGalleryMapPayloadPromises.clear();
+        }
+        lightboxConfig = nextConfig;
         lightboxEndpoint = lightboxConfig instanceof HTMLElement
             ? lightboxConfig.dataset.lightboxEndpoint || ''
             : '';
@@ -547,9 +571,13 @@ export function setupGalleryLightbox() {
         const nextVisibleCards = Array.from(document.querySelectorAll('[data-lightbox-image]'));
         const nextSourceCards = Array.from(document.querySelectorAll('[data-lightbox-source]'));
         const nextRecords = nextSourceCards.length > 0 ? nextSourceCards : nextVisibleCards;
-        const catalogKey = JSON.stringify([lightboxEndpoint, lightboxTotal, nextRecords.map(({dataset}) => [
-            dataset.imageId, dataset.lightboxIndex, dataset.sourceGalleryId, dataset.fullSrc, dataset.previewSrc,
-        ])]);
+        const catalogKey = JSON.stringify([
+            lightboxEndpoint, lightboxTotal, lightboxConfig?.dataset.descriptionOverlayDefaults,
+            nextRecords.map((card) => [
+                card.dataset.imageId, card.dataset.lightboxIndex, card.dataset.sourceGalleryId,
+                lightboxCardPageUrl(card), card.dataset.fullSrc, lightboxPreviewSource(card),
+            ]),
+        ]);
         const sameCatalog = catalogKey === lightboxCatalogKey;
         const replacedCatalog = !sameCatalog && lightboxCatalogKey !== '';
         lightboxCatalogKey = catalogKey;
@@ -669,9 +697,10 @@ export function setupGalleryLightbox() {
      *
      * @param {Record<string,unknown>} item JSON endpoint object; fields are validated before they are copied into source-card data attributes.
      * @param {number} requestDescriptionEpoch The accepted-save epoch when its metadata request began.
+     * @param {{gallery_url?:string,description_overlay_defaults?:Record<string, boolean|number|string>}} context Shared fields in the authorized metadata window.
      * @return {HTMLElement|null} Detached source element, or null when the payload is invalid.
      */
-    function createLightboxCardFromItem(item, requestDescriptionEpoch = descriptionMutationEpoch) {
+    function createLightboxCardFromItem(item, requestDescriptionEpoch = descriptionMutationEpoch, context = {}) {
         if (!item || typeof item !== 'object') {
             return null;
         }
@@ -695,12 +724,16 @@ export function setupGalleryLightbox() {
             Array.isArray(item.quick_photo_tags) ? item.quick_photo_tags : [],
         );
         card.dataset.fullSrc = String(item.full_src || '');
-        card.dataset.previewSrc = String(item.preview_src || item.full_src || '');
-        if (Array.isArray(item.quality_sources)) {
+        if (item.preview_src) {
+            card.dataset.previewSrc = String(item.preview_src);
+        }
+        if (item.quality_dimensions && typeof item.quality_dimensions === 'object') {
+            card.dataset.lightboxQualityDimensions = JSON.stringify(item.quality_dimensions);
+        } else if (Array.isArray(item.quality_sources)) {
             card.dataset.lightboxQualitySources = JSON.stringify(item.quality_sources);
         }
         card.dataset.pageUrl = String(item.page_url || '');
-        card.dataset.galleryUrl = String(item.gallery_url || '');
+        card.dataset.galleryUrl = String(item.gallery_url || context.gallery_url || '');
         if (String(item.source_gallery_title || '').trim() !== '' && String(item.source_gallery_url || '').trim() !== '') {
             card.dataset.sourceGalleryTitle = String(item.source_gallery_title || '');
             card.dataset.sourceGalleryBreadcrumb = String(item.source_gallery_breadcrumb || item.source_gallery_title || '');
@@ -727,7 +760,8 @@ export function setupGalleryLightbox() {
         card.dataset.descriptionOverlay = item.description_overlay
             && typeof item.description_overlay === 'object'
             && !Array.isArray(item.description_overlay)
-            ? JSON.stringify(item.description_overlay) : '{}';
+            ? JSON.stringify(item.description_overlay)
+            : JSON.stringify({...context.description_overlay_defaults, ...item.description_overlay_override});
         card.dataset.score = String(item.score ?? '0');
         card.dataset.userVote = String(item.user_vote ?? '0');
         if (typeof item.viewer_favourite === 'boolean') {
@@ -741,7 +775,9 @@ export function setupGalleryLightbox() {
         if (typeof item.vote_form_html === 'string' && item.vote_form_html.trim() !== '') {
             card.dataset.voteFormHtml = item.vote_form_html;
         }
-        if (item.map_point && typeof item.map_point === 'object') {
+        if (item.map_location && typeof item.map_location === 'object') {
+            card.dataset.photoMapLocation = JSON.stringify(item.map_location);
+        } else if (item.map_point && typeof item.map_point === 'object') {
             card.dataset.mapPoint = JSON.stringify(item.map_point);
         }
         return card;
@@ -752,15 +788,16 @@ export function setupGalleryLightbox() {
      *
      * @param {Array<Object<string, *>>} items JSON items returned by the endpoint.
      * @param {number} requestDescriptionEpoch The accepted-save epoch when the metadata request began.
-         * @returns {void} Adds valid endpoint items to empty positions in the sparse card cache.
+     * @param {{gallery_url?:string,description_overlay_defaults?:Record<string, boolean|number|string>}} context Shared fields in the authorized metadata window.
+     * @returns {void} Adds valid endpoint items to empty positions in the sparse card cache.
      */
-    function mergeLightboxItems(items, requestDescriptionEpoch = descriptionMutationEpoch) {
+    function mergeLightboxItems(items, requestDescriptionEpoch = descriptionMutationEpoch, context = {}) {
         if (!Array.isArray(items)) {
             return;
         }
         let merged = 0;
         items.forEach((item) => {
-            const card = createLightboxCardFromItem(item, requestDescriptionEpoch);
+            const card = createLightboxCardFromItem(item, requestDescriptionEpoch, context);
             if (!card) {
                 return;
             }
@@ -912,7 +949,7 @@ export function setupGalleryLightbox() {
                 if (requestController.signal.aborted || controller.signal.aborted || requestGeneration !== lightboxMetadataGeneration) {
                     return false;
                 }
-                mergeLightboxItems(payload?.items || [], requestDescriptionEpoch);
+                mergeLightboxItems(payload?.items || [], requestDescriptionEpoch, payload || {});
                 if (lightboxBenchmarkDiagnosticsEnabled) {
                     lightboxBenchmarkDiagnosticsState.metadataRequestsCompleted += 1;
                     recordLightboxBenchmarkEvent('metadata_complete', {
@@ -1004,7 +1041,7 @@ export function setupGalleryLightbox() {
         if (navigationSignal.aborted || controller.signal.aborted || requestGeneration !== lightboxMetadataGeneration) {
             throw new DOMException('Map photo selection cancelled.', 'AbortError');
         }
-        mergeLightboxItems(payload?.items || []);
+        mergeLightboxItems(payload?.items || [], descriptionMutationEpoch, payload || {});
         const targetIndex = Number.parseInt(String(payload?.target_index ?? '-1'), 10);
         if (Number.isInteger(targetIndex) && targetIndex >= 0 && cards[targetIndex]?.dataset.imageId === String(imageId)) {
             return targetIndex;
@@ -1028,6 +1065,9 @@ export function setupGalleryLightbox() {
     // GPS map buttons can exist on public cards even if the lightbox markup is
     // absent, so this listener is registered before the lightbox early return.
     setupGpsMaps(controller.signal);
+    document.addEventListener('php-gallery:image-grid-reconciled', () => {
+        lightboxGalleryMapPayloadPromises.clear();
+    }, {signal: controller.signal});
 
     galleryLightboxState.cleanup = () => {
         cancelLightboxMetadataRequests();
@@ -1068,7 +1108,10 @@ export function setupGalleryLightbox() {
         return;
     }
 
-    document.addEventListener('publicGalleryPhotoOrderChanged', refreshLightboxOrderFromDom, {signal: controller.signal});
+    document.addEventListener('publicGalleryPhotoOrderChanged', () => {
+        lightboxGalleryMapPayloadPromises.clear();
+        refreshLightboxOrderFromDom();
+    }, {signal: controller.signal});
 
     // Variable `image` stores this steps working value.
     let image = overlay.querySelector('[data-lightbox-img]');
@@ -2355,10 +2398,10 @@ export function setupGalleryLightbox() {
             if (!card) {
                 continue;
             }
-            if (card.dataset.previewSrc === src && card.dataset.fullSrc === src) {
+            if (lightboxPreviewSource(card) === src && card.dataset.fullSrc === src) {
                 return 'preview+full';
             }
-            if (card.dataset.previewSrc === src) {
+            if (lightboxPreviewSource(card) === src) {
                 return 'preview';
             }
             if (card.dataset.fullSrc === src) {
@@ -2378,7 +2421,7 @@ export function setupGalleryLightbox() {
         if (!src) {
             return -1;
         }
-        return cards.findIndex((card) => card && (card.dataset.previewSrc === src || card.dataset.fullSrc === src));
+        return cards.findIndex((card) => card && (lightboxPreviewSource(card) === src || card.dataset.fullSrc === src));
     }
 
         /**
@@ -2510,7 +2553,7 @@ export function setupGalleryLightbox() {
                 neighbors.push(null);
                 continue;
             }
-            neighbors.push({offset, position: index + 1, preview: devSourceState(card?.dataset.previewSrc || ''), full: devSourceState(card?.dataset.fullSrc || '')});
+            neighbors.push({offset, position: index + 1, preview: devSourceState(lightboxPreviewSource(card)), full: devSourceState(card?.dataset.fullSrc || '')});
         }
         const pending = [];
         if (pendingLightboxQualityTimer) pending.push('quality debounce');
@@ -2725,7 +2768,7 @@ export function setupGalleryLightbox() {
      */
     function prepareLightboxTarget(card, preferFull, options, preparedPhoto = null) {
         const {primary, fallback, full} = selectLightboxSources({
-            previewSrc: card.dataset.previewSrc, fullSrc: card.dataset.fullSrc, preferFull,
+            previewSrc: lightboxPreviewSource(card), fullSrc: card.dataset.fullSrc, preferFull,
         });
         if (primary && !options.signal?.aborted && preparedPhoto?.src === primary
             && preparedPhoto.image.getAttribute('src') === primary) {
@@ -2733,7 +2776,7 @@ export function setupGalleryLightbox() {
         }
         preparedPhoto?.release();
         if (!primary || options.signal?.aborted) return Promise.resolve(null);
-        const preview = card.dataset.previewSrc || '';
+        const preview = lightboxPreviewSource(card);
         if (options.progressive && full && preview && full !== preview
             && !lightboxHasReadySource(full) && lightboxResources.cacheStatus(full) !== 'cached') {
             return prepareManualFullscreenTarget(card, full, preview, options);
@@ -3099,7 +3142,7 @@ export function setupGalleryLightbox() {
     function selectLightboxContentBounds(loadedImage, card) {
         const key = JSON.stringify([LIGHTBOX_CONTENT_POLICY.version,
             card?.dataset.imageId, card?.dataset.fullSrc,
-            card?.dataset.previewSrc, card?.dataset.imageWidth,
+            lightboxPreviewSource(card), card?.dataset.imageWidth,
             card?.dataset.imageHeight]);
         if (!lightboxContentCache.has(key)) {
             let bounds = null;
@@ -3606,8 +3649,22 @@ export function setupGalleryLightbox() {
             return [];
         }
         let candidates = [];
+        const previewSrc = lightboxPreviewSource(card);
+        const fullSrc = card.dataset.fullSrc || previewSrc;
         try {
-            candidates = JSON.parse(card.dataset.lightboxQualitySources || '[]');
+            if (card.dataset.lightboxQualityDimensions) {
+                const dimensions = JSON.parse(card.dataset.lightboxQualityDimensions);
+                candidates = [['preview', previewSrc], ['full', fullSrc]]
+                    .flatMap(([kind, src]) => {
+                        if (!src || !Array.isArray(dimensions?.[kind])) {
+                            return [];
+                        }
+                        const [width, height] = dimensions[kind];
+                        return [{src, width, height, kind}];
+                    });
+            } else {
+                candidates = JSON.parse(card.dataset.lightboxQualitySources || '[]');
+            }
         } catch {
             candidates = [];
         }
@@ -3620,8 +3677,6 @@ export function setupGalleryLightbox() {
         if (!sourceWidth || !sourceHeight) {
             return [];
         }
-        const previewSrc = card.dataset.previewSrc || '';
-        const fullSrc = card.dataset.fullSrc || previewSrc;
         const previewScale = Math.min(1, 1600 / Math.max(sourceWidth, sourceHeight));
         return normalizeLightboxZoomQualityCandidates([
             previewSrc ? {
@@ -3811,7 +3866,7 @@ export function setupGalleryLightbox() {
         if (alreadyShowingDecodedOriginal) {
             return false;
         }
-        const protectedPreviewSrc = String(card.dataset.previewSrc || liveSrc).trim();
+        const protectedPreviewSrc = String(lightboxPreviewSource(card) || liveSrc).trim();
 
         if (transitionImage) restoreDisplayedLightboxNavigation();
         if (lightboxModePreparation) {
@@ -4131,7 +4186,7 @@ export function setupGalleryLightbox() {
         img.decoding = 'async';
         img.loading = 'eager';
         img.alt = '';
-        const previewSrc = card.dataset.previewSrc;
+        const previewSrc = lightboxPreviewSource(card);
         if (previewSrc && previewSrc !== card.dataset.fullSrc) img.src = previewSrc;
         button.append(img);
         return button;
@@ -5396,7 +5451,12 @@ export function setupGalleryLightbox() {
         }
         let config = {};
         try {
-            const parsed = JSON.parse(card.dataset.descriptionOverlay || '{}');
+            const parsed = card.dataset.descriptionOverlay
+                ? JSON.parse(card.dataset.descriptionOverlay)
+                : {
+                    ...JSON.parse(lightboxConfig?.dataset.descriptionOverlayDefaults || '{}'),
+                    ...JSON.parse(card.dataset.descriptionOverlayOverride || '{}'),
+                };
             if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) config = parsed;
         } catch {
             // Invalid or legacy markup safely retains the disabled default.
@@ -5905,7 +5965,7 @@ export function setupGalleryLightbox() {
         const preferFull = lightboxNeedsFullSource();
         lightboxNavigationRequiresFull = preferFull;
         const {primary} = selectLightboxSources({
-            previewSrc: card.dataset.previewSrc, fullSrc: card.dataset.fullSrc, preferFull,
+            previewSrc: lightboxPreviewSource(card), fullSrc: card.dataset.fullSrc, preferFull,
         });
         const altText = card.dataset.title || '';
         const shouldShowImmediately = isInitialPhotoOpen;
@@ -5994,15 +6054,16 @@ export function setupGalleryLightbox() {
             reported: Boolean(samePhoto && previous.reported),
         };
         // pageUrl stores state or configuration for the gallery front-end flow.
-        const pageUrl = card.dataset.pageUrl
-            ? lightboxContextUrl(card.dataset.pageUrl) : '';
+        const photoRoute = lightboxCardPageUrl(card);
+        const pageUrl = photoRoute ? lightboxContextUrl(photoRoute) : '';
         // galleryUrl stores the page that should be restored when the lightbox closes.
         // Prefer the current browser URL when the visitor opens a photo from a
         // paginated gallery page, because the server-rendered fallback points to
         // the base gallery URL and intentionally has no active pagination state.
         const galleryUrl = window.location.href;
-        const fallbackGalleryUrl = card.dataset.galleryUrl
-            ? lightboxContextUrl(card.dataset.galleryUrl) : galleryUrl;
+        const returnRoute = card.dataset.galleryUrl || card.dataset.sourceGalleryUrl
+            || lightboxConfig?.dataset.lightboxGalleryUrl;
+        const fallbackGalleryUrl = returnRoute ? lightboxContextUrl(returnRoute) : galleryUrl;
         if (!lightboxHistoryActive) {
             lightboxReturnUrl = pageUrl && urlsMatch(galleryUrl, pageUrl) ? fallbackGalleryUrl : galleryUrl;
             lightboxHistoryActive = true;
@@ -6714,7 +6775,7 @@ export function setupGalleryLightbox() {
                         missing.set(lightboxWindowForIndex(neighborIndex).offset, neighborIndex);
                         continue;
                     }
-                    const src = kind === 'full' ? card.dataset.fullSrc : card.dataset.previewSrc;
+                    const src = kind === 'full' ? card.dataset.fullSrc : lightboxPreviewSource(card);
                     if (!src || items.has(src) || (kind === 'preview' && src === card.dataset.fullSrc)) continue;
                     const candidate = lightboxQualityCandidatesForCard(card).find((item) => item.src === src);
                     items.set(src, {
@@ -7290,7 +7351,7 @@ export function setupGalleryLightbox() {
     function reopenLightboxWithSourcePolicy(index) {
         const card = cards[index];
         const {primary} = selectLightboxSources({
-            previewSrc: card?.dataset.previewSrc, fullSrc: card?.dataset.fullSrc,
+            previewSrc: lightboxPreviewSource(card), fullSrc: card?.dataset.fullSrc,
         });
         const handoff = new AbortController();
         if (lightboxResources.cacheStatus(primary) === 'pending') {
@@ -8185,7 +8246,7 @@ export function setupGalleryLightbox() {
                 event.stopPropagation();
                 // Variable `card` stores this steps working value.
                 const card = photoButton.closest('[data-lightbox-image]');
-                await openPhotoMapFromJson(photoButton.dataset.mapPoint || card?.dataset.mapPoint || '');
+                await openPhotoMapFromJson(photoButton.dataset.mapPoint || lightboxMapPointForCard(card));
                 return;
             }
             // Variable `galleryButton` stores this steps working value.
@@ -8211,10 +8272,16 @@ export function setupGalleryLightbox() {
         if (!json) {
             return;
         }
+        const mapConfig = document.querySelector('[data-lightbox-config]');
+        const mapRefresh = lightboxOrderRefreshGeneration;
         try {
             // payload stores the marker or map payload read from a data attribute.
             const payload = JSON.parse(json);
             const mapPayload = await photoMapPayloadWithGalleryRoute(normalizeMapPayload(payload));
+            if (controller.signal.aborted || mapRefresh !== lightboxOrderRefreshGeneration
+                || mapConfig !== document.querySelector('[data-lightbox-config]')) {
+                return;
+            }
             openMapOverlay(mapPayload.title || i18n('lightbox.photo_location', 'Photo location'), mapPayload.points, mapPayload);
         } catch {
             // Invalid rendered JSON should not break the gallery UI.
@@ -8290,14 +8357,26 @@ export function setupGalleryLightbox() {
         if (!endpointUrl) {
             return null;
         }
+        const nextConfig = document.querySelector('[data-lightbox-config]');
+        if (galleryMapConfig !== nextConfig) {
+            lightboxGalleryMapPayloadPromises.clear();
+            galleryMapConfig = nextConfig;
+        }
         if (lightboxGalleryMapPayloadPromises.has(endpointUrl)) {
             return lightboxGalleryMapPayloadPromises.get(endpointUrl);
         }
-        const fetchPromise = fetch(endpointUrl, {headers: {'Accept': 'application/json'}}).then(async (response) => {
+        const fetchPromise = fetch(endpointUrl, {
+            headers: {'Accept': 'application/json'},
+            cache: 'no-store',
+            signal: controller.signal,
+        }).then(async (response) => {
             if (!response.ok) {
                 return null;
             }
             const payload = await response.json();
+            if (controller.signal.aborted || lightboxGalleryMapPayloadPromises.get(endpointUrl) !== fetchPromise) {
+                return null;
+            }
             const mapPayload = normalizeMapPayload(payload);
             mapPayload.endpointUrl = endpointUrl;
             if (!mapPayload.title) {
@@ -8306,6 +8385,11 @@ export function setupGalleryLightbox() {
             return mapPayload;
         }).catch(() => null);
         lightboxGalleryMapPayloadPromises.set(endpointUrl, fetchPromise);
+        fetchPromise.then((payload) => {
+            if (!payload && lightboxGalleryMapPayloadPromises.get(endpointUrl) === fetchPromise) {
+                lightboxGalleryMapPayloadPromises.delete(endpointUrl);
+            }
+        });
         return fetchPromise;
     }
 
@@ -9118,7 +9202,31 @@ export function setupGalleryLightbox() {
         if (!lightboxMapsEnabled || !(card instanceof HTMLElement)) {
             return '';
         }
-        return (card.dataset.mapPoint || '').trim();
+        if (card.dataset.mapPoint) {
+            return card.dataset.mapPoint.trim();
+        }
+        if (!card.dataset.photoMapLocation) {
+            return '';
+        }
+        try {
+            const location = JSON.parse(card.dataset.photoMapLocation);
+            if (!Number.isFinite(location?.lat) || !Number.isFinite(location?.lng)) {
+                return '';
+            }
+            return JSON.stringify({
+                id: Number(card.dataset.imageId),
+                gallery_id: Number(card.dataset.galleryId),
+                lat: location.lat,
+                lng: location.lng,
+                title: location.title ?? card.dataset.title ?? '',
+                description: card.dataset.description ?? '',
+                page_url: lightboxCardPageUrl(card),
+                thumb: location.thumb ?? lightboxPreviewSource(card),
+                type: 'photo_point',
+            });
+        } catch {
+            return '';
+        }
     }
 
         /**

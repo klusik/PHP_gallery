@@ -109,7 +109,26 @@ $publicEntrypoint = leaflet_marker_read_source(
 $lightboxController = leaflet_marker_read_source(
     'app/controllers/gallery_lightbox.php',
 );
+require_once __DIR__ . '/../app/services/exif.php';
 $exifService = leaflet_marker_read_source('app/services/exif.php');
+// Exact coordinates include a zero longitude. The inputs already carry the
+// marker's authorized identity and media from the map service.
+$sharedLocation = \Gallery\Services\image_map_card_location(
+    ['id' => 17, 'lat' => 48.5, 'lng' => 0.0, 'title' => 'Photo', 'thumb' => '/preview'],
+    'Photo',
+    '/preview',
+    '/full',
+);
+$distinctLocation = \Gallery\Services\image_map_card_location(
+    ['id' => 17, 'lat' => 48.5, 'lng' => 0.0, 'title' => 'Gallery'],
+    'Photo',
+    '',
+    '/full',
+);
+if ($sharedLocation !== ['lat' => 48.5, 'lng' => 0.0]
+    || $distinctLocation !== ['lat' => 48.5, 'lng' => 0.0, 'title' => 'Gallery', 'thumb' => '']) {
+    throw new RuntimeException('Photo locations must inherit identical popup fields and retain differing values.');
+}
 $lightboxCss = leaflet_marker_read_source('public/assets/styles/lightbox.css');
 $sharedCss = leaflet_marker_read_source(
     'public/assets/styles/public-shared.css',

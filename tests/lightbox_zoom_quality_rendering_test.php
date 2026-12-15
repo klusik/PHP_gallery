@@ -12,9 +12,8 @@
  *
  * Responsibilities:
  *   - Require visible physical and Smart Gallery cards to pass their thumbnail bundle
- *   - Require server markup to emit JSON quality candidates
- *   - Require lazy pagination payloads to expose the same candidate model
- *   - Preserve the legacy preview/full attributes during progressive enhancement
+ *   - Require server markup and lazy pagination to emit compact source geometry
+ *   - Preserve full-source URLs and optional preview aliases
  *
  * Author:
  *   Rudolf Klusal
@@ -125,17 +124,18 @@ function lightbox_zoom_quality_rendering_assert(
 }
 
 lightbox_zoom_quality_rendering_assert(
-    php_source_contains($rendererSource, 'data-lightbox-quality-sources=')
+    php_source_contains($rendererSource, 'data-lightbox-quality-dimensions=')
         && php_source_contains(
             $rendererSource,
-            'lightbox_zoom_quality_candidates($image, $previewUrl, $mediaUrl, $thumbnailBundle)',
+            'lightbox_zoom_quality_dimensions($image, $previewUrl, $mediaUrl, $thumbnailBundle)',
         ),
-    'Shared lightbox markup must emit service-owned quality candidates.',
+    'Shared lightbox markup must emit compact service-owned source dimensions.',
 );
 lightbox_zoom_quality_rendering_assert(
     php_source_contains($rendererSource, 'data-full-src=')
-        && php_source_contains($rendererSource, 'data-preview-src='),
-    'Progressive quality markup must preserve legacy preview/full attributes.',
+        && php_source_contains($rendererSource, 'data-preview-src=')
+        && str_contains($rendererControllerSource, "'preview_url' => \$previewUrl"),
+    'Progressive quality markup must retain full sources and support optional preview aliases.',
 );
 lightbox_zoom_quality_rendering_assert(
     php_source_contains(
@@ -219,9 +219,9 @@ lightbox_zoom_quality_rendering_assert(
 lightbox_zoom_quality_rendering_assert(
     php_source_contains(
         $lazyEndpointSource,
-        "'quality_sources' => lightbox_zoom_quality_candidates(\$image, \$previewUrl, \$mediaUrl, \$thumbnailBundle)",
+        'lightbox_zoom_quality_dimensions(',
     ),
-    'Lazy lightbox pagination must return the same service-owned candidates.',
+    'Lazy lightbox pagination must return the same compact service-owned dimensions.',
 );
 
 $galleryAccessPosition = strpos(

@@ -4442,12 +4442,11 @@ means inherit, matching the existing description-layout and count-badge override
 model.
 
 Public rendering emits the resolved value as `data-lightbox-browsing-mode` from
-`app/controllers/public_gallery.php`. Browser behavior is owned by
+the physical or Smart Gallery's view model. Browser behavior is owned by
 `public/assets/gallery-modules/lightbox.js`; the visual treatment is owned by
 `public/assets/styles/lightbox.css` and mobile fallback rules in
-`public/assets/styles/mobile-gallery.css`. The JSON lightbox endpoint remains
-unchanged, so slideshow, fullscreen, map overlays, votes, admin inline editing
-and image ordering continue to use the existing metadata pipeline. Both enhanced
+`public/assets/styles/mobile-gallery.css`. Slideshow, fullscreen, map overlays,
+votes, inline editing, and image ordering share the same metadata window. Both enhanced
 modes share the same neighbor-selection logic in JavaScript, while CSS decides
 whether the neighbors render as a flat strip or as a layered 3D carousel.
 
@@ -4458,6 +4457,29 @@ navigation remains index-based, so paginated or partially hydrated lightbox data
 degrades to the available nearby photos instead of failing. The carousel skips
 rendering a duplicate active thumbnail, because the main stage itself is the
 active state.
+
+### Public viewer data (#522 P2-B)
+
+The physical and Smart Gallery controllers prepare the authoritative context for
+the visible result or fragment. `public_gallery_lightbox.php` serializes the
+context once on `data-lightbox-config`. The authorized lightbox JSON window
+carries the equivalent fields once in its response envelope. Each sparse item
+retains its ordered index and physical source identity.
+
+| Data | Producer and consumer contract |
+| --- | --- |
+| Description overlay | The existing PHP overlay service supplies gallery deviations from its built-in defaults and photo deviations from the effective gallery. Smart Gallery pages and windows use the virtual gallery's presentation. The browser combines the shared defaults and per-photo values before passing them to the shared renderer. Null or missing photo fields inherit, and explicit false and zero override differing inherited values. Stored provenance and Admin reset behavior stay with the existing resolver. |
+| Immediate image sources | Cards and lazy items carry the full authorized URL and a distinct authorized preview URL when available. Missing preview uses the full URL. Quality dimensions are keyed by `preview` and `full` and describe the exact selected derivative or media source. The browser pairs them with those same URLs. Native `src`, `srcset`, dimensions, alt text and revisioned URLs continue to serve browser scheduling and direct navigation. |
+| Navigation | Visible photo cards use their native `href`. Detached cards carry the authorized photo URL. Physical galleries provide one canonical return URL for direct photo entry. Smart Gallery cards or windows may retain a physical return URL when it differs from their source link. The viewer restores the exact entry URL for paginated and filtered views. |
+| Photo maps | A card or lazy item supplies coordinates and any popup title or thumbnail that differs from its existing data. The browser reconstructs the marker using its photo identity and native or lazy route. The existing gallery-map endpoint supplies the authorized marker collection and flight path at map open. The browser reuses the result within the current fragment and can open the photo's marker without a matching gallery marker. |
+
+The viewer retains its immediate first paint, full-resolution and HDR preload
+path, and existing sparse-window request budget. Legacy card and window fields
+can still be read during a cached-client transition. A keyed Admin refresh
+adopts the server's canonical photo link and shared viewer context on retained
+nodes. Public pagination links and the authorized Admin action row keep their
+existing theme hooks. Empty action rows and default vote values require no
+initial markup.
 
 Gallery-map photo markers use the same viewer pipeline. Map payloads carry the
 canonical authorized photo-page URL plus image and gallery identifiers. When a

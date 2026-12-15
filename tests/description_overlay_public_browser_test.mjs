@@ -80,6 +80,16 @@ try {
         viewport: {width: 1280, height: viewportHeight}, timeoutMs: 120000,
         timeoutExpression: 'document.querySelector("#results")?.textContent || ""',
         interact: async ({evaluate, captureScreenshot, setViewport}) => {
+            const structure = await evaluate(`(() => {
+                const root=document.querySelector('[data-lightbox-config]');
+                const cards=[...document.querySelectorAll('[data-lightbox-image]')];
+                return {defaults:root?.dataset.descriptionOverlayDefaults || '', count:cards.length,
+                    overridden:cards.filter(card=>card.hasAttribute('data-description-overlay-override')).map(card=>card.dataset.fixtureIdentity)};
+            })()`);
+            assert.ok(structure.defaults.length > 0, 'One shared gallery overlay default payload exists');
+            assert.equal(structure.count, 7, 'Fixture renders the expected photo cards');
+            assert.deepEqual(structure.overridden.sort(), ['disabled-photo','fullscreen-only-photo','physical-dark','smart-photo'],
+                'Only cards with differing fields carry a sparse photo override');
             const waitFor = async (expression, diagnosticExpression = 'JSON.stringify({url:location.href,ready:window.__overlayViewerReady===true,errors:window.__overlayErrors||[],result:document.querySelector("#results")?.textContent||""})') => {
                 const deadline = Date.now() + checkpointDeadlineMs;
                 while (Date.now() < deadline) {

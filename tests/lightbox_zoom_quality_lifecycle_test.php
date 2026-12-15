@@ -72,13 +72,18 @@ lightbox_zoom_quality_lifecycle_assert(
 lightbox_zoom_quality_lifecycle_assert(
     str_contains(
         $lightboxSource,
-        'card.dataset.lightboxQualitySources = JSON.stringify(item.quality_sources)',
+        'card.dataset.lightboxQualityDimensions = JSON.stringify(item.quality_dimensions)',
     )
+        && str_contains(
+            $lightboxSource,
+            "JSON.parse(card.dataset.lightboxQualityDimensions)",
+        )
+        && str_contains($lightboxSource, 'function lightboxPreviewSource(card)')
         && str_contains(
             $lightboxSource,
             "JSON.parse(card.dataset.lightboxQualitySources || '[]')",
         ),
-    'Lazy and server-rendered cards must share the quality candidate parser.',
+    'Compact source dimensions are preferred while legacy candidate data remains readable.',
 );
 $explicitUpgradeStart = strpos(
     $lightboxSource,

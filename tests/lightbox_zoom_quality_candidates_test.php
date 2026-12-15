@@ -27,6 +27,7 @@ require_once dirname(__DIR__) . '/app/services/thumbnail_metadata.php';
 require_once dirname(__DIR__) . '/app/services/thumbnail_bundles.php';
 
 use function Gallery\Services\lightbox_zoom_quality_candidates;
+use function Gallery\Services\lightbox_zoom_quality_dimensions;
 
 /**
  * Throw when a server candidate expectation fails.
@@ -74,6 +75,16 @@ lightbox_zoom_quality_candidates_assert(
     $candidates[1]['width'] === 8000 && $candidates[1]['kind'] === 'full',
     'Full media must retain the known display dimensions.',
 );
+$dimensions = lightbox_zoom_quality_dimensions(
+    $image,
+    '/thumb-1600.jpg',
+    '/media-original.jpg',
+    $bundle,
+);
+lightbox_zoom_quality_candidates_assert(
+    $dimensions === ['preview' => [1600, 1200], 'full' => [8000, 6000]],
+    'Compact source dimensions must preserve selected variant geometry.',
+);
 
 $portrait = lightbox_zoom_quality_candidates(
     ['display_width' => 3000, 'display_height' => 4000],
@@ -94,6 +105,16 @@ $sameSource = lightbox_zoom_quality_candidates(
 lightbox_zoom_quality_candidates_assert(
     count($sameSource) === 1 && $sameSource[0]['kind'] === 'full',
     'Identical URLs must collapse to the full declared geometry.',
+);
+lightbox_zoom_quality_candidates_assert(
+    lightbox_zoom_quality_dimensions($image, '/same.jpg', '/same.jpg', $bundle)
+        === ['full' => [8000, 6000]],
+    'A shared source alias must retain full geometry without a duplicate preview entry.',
+);
+lightbox_zoom_quality_candidates_assert(
+    lightbox_zoom_quality_dimensions($image, '', '/full-only.jpg')
+        === ['full' => [8000, 6000]],
+    'An omitted preview alias must preserve full-source geometry.',
 );
 lightbox_zoom_quality_candidates_assert(
     lightbox_zoom_quality_candidates(

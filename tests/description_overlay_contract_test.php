@@ -70,6 +70,36 @@ description_overlay_require(
         && $resolved['sources']['outline'] === 'default',
     'unconfigured fields retain the safe default',
 );
+$publicDefaults = \Gallery\Services\description_overlay_public_defaults($galleryRaw);
+$publicPhoto = \Gallery\Services\description_overlay_public_overrides(
+    $publicDefaults,
+    ['fields' => ['slideshow' => false, 'size' => null, 'opacity' => 73]],
+);
+description_overlay_require(
+    $publicDefaults === ['slideshow' => true,
+        'lightbox' => true, 'font' => 'serif', 'size' => 41, 'opacity' => 73]
+        && $publicPhoto === ['slideshow' => false],
+    'public payload keeps gallery styling with modes off and only differing photo fields',
+);
+$zeroGallery = ['version' => 1, 'opacity' => 0];
+$zeroDefaults = \Gallery\Services\description_overlay_public_defaults($zeroGallery);
+$zeroPhoto = \Gallery\Services\description_overlay_public_overrides(
+    $zeroDefaults, ['fields' => ['opacity' => 0, 'shadow' => false, 'size' => null]],
+);
+description_overlay_require(
+    $zeroDefaults === ['opacity' => 0] && $zeroPhoto === ['shadow' => false],
+    'public sparse projection preserves zero and false and collapses null/equal values',
+);
+$malformedPublic = \Gallery\Services\description_overlay_public_defaults(
+    ['version' => 1, 'size' => 900],
+);
+$malformedPhoto = \Gallery\Services\description_overlay_public_overrides(
+    $malformedPublic, ['version' => 8, 'fields' => ['lightbox' => true]],
+);
+description_overlay_require(
+    $malformedPublic === [] && $malformedPhoto === [],
+    'malformed gallery and unsupported photo documents project no public overrides',
+);
 
 $invalid = \Gallery\Services\description_overlay_normalize([
     'version' => 1,

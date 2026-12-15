@@ -11949,6 +11949,75 @@ HUD dismissal, slideshow precedence, return to lightbox, and access to the
 complete description through Help even when the overlay is off. Captures
 remain in the existing `photo-description-overlays` evidence directory.
 
+For #522 P2-B the public overlay fixture renders one shared defaults object and
+checks which photos actually need overrides. The PHP contract checks explicit
+false and zero, null inheritance, malformed stored documents and all three
+overlay modes. The disposable HTTP gallery workflow verifies the physical HTML,
+native photo links, corresponding lightbox window and Smart Gallery source scope
+across EN, CS, DE and SV. It records compact markers and keeps the existing
+protected source and Admin preview assertions. The map browser owner checks
+coordinate-only photo markers, their popup navigation and map reuse on reopen.
+The lightbox quality and preload owners retain exact source and dimension
+checks for preview selection, zoom, full-resolution playback and HDR readiness.
+
+Run the authoring profile, PHP and Node regressions, and the required
+`browser-map` suite as described in the [agent execution rule](#agent-execution-rule).
+Use the existing disposable gallery workflow for HTTP and database coverage.
+
+### Comparing public viewer payloads
+
+Use the disposable gallery fixture and the same synthetic source files and
+preferences at both revisions. The P2-B measurement used baseline develop
+`146772b4b4bf43c8c0b28b574116c8943d84b299`, a physical gallery with 18 photos,
+five PDF attachments and one local music track, GPS on each photo, and the
+built-in disabled overlay defaults. It used the progressive renderer with
+unbuilt preview variants. The separate responsive and warmed-variant behavior
+has functional coverage in the existing thumbnail test owners.
+
+Use the route-probe observer in `tests/support/gallery_workflow_router.php`
+for the PHP wall time, query count and request peak memory. Send the fixture's
+owner token and a per-request nonce through the fixture's probe headers, then
+read the matching row in `route-probe-metrics.jsonl`. Count elements, attributes
+and decoded field bytes from the actual response. Record raw response bytes,
+HTTP encoded body size and a local gzip level-six comparison separately. The
+PHP loopback server used identity transfer encoding for this measurement.
+Record first and second requests with separate anonymous and Admin cookie jars.
+The repeated request uses the same jar and the same application instance.
+
+Use `tests/support/headless_browser_fixture.mjs` for desktop and narrow browser
+journeys. Start with a fresh browser profile, record same-origin Navigation and
+Resource Timing, open the first photo and wait for its decoded identity, then
+navigate to the next photo and open a map. Repeat in the same profile to measure
+warm client caching. Capture LCP with a buffered observer before interaction.
+Browser timing is a bounded loopback sample and varies with process scheduling.
+The network-confined journey observes the gallery-map response. The separate
+map regression exercises markers and navigation at the Leaflet boundary.
+
+The paired run on PHP 8.4.27, MariaDB 10.11 and Chromium 156 gave these cold
+HTML results. The HTTP response body used identity encoding in both runs.
+
+| Metric | Anonymous before | Anonymous after | Admin before | Admin after |
+| --- | ---: | ---: | ---: | ---: |
+| Raw HTML and HTTP body bytes | 118,482 | 88,686 | 297,936 | 268,914 |
+| Local gzip bytes | 14,866 | 13,604 | 24,319 | 23,080 |
+| Elements | 738 | 720 | 2,234 | 2,234 |
+| Attributes | 2,400 | 2,275 | 7,321 | 7,214 |
+| Observed database queries | 149 | 149 | 133 | 133 |
+| PHP peak allocation, bytes | 27,262,976 | 27,262,976 | 31,457,280 | 31,457,280 |
+
+The warm documents kept the same raw sizes and counts. Their query counts were
+149 for anonymous requests and 132 for Admin requests on both revisions. The
+anonymous sample had one unique default overlay serialized 18 times before
+the change. The candidate omitted all 18 objects and needed no overlay override
+for this fixture. Decoded map fields fell from 8,086 to 482 bytes and quality
+fields fell from 2,221 to 322 bytes. At the final map checkpoint the first
+paired Chromium run reported the same request-entry counts and a reduction of
+about 24.5 kB in same-origin transfer bytes in each viewport and cache cohort.
+That journey used no lightbox metadata request for these already visible cards
+and one gallery-map request when the map opened. These bounds describe the
+fixture. TTFB, LCP and time to decoded photo vary between runs and across cache
+cohorts.
+
 ## Owned browser fixture reliability
 
 All repository headless Chromium owners share

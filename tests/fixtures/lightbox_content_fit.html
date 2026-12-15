@@ -94,6 +94,12 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
     const pixels = new URL(location.href).searchParams.has('pixels');
     const nativeFullscreen = new URL(location.href).searchParams.has('native');
     const smart = new URL(location.href).searchParams.has('smart');
+    // Keep the production fade watchdog beyond two awaited screenshot captures.
+    // Type: number. Units: milliseconds. Scope: the pixel-comparison fixture.
+    // Consumers: the slideshow timing reader and paused CSS animation probes.
+    // Rationale: 4000 allows slower Chromium compositors to capture both stages.
+    const pixelFadeMs = 4000;
+    if (pixels) viewer.dataset.lightboxSlideshowTransitionMs = String(pixelFadeMs);
     const fullscreenAttemptDiagnostics = {
         trustedKeydown: null,
         request: null,
@@ -574,18 +580,30 @@ Rationale: 500 stable / 600 fade keeps an observable multi-frame fade in CI. -->
                 check(getComputedStyle(cover).opacity === '1'
                     && getComputedStyle(cover).mixBlendMode === 'normal',
                 'incoming image must remain opaque and use normal source-over blending');
-                const animations = outgoing.getAnimations().filter(
-                    animation => animation.transitionProperty === 'opacity');
-                check(animations.length > 0,
+                const animation = outgoing.getAnimations().find(
+                    entry => entry.transitionProperty === 'opacity');
+                check(animation,
                     'only the outgoing stage group must own a real opacity transition');
-                animations.forEach(animation => animation.pause());
+                const duration = animation.effect.getComputedTiming().duration;
+                check(duration === pixelFadeMs, 'the probe must hold the production fade');
+                animation.pause();
+                // Seek within the real transition so both captures hold their
+                // intended compositing state while the browser encodes them.
+                animation.currentTime = duration / 2;
+                const fadingOpacity = Number(getComputedStyle(outgoing).opacity);
+                check(fadingOpacity > 0 && fadingOpacity < 1,
+                    'the fade checkpoint must sample an intermediate outgoing opacity');
                 await capturePixelPhase(advance, `fading-${index}`);
-                animations.forEach(animation => animation.play());
-                await waitFor(() => Number(getComputedStyle(outgoing).opacity) < 0.02);
-                check(cover.dataset.lightboxImageId === targetId
+                // Stay just before transitionend to capture the opaque cover.
+                animation.currentTime = duration - 1;
+                check(figure.contains(cover) && cover.dataset.lightboxImageId === targetId
+                    && Number(getComputedStyle(outgoing).opacity) < 0.02
                     && getComputedStyle(cover).opacity === '1',
                 'incoming prepared node must stay opaque through the outgoing fade');
                 await capturePixelPhase(advance, `covered-${index}`);
+                check(cover.classList.contains('lightbox-transition-image'),
+                    'the cover must remain staged until its screenshot is captured');
+                animation.play();
                 await waitFor(() => viewer.querySelector('[data-lightbox-img]') === cover
                     && !viewer.querySelector('figure.is-underlay-transition'));
                 viewer.querySelector('[data-lightbox-action="slideshow"]').click();

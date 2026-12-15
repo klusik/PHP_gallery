@@ -976,9 +976,14 @@ function view_render_smart_gallery_image_cards(array $viewModel): void
             echo '</div>';
         }
         echo '</div>';
-        echo '<div class="public-photo-action-row">';
-        view_render_quick_photo_tag_button($card);
-        echo '</div>';
+        if (
+            !empty($card['quick_tag_enabled'])
+            && (int) ($card['image_id'] ?? 0) > 0
+        ) {
+            echo '<div class="public-photo-action-row">';
+            view_render_quick_photo_tag_button($card);
+            echo '</div>';
+        }
         echo '</article>';
     }
     echo '</section>';
@@ -1145,6 +1150,7 @@ function view_render_smart_gallery_source_summary(array $summary): void
  *     breadcrumb_compact:string,source_url:string,image_count:int,
  *     selected:bool,filter_url?:string}>},pagination_html?:string,
  *     lightbox_enabled?:bool,lightbox_endpoint?:string,
+ *     description_overlay_defaults?:array<string,bool|int|string>,
  *     lightbox_browsing_mode?:string,lightbox_html?:string,media_html?:string,
  *     presentation_url?:string,presentation_music?:bool,presentation_csrf?:string,
  *     cards?:array{grid_class?:string,cards?:list<array{attributes_html?:string,
@@ -1261,7 +1267,9 @@ function view_render_public_smart_gallery(array $viewModel): void
                 . e((string) ($viewModel['map_url'] ?? ''))
                 . '" data-lightbox-gallery-map-title="'
                 . e((string) ($viewModel['title'] ?? ''))
-                . '">';
+                . '"'
+                . view_lightbox_context_data_attributes($viewModel)
+                . '>';
     }
     view_render_smart_gallery_image_cards((array) ($viewModel['cards'] ?? []));
     if (!empty($viewModel['lightbox_enabled'])) {

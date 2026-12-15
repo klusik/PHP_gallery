@@ -157,7 +157,10 @@ use function Gallery\Services\telemetry_append_public_script;
 use function Gallery\Services\thumbnail_bundle;
 use function Gallery\Services\thumbnail_bundle_url;
 use function Gallery\Services\thumbnail_bundles_preload;
-use function Gallery\Services\lightbox_zoom_quality_candidates;
+use function Gallery\Services\lightbox_zoom_quality_dimensions;
+use function Gallery\Services\description_overlay_public_defaults;
+use function Gallery\Services\description_overlay_public_overrides;
+use function Gallery\Services\image_map_card_location;
 use function Gallery\Services\thumbnail_picture_html;
 use function Gallery\Services\visitor_can_access_gallery;
 use function Gallery\Services\visitor_can_access_nsfw_content;
@@ -177,15 +180,15 @@ use function Gallery\Services\admin_log_event;
  * Keeping visible cards and hidden pagination sources on the same attribute
  * contract prevents the lightbox from having a separate pagination-specific path.
  *
- * @param array{id?:int|string,description?:string,width?:int|string,height?:int|string} $image Image fields used by the lightbox metadata.
- * @param array{id?:int|string,title?:string,slug?:string,folder_path?:string} $gallery Gallery fields used by the lightbox metadata.
+ * @param array{id?:int|string,description?:string,width?:int|string,height?:int|string,...} $image Authorized image and persisted caption fields.
+ * @param array{id?:int|string,title?:string,slug?:string,folder_path?:string,presentation_json?:string|null} $gallery Physical gallery context.
  * @param string $mediaUrl Media url URL.
  * @param string $previewUrl Preview url URL.
  * @param string $imagePageUrl Image page url URL.
  * @param string $displayTitle Display title value.
  * @param int $score Score value.
  * @param int $vote Vote value.
- * @param ?array{latitude?:float,longitude?:float,altitude?:float} $imageMapPoint Optional prepared image map coordinates.
+ * @param ?array{lat:float,lng:float,title:string,thumb?:string,...} $imageMapPoint Optional authorized map marker.
  * @param string $sourceAttribute Source attribute value.
  * @param bool $votingAllowed Voting allowed value.
  * @param ?int $lightboxIndex Lightbox index value.
@@ -193,7 +196,10 @@ use function Gallery\Services\admin_log_event;
  * @param ?array{id?:int|string,title?:string,breadcrumb?:string,url?:string} $sourceGalleryContext Optional Smart Gallery physical-source context.
  * @param bool $quickTagEnabled Whether the administrator quick-tag control is allowed for this photo.
  * @param list<array{id:int,name:string,slug:string}> $quickPhotoTags Direct image-tag snapshot for the photo.
- * @param ?array<string,mixed> $overlayPresentation Current physical or Smart Gallery overlay presentation context.
+ * @param ?array<string,bool|int|string> $overlayDefaults Shared caption defaults
+ *     from the active physical or Smart Gallery. Null prepares standalone metadata.
+ * @param bool $sharedGalleryUrl Whether the viewer config already carries the physical gallery URL.
+ * @param bool $sharedOverlayDefaults Whether the current DOM carries the caption defaults.
  * @return string Text result for the caller.
  */
 function lightbox_image_data_attributes(
@@ -213,22 +219,18 @@ function lightbox_image_data_attributes(
     ?array $sourceGalleryContext = null,
     bool $quickTagEnabled = false,
     array $quickPhotoTags = [],
-    ?array $overlayPresentation = null,
+    ?array $overlayDefaults = null,
+    bool $sharedGalleryUrl = false,
+    bool $sharedOverlayDefaults = true,
 ): string {
-    // $qualityCandidates stores only already-authorized thumbnail/media URLs with bounded source dimensions.
-    $qualityCandidates = lightbox_zoom_quality_candidates(
+    // Keep source geometry tied to the exact authorized thumbnail/media URLs.
+    $qualityDimensions = lightbox_zoom_quality_dimensions(
         $image,
         $previewUrl,
         $mediaUrl,
         $thumbnailBundle,
     );
     $imageId = (int) ($image['id'] ?? 0);
-    $rawSourceDescription = array_key_exists('source_description', $image)
-        ? $image['source_description'] : ($image['description'] ?? null);
-    $sourceDescription = (string) ($rawSourceDescription ?? '');
-    $revisionImage = $image;
-    $revisionImage['description'] = $rawSourceDescription;
-    $descriptionRevision = \Gallery\Services\image_description_revision($revisionImage);
     static $descriptionEditorAllowed = null;
     if ($descriptionEditorAllowed === null) {
         $descriptionEditor = current_user();
@@ -238,6 +240,29 @@ function lightbox_image_data_attributes(
             && feature_capability_effective_enabled('inline_administration');
     }
     $descriptionEditAllowed = $imageId > 0 && $descriptionEditorAllowed;
+    $sourceDescription = '';
+    $descriptionRevision = '';
+    if ($descriptionEditAllowed) {
+        $revisionImage = $image;
+        $revisionImage['description'] = array_key_exists('source_description', $image)
+            ? $image['source_description'] : ($image['description'] ?? null);
+        $sourceDescription = (string) ($revisionImage['description'] ?? '');
+        $descriptionRevision = \Gallery\Services\image_description_revision($revisionImage);
+    }
+    $defaults = $overlayDefaults ?? description_overlay_public_defaults(
+        $gallery['presentation_json'] ?? null,
+    );
+    $overlayOverride = description_overlay_public_overrides(
+        $defaults,
+        $image['description_overlay_json'] ?? null,
+    );
+    if ($overlayDefaults === null || !$sharedOverlayDefaults) {
+        $overlayOverride = array_replace($defaults, $overlayOverride);
+    }
+    $galleryUrl = $sharedGalleryUrl ? '' : gallery_public_url($gallery);
+    if ($galleryUrl === ($sourceGalleryContext['url'] ?? '')) {
+        $galleryUrl = '';
+    }
     return view_lightbox_image_data_attributes([
         'source_attribute' => $sourceAttribute,
         'image_id' => $imageId,
@@ -245,9 +270,9 @@ function lightbox_image_data_attributes(
         'gallery_id' => (int) ($gallery['id'] ?? 0),
         'media_url' => $mediaUrl,
         'preview_url' => $previewUrl,
-        'quality_candidates' => $qualityCandidates,
-        'page_url' => $imagePageUrl,
-        'gallery_url' => gallery_public_url($gallery),
+        'quality_dimensions' => $qualityDimensions,
+        'page_url' => $sourceAttribute === 'data-lightbox-image' ? '' : $imagePageUrl,
+        'gallery_url' => $galleryUrl,
         'title' => $displayTitle,
         'description' => (string) ($image['description'] ?? ''),
         'description_edit_enabled' => $descriptionEditAllowed,
@@ -258,17 +283,18 @@ function lightbox_image_data_attributes(
         ),
         'description_edit_url' => $descriptionEditAllowed
             ? url_for('admin_edit_image', ['id' => $imageId]) : '',
-        'description_overlay' => \Gallery\Services\description_overlay_resolve(
-            $overlayPresentation
-                ?? ($gallery['presentation_json'] ?? null),
-            ($image['description_overlay_json'] ?? null),
-        )['config'],
+        'description_overlay_override' => $overlayOverride,
         'score' => $score,
         'vote' => $vote,
         'image_width' => (int) ($image['width'] ?? 0),
         'image_height' => (int) ($image['height'] ?? 0),
         'voting_allowed' => $votingAllowed,
-        'map_point' => $imageMapPoint,
+        'map_location' => $imageMapPoint === null ? null : image_map_card_location(
+            $imageMapPoint,
+            $displayTitle,
+            $previewUrl,
+            $mediaUrl,
+        ),
         'source_gallery_id' => (int) (
             $sourceGalleryContext['id'] ?? $gallery['id'] ?? 0
         ),

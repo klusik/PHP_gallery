@@ -48,7 +48,7 @@ const source = process.argv.includes('--baseline')
  * @returns {string} Extracted function source, or empty for an absent optional function.
  */
 function productionFunction(name, optional = false) {
-    const match = source.match(new RegExp(`^    (?:async )?function ${name}\\([^]*?^    }`, 'm'));
+    const match = source.match(new RegExp(`^(?:    )?(?:async )?function ${name}\\([^]*?^(?:    )?}`, 'm'));
     if (!match && !optional) throw new Error(`Missing production function: ${name}`);
     return match?.[0] || '';
 }
@@ -141,6 +141,7 @@ function fixture() {
         controller: new AbortController(), mapPhotoNavigationController: null,
         lightboxMetadataAbortController: new AbortController(), lightboxMetadataGeneration: 0,
         lightboxPendingWindows: new Map(), lightboxBenchmarkDiagnosticsEnabled: false,
+        lightboxGalleryMapPayloadPromises: new Map(),
         lightboxConfig,
         // Keep the extracted production metadata helpers in the same closure state
         // as the real viewer when an accepted caption mutation has not occurred.
@@ -215,7 +216,9 @@ function fixture() {
         'scheduleMapPhotoLinkNavigation'];
     // Reuse the production timer declaration when the selected source defines it.
     const mapPopupDelay = source.match(/^const MAP_POPUP_NAVIGATION_DISPATCH_DELAY_MILLISECONDS = \d+;$/m)?.[0] ?? '';
-    vm.runInContext(mapPopupDelay + '\n' + names.map(name => productionFunction(name)).join('\n') + '\n'
+    vm.runInContext(mapPopupDelay + '\n' + productionFunction('lightboxPreviewSource', process.argv.includes('--baseline'))
+        + '\n' + productionFunction('lightboxCardPageUrl', process.argv.includes('--baseline'))
+        + '\n' + names.map(name => productionFunction(name)).join('\n') + '\n'
         + productionFunction('cancelMapPhotoNavigation', true) + '\n'
         + productionFunction('mapPhotoNavigationIsCurrent', true), context);
     return {
