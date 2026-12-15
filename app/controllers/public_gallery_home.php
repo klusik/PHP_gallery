@@ -210,8 +210,10 @@ function cms_home(): void
         $homeGalleryCount - $homePhysicalGalleryCount,
     );
     // $homePhysicalGalleryRevision verifies an updated root card even when pagination hides that card on the current page.
+    $mutationMetadata = (current_user()['role'] ?? '') === 'admin'
+        && !admin_anonymous_preview_active();
     $homePhysicalGalleryRevision = '';
-    foreach ($homePhysicalGalleries as $homePhysicalGallery) {
+    foreach ($mutationMetadata ? $homePhysicalGalleries : [] as $homePhysicalGallery) {
         $candidateRevision = trim(
             (string) ($homePhysicalGallery['updated_at'] ?? ''),
         );
@@ -353,10 +355,11 @@ function cms_home(): void
     public_gallery_visit_progress();
     \Gallery\Views\view_render_public_gallery_home([
         'site_name' => site_name(),
-        'canonical_url' => url_for('home'),
+        'canonical_url' => $homeCreation['creation_action'] !== null ? url_for('home') : '',
         'gallery_count' => $homeGalleryCount,
         'physical_gallery_count' => $homePhysicalGalleryCount,
         'physical_gallery_revision' => $homePhysicalGalleryRevision,
+        'mutation_metadata' => $mutationMetadata,
         'smart_gallery_count' => $homeSmartGalleryCount,
         'search_bar' => public_search_bar_view_model(),
         'creation_action' => $homeCreation['creation_action'],

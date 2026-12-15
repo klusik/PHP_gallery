@@ -1589,6 +1589,7 @@ try {
                 'presentation_lightbox_enabled' => '1',
                 'presentation_slideshow_enabled' => '1',
                 'presentation_music_enabled' => '1',
+                'presentation_map_enabled' => '1',
             ],
             true,
         ),
@@ -1606,6 +1607,170 @@ try {
         'Smart music autoplay preference was not persisted.',
     );
     $smartRoute = '/index.php?page=smart_gallery&slug=smart-music-workflow';
+    $stage = 'Smart Gallery public audience and secondary responses';
+    $protectedSourceId = (int) $seed['protected_id'];
+    $publicSourceId = (int) $seed['root_id'];
+    $restrictedPhoto = row(
+        $pdo,
+        'SELECT id, nsfw_enabled, gps_lat, gps_lng FROM images WHERE gallery_id = ? ORDER BY id LIMIT 1',
+        [$protectedSourceId],
+    );
+    $publicPhoto = row(
+        $pdo,
+        'SELECT id, nsfw_enabled, gps_lat, gps_lng FROM images WHERE gallery_id = ? ORDER BY id LIMIT 1',
+        [$publicSourceId],
+    );
+    $publicPhotoId = (int) $publicPhoto['id'];
+    $restrictedPhotoId = (int) $restrictedPhoto['id'];
+    $lightboxRoute = '/index.php?page=smart_gallery_lightbox_data&id=' . $smartId;
+    $mapRoute = '/index.php?page=smart_gallery_map_data&id=' . $smartId;
+    $previewSuffix = '&view_as=anonymous';
+    $sourceMapStates = [];
+    foreach ([$publicSourceId, $protectedSourceId] as $sourceId) {
+        $sourceMapStates[$sourceId] = row(
+            $pdo,
+            'SELECT gps_map_enabled FROM galleries WHERE id = ?',
+            [$sourceId],
+        )['gps_map_enabled'];
+    }
+    try {
+        $pdo->prepare(
+            'UPDATE galleries SET gps_map_enabled = 1 WHERE id IN (?, ?)',
+        )->execute([$publicSourceId, $protectedSourceId]);
+        $pdo->prepare(
+            'UPDATE images SET gps_lat = 50, gps_lng = 14 WHERE id IN (?, ?)',
+        )->execute([$publicPhotoId, $restrictedPhotoId]);
+        // Use the ordinary Admin response as a positive control before
+        // evaluating anonymous output in independent and shared Admin sessions.
+        foreach ([
+            $lightboxRoute => 'items',
+            $mapRoute => 'points',
+        ] as $route => $field) {
+            $authorized = $admin->request($route);
+            $authorizedItems = $authorized['json'][$field] ?? [];
+            check(
+                $authorized['status'] === 200
+                    && in_array($publicPhotoId, array_column($authorizedItems, 'id'), true)
+                    && in_array($restrictedPhotoId, array_column($authorizedItems, 'id'), true),
+                'Ordinary Admin did not retain both permitted Smart source records.',
+            );
+            foreach ([
+                $admin->request($route . $previewSuffix),
+                $anonymous->request($route),
+            ] as $visitorResponse) {
+                $visitorItems = $visitorResponse['json'][$field] ?? [];
+                $visitorIds = array_column($visitorItems, 'id');
+                check(
+                    $visitorResponse['status'] === 200
+                        && in_array($publicPhotoId, $visitorIds, true)
+                        && !in_array($restrictedPhotoId, $visitorIds, true)
+                        && str_contains(
+                            strtolower($visitorResponse['headers']['cache-control'] ?? ''),
+                            'no-store',
+                        ),
+                    'Smart secondary response retained protected source metadata or cache authority.',
+                );
+                foreach ($visitorItems as $item) {
+                    check(
+                        !isset($item['description_edit_url'])
+                            && empty($item['quick_tag_enabled'])
+                            && empty($item['quick_photo_tags']),
+                        'Smart visitor metadata included Admin editor configuration.',
+                    );
+                }
+            }
+        }
+        $previewPage = $admin->request($smartRoute . $previewSuffix);
+        $previewDom = new DOMDocument();
+        check(
+            $previewPage['status'] === 200
+                && @$previewDom->loadHTML($previewPage['body'])
+                && !str_contains($previewPage['body'], 'Denied.wav'),
+            'Smart anonymous-preview page retained protected attachment metadata.',
+        );
+        $previewXPath = new DOMXPath($previewDom);
+        $lazyConfig = $previewXPath->query('//*[@data-lightbox-endpoint]')->item(0);
+        check(
+            $lazyConfig instanceof DOMElement
+                && str_contains($lazyConfig->getAttribute('data-lightbox-endpoint'), 'view_as=anonymous')
+                && str_contains($lazyConfig->getAttribute('data-lightbox-gallery-map-url'), 'view_as=anonymous'),
+            'Smart lazy requests must retain the anonymous-preview audience.',
+        );
+        check(
+            $admin->request(
+                $smartRoute . $previewSuffix . '&source_gallery_id=' . $protectedSourceId,
+            )['status'] === 404,
+            'Explicit source selection must not bypass the preview visitor grant.',
+        );
+        $pdo->prepare(
+            'UPDATE images SET nsfw_enabled = 1 WHERE id = ?',
+        )->execute([$publicPhotoId]);
+        foreach ([$lightboxRoute => 'items', $mapRoute => 'points'] as $route => $field) {
+            $authorized = $admin->request($route);
+            $preview = $admin->request($route . $previewSuffix);
+            check(
+                $authorized['status'] === 200
+                    && $preview['status'] === 200
+                    && in_array($publicPhotoId, array_column($authorized['json'][$field], 'id'), true)
+                    && !in_array($publicPhotoId, array_column($preview['json'][$field], 'id'), true),
+                'Smart anonymous preview must enforce NSFW authorization independently of Admin identity.',
+            );
+        }
+        $restrictedTag = 'fixture-nsfw-photo-discovery';
+        $pdo->prepare(
+            'INSERT INTO tags (name, slug, media_type, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW())',
+        )->execute([$restrictedTag, $restrictedTag, 'image']);
+        $restrictedTagId = (int) $pdo->lastInsertId();
+        try {
+            $pdo->prepare(
+                'INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)',
+            )->execute([$publicPhotoId, $restrictedTagId]);
+            $tagRoute = '/index.php?page=tag&slug=' . $restrictedTag;
+            $searchRoute = '/index.php?page=public_search&q=' . $restrictedTag;
+            $adminSearch = $admin->request($searchRoute);
+            check(
+                $admin->request($tagRoute)['status'] === 200
+                    && $adminSearch['status'] === 200
+                    && $adminSearch['json']['results'] !== [],
+                'Ordinary Admin must retain discoverability of authorized NSFW metadata.',
+            );
+            foreach ([
+                [$anonymous, ''],
+                [$admin, $previewSuffix],
+            ] as [$client, $suffix]) {
+                $visitorSearch = $client->request($searchRoute . $suffix);
+                check(
+                    $client->request($tagRoute . $suffix)['status'] === 404
+                        && $visitorSearch['status'] === 200
+                        && $visitorSearch['json']['results'] === [],
+                    'Tag and compatibility search must not disclose a restricted photo association.',
+                );
+            }
+        } finally {
+            $pdo->prepare('DELETE FROM image_tags WHERE tag_id = ?')
+                ->execute([$restrictedTagId]);
+            $pdo->prepare('DELETE FROM tags WHERE id = ?')
+                ->execute([$restrictedTagId]);
+        }
+    } finally {
+        foreach ($sourceMapStates as $sourceId => $previousMapState) {
+            $pdo->prepare(
+                'UPDATE galleries SET gps_map_enabled = ? WHERE id = ?',
+            )->execute([$previousMapState, $sourceId]);
+        }
+        foreach ([$publicPhoto, $restrictedPhoto] as $photoState) {
+            $pdo->prepare(
+                'UPDATE images SET nsfw_enabled = ?, gps_lat = ?, gps_lng = ? WHERE id = ?',
+            )->execute([
+                $photoState['nsfw_enabled'],
+                $photoState['gps_lat'],
+                $photoState['gps_lng'],
+                $photoState['id'],
+            ]);
+        }
+    }
+    echo "PASS Smart Gallery public audience, source filtering and secondary responses\n";
+
     $sourceAudioUrl = '';
     foreach (['', '&photo_page=2', '&source_gallery_id=' . $id] as $view) {
         $smartPage = $anonymous->request($smartRoute . $view . '&lang=cs');

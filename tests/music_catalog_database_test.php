@@ -202,6 +202,7 @@ namespace {
     use function Gallery\Services\schema_inspection_reset_request_cache;
     use function Gallery\Services\schema_inspection_set_query_executor_for_tests;
     use const Gallery\Services\TAG_MEDIA_SLUG_MAX_BYTES;
+    use function Gallery\Models\public_search_model_compatibility_gallery_rows;
     use function Gallery\Models\public_search_model_compatibility_image_rows;
     use function Gallery\Models\tag_model_all_names;
     use function Gallery\Models\tag_model_public_galleries;
@@ -882,6 +883,53 @@ namespace {
                 && tag_model_public_galleries($pdfTagId, true, true) === [],
             'Public image-tag paths must not resolve music/PDF assignments to galleries.',
         );
+        // A tag assigned only to a restricted photo must not make its parent
+        // gallery discoverable through the legacy gallery search or tag route.
+        $restrictedTag = 'restricted-photo-' . $token;
+        $pdo->prepare(
+            'INSERT INTO tags (name, slug, media_type, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW())',
+        )->execute([$restrictedTag, $restrictedTag, 'image']);
+        $restrictedTagId = (int) $pdo->lastInsertId();
+        $pdo->prepare(
+            'INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)',
+        )->execute([$fixtureImageId, $restrictedTagId]);
+        $pdo->prepare(
+            'UPDATE images SET nsfw_enabled = 1 WHERE id = ?',
+        )->execute([$fixtureImageId]);
+        try {
+            check(
+                tag_model_public_galleries($restrictedTagId, true, true, false) === []
+                    && count(tag_model_public_galleries($restrictedTagId, true, true, true)) === 1,
+                'Tagged gallery discovery must not infer a restricted photo association.',
+            );
+            foreach ([false, true] as $canSeeNsfw) {
+                $results = public_search_model_compatibility_gallery_rows(
+                    $restrictedTag, true, null, false, false, 'en', 'available',
+                    MUSIC_CATALOG_PUBLIC_TAG_SEARCH_LIMIT, $canSeeNsfw,
+                );
+                check(
+                    $canSeeNsfw
+                        ? count($results) === 1 && (int) $results[0]['id'] === $galleryA
+                        : $results === [],
+                    'Legacy gallery search must not rank by restricted photo metadata.',
+                );
+            }
+            $pdo->prepare(
+                "UPDATE images SET visibility = 'private' WHERE id = ?",
+            )->execute([$fixtureImageId]);
+            check(
+                tag_model_public_galleries($restrictedTagId, true, true, true) === [],
+                'Private photo tags must not expose their parent gallery association.',
+            );
+        } finally {
+            $pdo->prepare(
+                "UPDATE images SET visibility = 'public', nsfw_enabled = 0 WHERE id = ?",
+            )->execute([$fixtureImageId]);
+            $pdo->prepare(
+                'DELETE FROM image_tags WHERE image_id = ? AND tag_id = ?',
+            )->execute([$fixtureImageId, $restrictedTagId]);
+            $pdo->prepare('DELETE FROM tags WHERE id = ?')->execute([$restrictedTagId]);
+        }
         foreach ([
             'Fixture Alpha ' . $token,
             $tagAlphaSlug,

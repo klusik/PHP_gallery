@@ -303,7 +303,7 @@ function seo_request_guard_allowed_parameters_for_page(string $page): array
             'presentation_exclusive',
         ],
         'tag' => ['slug', 'view_as', 'tag_gallery_page'],
-        'public_search' => ['q', 'context_only', 'gallery_id', 'phase'],
+        'public_search' => ['q', 'context_only', 'gallery_id', 'phase', 'view_as'],
         'gallery_lightbox_data' => [
             'id',
             'limit',

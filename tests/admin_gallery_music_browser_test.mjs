@@ -951,14 +951,18 @@ try {
             && source.querySelector('input[name="music_download_enabled"]')?.value === '0';
     }), 'Each live/direct source must retain its remove action and explicit download permission control.');
     check(publicEmpty instanceof HTMLElement
-        && publicWarnings.some(warning => warning.textContent.includes('currently unavailable'))
+        && publicWarnings.some(warning =>
+            warning.textContent.includes('Only listed tracks can be played.'))
+        && !publicWarnings.some(warning => warning.textContent.includes('assigned item(s)'))
+        && !publicEmpty.hasAttribute('data-music-search-error')
+        && !publicEmpty.hasAttribute('data-selection-status-url')
         && publicEmpty.querySelector(':scope > details.gallery-media-widget')
             instanceof HTMLDetailsElement
         && publicEmpty.querySelector(':scope > details.gallery-media-widget')
             .open === false
         && publicEmpty.querySelectorAll('form, [data-music-action], audio').length === 0
         && publicEmpty.querySelectorAll('tbody tr[data-music-track]').length === 0,
-    'A public empty playlist may show availability warnings, but must not expose editor or playback controls.');
+    'A public empty playlist must keep its generic warning and omit assignment counts and editor or playback controls.');
     const publicPdf = document.querySelector(
         '.gallery-pdf-documents:not(.gallery-pdf-inline-editor)',
     );

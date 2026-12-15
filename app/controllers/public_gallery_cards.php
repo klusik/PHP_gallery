@@ -498,9 +498,13 @@ function render_gallery_card(
     // $effectiveVisibility stores the normalized card visibility used for admin-only visual state markers.
     $effectiveVisibility = gallery_effective_visibility($gallery);
     // $showAdminUnpublishedMarker keeps unpublished galleries visible to admins while making their non-public state obvious.
+    $cardAdmin = current_user();
+    $anonymousPreview = admin_anonymous_preview_active();
+    $mutationMetadata = ($cardAdmin['role'] ?? '') === 'admin'
+        && !$anonymousPreview;
     $showAdminUnpublishedMarker =
-        current_user()
-        && !admin_anonymous_preview_active()
+        $cardAdmin
+        && !$anonymousPreview
         && $effectiveVisibility === 'unpublished';
     // $coverLoadingAttributes keeps above-the-fold gallery cards eager without forcing later rows to compete for bandwidth.
     $coverLoadingAttributes = public_thumbnail_loading_attributes($cardIndex);
@@ -590,8 +594,9 @@ function render_gallery_card(
         'url' => gallery_public_url($gallery),
         'visibility' => $effectiveVisibility,
         'updated_at' => (string) ($gallery['updated_at'] ?? ''),
-        'cover_selection_revision' =>
-            gallery_cover_selection_revision($gallery),
+        'cover_selection_revision' => $mutationMetadata
+            ? gallery_cover_selection_revision($gallery) : '',
+        'mutation_metadata' => $mutationMetadata,
         'description_layout' => $descriptionLayout,
         // A listed password-gated card may expose its title and link, but its
         // description and embedded links remain protected until access is granted.

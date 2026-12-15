@@ -225,7 +225,6 @@ function gallery_lightbox_image_position(
     if (
         $excludeRestrictedNsfw
         && image_nsfw_restricted($image, $gallery)
-        && !visitor_can_access_nsfw_content()
     ) {
         return -1;
     }

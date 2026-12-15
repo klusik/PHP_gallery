@@ -44,12 +44,14 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
 use Throwable;
+use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\cms_config;
 use function Gallery\Core\gallery_public_url;
 use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\now_sql;
 use function Gallery\Core\slugify;
 use function Gallery\Core\url_for;
+use function Gallery\Models\gallery_model_branch_descendant_rows;
 use function Gallery\Models\tag_model_admin_gallery_usage_rows;
 use function Gallery\Models\tag_model_admin_image_usage_rows;
 use function Gallery\Models\tag_model_admin_song_usage_rows;
@@ -1457,6 +1459,45 @@ function find_tag_by_slug(string $slug): ?array
 }
 
 /**
+ * Bound source IDs in a public contained-tag query.
+ * Type: integer. Units: gallery IDs per query. Scope: public descendant tags.
+ * Consumers: contained_tags_for_gallery.
+ * Rationale: two copies of the bound list occur in the union; 500 keeps
+ * each statement comfortably below database parameter limits.
+ */
+const TAG_PUBLIC_SOURCE_BATCH_SIZE = 500;
+
+/**
+ * Apply public listing and the current request's actual source authorization.
+ * @param array{id?:int|string|null,visibility?:string|null,access_listing?:string|null,
+ *     parent_id?:int|string|null,access_mode?:string|null,access_token_hash?:string|null,
+ *     access_token_expires_at?:string|null,nsfw_enabled?:int|string|null,...} $gallery
+ *     Source gallery row before any tag metadata is returned.
+ * @return bool True if this audience may discover tag metadata from the source.
+ */
+function public_tag_source_allowed(array $gallery): bool
+{
+    return gallery_is_public_listed($gallery)
+        && (admin_anonymous_preview_active()
+            ? visitor_can_access_gallery_without_admin_bypass($gallery)
+            : visitor_can_access_gallery($gallery));
+}
+
+/**
+ * Apply the current audience's independent NSFW policy to photo-derived tags.
+ * @return bool True if photo-derived metadata from NSFW images may be disclosed,
+ *     including confirmed legacy schemas without NSFW flags.
+ */
+function public_tag_nsfw_allowed(): bool
+{
+    nsfw_guard_assert_public_policy_available();
+    return !nsfw_guard_schema_ready()
+        || (admin_anonymous_preview_active()
+            ? visitor_can_access_nsfw_content_without_admin_bypass()
+            : visitor_can_access_nsfw_content());
+}
+
+/**
  * Return public galleries that directly or indirectly contain a tag.
  *
  * @param int $tagId Image tag identifier.
@@ -1470,17 +1511,22 @@ function public_galleries_for_tag(int $tagId): array
     }
     gallery_visibility_assert_public_policy_available();
     gallery_access_assert_public_policy_available();
-    return tag_model_public_galleries(
+    $rows = tag_model_public_galleries(
         $tagId,
         gallery_access_schema_ready(),
         $schemaState === 'available',
+        public_tag_nsfw_allowed(),
     );
+    return array_values(array_filter(
+        $rows,
+        static fn(array $gallery): bool => public_tag_source_allowed($gallery),
+    ));
 }
 
 /**
  * Aggregate tags from descendant galleries and descendant images.
  *
- * @param array{folder_path:string} $gallery Gallery row anchoring the descendant search.
+ * @param array{id:int|string,folder_path:string} $gallery Gallery row anchoring the descendant search.
  * @param bool $publicOnly Whether to apply public visibility and access policy.
  * @return list<array{id:int|string,name:string,slug:string}> Unique tags on descendant galleries and images.
  */
@@ -1495,14 +1541,40 @@ function contained_tags_for_gallery(array $gallery, bool $publicOnly): array
     if ($folderPath === '') {
         return [];
     }
-    if ($publicOnly) {
-        gallery_visibility_assert_public_policy_available();
-        gallery_access_assert_public_policy_available();
+    if (!$publicOnly) {
+        return tag_model_contained_for_gallery(
+            $folderPath, false, false, $schemaState === 'available',
+        );
     }
-    return tag_model_contained_for_gallery(
-        $folderPath,
-        $publicOnly,
-        $publicOnly && gallery_access_schema_ready(),
-        $schemaState === 'available',
-    );
+
+    gallery_visibility_assert_public_policy_available();
+    gallery_access_assert_public_policy_available();
+    $listingReady = gallery_access_schema_ready();
+    $allowNsfw = public_tag_nsfw_allowed();
+    $rootId = (int) ($gallery['id'] ?? 0);
+    if ($rootId <= 0) {
+        return [];
+    }
+    $sourceIds = [];
+    foreach (gallery_model_branch_descendant_rows([$rootId], true, $listingReady) as $source) {
+        $sourceId = (int) ($source['id'] ?? 0);
+        if ($sourceId > 0 && $sourceId !== $rootId && public_tag_source_allowed($source)) {
+            $sourceIds[$sourceId] = $sourceId;
+        }
+    }
+
+    $tags = [];
+    foreach (array_chunk(array_values($sourceIds), TAG_PUBLIC_SOURCE_BATCH_SIZE) as $batch) {
+        foreach (tag_model_contained_for_gallery(
+            $folderPath, true, $listingReady, $schemaState === 'available',
+            $allowNsfw, $batch,
+        ) as $tag) {
+            $tags[(int) $tag['id']] = $tag;
+        }
+    }
+    $tags = array_values($tags);
+    usort($tags, static fn(array $left, array $right): int =>
+        strcasecmp((string) $left['name'], (string) $right['name'])
+            ?: ((int) $left['id'] <=> (int) $right['id']));
+    return $tags;
 }

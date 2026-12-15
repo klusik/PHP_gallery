@@ -1198,9 +1198,14 @@ function gallery_visit_projection(string $opened = '', array $observed = []): ar
 {
     $inventory = gallery_visit_inventory();
     $allowed = [];
+    $listedSources = [];
     foreach ($inventory['galleries'] as $id => $row) {
         if (visitor_can_access_gallery_without_admin_bypass($row)) {
-            $allowed['g:' . $id] = $row;
+            $key = 'g:' . $id;
+            $allowed[$key] = $row;
+            if (gallery_is_public_listed($row)) {
+                $listedSources[$key] = true;
+            }
         }
     }
     foreach ($inventory['smart'] as $id => $row) {
@@ -1208,7 +1213,8 @@ function gallery_visit_projection(string $opened = '', array $observed = []): ar
     }
     $queue = $inventory['roots'];
     foreach ($observed as $key) {
-        if (isset($allowed[$key])) {
+        if (isset($allowed[$key])
+            && (!str_starts_with($key, 'g:') || isset($listedSources[$key]))) {
             $queue[] = $key;
         }
     }
@@ -1261,7 +1267,13 @@ function gallery_visit_projection(string $opened = '', array $observed = []): ar
             } else {
                 $parts = explode(':', $name);
                 $source = 'g:' . (int) ($parts[1] ?? 0);
+                // Direct access is not Smart Gallery source discovery.
+                // Recheck stored lanes against current policy, independently
+                // of the generation recorded by the content index.
                 if (!isset($allowed[$source])
+                    || $key === 'r:0'
+                    || (str_starts_with($key, 'g:') && $source !== $key)
+                    || (str_starts_with($key, 's:') && !isset($listedSources[$source]))
                     || ($parts[0] === 'm' && ($parts[2] ?? '0') !== '0'
                         && !$allowNsfw)) {
                     continue;
@@ -1282,9 +1294,9 @@ function gallery_visit_projection(string $opened = '', array $observed = []): ar
             $sources = str_starts_with($key, 'g:')
                 ? [(int) substr($key, 2)] : array_keys($inventory['galleries']);
             foreach ($sources as $sourceId) {
-                $source = $inventory['galleries'][$sourceId] ?? null;
-                if (!isset($allowed['g:' . $sourceId]) || $source === null
-                    || (str_starts_with($key, 's:') && !gallery_is_public_listed($source))) {
+                $source = 'g:' . $sourceId;
+                if (!isset($allowed[$source])
+                    || (str_starts_with($key, 's:') && !isset($listedSources[$source]))) {
                     continue;
                 }
                 foreach ($allowNsfw ? ['0', '1'] : ['0'] as $class) {

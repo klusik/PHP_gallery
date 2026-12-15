@@ -76,10 +76,12 @@ function view_render_public_tag_page(array $viewModel): void
         '<section class="hero" data-public-tag-page data-tag-id="'
             . (int) ($viewModel['tag_id'] ?? 0)
             . '" data-public-tag-gallery-count="'
-            . (int) ($viewModel['gallery_count'] ?? 0)
-            . '" data-admin-mutation-canonical-url="'
-            . e((string) ($viewModel['canonical_url'] ?? ''))
-            . '"><div class="hero-title-row"><div><h1>'
+            . (int) ($viewModel['gallery_count'] ?? 0) . '"';
+    if (!empty($viewModel['admin_actions']['enabled']) && !empty($viewModel['canonical_url'])) {
+        echo ' data-admin-mutation-canonical-url="'
+            . e((string) $viewModel['canonical_url']) . '"';
+    }
+    echo '><div class="hero-title-row"><div><h1>'
             . e((string) ($viewModel['title'] ?? ''))
             . '</h1></div>';
     view_render_public_tag_admin_actions(

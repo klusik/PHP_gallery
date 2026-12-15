@@ -49,6 +49,7 @@ use function Gallery\Services\t;
  *
  * @param array{site_name?:string,canonical_url?:string,gallery_count?:int,
  *     physical_gallery_count?:int,physical_gallery_revision?:string,
+ *     mutation_metadata?:bool,
  *     smart_gallery_count?:int,creation_action?:array{placement:string,
  *         title:string,url:string,panel_url:string}|null,show_first_gallery?:bool,
  *     search_bar?:array{enabled?:bool,search_id?:string,context_id?:string,
@@ -88,6 +89,8 @@ function view_render_public_gallery_home(array $viewModel): void
     $physicalCount = (int) ($viewModel['physical_gallery_count'] ?? 0);
     $smartCount = (int) ($viewModel['smart_gallery_count'] ?? 0);
     $revision = (string) ($viewModel['physical_gallery_revision'] ?? '');
+    $revisionAttribute = !empty($viewModel['mutation_metadata'])
+        ? ' data-public-root-gallery-revision="' . e($revision) . '"' : '';
     $canonicalUrl = (string) ($viewModel['canonical_url'] ?? '');
     $creationAction = $viewModel['creation_action'] ?? null;
     if (is_array($creationAction)) {
@@ -110,13 +113,13 @@ function view_render_public_gallery_home(array $viewModel): void
     echo
         '<div data-public-gallery-index data-public-root-gallery-count="'
             . $physicalCount
-            . '" data-public-root-gallery-revision="'
-            . e($revision)
-            . '" data-public-root-smart-gallery-count="'
-            . $smartCount
-            . '" data-admin-mutation-canonical-url="'
-            . e($canonicalUrl)
-            . '" hidden></div>';
+            . '"' . $revisionAttribute
+            . ' data-public-root-smart-gallery-count="'
+            . $smartCount . '"';
+    if (is_array($creationAction) && $canonicalUrl !== '') {
+        echo ' data-admin-mutation-canonical-url="' . e($canonicalUrl) . '"';
+    }
+    echo ' hidden></div>';
     if (is_array($creationAction) && !empty($viewModel['show_first_gallery'])) {
         echo
             '<section class="public-home-empty" data-public-home-first-gallery><h2>'
@@ -141,9 +144,8 @@ function view_render_public_gallery_home(array $viewModel): void
                 . e((string) ($viewModel['grid_class'] ?? ''))
                 . '" data-public-gallery-index-grid data-public-root-gallery-count="'
                 . $physicalCount
-                . '" data-public-root-gallery-revision="'
-                . e($revision)
-                . '" data-public-root-smart-gallery-count="'
+                . '"' . $revisionAttribute
+                . ' data-public-root-smart-gallery-count="'
                 . $smartCount
                 . '" data-public-gallery-page="'
                 . (int) ($viewModel['current_page'] ?? 1)
@@ -218,6 +220,7 @@ function view_render_public_smart_gallery_attachment_group(array $viewModel): vo
  *     updated_at?:string,
  *     cover_image_id?:int,
  *     cover_selection_revision?:string,
+ *     mutation_metadata?:bool,
  *     image_count?:int,
  *     image_revision?:string,
  *     subgallery_count?:int,
@@ -267,8 +270,15 @@ function view_render_public_gallery_hero(array $viewModel): void
 {
     echo
         '<section class="hero" data-public-gallery-id="'
-            . (int) ($viewModel['gallery_id'] ?? 0)
-            . '" data-public-gallery-visibility="'
+            . (int) ($viewModel['gallery_id'] ?? 0) . '"'
+            . ' data-public-image-count="'
+            . (int) ($viewModel['image_count'] ?? 0)
+            . '" data-public-subgallery-count="'
+            . (int) ($viewModel['subgallery_count'] ?? 0)
+            . '" data-public-smart-gallery-count="'
+            . (int) ($viewModel['smart_gallery_count'] ?? 0) . '"';
+    if (!empty($viewModel['mutation_metadata'])) {
+        echo ' data-public-gallery-visibility="'
             . e((string) ($viewModel['visibility'] ?? ''))
             . '" data-public-gallery-updated-at="'
             . e((string) ($viewModel['updated_at'] ?? ''))
@@ -276,19 +286,16 @@ function view_render_public_gallery_hero(array $viewModel): void
             . max(0, (int) ($viewModel['cover_image_id'] ?? 0))
             . '" data-public-cover-selection-revision="'
             . e((string) ($viewModel['cover_selection_revision'] ?? ''))
-            . '" data-public-image-count="'
-            . (int) ($viewModel['image_count'] ?? 0)
             . '" data-public-image-revision="'
             . e((string) ($viewModel['image_revision'] ?? ''))
-            . '" data-public-subgallery-count="'
-            . (int) ($viewModel['subgallery_count'] ?? 0)
             . '" data-public-subgallery-revision="'
-            . e((string) ($viewModel['subgallery_revision'] ?? ''))
-            . '" data-public-smart-gallery-count="'
-            . (int) ($viewModel['smart_gallery_count'] ?? 0)
-            . '" data-admin-mutation-canonical-url="'
-            . e((string) ($viewModel['canonical_url'] ?? ''))
-            . '">';
+            . e((string) ($viewModel['subgallery_revision'] ?? '')) . '"';
+    }
+    if (!empty($viewModel['admin_actions_html']) && !empty($viewModel['canonical_url'])) {
+        echo ' data-admin-mutation-canonical-url="'
+            . e((string) $viewModel['canonical_url']) . '"';
+    }
+    echo '>';
     // Title/date and header actions retain their existing columns. Only the
     // description/document row uses the full available width below them.
     echo '<div class="hero-topbar">';
@@ -422,7 +429,7 @@ function view_render_public_gallery_hero(array $viewModel): void
 
 /**
  * Render the transparent child-gallery listing from controller-prepared state.
- * @param array{visible?:bool,gallery_id?:int,total_count?:int,revision?:string,current_page?:int,total_pages?:int,sort_toolbar_html?:string,reorder_toolbar_html?:string,pagination_html?:string,grid_class?:string,cards_html?:string} $viewModel Prepared visibility, gallery identity and revision, pagination metadata, toolbar markup, grid class, and rendered child cards.
+ * @param array{visible?:bool,gallery_id?:int,total_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,sort_toolbar_html?:string,reorder_toolbar_html?:string,pagination_html?:string,grid_class?:string,cards_html?:string} $viewModel Prepared visibility, gallery identity and revision, pagination metadata, toolbar markup, grid class, and rendered child cards.
  * @return void Emit the listing and its controls, or no markup when the section is hidden.
  */
 function view_render_public_subgallery_section(array $viewModel): void
@@ -433,6 +440,9 @@ function view_render_public_subgallery_section(array $viewModel): void
     $galleryId = (int) ($viewModel['gallery_id'] ?? 0);
     $totalCount = max(0, (int) ($viewModel['total_count'] ?? 0));
     $revision = (string) ($viewModel['revision'] ?? '');
+    $mutationMetadata = !empty($viewModel['mutation_metadata']);
+    $revisionAttribute = $mutationMetadata
+        ? ' data-public-subgallery-revision="' . e($revision) . '"' : '';
     $currentPage = max(1, (int) ($viewModel['current_page'] ?? 1));
     $totalPages = max(1, (int) ($viewModel['total_pages'] ?? 1));
 
@@ -441,9 +451,8 @@ function view_render_public_subgallery_section(array $viewModel): void
             . $galleryId
             . '" data-public-subgallery-total-count="'
             . $totalCount
-            . '" data-public-subgallery-revision="'
-            . e($revision)
-            . '" data-public-gallery-page="'
+            . '"' . $revisionAttribute
+            . ' data-public-gallery-page="'
             . $currentPage
             . '" data-public-gallery-total-pages="'
             . $totalPages
@@ -456,13 +465,13 @@ function view_render_public_subgallery_section(array $viewModel): void
     echo
         '<div class="grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
-            . '" data-public-reorder-list="gallery" data-public-subgallery-grid data-public-context-gallery-id="'
+            . '"' . ($mutationMetadata ? ' data-public-reorder-list="gallery"' : '')
+            . ' data-public-subgallery-grid data-public-context-gallery-id="'
             . $galleryId
             . '" data-public-subgallery-total-count="'
             . $totalCount
-            . '" data-public-subgallery-revision="'
-            . e($revision)
-            . '" data-public-gallery-page="'
+            . '"' . $revisionAttribute
+            . ' data-public-gallery-page="'
             . $currentPage
             . '" data-public-gallery-total-pages="'
             . $totalPages
@@ -482,15 +491,9 @@ function view_render_public_subgallery_section(array $viewModel): void
 function view_render_public_gallery_nsfw_image_card(array $viewModel): void
 {
     echo
-        '<article class="image-card nsfw-card" data-public-photo-order-item data-public-order-id="'
-            . (int) ($viewModel['image_id'] ?? 0)
-            . '" data-public-image-visibility="'
-            . e((string) ($viewModel['visibility'] ?? ''))
-            . '" data-public-image-nsfw="'
-            . (!empty($viewModel['nsfw']) ? '1' : '0')
-            . '" data-public-image-updated-at="'
-            . e((string) ($viewModel['updated_at'] ?? ''))
-            . '"><div class="image-stage nsfw-stage"><a class="nsfw-placeholder" href="'
+        '<article class="image-card nsfw-card" data-public-photo-order-item'
+            . view_public_image_mutation_attributes($viewModel)
+            . '><div class="image-stage nsfw-stage"><a class="nsfw-placeholder" href="'
             . e((string) ($viewModel['image_url'] ?? ''))
             . '"><strong>'
             . e(t('public.nsfw_photo_title', '18+ photo'))
@@ -505,13 +508,32 @@ function view_render_public_gallery_nsfw_image_card(array $viewModel): void
 }
 
 /**
+ * Serialize only the Admin-authorized photo mutation verification fields.
+ * @param array{mutation_metadata?:bool,image_id?:int,visibility?:string,nsfw?:bool,updated_at?:string} $viewModel Prepared photo mutation context.
+ * @return string Escaped attributes, or an empty string for visitor responses.
+ */
+function view_public_image_mutation_attributes(array $viewModel): string
+{
+    if (empty($viewModel['mutation_metadata'])) {
+        return '';
+    }
+    return ' data-public-order-id="' . (int) ($viewModel['image_id'] ?? 0)
+        . '" data-public-image-visibility="'
+        . e((string) ($viewModel['visibility'] ?? ''))
+        . '" data-public-image-nsfw="'
+        . (!empty($viewModel['nsfw']) ? '1' : '0')
+        . '" data-public-image-updated-at="'
+        . e((string) ($viewModel['updated_at'] ?? '')) . '"';
+}
+
+/**
  * Render one normal public photo card.
  *
  * @param array{
  *     class:string,image_id:int,source_gallery_id:int,
  *     quick_tag_enabled:bool,
  *     quick_photo_tags:list<array{id:int,name:string,slug:string}>,
- *     visibility:string,nsfw:bool,updated_at:string,
+ *     visibility:string,nsfw:bool,updated_at:string,mutation_metadata?:bool,
  *     picture_manager_enabled:bool,display_index:int,preview_url:string,
  *     share_filename:string,display_title:string,lightbox_attributes:string,
  *     viewer_favourite_available:bool,viewer_favourite:bool,
@@ -528,15 +550,8 @@ function view_render_public_gallery_image_card(array $viewModel): void
     echo
         '<article class="'
             . e((string) ($viewModel['class'] ?? 'image-card'))
-            . '" data-public-photo-order-item data-public-order-id="'
-            . (int) ($viewModel['image_id'] ?? 0)
-            . '" data-public-image-visibility="'
-            . e((string) ($viewModel['visibility'] ?? ''))
-            . '" data-public-image-nsfw="'
-            . (!empty($viewModel['nsfw']) ? '1' : '0')
-            . '" data-public-image-updated-at="'
-            . e((string) ($viewModel['updated_at'] ?? ''))
-            . '"';
+            . '" data-public-photo-order-item'
+            . view_public_image_mutation_attributes($viewModel);
     if (!empty($viewModel['picture_manager_enabled'])) {
         echo
             ' data-picture-manager-image data-picture-manager-image-id="'
@@ -766,7 +781,7 @@ function view_render_quick_photo_tag_popover(array $viewModel): void
  *
  * @param array{visible?:bool,reorder_toolbar_html?:string,pagination_html?:string,
  *     grid_class?:string,photo_card_ratio?:string,gallery_id?:int,
- *     total_count?:int,revision?:string,current_page?:int,total_pages?:int,
+ *     total_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,
  *     lightbox_enabled?:bool,lightbox_endpoint?:string,lightbox_total?:int,
  *     lightbox_browsing_mode?:string,lightbox_maps_enabled?:bool,
  *     gallery_map_url?:string,gallery_map_title?:string,cards_html?:string}
@@ -789,13 +804,17 @@ function view_render_public_gallery_image_section(array $viewModel): void
                 ? ' has-photo-card-ratio" style="--photo-card-ratio: '
                     . e((string) $viewModel['photo_card_ratio'])
                 : '')
-            . '" data-public-reorder-list="photo" data-gallery-image-list data-public-context-gallery-id="'
+            . '"' . (!empty($viewModel['mutation_metadata'])
+                ? ' data-public-reorder-list="photo"' : '')
+            . ' data-gallery-image-list data-public-context-gallery-id="'
             . (int) ($viewModel['gallery_id'] ?? 0)
             . '" data-public-image-total-count="'
-            . (int) ($viewModel['total_count'] ?? 0)
-            . '" data-public-image-revision="'
-            . e((string) ($viewModel['revision'] ?? ''))
-            . '" data-public-image-page="'
+            . (int) ($viewModel['total_count'] ?? 0) . '"'
+            . (!empty($viewModel['mutation_metadata'])
+                ? ' data-public-image-revision="'
+                    . e((string) ($viewModel['revision'] ?? '')) . '"'
+                : '')
+            . ' data-public-image-page="'
             . max(1, (int) ($viewModel['current_page'] ?? 1))
             . '" data-public-image-total-pages="'
             . max(1, (int) ($viewModel['total_pages'] ?? 1))

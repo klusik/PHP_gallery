@@ -317,7 +317,7 @@ leaflet_marker_assert_contains(
 );
 leaflet_marker_assert_contains(
     $exifService,
-    "'payload_version' => 3",
+    "'payload_version' => 4",
     'map payload cache invalidation',
 );
 leaflet_marker_assert_contains(

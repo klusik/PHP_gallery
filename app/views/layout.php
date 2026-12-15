@@ -677,15 +677,17 @@ function view_browser_i18n_cache_key(
  *
  * @param string $language Requested browser language code.
  * @param array<string,string> $strings Browser translation strings.
+ * @param bool $adminScope Whether the controller authorized the full admin catalog.
  * @return string JavaScript asset content.
  */
 function view_browser_i18n_javascript(
     string $language = 'en',
     array $strings = [],
+    bool $adminScope = false,
 ): string {
     $payload = [
         'language' => $language !== '' ? $language : 'en',
-        'strings' => view_cms_browser_i18n_strings($strings),
+        'strings' => view_cms_browser_i18n_strings($strings, $adminScope),
     ];
     $json = json_encode(
         $payload,
@@ -723,11 +725,12 @@ function view_browser_i18n_asset_url(
  * Used by server-rendered view helpers.
  *
  * @param array<string,string> $strings Prepared browser translation catalog.
- * @return array<string,string> Browser messages with safe English fallbacks.
+ * @param bool $adminScope Whether the controller authorized the full admin catalog.
+ * @return array<string,string> Audience-specific browser messages with safe English fallbacks.
  */
-function view_cms_browser_i18n_strings(array $strings = []): array
+function view_cms_browser_i18n_strings(array $strings = [], bool $adminScope = false): array
 {
-    return array_merge($strings, [
+    $catalog = array_merge($strings, [
         'admin.bulk.select_gallery_delete' => view_browser_i18n_string(
             $strings,
             'js.admin.bulk.select_gallery_delete',
@@ -1179,6 +1182,78 @@ function view_cms_browser_i18n_strings(array $strings = []): array
             'Favourites are temporarily unavailable.',
         ),
     ]);
+    if ($adminScope) {
+        return $catalog;
+    }
+
+    // Public dynamic consumers: lightbox, voting, favourites and downloads.
+    // New private dictionary keys must not become public by default.
+    return array_intersect_key($catalog, array_fill_keys([
+        'votes.liked',
+        'votes.no_like',
+        'viewer.favourites.add',
+        'viewer.favourites.remove',
+        'viewer.favourites.unavailable',
+        'gallery.download',
+        'download.progress.preparing',
+        'download.progress.downloading',
+        'download.progress.choosing',
+        'download.progress.ready',
+        'download.progress.unsupported',
+        'download.progress.finalizing',
+        'download.progress.saving',
+        'download.progress.handing_off',
+        'download.progress.complete',
+        'download.progress.cancel',
+        'download.progress.retry',
+        'download.progress.start',
+        'download.progress.close',
+        'download.progress.failed',
+        'download.progress.authorization_expired',
+        'download.progress.files',
+        'download.progress.file_count',
+        'download.progress.current',
+        'download.progress.transfer',
+        'download.progress.committed',
+        'download.progress.handed_off',
+        'download.progress.more_files',
+        'download.progress.memory_warning',
+        'download.progress.memory_too_large',
+        'download.progress.empty',
+        'download.progress.cancelled',
+        'download.progress.invalid_manifest',
+        'download.progress.file_failed',
+        'lightbox.preparing_photo',
+        'lightbox.3d_carousel_label',
+        'lightbox.picture_strip_label',
+        'lightbox.quality_loading',
+        'lightbox.image_loading',
+        'lightbox.image_load_failed',
+        'lightbox.missing_image_source',
+        'lightbox.original_frame',
+        'lightbox.fit_content',
+        'lightbox.3d_carousel_open',
+        'lightbox.picture_strip_open',
+        'lightbox.initial_loader_count',
+        'lightbox.map',
+        'lightbox.gallery_map',
+        'lightbox.photo_location',
+        'lightbox.reset',
+        'lightbox.reset_map_zoom',
+        'lightbox.zoom_in',
+        'lightbox.zoom_out',
+        'lightbox.keep_current_centered',
+        'lightbox.leaflet_failed',
+        'lightbox.close',
+        'lightbox.map_attribution_note',
+        'lightbox.map_route_start',
+        'lightbox.map_route_end',
+        'lightbox.map_waypoint',
+        'lightbox.no_gps_title',
+        'lightbox.no_gps_detail',
+        'lightbox.map_point',
+        'lightbox.open_photo',
+    ], true));
 }
 
 /**

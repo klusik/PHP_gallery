@@ -215,6 +215,7 @@ namespace {
     use const Gallery\Services\ADMIN_SUPPORT_LIFETIME_SECONDS;
 
     require_once __DIR__ . '/../app/services/auth_persistence.php';
+    require_once __DIR__ . '/../app/controllers/public_gallery_controls.php';
 
     /**
      * Assert a required support-access contract.
@@ -344,6 +345,17 @@ namespace {
         ['admin_support', 'GET', false],
         ['cooperative_peer_api', 'GET', false],
         ['picture_manager_move', 'POST', false],
+        ['picture_manager_copy', 'POST', false],
+        ['picture_manager_create_gallery', 'POST', false],
+        ['picture_manager_delete', 'POST', false],
+        ['picture_manager_download_selection', 'POST', false],
+        ['admin_public_update_gallery', 'POST', true],
+        ['admin_public_update_image', 'POST', true],
+        ['admin_reorder_images', 'POST', true],
+        ['admin_reorder_public_galleries', 'POST', true],
+        ['admin_sort_public_subgalleries_by_date', 'POST', true],
+        ['admin_smart_galleries', 'POST', true],
+        ['gallery_ofp_pdf', 'GET', true],
         ['site_maintenance_cron', 'GET', false],
         ['viewer_account_password', 'POST', false],
         ['gallery', 'GET', true],
@@ -394,6 +406,21 @@ namespace {
             ['access_action' => 'generate_link'],
         ),
         'A full editor form cannot create durable share credentials.',
+    );
+
+    admin_support_test_assert(
+        !\Gallery\Controllers\public_picture_manager_actor_allowed(null)
+            && \Gallery\Controllers\public_picture_manager_actor_allowed(['role' => 'admin'])
+            && !\Gallery\Controllers\public_picture_manager_actor_allowed([
+                'role' => 'admin', 'support_access' => true,
+            ]),
+        'Public Picture manager configuration must match the delegated route policy.',
+    );
+    admin_support_test_assert(
+        !admin_support_route_allowed('admin_edit_gallery', 'POST', [
+            'pdf_action' => 'visibility',
+        ]),
+        'Delegated document reads must not imply attachment write authority.',
     );
 
     $controller = (string) file_get_contents(

@@ -108,27 +108,32 @@ function view_render_gallery_music(array $model): void
             . $model['gallery_id']
             . '" data-music-enabled="'
             . ($model['enabled'] ? '1' : '0')
-            . '" data-music-error="'
-            . e(t('music.failed'))
-            . '" data-music-refresh-error="'
-            . e(t('music.refresh_failed'))
-            . '" data-music-preference-saving="'
-            . e(t('music.preference_saving'))
-            . '" data-music-preference-saved="'
-            . e(t('music.preference_saved'))
-            . '" data-music-search-error="'
-            . e(t('music.search_failed'))
-            . '" data-selection-status-url="'
-            . e((string) ($model['selection_status_url'] ?? ''))
-            . '" data-music-batch-progress="'
-            . e(t('music.batch_progress'))
-            . '" data-music-batch-complete="'
-            . e(t('music.batch_complete'))
-            . '" data-music-batch-failed="'
-            . e(t('music.batch_failed'))
-            . '" data-music-batch-limit="'
-            . e(t('music.batch_limit'))
-            . '">';
+            . '"';
+    if ($model['editor']) {
+        echo
+                ' data-music-error="'
+                . e(t('music.failed'))
+                . '" data-music-refresh-error="'
+                . e(t('music.refresh_failed'))
+                . '" data-music-preference-saving="'
+                . e(t('music.preference_saving'))
+                . '" data-music-preference-saved="'
+                . e(t('music.preference_saved'))
+                . '" data-music-search-error="'
+                . e(t('music.search_failed'))
+                . '" data-selection-status-url="'
+                . e((string) ($model['selection_status_url'] ?? ''))
+                . '" data-music-batch-progress="'
+                . e(t('music.batch_progress'))
+                . '" data-music-batch-complete="'
+                . e(t('music.batch_complete'))
+                . '" data-music-batch-failed="'
+                . e(t('music.batch_failed'))
+                . '" data-music-batch-limit="'
+                . e(t('music.batch_limit'))
+                . '"';
+    }
+    echo '>';
     if ($model['error'] !== '') {
         if ($model['editor'])
             echo '<p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
@@ -189,7 +194,7 @@ function view_render_gallery_music(array $model): void
         echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
             . e(t('music.partial_notice')) . '</p>';
     }
-    if ((int) ($model['unavailable'] ?? 0) > 0) {
+    if ($model['editor'] && (int) ($model['unavailable'] ?? 0) > 0) {
         echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
             . e(t('music.unavailable_notice', '{count} assigned item(s) are currently unavailable.', [
                 'count' => (int) $model['unavailable'],

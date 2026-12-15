@@ -304,6 +304,162 @@ try {
     $anonymous = new Http($origin);
     $admin->login($seed);
 
+    // Check actual response audiences before the existing preview state snapshots.
+    $stage = 'public and admin response audience';
+    $privateKey = 'admin.bulk.select_gallery_delete';
+    $prefix = 'window.PHP_GALLERY_I18N = ';
+    foreach (['en', 'cs', 'de', 'sv'] as $language) {
+        $publicRoute = '/index.php?page=browser_i18n&scope=public&lang=' . $language;
+        $adminRoute = '/index.php?page=admin_browser_i18n&scope=admin&format=json&lang=' . $language;
+        $publicCatalog = $anonymous->request($publicRoute);
+        check(
+            $publicCatalog['status'] === 200
+                && str_starts_with($publicCatalog['body'], $prefix)
+                && !str_contains($publicCatalog['body'], $privateKey),
+            'Anonymous browser catalog must not contain admin messages: ' . $language,
+        );
+        $payload = json_decode(
+            substr($publicCatalog['body'], strlen($prefix), -1),
+            true,
+            512,
+            JSON_THROW_ON_ERROR,
+        );
+        check(
+            $payload['language'] === $language
+                && isset($payload['strings']['votes.liked'])
+                && isset($payload['strings']['download.progress.failed'])
+                && isset($payload['strings']['lightbox.no_gps_title']),
+            'Public dynamic translations must remain available: ' . $language,
+        );
+        $privilegedCatalog = $admin->request($adminRoute);
+        check(
+            $privilegedCatalog['status'] === 200
+                && ($privilegedCatalog['json']['language'] ?? '') === $language
+                && isset($privilegedCatalog['json']['strings'][$privateKey]),
+            'Authenticated admin catalog must retain editor messages: ' . $language,
+        );
+        visualPreviewWorkflowAssertNoStore($privilegedCatalog, 'Admin catalog');
+        $deniedCatalog = $anonymous->request($adminRoute);
+        check(
+            in_array($deniedCatalog['status'], [401, 403, 404], true)
+                && !str_contains($deniedCatalog['body'], $privateKey),
+            'Anonymous direct admin catalog must be denied: ' . $language,
+        );
+        $validator = (string) ($privilegedCatalog['headers']['etag'] ?? '');
+        check($validator !== '', 'Admin response must provide the tested validator.');
+        $deniedConditional = $anonymous->request($adminRoute, ifNoneMatch: $validator);
+        check(
+            in_array($deniedConditional['status'], [401, 403, 404], true)
+                && !str_contains($deniedConditional['body'], $privateKey),
+            'Admin response validator must not authorize an anonymous conditional request.',
+        );
+        $adminConditional = $admin->request($adminRoute, ifNoneMatch: $validator);
+        check(
+            $adminConditional['status'] === 200
+                && isset($adminConditional['json']['strings'][$privateKey]),
+            'Admin catalog must not reuse a cached private response.',
+        );
+        $publicFromAdmin = $admin->request($publicRoute);
+        check(
+            $publicFromAdmin['status'] === 200 && $publicFromAdmin['body'] === $publicCatalog['body'],
+            'Explicit public catalog must have the same audience across principals.',
+        );
+    }
+
+    $forgedScope = $anonymous->request('/index.php?page=browser_i18n&scope=admin&lang=en');
+    check(
+        in_array($forgedScope['status'], [200, 400, 404], true)
+            && !str_contains($forgedScope['body'], $privateKey),
+        'Public scope parameter cannot grant the admin catalog.',
+    );
+
+    $ordinaryPublic = $anonymous->request('/');
+    $ordinaryAdmin = $admin->request('/index.php?page=home');
+    check(
+        $ordinaryPublic['status'] === 200 && $ordinaryAdmin['status'] === 200
+            && !str_contains($ordinaryPublic['body'], 'data-admin-mutation-canonical-url')
+            && !str_contains($ordinaryPublic['body'], 'page=admin_browser_i18n')
+            && str_contains($ordinaryAdmin['body'], 'page=admin_browser_i18n'),
+        'Home document must select the correct browser audience.',
+    );
+    check(
+        str_contains(strtolower((string) ($ordinaryPublic['headers']['cache-control'] ?? '')), 'private'),
+        'Session-dependent public documents must not enter shared caches.',
+    );
+    $publicDocument = new DOMDocument();
+    @$publicDocument->loadHTML($ordinaryPublic['body']);
+    $assetNode = (new DOMXPath($publicDocument))
+        ->query('//script[contains(@src, "page=browser_i18n")]')->item(0);
+    check($assetNode instanceof DOMElement, 'Public document must link its versioned browser catalog.');
+    $assetRoute = $assetNode->getAttribute('src');
+    $asset = $anonymous->request($assetRoute);
+    check(
+        $asset['status'] === 200
+            && str_contains((string) ($asset['headers']['cache-control'] ?? ''), 'immutable')
+            && !str_contains($asset['body'], $privateKey),
+        'Versioned public catalog must remain safely cacheable.',
+    );
+    $conditional = $anonymous->request(
+        $assetRoute,
+        ifNoneMatch: (string) ($asset['headers']['etag'] ?? ''),
+    );
+    check($conditional['status'] === 304 && $conditional['body'] === '', 'Public catalog revalidation must remain functional.');
+
+    $anonymousGallery = $anonymous->request('/gallery/seed/');
+    check(
+        $anonymousGallery['status'] === 200
+            && !str_contains($anonymousGallery['body'], 'data-admin-mutation-canonical-url'),
+        'Anonymous gallery must not render admin mutation coordination attributes.',
+    );
+    $ordinaryAdminGallery = $admin->request('/gallery/seed/');
+    check($ordinaryAdminGallery['status'] === 200, 'Admin gallery must render.');
+    $galleryMutationAttributes = [
+        'data-public-gallery-visibility',
+        'data-public-gallery-updated-at',
+        'data-public-cover-image-id',
+        'data-public-cover-selection-revision',
+        'data-public-image-revision',
+        'data-public-subgallery-revision',
+        'data-public-image-updated-at',
+        'data-public-order-id',
+        'data-public-reorder-list',
+    ];
+    foreach ($galleryMutationAttributes as $attribute) {
+        check(
+            !str_contains($anonymousGallery['body'], $attribute . '=')
+                && str_contains($ordinaryAdminGallery['body'], $attribute . '='),
+            'Gallery mutation metadata must follow the response audience: ' . $attribute,
+        );
+    }
+    check(
+        !str_contains($ordinaryPublic['body'], 'data-public-root-gallery-revision=')
+            && str_contains($ordinaryAdmin['body'], 'data-public-root-gallery-revision='),
+        'Home revision metadata must follow the response audience.',
+    );
+    $anonymousPreview = $admin->request('/index.php?page=home&view_as=anonymous');
+    check(
+        $anonymousPreview['status'] === 200
+            && !str_contains($anonymousPreview['body'], 'data-admin-mutation-canonical-url')
+            && !str_contains($anonymousPreview['body'], 'page=admin_browser_i18n')
+            && !str_contains($anonymousPreview['body'], 'data-public-root-gallery-revision='),
+        'Admin anonymous preview must use the ordinary visitor audience.',
+    );
+    $previewAdminCatalog = $admin->request('/index.php?page=admin_browser_i18n&scope=admin&format=json&lang=en&view_as=anonymous');
+    check(
+        in_array($previewAdminCatalog['status'], [400, 403, 404], true)
+            && !str_contains($previewAdminCatalog['body'], $privateKey),
+        'An explicitly anonymous-preview request must not return the admin catalog.',
+    );
+    $loggedOut = $admin->request('/index.php?page=admin_logout');
+    check($loggedOut['status'] === 302, 'Real admin logout must redirect.');
+    $afterLogout = $admin->request('/index.php?page=admin_browser_i18n&scope=admin&format=json&lang=en');
+    check(
+        in_array($afterLogout['status'], [401, 403, 404], true)
+            && !str_contains($afterLogout['body'], $privateKey),
+        'Previously authenticated client must lose access to admin catalogs after logout.',
+    );
+    $admin->login($seed);
+
     $installedCssPath = $directory . '/public/assets/custom.css';
     $overridesCssPath = $directory . '/public/assets/custom-overrides.css';
     $cssAssetState = static function (string $path): array {
@@ -1892,6 +2048,29 @@ try {
         'Protected media denial',
     );
 
+    // Exercise lazy data entrypoints in the ordinary anonymous-preview audience,
+    // independently of the visual preview route guard.
+    $stage = 'protected gallery secondary responses';
+    $stageDiagnostic = '';
+    foreach (['gallery_lightbox_data', 'gallery_map_data'] as $dataPage) {
+        $dataRoute = '/index.php?page=' . $dataPage . '&id=' . (int) $seed['protected_id'];
+        $adminData = $admin->request($dataRoute);
+        check(
+            $adminData['status'] === 200,
+            'Authorized administrator secondary gallery response must remain accessible: ' . $dataPage,
+        );
+        $previewData = $admin->request($dataRoute . '&view_as=anonymous');
+        check(
+            in_array($previewData['status'], [403, 404], true),
+            'Anonymous preview must independently enforce protected gallery access: ' . $dataPage,
+        );
+        $visitorData = $anonymous->request($dataRoute);
+        check(
+            in_array($visitorData['status'], [403, 404], true),
+            'A separate visitor must independently satisfy protected gallery access: ' . $dataPage,
+        );
+    }
+
     $stage = 'private and NSFW visibility boundaries';
     $stageDiagnostic = '';
     $pdo->prepare(
@@ -2254,6 +2433,22 @@ try {
             'Administrator credentials must not bypass the NSFW visitor grant in anonymous mode.',
         );
         visualPreviewWorkflowAssertNoStore($nsfwMedia, 'NSFW media denial');
+        $lightboxRoute = '/index.php?page=gallery_lightbox_data&id=' . (int) $seed['root_id'];
+        $adminLightbox = $admin->request($lightboxRoute);
+        $adminLightboxPayload = json_decode($adminLightbox['body'], true, 512, JSON_THROW_ON_ERROR);
+        check(
+            $adminLightbox['status'] === 200
+                && in_array((int) $publicImage['id'], array_column($adminLightboxPayload['items'], 'id'), true),
+            'Authorized Admin lightbox retains the restricted test image.',
+        );
+        $previewLightbox = $admin->request($lightboxRoute . '&view_as=anonymous');
+        $previewLightboxPayload = json_decode($previewLightbox['body'], true, 512, JSON_THROW_ON_ERROR);
+        check(
+            $previewLightbox['status'] === 200
+                && !in_array((int) $publicImage['id'], array_column($previewLightboxPayload['items'], 'id'), true),
+            'Anonymous-preview lightbox must not serialize restricted image metadata.',
+        );
+        visualPreviewWorkflowAssertNoStore($previewLightbox, 'Anonymous-preview lightbox');
     } finally {
         $pdo->prepare(
             'UPDATE images SET nsfw_enabled = 0 WHERE id = ?',

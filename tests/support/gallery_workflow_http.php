@@ -68,6 +68,7 @@ final class Http
      * @param bool $jsonBody Whether to send fields as an inventory JSON body.
      * @param bool $discardResponseBody Whether to abort after response headers,
      *     simulating a lost reply after one owned legacy multipart upload commits.
+     * @param ?string $ifNoneMatch Quoted SHA-1 validator from a fixture browser translation response.
      * @return array{status:int,body:string,headers:array<string,string>,json:scalar|array<array-key,mixed>|null,transport_error?:int,response_discarded?:bool} Real HTTP result; null json represents valid JSON null, failed decoding or a discarded response.
      * @throws \RuntimeException Route policy or expected lost-response evidence fails.
      * @throws \JsonException Inventory JSON encoding fails.
@@ -81,6 +82,7 @@ final class Http
         ?string $apiKey = null,
         bool $jsonBody = false,
         bool $discardResponseBody = false,
+        ?string $ifNoneMatch = null,
     ): array {
         $routeParts = parse_url($route);
         $originParts = parse_url($this->origin);
@@ -265,6 +267,17 @@ final class Http
         );
         $requestHeaders = [];
         $responseHeaders = [];
+        if ($ifNoneMatch !== null) {
+            $validatorQuery = [];
+            parse_str((string) $query, $validatorQuery);
+            check(
+                $frontControllerRoute && $fields === null
+                    && in_array($validatorQuery['page'] ?? '', ['browser_i18n', 'admin_browser_i18n'], true)
+                    && preg_match('/^"[a-f0-9]{40}"$/D', $ifNoneMatch) === 1,
+                'Conditional translation fixture request must use a bounded response validator.',
+            );
+            $requestHeaders[] = 'If-None-Match: ' . $ifNoneMatch;
+        }
         if ($apiKey !== null || $jsonBody) {
             check(
                 $path === '/api/upload'

@@ -2491,3 +2491,131 @@ log or browser payloads. Immutable enums and limits have centralized Core
 definitions; configured anti-automation preferences keep their existing owner.
 The isolated context fixture covers both protected controllers and does not
 change authentication, authorization, mail policy or production session closing.
+
+
+## Browser response audience separation (#522, P1-A)
+
+Public HTML must not serialize admin mutation coordination attributes or music editor
+metadata unless its prepared editor action is available. Public music retains the
+playback and download metadata needed by its existing viewer. Removing presentation
+metadata is not an authorization check: mutation endpoints retain server-side role,
+object, feature and CSRF validation.
+
+The public browser translation route emits an explicit allowlist of dynamic visitor
+messages. The admin catalog is selected by the admin route and an authenticated
+admin role, never by a scope query parameter alone. Admin responses and unversioned
+public catalogs are private and non-storable. Versioned public catalogs remain
+cacheable; the version namespace changes at this boundary. Dynamic public HTML
+can carry session-specific state, so shared caching is disallowed while private
+browser revalidation remains available. Old immutable URLs already stored in clients
+cannot be remotely revoked; refreshed documents use the new version.
+
+Regression coverage belongs to the existing public asset loading, public home
+creation UI and gallery music service tests. These check audience serialization and
+preserve the existing authorized editor contracts. HTTP/session authorization,
+conditional requests and the full P1-A route inventory require separate integration
+qualification; the rendering tests alone do not certify those boundaries.
+
+The existing disposable HTTP visual-preview workflow also exercises real catalog
+responses across EN/CS/DE/SV, forged scope parameters, conditional requests in
+separate cookie jars, logout, and generated asset links. It checks the public
+Home and Gallery markup before the preview workflow's original state snapshot.
+Public search returns its admin-only save action only for the authorized admin
+context and carries the existing anonymous-preview audience on its request URL.
+The exact count of unavailable music assignments is editor-only; generic partial
+playlist warnings remain available to visitors.
+
+Compatibility and progressive public search share the same gallery and image
+eligibility helpers. Anonymous-preview requests use the established visitor-only
+access checks rather than the administrator bypass, preserving independent
+visitor grants. The existing public search authorization contract exercises
+ordinary Admin, visitor-preview, listing and restricted-image decisions.
+
+Controllers prepare a separate mutation-metadata audience flag for Home, physical
+gallery heroes, gallery cards, photo cards and their paginated grids. Visitors
+and anonymous-preview requests omit edit revisions, mutation state and ordering
+IDs. Admin verification still receives complete aggregate revisions even when the
+changed object is on a different pagination page. Public identities, counts,
+structural photo-card markers and pagination remain available to their existing
+consumers. This does not grant authorization to any mutation endpoint. No TeX
+manual impact: the public and Admin operations themselves are unchanged.
+
+Gallery Visit Progress applies current discovery and independent visitor access to
+both stored and zero-valued Smart source watermarks. Direct access to a physical
+gallery can retain its own visit evidence without admitting that gallery as a
+Smart discovery source. Physical nodes retain only their own media and attachment
+lanes; discovery observations cannot promote an unlisted physical identity.
+The existing content-model regression now exercises the production projection over
+isolated SQL inventory and explicit policy fixtures, including changing source
+eligibility and the NSFW boundary. No TeX manual impact: visit controls and their
+user-visible semantics are unchanged.
+
+Delegated Admin Support identities retain their existing allowlisted inline actions.
+The public Picture manager's shared selection surface requires its complete route
+set to be authorized by the existing support route policy. The PDF presentation
+model separately resolves attachment read and management authority, so a valid
+readable document retains its normal viewing/download links without generating
+write intent, CSRF form, or conversion configuration for a disallowed editor
+POST. The support route contract tests positive and negative route cases and the
+actual Picture manager actor predicate. No TeX manual impact: the supported
+operations and delegation policy have not changed.
+
+The historical public browser-string helper also uses the canonical allowlist;
+when its formatter is unavailable it fails closed to literal client fallbacks
+instead of returning the unfiltered dictionary. Explicit anonymous-preview
+requests cannot retrieve the admin catalog. Dynamic public browser consumers
+retain their download completion and map role alternatives in all four locales.
+Description-editor messages and conversion error strings remain admin-scoped;
+the public PDF metadata reader handles failures as unknown counts. The shared
+admin catalog remains available to authenticated supported Admin screens and
+fragments, including delegated contexts, because it contains static translations
+rather than grants or runtime secrets. No TeX manual impact.
+
+Physical-gallery lazy lightbox and map responses resolve the same visitor audience
+as their public gallery page, including explicit anonymous preview. A visitor map
+is an authorization-dependent projection, not a reusable public data object:
+rendered visitor marker payloads are now computed under current source access
+and NSFW decisions, with private non-storable HTTP responses. The ordinary Admin
+map cache remains available. The map controller passes cache eligibility to the
+service after identifying visual preview. The service also requires the ordinary
+Admin audience before it reads or writes the rendered marker cache.
+This targeted change retires the old map payload cache version without disabling
+unrelated static asset or media caches. Public maps now perform their source
+selection on each map request; performance and positive/negative access cases
+need FULL qualification. The existing disposable preview workflow exercises
+the protected secondary data routes and restricted lightbox items. No TeX manual impact.
+
+Smart Gallery source discovery now distinguishes an explicit anonymous preview
+from ordinary Admin access at its common source and NSFW decision boundary.
+The request-local accessible-source and card-summary caches retain distinct
+preview keys. The same source policy applies to photo queries, provenance,
+map/lightbox metadata and source attachments. Preview pagination, source
+filters and lazy endpoints carry the preview audience; Smart card and lightbox
+models omit Viewer-account personalization in that audience. The ordinary Admin
+scope and independent visitor grants remain unchanged.
+
+Physical-gallery lazy lightbox counts, ordered windows and target positions
+reuse the gallery page's NSFW exclusion decision rather than an unconditional
+exclusion flag. A restricted target cannot recover access through Admin identity
+after the anonymous-preview scope has excluded it. The controller checks gallery
+access before localization and captures the NSFW scope before session release.
+
+The existing gallery music fixture primes ordinary source membership and checks
+the independent preview cache and attachment scope. The disposable gallery
+workflow adds positive Admin and negative anonymous/preview HTTP comparisons for
+Smart Gallery map/lightbox responses, protected source selection, NSFW, editor
+metadata and no-store headers. No TeX manual impact: existing authorization and
+preview operations remain unchanged.
+
+Public tag discovery and compatibility search treat a photo association as
+metadata subject to the same visibility and NSFW boundary as its photo.
+An inaccessible listed gallery does not reveal its tag associations. A public
+tag landing page without any authorized listed source returns not-found instead
+of exposing the tag's editor-maintained description. Descendant-tag aggregation
+first selects currently accessible, listed sources and queries their tags in
+bounded batches; ordinary Admin and legacy schema paths retain their supported
+scope. The compatibility gallery search excludes restricted photos at the
+join, so their filenames, AI text and tags cannot influence public ranking or
+subtitles. The existing disposable catalog test checks public/private and
+NSFW positive/negative model cases. No TeX manual impact: tag browsing and
+search still expose only discoverable content.

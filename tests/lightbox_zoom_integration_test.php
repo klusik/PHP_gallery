@@ -270,7 +270,7 @@ lightbox_zoom_integration_assert(
     )
         && str_contains(
             $lightboxEndpointSource,
-            'visitor_can_access_nsfw_content()',
+            'gallery_lightbox_excludes_restricted_nsfw(',
         ),
     'The lazy lightbox endpoint must keep per-image NSFW filtering.',
 );

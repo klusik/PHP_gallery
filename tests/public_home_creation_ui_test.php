@@ -136,6 +136,8 @@ namespace Gallery\Tests\HomeCreation {
             'canonical_url' => '/',
             'gallery_count' => 0,
             'creation_action' => $action,
+            'mutation_metadata' => $action !== null,
+            'physical_gallery_revision' => 'fixture-revision',
             'show_first_gallery' => $onboarding,
             'search_bar' => [
                 'enabled' => $search,
@@ -433,7 +435,9 @@ namespace Gallery\Tests\HomeCreation {
         );
         check(
             !str_contains($html, 'data-gallery-side-panel-link')
-                && !str_contains($html, 'data-public-home-first-gallery'),
+                && !str_contains($html, 'data-public-home-first-gallery')
+                && !str_contains($html, 'data-admin-mutation-canonical-url')
+                && !str_contains($html, 'data-public-root-gallery-revision'),
             'Unauthorized home markup must omit creation affordances.',
         );
     }
@@ -462,7 +466,9 @@ namespace Gallery\Tests\HomeCreation {
     $html = render($root, true);
     check(
         substr_count($html, 'data-admin-side-panel-workflow="create"') === 2
-            && str_contains($html, 'Add your first gallery'),
+            && str_contains($html, 'Add your first gallery')
+            && str_contains($html, 'data-admin-mutation-canonical-url="/"')
+            && str_contains($html, 'data-public-root-gallery-revision="fixture-revision"'),
         'Empty administrator home must render a compact create action and a labeled onboarding action.',
     );
     check(

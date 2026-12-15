@@ -13,7 +13,7 @@
  * Responsibilities:
  *   - Require labels, reset text, status placeholder, and updated shortcut help
  *   - Keep English, Czech, German, and Swedish catalogs aligned for this feature
- *   - Confirm the browser export includes catalog strings rather than a separate list
+ *   - Confirm dynamic public browser messages come from the scoped catalog
  *
  * Author:
  *   Rudolf Klusal
@@ -25,6 +25,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/support/php_source.php';
+require_once dirname(__DIR__) . '/app/views/layout.php';
 
 $root = dirname(__DIR__);
 $languages = ['en', 'cs', 'de', 'sv'];
@@ -76,20 +77,30 @@ foreach ($languages as $language) {
             && str_contains($catalog['lightbox.help_shortcuts'], '0'),
         $language . ' shortcut help must describe zoom and reset keys.',
     );
+    $publicStrings = \Gallery\Views\view_cms_browser_i18n_strings($catalog);
+    foreach (['lightbox.quality_loading', 'lightbox.zoom_in', 'lightbox.zoom_out'] as $key) {
+        lightbox_zoom_translation_assert(
+            ($publicStrings[$key] ?? null) === $catalog[$key],
+            $language . ' public browser catalog must retain ' . $key . '.',
+        );
+    }
 }
 
-$assetRendererSource = (string) file_get_contents($root
-    . '/app/helpers_page_rendering.php');
+$browserCatalogSource = (string) file_get_contents($root
+    . '/app/controllers/shared_layout.php');
 $lightboxMarkupSource = (string) file_get_contents($root
     . '/app/views/public_gallery_lightbox.php');
 $lightboxBrowserSource = (string) file_get_contents($root
     . '/public/assets/gallery-modules/lightbox.js');
 lightbox_zoom_translation_assert(
     php_source_contains(
-        $assetRendererSource,
-        'array_merge($defaultStrings, $activeStrings)',
+        $browserCatalogSource,
+        '$strings = translation_load_language($defaultLanguage);',
+    ) && php_source_contains(
+        $browserCatalogSource,
+        'array_replace($strings, translation_load_language($resolvedLanguage),)',
     ),
-    'Browser localization must continue exporting the active catalog with English fallback.',
+    'Browser localization must overlay the active catalog on the fallback catalog before projection.',
 );
 lightbox_zoom_translation_assert(
     php_source_contains(

@@ -22,7 +22,8 @@ namespace Gallery\Controllers;
  *     csrf_html:string,operation_key:string,dpi:int,browser_config:string,
  *     language:string,documents:list<array{id:string,title:string,
  *     filename:string,size:int,hidden:bool,version:string,view_url:string,
- *     download_url:string}>} Safe gallery document presentation.
+ *     download_url:string}>} Safe gallery document presentation. The admin
+ *     flag represents attachment-management authority, not document read access.
  */
 function gallery_pdf_documents_view_model(
     array $gallery,
@@ -36,28 +37,33 @@ function gallery_pdf_documents_view_model(
     $base = rtrim(\Gallery\Core\request_script_base_path(), '/') . '/index.php';
     $documents = [];
     $editor = $editor && !$publicOnly;
-    if ($editor) {
-        require_once __DIR__ . '/../services/gallery_archive_media.php';
-    }
-    $archiveItems = $editor
-        ? \Gallery\Services\gallery_archive_pdf_items($id)
-        : [];
-    $archiveGallery = $editor
-        ? \Gallery\Services\gallery_archive_media_gallery_enabled(
-            'pdf',
-            $id,
-        )
-        : false;
-    $archiveGlobal = $editor
-        ? \Gallery\Services\gallery_archive_media_global_enabled(
-            'pdf',
-        )
-        : false;
     $user = $publicOnly ? null : \Gallery\Core\current_user();
     $admin =
         is_array($user)
         && ($user['role'] ?? '') === 'admin'
         && !\Gallery\Core\admin_anonymous_preview_active();
+    // Attachment writes submit the full editor POST, not an allowed targeted
+    // support action. Keep the separately authorized document reads intact.
+    $canManage = $admin && (empty($user['support_access'])
+        || \Gallery\Services\admin_support_route_allowed('admin_edit_gallery', 'POST'));
+    $editorManagement = $editor && $canManage;
+    if ($editorManagement) {
+        require_once __DIR__ . '/../services/gallery_archive_media.php';
+    }
+    $archiveItems = $editorManagement
+        ? \Gallery\Services\gallery_archive_pdf_items($id)
+        : [];
+    $archiveGallery = $editorManagement
+        ? \Gallery\Services\gallery_archive_media_gallery_enabled(
+            'pdf',
+            $id,
+        )
+        : false;
+    $archiveGlobal = $editorManagement
+        ? \Gallery\Services\gallery_archive_media_global_enabled(
+            'pdf',
+        )
+        : false;
     try {
         $entries = \Gallery\Services\gallery_pdf_documents_list($gallery);
     } catch (\Throwable) {
@@ -127,22 +133,23 @@ function gallery_pdf_documents_view_model(
         ];
     }
     $controls = ['operation_key' => '', 'browser_config' => '{}'];
-    if ($admin) {
+    if ($canManage) {
         \Gallery\Core\cms_runtime_kernel()->load('domain-admin-uploads');
         $controls = gallery_pdf_documents_admin_controls();
     }
     return [
         'gallery_id' => $id,
-        'admin' => $admin,
+        'admin' => $canManage,
         'editor' => $editor,
-        'action_url' =>
-            $base
+        'action_url' => $canManage
+            ? $base
                 . '?'
                 . http_build_query([
                     'page' => 'admin_edit_gallery',
                     'id' => $id,
-                ]),
-        'csrf_html' => $admin ? \Gallery\Core\csrf_field() : '',
+                ])
+            : '',
+        'csrf_html' => $canManage ? \Gallery\Core\csrf_field() : '',
         'operation_key' => $controls['operation_key'],
         'dpi' => \Gallery\Services\gallery_pdf_render_dpi(),
         'browser_config' => $controls['browser_config'],

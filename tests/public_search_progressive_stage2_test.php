@@ -30,6 +30,7 @@ require_once __DIR__ . '/support/php_source.php';
 require_once dirname(__DIR__) . '/app/models.php';
 require_once dirname(__DIR__) . '/app/services/public_search.php';
 require_once dirname(__DIR__) . '/app/services/public_search_progressive.php';
+require_once dirname(__DIR__) . '/app/services/seo_request_guard.php';
 
 use function Gallery\Services\public_search_phase_result_limit;
 use function Gallery\Services\public_search_phase_supported;
@@ -37,6 +38,7 @@ use function Gallery\Models\public_search_model_prefix_pattern;
 use function Gallery\Services\public_search_primary_gallery_match_source;
 use function Gallery\Services\public_search_relevance_score;
 use function Gallery\Services\public_search_result_key;
+use function Gallery\Services\seo_request_guard_allowed_parameters_for_page;
 
 /**
  * Assert one progressive-search Stage 1/2 contract.
@@ -60,8 +62,6 @@ $modelSource = (string) file_get_contents($root
     . '/app/models/public_search_progressive.php');
 $controllerSource = (string) file_get_contents($root
     . '/app/controllers/public_search.php');
-$seoGuardSource = (string) file_get_contents($root
-    . '/app/services/seo_request_guard.php');
 $servicesSource = (string) file_get_contents($root . '/app/services.php');
 
 public_search_progressive_assert(
@@ -273,11 +273,10 @@ public_search_progressive_assert(
     'Compatibility results must expose stable merge keys and ranks for Stage 3.',
 );
 public_search_progressive_assert(
-    str_contains(
-        $seoGuardSource,
-        "'public_search' => ['q', 'context_only', 'gallery_id', 'phase']",
-    ),
-    'SEO request guard must permit the progressive phase parameter.',
+    seo_request_guard_allowed_parameters_for_page('public_search') === [
+        'page', 'lang', 'preview', 'q', 'context_only', 'gallery_id', 'phase', 'view_as',
+    ],
+    'SEO request guard must allow the public search phase and preview audience with the existing query keys.',
 );
 public_search_progressive_assert(
     strpos($servicesSource, "'/models.php'") < strpos(

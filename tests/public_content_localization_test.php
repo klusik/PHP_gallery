@@ -94,11 +94,18 @@ public_content_assert(
     ),
     'Localization must happen after gallery access enforcement.',
 );
+$lightboxAccessPosition = strpos(
+    $lightbox,
+    'visitor_can_access_gallery_without_admin_bypass($gallery)',
+);
+$lightboxLocalizationPosition = strrpos(
+    $lightbox,
+    "content_localize_entity('gallery'",
+);
 public_content_assert(
-    strpos($lightbox, 'visitor_can_access_gallery($gallery)') < strrpos(
-        $lightbox,
-        "content_localize_entity('gallery'",
-    ),
+    $lightboxAccessPosition !== false
+        && $lightboxLocalizationPosition !== false
+        && $lightboxAccessPosition < $lightboxLocalizationPosition,
     'Lightbox localization must happen after access enforcement.',
 );
 public_content_assert(

@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Gallery\Services;
 
 use InvalidArgumentException;
+use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Models\tag_model_ids_match_image_category;
 use function Gallery\Core\db;
 use function Gallery\Core\now_sql;
@@ -2486,6 +2487,38 @@ function smart_gallery_all_source_gallery_rows(): array
     return $sourceGalleryRows;
 }
 
+/**
+ * Decide Smart source discovery under the actual rendered audience.
+ *
+ * An ordinary Admin retains existing access to listed sources; an explicit
+ * anonymous preview uses the same grants as an independent visitor.
+ * @param array{id?:int|string|null,visibility?:string|null,access_listing?:string|null,
+ *     parent_id?:int|string|null,access_mode?:string|null,access_token_hash?:string|null,
+ *     access_token_expires_at?:string|null,nsfw_enabled?:int|string|null,...} $sourceGallery
+ *     Physical source row needed by listing and inherited access policy.
+ * @return bool True if this public Smart result may disclose the source.
+ */
+function smart_gallery_public_source_access_allowed(array $sourceGallery): bool
+{
+    return gallery_is_public_listed($sourceGallery)
+        && (admin_anonymous_preview_active()
+            ? visitor_can_access_gallery_without_admin_bypass($sourceGallery)
+            : visitor_can_access_gallery($sourceGallery));
+}
+
+/**
+ * Resolve Smart Gallery NSFW authorization for the current public audience.
+ * @return bool True if the existing NSFW guard permits restricted results,
+ *     including confirmed legacy installations without NSFW support.
+ */
+function smart_gallery_public_nsfw_allowed(): bool
+{
+    return !nsfw_guard_schema_ready()
+        || (admin_anonymous_preview_active()
+            ? visitor_can_access_nsfw_content_without_admin_bypass()
+            : visitor_can_access_nsfw_content());
+}
+
 /** Return source gallery IDs accessible in the current Admin or public context.
  *
  * @param bool $publicOnly Whether to retain only publicly listed galleries accessible to the visitor.
@@ -2495,7 +2528,8 @@ function smart_gallery_accessible_gallery_ids(bool $publicOnly): array
 {
     $cache = &smart_gallery_graph_request_cache();
     $cacheKey = $publicOnly
-        ? 'accessible_gallery_ids_public'
+        ? (admin_anonymous_preview_active()
+            ? 'accessible_gallery_ids_preview' : 'accessible_gallery_ids_public')
         : 'accessible_gallery_ids_admin';
     if (isset($cache[$cacheKey]) && is_array($cache[$cacheKey]))
         return $cache[$cacheKey];
@@ -2504,10 +2538,7 @@ function smart_gallery_accessible_gallery_ids(bool $publicOnly): array
     foreach (smart_gallery_all_source_gallery_rows() as $sourceGallery) {
         if (
             $publicOnly
-            && (
-                !gallery_is_public_listed($sourceGallery)
-                || !visitor_can_access_gallery($sourceGallery)
-            )
+            && !smart_gallery_public_source_access_allowed($sourceGallery)
         )
             continue;
         $ids[] = (int) $sourceGallery['id'];
@@ -2532,8 +2563,7 @@ function smart_gallery_attachment_sources(array $sourceIds): array
         $source = $rows[$id] ?? null;
         if (
             $source === null
-            || !gallery_is_public_listed($source)
-            || !visitor_can_access_gallery($source)
+            || !smart_gallery_public_source_access_allowed($source)
         )
             continue;
         $sources[] = [
@@ -2606,9 +2636,7 @@ function smart_gallery_query_semantics(
         $ids = in_array($sourceGalleryId, $ids, true) ? [$sourceGalleryId] : [];
     }
     $allowNsfw =
-        !$publicOnly
-        || !nsfw_guard_schema_ready()
-        || visitor_can_access_nsfw_content();
+        !$publicOnly || smart_gallery_public_nsfw_allowed();
     return [
         'rules' => $rules,
         'accessible_gallery_ids' => $ids,
@@ -3335,7 +3363,10 @@ function smart_gallery_card_summaries(
         return [];
 
     $cache = &smart_gallery_graph_request_cache();
-    $cacheKey = $publicOnly ? 'card_summaries_public' : 'card_summaries_admin';
+    $cacheKey = $publicOnly
+        ? (admin_anonymous_preview_active()
+            ? 'card_summaries_preview' : 'card_summaries_public')
+        : 'card_summaries_admin';
     $cached = isset($cache[$cacheKey]) && is_array($cache[$cacheKey])
         ? $cache[$cacheKey]
         : [];
@@ -3349,9 +3380,7 @@ function smart_gallery_card_summaries(
         $accessibleGalleryIds =
             smart_gallery_accessible_gallery_ids($publicOnly);
         $allowNsfw =
-            !$publicOnly
-            || !nsfw_guard_schema_ready()
-            || visitor_can_access_nsfw_content();
+            !$publicOnly || smart_gallery_public_nsfw_allowed();
         $sourcesBySmart = [];
         foreach (array_chunk(
             $missing,
