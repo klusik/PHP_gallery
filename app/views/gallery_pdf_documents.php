@@ -450,7 +450,7 @@ function view_render_gallery_pdf_documents(array $model): void
                         . '">';
                 echo
                     '<label>'
-                        . e(t('pdf.choose', 'Choose PDF (maximum 25 MiB)'))
+                        . e(t('pdf.choose', 'Choose PDF'))
                         . '<input type="file" name="pdf_file"'
                         . ' accept=".pdf,application/pdf"></label><label>'
                         . '<input type="checkbox" name="confirmed" value="1" required> '

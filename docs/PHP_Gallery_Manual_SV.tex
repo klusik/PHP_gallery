@@ -66,7 +66,7 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.12.10}
+\newcommand{\version}{1.12.11}
 \newcommand{\manualdate}{15~december~2026}
 
 \hypersetup{
@@ -1040,7 +1040,15 @@ saknat tomt undergalleri endast när ingen sida har bekräftats.
 Galleriredigeraren samlar foton och~media under \ui{Mediehantering}, med
 \ui{Bilder}, \ui{Musik}, \ui{PDF}, \ui{Presentation}, \ui{Grafik} och~ZIP-val.
 Ett enda \ui{Ladda upp filer}-val känner automatiskt igen aktiverade foto-,
-PDF- och~ljudformat. PDF-hantering, konvertering och~den valfria OFP-panelen
+PDF- och~ljudformat.
+
+Stora original använder samma arbetsflöde för \ui{Ladda upp filer}. Om en fil
+överskrider den säkra gränsen för en enskild begäran överför webbläsaren filen automatiskt i begränsade delar. Allmänna PDF-original i gallerier och uppladdade bilder begränsas
+till 64 MiB per fil. Musik behåller sin separata gräns på 64 MiB och
+gallerikvot. SimBrief OFP- och WinApp/API-rapportgränserna är fortsatt 25 MiB.
+Filgränserna är oberoende av den maximala storleken för en HTTP-begäran.
+
+PDF-hantering, konvertering och~den valfria OFP-panelen
 ligger kvar i~PDF-delen. Grafik och~presentationsstandarder behåller galleriets
 inställningsformulär. Den~fasta övre navigeringen har~en diskettknapp
 \ui{Spara}, tillgänglig även ovanför långa fotolistor. Uppladdning

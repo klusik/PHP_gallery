@@ -537,13 +537,22 @@ function view_render_admin_upload_existing_gallery_form(array $viewModel): void
  * Render the create-gallery upload form from controller-prepared presentation data.
  * @param array{panel_mode?:bool,action_url?:string,csrf_html?:string,
  *     gallery_fields_html?:string,accept_value?:string,
- *     browser_checkbox_html?:string} $viewModel Prepared create-gallery
- *     identity fields, transport controls, accepted images and browser settings.
+ *     browser_checkbox_html?:string,pdf_attachment_url?:string,
+ *     music_attachment_url?:string,music_playlist_url?:string} $viewModel
+ *     Prepared gallery fields, accepted originals and transport controls.
  * @return void Emit the native/AJAX-compatible upload controls.
  */
 function view_render_admin_upload_new_gallery_form(array $viewModel): void
 {
     $panelMode = !empty($viewModel['panel_mode']);
+    $attachmentAttributes = ' data-pdf-attachment-url="'
+        . e((string) ($viewModel['pdf_attachment_url'] ?? ''))
+        . '" data-music-attachment-url="'
+        . e((string) ($viewModel['music_attachment_url'] ?? ''))
+        . '" data-music-playlist-url="'
+        . e((string) ($viewModel['music_playlist_url'] ?? ''))
+        . '" data-music-upload-error="' . e(t('music.failed'))
+        . '" data-music-upload-unknown="' . e(t('music.upload_unknown')) . '"';
     if (!$panelMode) {
         echo
             '<section class="panel ui-surface ui-surface--translucent"><h2>'
@@ -555,21 +564,17 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
         echo
             '<form method="post" action="'
                 . e((string) ($viewModel['action_url'] ?? ''))
-                . '" enctype="multipart/form-data" class="form-grid" data-gallery-upload-form>'
+                . '" enctype="multipart/form-data" class="form-grid" data-gallery-upload-form'
+                . $attachmentAttributes . '>'
                 . (string) ($viewModel['csrf_html'] ?? '');
         echo '<input type="hidden" name="upload_mode" value="new">';
         echo (string) ($viewModel['gallery_fields_html'] ?? '');
         echo
             '<label tabindex="0" data-gallery-upload-drop-zone>'
-                . e(t('admin.upload.images', 'Images'))
+                . e(t('admin.upload.title', 'Upload files'))
                 . '<input name="images[]" type="file" accept="'
                 . e((string) ($viewModel['accept_value'] ?? ''))
-                . '" multiple required><span class="muted">'
-                . e(t(
-                    'admin.upload.choose_one_or_more_images',
-                    'Choose one or more images.',
-                ))
-                . '</span></label>';
+                . '" multiple required></label>';
         view_render_admin_icloud_source();
         view_render_admin_upload_clipboard_hint();
         echo
@@ -597,7 +602,8 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
     echo
         '<form method="post" action="'
             . e((string) ($viewModel['action_url'] ?? ''))
-            . '" enctype="multipart/form-data" class="admin-side-panel-form" data-gallery-upload-form data-gallery-panel-close-on-success="1">'
+            . '" enctype="multipart/form-data" class="admin-side-panel-form" data-gallery-upload-form data-gallery-panel-close-on-success="1"'
+            . $attachmentAttributes . '>'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo '<input type="hidden" name="upload_mode" value="new">';
     echo (string) ($viewModel['gallery_fields_html'] ?? '');
@@ -615,7 +621,7 @@ function view_render_admin_upload_new_gallery_form(array $viewModel): void
             . '</p></div>';
     echo
         '<label tabindex="0" data-gallery-upload-drop-zone class="admin-side-panel-file-drop"><span class="admin-side-panel-file-title">'
-            . e(t('admin.upload.choose_images', 'Choose images'))
+            . e(t('admin.upload.title', 'Upload files'))
             . '</span><input name="images[]" type="file" accept="'
             . e((string) ($viewModel['accept_value'] ?? ''))
             . '" multiple><span class="muted">'

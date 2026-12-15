@@ -44,9 +44,9 @@ import { setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=2026
 import { appendUploadProgressLog, escapeHtmlAttribute, escapeHtmlText, i18n, i18nForElement, loadAdminI18nScope, isThumbnailSubmission, thumbnailEndpoint, updateBasicProgress, updateThumbnailProgress, ensureThumbnailProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import {
     browserUploadRequested, browserUploadZipSelected, configureBrowserUploadProgress,
-    runBrowserGalleryUpload, updateBrowserUploadPhase,
-} from './admin-browser-upload.js?v=20261214-stage5b-qualification-r3';
-import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20261214-stage5b-qualification-r3';
+    runBrowserGalleryUpload, updateBrowserUploadPhase, retireBrowserGalleryReceipt,
+} from './admin-browser-upload.js?v=20260618-large-original-v5';
+import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20260618-large-original-v5';
 import { setupAdminSmartGalleries } from './admin-smart-galleries.js?v=20261214-ui-stage5b-smart-rules-v1';
 import { completeAdminMutation, replaceOwnedPublicGalleryFragments } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {ADMIN_PANEL_MOTION_MS as adminSidePanelMotionDurationMs} from './admin-panel-policy.js?v=20261012-pdf-fields-v1';
@@ -55,7 +55,7 @@ import {prepareAdminPanelDrafts, allowAdminPanelTransition, adminPanelHasUnsaved
 import {beginAdminOperation, adminOperationBody, finishAdminOperation, adminOperationIsRunning, adminOperationOwnsInput} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {setupAdminGalleryGridControls} from './admin-gallery-grid-controls.js?v=20261003-grid-default-v1';
 import {setupGalleryUploadClipboard} from './admin-upload-selection.js?v=20261214-stage5b-r1';
-import {setupGalleryUploadPreviews, clearGalleryUploadQueue, allowGalleryUploadQueueTransition, hasPendingGalleryUploadQueue} from './admin-upload-preview.js?v=20261214-stage5b-qualification-r3';
+import {setupGalleryUploadPreviews, clearGalleryUploadQueue, allowGalleryUploadQueueTransition, hasPendingGalleryUploadQueue, retireAcknowledgedUploadFiles} from './admin-upload-preview.js?v=20260618-large-original-v5';
 
 /** Prevents duplicate full photo-editor POSTs while one canonical save is unresolved. */
 const pendingAdminImageEditorForms = new WeakSet();
@@ -251,6 +251,7 @@ async function runGalleryUpload(form) {
     if (adminOperationIsRunning(form)) return;
     let operation = null;
     let completed = false;
+    let definitiveFailure = false;
     const owner = captureAdminPanelOwner(form.closest('[data-admin-side-panel]'));
     // progress stores state or configuration for the gallery front-end flow.
     const progress = ensureThumbnailProgress(form);
@@ -272,7 +273,8 @@ async function runGalleryUpload(form) {
         const cloudSignal = beginIcloudUpload(form);
         const useIcloud = icloudUploadRequested(form);
         const useBrowserUpload = browserUploadRequested(form);
-        const mountedBrowserUpload = useBrowserUpload && !useIcloud
+        const useUploadPipeline = useBrowserUpload || galleryUploadNeedsLargeTransport(form);
+        const mountedBrowserUpload = useUploadPipeline && !useIcloud
             && Boolean(form.closest('[data-admin-side-panel]'));
         configureBrowserUploadProgress(progress, mountedBrowserUpload);
         if (mountedBrowserUpload) {
@@ -286,21 +288,22 @@ async function runGalleryUpload(form) {
         if (browserUploadZipSelected(form) && !useBrowserUpload) {
             throw new Error(i18n('admin.browser_upload.zip_browser_required', 'ZIP import requires the browser-assisted upload path and a compatible browser.'));
         }
-        operation = beginAdminOperation(form, useBrowserUpload ? 'prepared' : 'classic', selectedGalleryUploadFiles(form));
+        operation = beginAdminOperation(form, useUploadPipeline ? 'prepared' : 'classic', selectedGalleryUploadFiles(form));
         if (useIcloud) {
             result = await runIcloudGalleryUpload(form, progress, operation, cloudSignal);
-        } else if (useBrowserUpload) {
+        } else if (useUploadPipeline) {
             result = await runBrowserGalleryUpload(form, progress, operation, cloudSignal);
         }
         // Checked browser preparation is a strict execution choice whenever files
         // are selected. The browser helper may ask for the classic path only for an
         // empty create-gallery submission where there is no media to prepare. Never
         // silently switch selected photos to server-side thumbnail generation.
-        if (!useBrowserUpload || result?.fallback === true) {
+        if (!useUploadPipeline || result?.fallback === true) {
             result = await runGalleryUploadFiles(form, progress, createThumbnails, operation);
         }
         requireCanonicalUploadMutationResult(result);
         finishAdminOperation(operation, true);
+        retireBrowserGalleryReceipt(form);
         completed = true;
         // Only a canonical acknowledged upload may retire in-memory source files.
         clearGalleryUploadQueue(form);
@@ -309,6 +312,9 @@ async function runGalleryUpload(form) {
             const message = failed > 0 ? i18n('admin.operations.upload_thumbnail_failed', 'Upload finished, but {count} thumbnail or DNG display derivative(s) failed.', {count: failed}) : i18n('admin.operations.upload_complete', 'Upload and thumbnail job complete.');
             updateThumbnailProgress(progress, result.uploaded || 0, result.total_files || 0, result.thumbnails || 0,
                 result.thumbnail_skipped || 0, message, 'complete', failed > 0);
+        } else if (Number(result.uploaded || 0) === 0
+            && (Number(result.pdf_documents_uploaded || 0) > 0 || Number(result.music_tracks_uploaded || 0) > 0)) {
+            updateBrowserUploadPhase(progress, 'complete', String(result.message || i18n('admin.upload.complete', 'Upload complete.')));
         } else {
             updateBrowserUploadPhase(progress, 'complete', i18n('admin.operations.uploaded_scanning_complete', 'Uploaded {count} images. Scanning complete.', {count: result.uploaded || 0}));
         }
@@ -332,7 +338,8 @@ async function runGalleryUpload(form) {
     } catch (error) {
         if (!completed) {
             const message = error.message || i18n('admin.operations.upload_failed', 'Upload failed.');
-            const unconfirmed = operation?.unresolved
+            definitiveFailure = error.definitive === true || operation?.cancelled === true;
+            const unconfirmed = !definitiveFailure && operation?.unresolved
                 && progress.hasAttribute('data-mounted-browser-upload-progress');
             if (unconfirmed) {
                 const recovery = i18n(
@@ -345,8 +352,15 @@ async function runGalleryUpload(form) {
             }
         }
     } finally {
-        finishAdminOperation(operation);
         form.classList.remove('is-uploading');
+        if (operation && definitiveFailure) {
+            const committed = Array.from(operation.confirmedOriginals?.values() || []);
+            if (retireAcknowledgedUploadFiles(form, committed)) {
+                finishAdminOperation(operation, true);
+                await operation.prepared?.batcher?.cleanupPrepared?.().catch(() => {});
+            }
+        }
+        finishAdminOperation(operation);
         const selectionLocked = adminOperationOwnsInput(form);
         if (selectionLocked && form.querySelector('[data-gallery-upload-preview]')) form.dataset.uploadSelectionLocked = '1';
         else delete form.dataset.uploadSelectionLocked;
@@ -363,6 +377,22 @@ async function runGalleryUpload(form) {
         });
         endIcloudUpload(form, completed);
     }
+}
+
+/** Detect an original that exceeds the browser's safe single-request budget.
+ * @param {HTMLFormElement} form Submitted gallery upload form.
+ * @returns {boolean} Whether automatic bounded transfer is required.
+ */
+function galleryUploadNeedsLargeTransport(form) {
+    let config = {};
+    try { config = JSON.parse(form.querySelector('[data-browser-upload-toggle]')?.dataset.browserUploadConfig || '{}'); } catch {}
+    const budget = Number(config.original_request_bytes || 0);
+    if (!Number.isSafeInteger(budget) || budget < 1) return false;
+    return selectedGalleryUploadFiles(form).some(file => {
+        const zip = /\.zip$/i.test(String(file.name || ''))
+            || ['application/zip', 'application/x-zip-compressed'].includes(String(file.type || '').toLowerCase());
+        return !zip && file.size > budget;
+    });
 }
 
 /**

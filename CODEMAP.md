@@ -1411,3 +1411,10 @@ and retention category definitions. Existing lifecycle function names remain
 stable. Public cache writers and passive registration depend on this owner;
 only explicit worker roots load inventory/reclamation through
 `cache_lifecycle.php`.
+
+- Browser large originals: `app/services/browser_uploads/settings.php` owns safe
+  request and fragment budgets; `browser_uploads/large_files.php` owns isolated
+  private staging, fragment replay/integrity, assembly and expiry. The existing
+  `admin_upload_browser_batch` controller dispatches `large_file_action`; final
+  media registration remains with the established PDF/image/attachment owners.
+  Complete-image ZIP batching remains a separate existing transport.

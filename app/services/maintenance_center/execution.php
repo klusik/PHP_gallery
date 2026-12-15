@@ -1584,6 +1584,20 @@ function maintenance_center_run_download_cleanup_operation(
 }
 
 /**
+ * Reclaim a bounded slice of expired original uploads during explicit cache maintenance.
+ * @return array{records:int,active:int,bytes:int,remaining:int,reclaimed:int} Transfer owner counts after the bounded pass.
+ */
+function maintenance_center_browser_upload_staging_cleanup(): array
+{
+    if (function_exists('Gallery\\Core\\cms_runtime_kernel')) {
+        \Gallery\Core\cms_runtime_kernel()->load('browser-upload-staging');
+    } elseif (!function_exists(__NAMESPACE__ . '\\browser_upload_large_file_cleanup')) {
+        require_once __DIR__ . '/../browser_uploads.php';
+    }
+    return browser_upload_large_file_cleanup();
+}
+
+/**
  * Decide whether the central cache opportunity can admit another worker slice.
  * @param array{ok?:bool,busy?:bool,skipped?:bool|int,cleanup_blocked?:bool,
  *     registry?:bool,phase?:string} $worker Actual worker outcome; integer
@@ -1615,7 +1629,7 @@ function maintenance_center_cache_lifecycle_continuation(
  * The persisted task state retains operation_index, manifest_slices,
  * lifecycle_slices, lifecycle_cycle_id and lifecycle_continuations (SHA-256
  * region keys), plus owner snapshots under manifest, legacy, zip,
- * updater_cache_gc and cache_lifecycle. Diagnostics are keyed by operation and
+ * updater_cache_gc, browser_upload_staging and cache_lifecycle. Diagnostics are keyed by operation and
  * contain safe status/duration, optional exception provenance, continuation
  * reason, slice/coverage counters and pending bytes.
  * @param array{job:array{id?:int},task_state:array<string,mixed>} $context
@@ -1661,6 +1675,15 @@ function maintenance_center_execute_downloads(array $context): array
     $bytes = 0;
 
     if ($operation === 'cache_lifecycle') {
+        if (!array_key_exists('browser_upload_staging', $taskState)) {
+            $uploadStaging = maintenance_center_run_download_cleanup_operation(
+                $jobId,
+                'browser_upload_staging',
+                static fn(): array => maintenance_center_browser_upload_staging_cleanup(),
+            );
+            $taskState['browser_upload_staging'] = $uploadStaging['value'];
+            $taskState['diagnostics']['browser_upload_staging'] = $uploadStaging['diagnostic'];
+        }
         $slices = max(0, (int) ($taskState['lifecycle_slices'] ?? 0)) + 1;
         $cycleId = (string) ($taskState['lifecycle_cycle_id'] ?? '');
         $continuations = (array) (

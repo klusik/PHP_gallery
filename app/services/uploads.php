@@ -88,60 +88,7 @@ function gallery_upload_entries(?array $files): array
         }
         // $originalName stores an intermediate value used by the surrounding gallery workflow.
         $originalName = (string) $name;
-        if (!is_supported_image_path($originalName)) {
-            // $message stores an intermediate value used by the surrounding gallery workflow.
-            $message = t(
-                'upload.error.supported_images_basic',
-                'Only JPG, PNG, GIF, and WebP images can be uploaded.',
-            );
-            if (heic_conversion_supported() && raw_conversion_supported()) {
-                // $message stores an intermediate value used by the surrounding gallery workflow.
-                $message = t(
-                    'upload.error.supported_images_heic_dng',
-                    'Only JPG, PNG, GIF, WebP, HEIC, HEIF, and DNG images can be uploaded.',
-                );
-            } elseif (heic_conversion_supported()) {
-                // $message stores an intermediate value used by the surrounding gallery workflow.
-                $message = t(
-                    'upload.error.supported_images_heic',
-                    'Only JPG, PNG, GIF, WebP, HEIC, and HEIF images can be uploaded.',
-                );
-            } elseif (raw_conversion_supported()) {
-                // $message stores an intermediate value used by the surrounding gallery workflow.
-                $message = t(
-                    'upload.error.supported_images_dng',
-                    'Only JPG, PNG, GIF, WebP, and DNG images can be uploaded.',
-                );
-            }
-            throw new RuntimeException(t(
-                'upload.error.offending_file',
-                '{message} Offending file: {filename}.',
-                ['message' => $message, 'filename' => $originalName],
-            ));
-        }
-        if (is_dng_image_path($originalName)) {
-            // $dngMetadata stores the readable DNG dimensions reported by Imagick.
-            $dngMetadata = dng_image_metadata($tmpName);
-            if ($dngMetadata === null) {
-                throw new RuntimeException(t(
-                    'upload.error.dng_decode_failed',
-                    'One uploaded DNG file could not be decoded by the server.',
-                ));
-            }
-        } else {
-            // $info stores an intermediate value used by the surrounding gallery workflow.
-            $info = @getimagesize($tmpName);
-            if (
-                $info === false
-                || empty($info['mime'])
-                || !str_starts_with((string) $info['mime'], 'image/')
-            ) {
-                throw new RuntimeException(t(
-                    'upload.error.invalid_image',
-                    'One uploaded file is not a valid image.',
-                ));
-            }
-        }
+        gallery_upload_validate_original($tmpName, $originalName);
         $entries[] = [
             'tmp_name' => $tmpName,
             'name' => $originalName,
@@ -161,6 +108,71 @@ function gallery_upload_entries(?array $files): array
         );
     });
     return $entries;
+}
+
+/**
+ * Check admitted image extensions and media contents for a confined local source.
+ * @param string $tmpName Trusted local source after upload or staging admission.
+ * @param string $originalName Original display filename used for format selection.
+ * @return void Returns after the canonical upload media checks succeed.
+ * @throws RuntimeException When the extension or original contents cannot be accepted.
+ */
+function gallery_upload_validate_original(string $tmpName, string $originalName): void
+{
+    if (!is_supported_image_path($originalName)) {
+        // $message stores an intermediate value used by the surrounding gallery workflow.
+        $message = t(
+            'upload.error.supported_images_basic',
+            'Only JPG, PNG, GIF, and WebP images can be uploaded.',
+        );
+        if (heic_conversion_supported() && raw_conversion_supported()) {
+            // $message stores an intermediate value used by the surrounding gallery workflow.
+            $message = t(
+                'upload.error.supported_images_heic_dng',
+                'Only JPG, PNG, GIF, WebP, HEIC, HEIF, and DNG images can be uploaded.',
+            );
+        } elseif (heic_conversion_supported()) {
+            // $message stores an intermediate value used by the surrounding gallery workflow.
+            $message = t(
+                'upload.error.supported_images_heic',
+                'Only JPG, PNG, GIF, WebP, HEIC, and HEIF images can be uploaded.',
+            );
+        } elseif (raw_conversion_supported()) {
+            // $message stores an intermediate value used by the surrounding gallery workflow.
+            $message = t(
+                'upload.error.supported_images_dng',
+                'Only JPG, PNG, GIF, WebP, and DNG images can be uploaded.',
+            );
+        }
+        throw new RuntimeException(t(
+            'upload.error.offending_file',
+            '{message} Offending file: {filename}.',
+            ['message' => $message, 'filename' => $originalName],
+        ));
+    }
+    if (is_dng_image_path($originalName)) {
+        // $dngMetadata stores the readable DNG dimensions reported by Imagick.
+        $dngMetadata = dng_image_metadata($tmpName);
+        if ($dngMetadata === null) {
+            throw new RuntimeException(t(
+                'upload.error.dng_decode_failed',
+                'One uploaded DNG file could not be decoded by the server.',
+            ));
+        }
+    } else {
+        // $info stores an intermediate value used by the surrounding gallery workflow.
+        $info = @getimagesize($tmpName);
+        if (
+            $info === false
+            || empty($info['mime'])
+            || !str_starts_with((string) $info['mime'], 'image/')
+        ) {
+            throw new RuntimeException(t(
+                'upload.error.invalid_image',
+                'One uploaded file is not a valid image.',
+            ));
+        }
+    }
 }
 
 /**

@@ -975,7 +975,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.12.10';
+const CMS_VERSION = '1.12.11';
 ```
 
 Update-related code uses:
@@ -5058,6 +5058,31 @@ and gallery-migration transfers do not enumerate manual-document sidecars. Full
 filesystem backups must include hidden sidecar directories to preserve originals
 and markers; there is no document-specific import/restore flow.
 
+
+## Browser large-original transport
+
+`app/services/browser_uploads/settings.php` remains the canonical owner of the
+effective PHP upload limit, safe request payload (`original_request_bytes`) and
+fragment payload (`fragment_bytes`). The latter reserves room for multipart
+fields, follows the existing configured ZIP target and is capped at 16 MiB.
+`browser_uploads/large_files.php` owns private transfer state and bounded
+fragment admission, replay, assembly, integrity verification and expiration.
+The authenticated `admin_upload_browser_batch` route dispatches
+`large_file_action` commands. Gallery write authorization and actor/gallery
+binding apply during begin, fragment admission and finalization. Completed
+originals flow through existing canonical PDF, image or attachment registration
+owners. The existing ZIP path carries batches of complete images and variants.
+
+General gallery PDF originals and staged images have a 64 MiB logical maximum.
+music retains its existing 64 MiB maximum and per-gallery quota. SimBrief OFP
+and WinApp/API report limits remain separately scoped at 25 MiB. These logical
+source policies apply independently of the HTTP request ceiling. The server
+hashes and acknowledges each fragment and bounds its payload to 16 MiB. Finalization
+checks exact size and SHA-256 before registration. Staging is private, capped at
+64 active records, 512 records and 512 MiB reserved bytes, with a maximum of
+4096 fragments per transfer. Receiving sessions expire after 24 hours idle and
+committed receipts after seven days. Admission and the existing Maintenance
+Center cache task reclaim a bounded number of expired records per pass.
 
 ## Admin Gallery Discovery
 

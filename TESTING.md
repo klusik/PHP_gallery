@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.12.10. Release verification uses the
+This guide applies to PHP Gallery Version 1.12.11. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -9144,6 +9144,31 @@ exceeds the detected effective PHP upload limit. Multi-image batches must
 continue splitting at the configured target and maximum-images-per-batch
 setting. Run `php scripts/check_admin_mutation_contracts.php`, PHP/JavaScript
 syntax checks, and verify `app/core-manifest.json` after changes to this path.
+
+## Browser large-original upload lifecycle
+
+The full PHP suite discovers `browser_upload_large_file_service_test.php`. Its
+generated 29,674,700-byte PDF crosses the former source limit and checks the
+stored SHA-256, canonical receipt and storage accounting. Its short cases
+exercise fragment and assembled digest failures, reservation refusal and
+cancellation. The registered Chromium fixture `large_file_upload_browser_test.mjs`
+uses a reduced request budget to exercise bounded retries on desktop and narrow
+screens. The existing PDF workflow fixture covers selection at the exact
+budget, one byte over it, and retry after HTTP 413.
+
+The browser large-file owner must cover ordinary-versus-fragment transport
+boundaries using the server-provided safe payload budget, including the 16 MiB
+fragment ceiling and configured ZIP target. Exercise PDF and image logical
+limits, mixed queues, exact source/destination SHA-256, independent fragment
+retry and identical replay, conflicting replay refusal, missing-fragment
+finalization refusal, lost finalization response, authorization changes,
+expiration, cancellation, concurrent finalization and storage admission. Verify
+that every request stays within the effective payload budget, PDF registration
+occurs exactly once, and no fragment is exposed as gallery media. Preserve
+existing complete-image ZIP, music, conversion, WinApp and SimBrief 25 MiB
+coverage. Record browser reload/reselection recovery only when that behavior is
+implemented and exercised; server session capability alone does not establish
+it.
 
 ## Cooperative galleries foundations
 

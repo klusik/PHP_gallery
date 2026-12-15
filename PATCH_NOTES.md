@@ -1,5 +1,64 @@
 # Patch notes
 
+## Version 1.12.11
+
+PHP Gallery made large uploads resumable in the unified Admin upload form.
+Administrators can upload supported original PDFs, photos, and audio on hosts
+with smaller request limits. [PR #529](https://github.com/klusik/PHP_gallery/pull/529)
+
+### Highlights
+
+#### Resumable Admin uploads
+
+- Added automatic fragmentation for supported originals above the safe request
+  size. Mixed selections can include PDFs, photos, and audio. The upload form
+  supports both existing galleries and gallery creation.
+- Added recovery at the first missing fragment after a connection interruption.
+  A retry can recover a committed result when its response was lost. After a
+  reload, the form can resume once the selected file matches the recorded digest.
+- Fixed the form lock after a definitive PDF rejection so administrators can
+  correct their selection and submit it again.
+
+### Technical Details
+
+#### Request limits and storage
+
+- Derived payload budgets from PHP upload and POST limits, multipart overhead,
+  and the configured ZIP batch target. Fragments have a 16 MiB ceiling.
+  General gallery PDFs and staged images allow 64 MiB originals. The separate
+  25 MiB policy applies to SimBrief OFP and WinApp flight reports. Music uses its
+  existing per-track and gallery quotas.
+- Added private staging in `app/services/browser_uploads/large_files.php`.
+  Transfers are scoped to the administrator and destination. The server verifies
+  each fragment and the assembled SHA-256 before registration. Admission and
+  maintenance reclaim expired transfers in bounded batches.
+- Connected staged sources to the existing media registration services through
+  `app/services/browser_upload_originals.php`. The browser module
+  `public/assets/gallery-modules/large-file-upload.js` transfers bounded slices
+  and reports acknowledged original bytes. The prepared ZIP pipeline handles
+  complete image packages.
+
+#### Regression coverage
+
+- Added a generated 28.3 MiB PDF fixture to check exact-byte registration and
+  duplicate prevention. Added coverage for interrupted transfers, conflicting
+  fragments, cancellation, authentication renewal, lost final responses, and
+  progress at desktop and narrow browser widths.
+
+### User Impact
+
+#### For administrators
+
+- Can select large originals in the usual upload form and follow progress through
+  transfer and finalization. A corrected selection can be submitted after a
+  definitive validation error.
+
+#### For visitors
+
+- Uploaded PDFs appear as ordinary gallery documents with their original bytes
+  and the gallery's access controls. Administrators can explicitly choose
+  PDF-to-image conversion.
+
 ## Version 1.12.10
 
 PHP Gallery reduced the data sent by physical and Smart Galleries to render
@@ -7,6 +66,14 @@ photo grids and open the lightbox. It also added an authoring profile for
 checking source changes before pushing.
 
 ### Highlights
+
+#### Browser uploads
+
+- Added automatic bounded-fragment transport for supported originals that exceed
+  the safe request payload. General gallery PDFs and staged images now allow up
+  to 64 MiB while respecting the hosting request budget. The server verifies
+  each PDF original before registration. SimBrief OFP and WinApp/API report
+  limits remain 25 MiB.
 
 #### Photo grids and lightbox
 

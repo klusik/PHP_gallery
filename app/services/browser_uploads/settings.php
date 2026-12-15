@@ -51,6 +51,22 @@ use function Gallery\Core\now_sql;
 use function Gallery\Core\url_for;
 
 /**
+ * Bound a staged image original before the existing image decoder is invoked.
+ * Type: int. Units: bytes. Scope: one fragmented browser image original.
+ * Consumers: browser_upload_browser_config and the fragment admission controller.
+ * Rationale: Bound disk and I/O; the separate raster policy bounds decoded pixels.
+ */
+const BROWSER_UPLOAD_IMAGE_ORIGINAL_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Limit the payload processed by one fragment request on a fast connection.
+ * Type: int. Units: bytes. Scope: one raw multipart fragment.
+ * Consumers: browser_upload_fragment_bytes.
+ * Rationale: A smaller fragment also caps browser digest memory and retry work.
+ */
+const BROWSER_UPLOAD_FRAGMENT_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
  * Return default settings for the browser-side upload pipeline.
  *
  * @return array{enabled:bool,default_worker_count:int,max_worker_count:int,hard_worker_cap:int,batch_size_policy:string,zip_size_threshold_ratio:float,max_items_per_batch:int,max_zip_batch_bytes:int,thumbnail_rebuild_source_chunk_bytes:int} Default upload and thumbnail rebuild settings from runtime policy.
@@ -572,21 +588,14 @@ function browser_upload_server_upload_limit_bytes(): int
 }
 
 /**
- * Derive a safe target ZIP size from the PHP upload limit and configured ratio.
+ * Reserve room in the effective HTTP ceiling for multipart fields and headers.
  *
  * @param int $uploadLimitBytes Upload limit bytes value.
- * @param float $ratio Ratio value.
- * @return int Integer result for the caller.
+ * @return int Safe payload bytes before any further per-transport bounds.
  */
-function browser_upload_batch_target_bytes(
-    int $uploadLimitBytes,
-    float $ratio,
-): int {
+function browser_upload_request_payload_bytes(int $uploadLimitBytes): int
+{
     $uploadLimitBytes = max(1, $uploadLimitBytes);
-    $ratio = browser_upload_clamped_ratio(
-        $ratio,
-        (float) cms_runtime_limit('browser_upload.default_zip_ratio'),
-    );
     $reservedBytes = min(
         max(
             1,
@@ -607,8 +616,23 @@ function browser_upload_batch_target_bytes(
             ),
         ),
     );
-    $target = (int) floor($uploadLimitBytes * $ratio);
-    return max(1, min($target, max(1, $uploadLimitBytes - $reservedBytes)));
+    return max(1, $uploadLimitBytes - $reservedBytes);
+}
+
+/**
+ * Derive a safe target ZIP size from the PHP request and configured ratio.
+ * @param int $uploadLimitBytes PHP upload limit in bytes.
+ * @param float $ratio Requested fraction of the upload limit.
+ * @return int Safe ZIP payload target in bytes.
+ */
+function browser_upload_batch_target_bytes(int $uploadLimitBytes, float $ratio): int
+{
+    $ratio = browser_upload_clamped_ratio(
+        $ratio,
+        (float) cms_runtime_limit('browser_upload.default_zip_ratio'),
+    );
+    $target = (int) floor(max(1, $uploadLimitBytes) * $ratio);
+    return max(1, min($target, browser_upload_request_payload_bytes($uploadLimitBytes)));
 }
 
 /**
@@ -635,9 +659,27 @@ function browser_upload_effective_batch_target_bytes(
 }
 
 /**
+ * Limit one fragment using the same request and configured batch budgets.
+ * @param int $uploadLimit PHP upload limit in bytes.
+ * @param array{zip_size_threshold_ratio:float,max_zip_batch_bytes:int} $settings Normalized browser settings.
+ * @return int Safe maximum for the raw payload of one fragment.
+ */
+function browser_upload_fragment_bytes(int $uploadLimit, array $settings): int
+{
+    return min(
+        BROWSER_UPLOAD_FRAGMENT_MAX_BYTES,
+        browser_upload_effective_batch_target_bytes(
+            $uploadLimit,
+            $settings['zip_size_threshold_ratio'],
+            $settings['max_zip_batch_bytes'],
+        ),
+    );
+}
+
+/**
  * Return the current browser-facing upload configuration.
  *
- * @return array{enabled:bool,endpoint:string,worker_count:int,max_worker_count:int,hard_worker_cap:int,batch_size_policy:string,zip_size_threshold_ratio:float,upload_limit_bytes:int,batch_target_bytes:int,max_items_per_batch:int,max_zip_batch_bytes:int,thumbnail_sizes:list<int>,thumbnail_formats:list<'jpg'|'webp'>,jpeg_quality:int,webp_quality:int,supported_mime_types:list<string>} Browser upload endpoint, limits, and accepted media configuration.
+ * @return array{enabled:bool,endpoint:string,worker_count:int,max_worker_count:int,hard_worker_cap:int,batch_size_policy:string,zip_size_threshold_ratio:float,upload_limit_bytes:int,original_request_bytes:int,original_session_epoch:int,original_session_url:string,fragment_bytes:int,pdf_original_min_bytes:int,pdf_original_max_bytes:int,image_original_max_bytes:int,music_original_max_bytes:int,batch_target_bytes:int,max_items_per_batch:int,max_zip_batch_bytes:int,thumbnail_sizes:list<int>,thumbnail_formats:list<'jpg'|'webp'>,jpeg_quality:int,webp_quality:int,supported_mime_types:list<string>} Browser upload endpoint, limits, session clock, and accepted media configuration.
  */
 function browser_upload_browser_config(): array
 {
@@ -670,6 +712,14 @@ function browser_upload_browser_config(): array
         'zip_size_threshold_ratio' =>
             (float) $settings['zip_size_threshold_ratio'],
         'upload_limit_bytes' => $uploadLimit,
+        'original_request_bytes' => browser_upload_request_payload_bytes($uploadLimit),
+        'original_session_epoch' => time(),
+        'original_session_url' => url_for('admin_upload', ['panel' => 1]),
+        'fragment_bytes' => browser_upload_fragment_bytes($uploadLimit, $settings),
+        'pdf_original_min_bytes' => GALLERY_PDF_DOCUMENT_MIN_BYTES,
+        'pdf_original_max_bytes' => GALLERY_PDF_DOCUMENT_MAX_BYTES,
+        'image_original_max_bytes' => BROWSER_UPLOAD_IMAGE_ORIGINAL_MAX_BYTES,
+        'music_original_max_bytes' => \Gallery\Core\GALLERY_MUSIC_ORIGINAL_MAX_BYTES,
         'batch_target_bytes' => browser_upload_effective_batch_target_bytes(
             $uploadLimit,
             (float) $settings['zip_size_threshold_ratio'],

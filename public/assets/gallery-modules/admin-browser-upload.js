@@ -34,8 +34,9 @@
 
 import { appendUploadProgressLog, i18n, i18nForElement, updateBasicProgress } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import {adminOperationBody, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
-import {isBrowserUploadAudioFile, uploadGalleryMusicFiles} from './gallery-music-upload.js?v=20261214-stage5b-qualification-r3';
+import {isBrowserUploadAudioFile, uploadGalleryMusicFiles} from './gallery-music-upload.js?v=20260618-large-original-v5';
 import {createBrowserUploadSelectionStream} from './browser-upload-archive-stream.js?v=20261214-stage5b-qualification-r3';
+import {uploadLargeOriginal, discardDefinitiveLargeOriginal} from './large-file-upload.js?v=20260618-large-original-v5';
 
 /**
  * Prepared uploader's existing session retained only for the current document's explicit retries.
@@ -53,6 +54,8 @@ import {createBrowserUploadSelectionStream} from './browser-upload-archive-strea
  * @property {Array<{index: number, blob: Blob, itemCount: number, cleanup:
  *     function(): Promise<void>}>} batches Original indexed ZIP blobs and their
  *     existing cleanup callbacks.
+ * @property {Array<{file: File, sourceIndex: number}>} largeImageSourceEntries
+ *     Originals sent as fragments with their positions in the selection.
  * @property {boolean} serverSideStarted Whether server work may have started
  *     and automatic package abandonment is unsafe.
  * @property {Record<string, unknown>} [acknowledgedPhotoResult] Canonical photo
@@ -343,6 +346,8 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
             conversionToken: prepared.conversionToken || String(options.conversionToken || ''),
             sourceGalleryId: Number(prepared.sourceGalleryId || options.sourceGalleryId || 0),
             preparedThumbnailsRequired: prepareThumbnails,
+            originalRequestBytes: config.originalRequestBytes,
+            originalSessionId: uploadSessionId,
             signal,
             onBatchAcknowledged: options.onBatchAcknowledged,
             onProgress: options.onProgress,
@@ -359,7 +364,7 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
                 }
             }
         }
-        await consumePdfPageStream(fileStream, startPage, pageCount, progress, batcher, prepared, prepared.transportOptions, options.onProgress);
+        await consumePdfPageStream(form, operation, fileStream, startPage, pageCount, progress, batcher, prepared, prepared.transportOptions, options.onProgress);
         if (prepared.nextSourceIndex < (imageMode ? fileStream.pageCount : pageCount)) {
             throw new Error(imageMode ? imageText('admin.icloud.download_incomplete') : i18n('pdf.upload.stream_ended_early', 'PDF conversion ended before page {page}.', {page: prepared.nextSourceIndex + 1}));
         }
@@ -369,7 +374,7 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
         if (imageMode) progressState.displayTotalFiles = progressState.preparedFiles;
         if (displayStartPage === 1) progressState.displayTotalOriginalBytes = progressState.preparedOriginalBytes;
         renderBrowserProgressMetrics(progress, progressState);
-        if (!prepared.batches.length) throw new Error(imageMode ? imageText('admin.browser_upload.zip_no_supported_images') : i18n('pdf.upload.no_batches', 'The PDF conversion produced no upload batches.'));
+        if (!prepared.batches.length && !(imageMode && Number(prepared.aggregate.uploaded || 0) > 0)) throw new Error(imageMode ? imageText('admin.browser_upload.zip_no_supported_images') : i18n('pdf.upload.no_batches', 'The PDF conversion produced no upload batches.'));
         for (const batch of prepared.batches) {
             if (batch.blob && !prepared.acknowledgedBatches.has(batch.index)) {
                 await acknowledgePdfUploadBatch(form, progress, operation, batch, {
@@ -404,6 +409,8 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
 
 /**
  * Consume ordered source Files one at a time and upload each ready batch before pulling again.
+ * @param {HTMLFormElement} form Original upload form providing the current request policy.
+ * @param {import('./admin-operation-keys.js').AdminOperationIntent} operation Exact owner of retries.
  * @param {PdfUploadFileStream|import('./browser-upload-archive-stream.js').BrowserArchiveStream|import('./browser-upload-archive-stream.js').BrowserUploadSelectionStream} fileStream Pull-driven source; PDF requires PNGs and image mode uses ordinary preparation.
  * @param {number} startPage One-based first source page in this stream.
  * @param {number} pageCount Initial admitted source count; archive integrity skips can reduce fileStream.pageCount.
@@ -414,7 +421,7 @@ export async function uploadBrowserFileStream(form, progress, operation, fileStr
  * @param {PdfUploadProgressHandler|undefined} onProgress Optional conversion and upload progress callback.
  * @returns {Promise<void>} Resolves after each page has been staged and eligible batches acknowledged.
  */
-async function consumePdfPageStream(fileStream, startPage, pageCount, progress, batcher, prepared, transportOptions, onProgress) {
+async function consumePdfPageStream(form, operation, fileStream, startPage, pageCount, progress, batcher, prepared, transportOptions, onProgress) {
     let sourceIndex = startPage - 1;
     const iterator = fileStream[Symbol.asyncIterator]();
     let exhausted = false;
@@ -431,6 +438,43 @@ async function consumePdfPageStream(fileStream, startPage, pageCount, progress, 
             const imageMode = prepared.kind === 'image-file-stream';
             if (!(file instanceof File) || (!imageMode && (file.type !== 'image/png' || !/\.png$/i.test(file.name)))) {
                 throw new Error(imageMode ? i18nForElement(progress, 'admin.icloud.image_prepare_failed', i18n('admin.icloud.image_prepare_failed', 'Image preparation failed.')) : i18n('pdf.upload.invalid_page_file', 'The PDF converter must provide genuine PNG Files in page order.'));
+            }
+            if (imageMode && transportOptions.originalRequestBytes > 0
+                && file.size > transportOptions.originalRequestBytes
+            ) {
+                await batcher.flush();
+                if (!prepared.galleryId) {
+                    operation.unresolved = true;
+                    prepared.serverSideStarted = true;
+                    const seed = await createGalleryForBrowserUpload(form, operation);
+                    prepared.galleryId = Number(seed.gallery_id || 0);
+                    if (!prepared.galleryId) throw new Error(i18n('admin.browser_upload.gallery_create_failed'));
+                    prepared.gallerySeed = seed;
+                    prepared.aggregate = emptyBrowserAggregate(seed, prepared.galleryId, 0);
+                    prepared.aggregate.created_gallery = true;
+                    appendServerUploadEvents(progress, seed.upload_events || []);
+                }
+                const originalOptions = {
+                    kind: 'image', galleryId: prepared.galleryId, sourceIndex,
+                    occurrenceIndex: sourceIndex, uploadSessionId: transportOptions.originalSessionId,
+                    createThumbnails: transportOptions.preparedThumbnailsRequired,
+                    progress, onProgress: state => updateLargeOriginalProgress(progress, file, state),
+                };
+                let result;
+                try { result = await uploadLargeOriginal(form, file, originalOptions, operation); }
+                catch (error) {
+                    if (error?.definitive) discardDefinitiveLargeOriginal(file, originalOptions, operation);
+                    throw error;
+                }
+                mergeBrowserResult(prepared.aggregate, result);
+                prepared.progressState.preparedFiles++;
+                prepared.progressState.preparedOriginalBytes += file.size;
+                prepared.progressState.totalOriginalBytes += file.size;
+                prepared.progressState.uploadedFiles += Number(result.uploaded || 0);
+                sourceIndex++;
+                prepared.nextSourceIndex = sourceIndex;
+                if (typeof onProgress === 'function') onProgress({phase: 'acknowledged', page: sourceIndex, pages: pageCount});
+                continue;
             }
             const item = imageMode
                 ? await prepareStreamImageFile(file, {...prepared.processingConfig, signal: transportOptions.signal}, sourceIndex)
@@ -624,10 +668,13 @@ async function filesHaveSameBytes(preparedFile, inputFile) {
  */
 export async function runBrowserGalleryUpload(form, progress, operation, signal = null) {
     throwIfUploadStreamAborted(signal);
+    operation.confirmedOriginals ||= new Map();
     const config = browserUploadConfig(form);
     const selectedFiles = selectedBrowserUploadFiles(form);
     const pdfFiles = selectedBrowserUploadPdfFiles(form);
     const musicFiles = selectedBrowserUploadMusicFiles(form);
+    await validateSelectedPdfSources(pdfFiles);
+    validateOriginalSelection(config, selectedFiles, pdfFiles, musicFiles);
     const hasAttachments = pdfFiles.length > 0 || musicFiles.length > 0;
     const archiveSelected = selectedFiles.some(isBrowserUploadZipFile);
     const prepareThumbnails = Boolean(form.querySelector('input[name="create_thumbnails"]')?.checked);
@@ -669,12 +716,6 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
         thumbnailFormats: prepareThumbnails ? config.thumbnailFormats : [],
     };
 
-    if (selectedFiles.length === 0) {
-        return uploadSelectedGalleryAttachments(
-            form, progress, pdfFiles, musicFiles, operation, null
-        );
-    }
-
     updateBrowserUploadPhase(progress, 'preparing', archiveSelected ? i18n('admin.browser_upload.extracting_archives', 'Inspecting selected ZIP archives in the browser...') : i18n('admin.browser_upload.preparing', 'Preparing images in the browser...'));
     const preserveOrder = Boolean(form.querySelector('[data-gallery-upload-preview]'));
     if (archiveSelected) {
@@ -714,8 +755,17 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
     const files = operation.prepared?.files || (preserveOrder
         ? selectedFiles : selectedFiles.slice().sort(compareUploadFilesByDefaultFolderOrder));
     if (files.length === 0 && hasAttachments) {
+        let attachmentGalleryId = selectedBrowserGalleryId(form);
+        let attachmentSeed = operation.largeUploadGallerySeed || null;
+        if (!attachmentGalleryId) {
+            attachmentSeed ||= await createGalleryForBrowserUpload(form, operation);
+            attachmentGalleryId = Number(attachmentSeed.gallery_id || 0);
+            if (!attachmentGalleryId) throw new Error(i18n('admin.browser_upload.gallery_create_failed', 'The gallery was created, but no gallery id was returned.'));
+            operation.largeUploadGallerySeed = attachmentSeed;
+        }
         return uploadSelectedGalleryAttachments(
-            form, progress, pdfFiles, musicFiles, operation, null
+            form, progress, pdfFiles, musicFiles, operation,
+            attachmentSeed ? emptyBrowserAggregate(attachmentSeed, attachmentGalleryId, 0) : null
         );
     }
     if (files.length === 0) throw new Error(i18n('admin.browser_upload.zip_no_supported_images', 'No supported images were found in the selected ZIP archives.'));
@@ -724,11 +774,17 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
     renderBrowserProgressMetrics(progress, progressState);
     appendUploadProgressLog(progress, i18n('admin.browser_upload.log_selected', 'Selected {count} image(s), {bytes} original data.', {count: files.length, bytes: formatFileSize(progressState.totalOriginalBytes)}));
     const uploadSessionId = operation.prepared?.uploadSessionId || browserUploadSessionId();
+    const originalRequestBudget = Number(config.originalRequestBytes || 0);
+    const largeImageSourceEntries = operation.prepared?.largeImageSourceEntries || (!operation.prepared && originalRequestBudget > 0
+        ? files.map((file, sourceIndex) => ({file, sourceIndex})).filter(entry => entry.file.size > originalRequestBudget) : []);
+    const preparedSourceIndexes = files.map((file, index) => ({file, index})).filter(entry =>
+        !originalRequestBudget || entry.file.size <= originalRequestBudget);
+    const preparedFiles = preparedSourceIndexes.map(entry => entry.file);
     let batcher = operation.prepared?.batcher || null;
     let serverSideStarted = operation.prepared?.serverSideStarted || false;
 
     try {
-        if (!operation.prepared) {
+        if (!operation.prepared && preparedFiles.length) {
             batcher = await createBrowserBatcher(processingConfig, uploadSessionId, {
                 onBatchPackaging: (batchIndex, itemCount, byteCount) => {
                     appendUploadProgressLog(progress, i18n('admin.browser_upload.log_packaging_batch', 'Packaging ZIP {index}: {count} image(s), estimated {bytes}.', {index: batchIndex + 1, count: itemCount, bytes: formatFileSize(byteCount)}));
@@ -737,9 +793,19 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
                     appendUploadProgressLog(progress, i18n('admin.browser_upload.log_packaged_batch', 'ZIP {index} ready: {count} image(s), {bytes}.', {index: batch.index + 1, count: batch.itemCount || 0, bytes: formatFileSize(batch.blob?.size || 0)}));
                 },
             });
-            await processFilesWithWorkerPool(files, {...processingConfig, signal}, async (item, completed, total) => {
+            await processFilesWithWorkerPool(preparedFiles, {...processingConfig, signal}, async (item, completed, total) => {
+                const localIndex = item.sourceIndex;
+                const sourceIndex = Number(preparedSourceIndexes[localIndex]?.index ?? localIndex);
+                item.sourceIndex = sourceIndex;
+                if (config.originalRequestBytes > 0
+                    && preparedItemByteSize(item) > config.originalRequestBytes
+                ) {
+                    largeImageSourceEntries.push({file: preparedFiles[localIndex], sourceIndex});
+                    appendUploadProgressLog(progress, i18n('browser_upload.original_preparing', 'Preparing {filename}…', {filename: String(item.originalName || '')}));
+                    return;
+                }
                 const prepared = await batcher.addItem(item);
-                progressState.preparedFiles = completed;
+                progressState.preparedFiles++;
                 progressState.preparedOriginalBytes += Number(item.originalSize || 0);
                 progressState.preparedPackageBytes += Number(prepared.itemBytes || 0);
                 if (item.originalDetectedFormat === 'jpg') {
@@ -759,14 +825,17 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
             appendUploadProgressLog(progress, i18n('admin.browser_upload.log_packaging_started', 'All images are prepared. Building upload ZIP files now.'));
             const batches = await batcher.finish();
             throwIfUploadStreamAborted(signal);
-            if (batches.length === 0) {
+            if (batches.length === 0 && largeImageSourceEntries.length === 0) {
                 throw new Error(i18n('admin.browser_upload.strict_empty_batches', 'Browser-side processing produced no upload batches. No files were uploaded; the server-side fallback was not started.'));
             }
             // Keep the existing prepared session and exact ZIP blobs for an explicit
             // retry. Never generate a second session after an uncertain batch response.
-            operation.prepared = {files, processingConfig, progressState, uploadSessionId, batcher, batches, serverSideStarted: false};
+            operation.prepared = {files, processingConfig, progressState, uploadSessionId, batcher, batches, largeImageSourceEntries, serverSideStarted: false};
+        } else if (!operation.prepared) {
+            operation.prepared = {files, processingConfig, progressState, uploadSessionId, batcher: null,
+                batches: [], largeImageSourceEntries, serverSideStarted: false};
         }
-        const {batches} = operation.prepared;
+        const batches = operation.prepared?.batches || [];
         progressState.totalBatches = batches.length;
         progressState.totalZipBytes = batches.reduce((sum, batch) => sum + Number(batch.blob?.size || 0), 0);
         renderBrowserProgressMetrics(progress, progressState);
@@ -790,6 +859,33 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
         }
 
         const aggregate = emptyBrowserAggregate(gallerySeed, galleryId, batches.length);
+        for (const {file, sourceIndex} of largeImageSourceEntries) {
+            assertAdminOperationCurrent(operation);
+            serverSideStarted = true;
+            operation.prepared.serverSideStarted = true;
+            const originalOptions = {
+                kind: 'image', galleryId, sourceIndex, uploadSessionId,
+                occurrenceIndex: sourceIndex,
+                createThumbnails: prepareThumbnails,
+                progress,
+                onProgress: state => updateLargeOriginalProgress(progress, file, state),
+            };
+            let result;
+            try { result = await uploadLargeOriginal(form, file, originalOptions, operation); }
+            catch (error) {
+                if (error?.definitive) discardDefinitiveLargeOriginal(file, originalOptions, operation);
+                throw error;
+            }
+            mergeBrowserResult(aggregate, result);
+            const occurrenceKey = 'image:' + sourceIndex;
+            if (!operation.confirmedOriginals.has(occurrenceKey)) {
+                operation.confirmedOriginals.set(occurrenceKey, file);
+                progressState.preparedFiles++;
+                progressState.preparedOriginalBytes += file.size;
+                progressState.uploadedFiles += Number(result.uploaded || 0);
+                renderBrowserProgressMetrics(progress, progressState);
+            }
+        }
         for (let index = 0; index < batches.length; index++) {
             throwIfUploadStreamAborted(signal);
             const batch = batches[index];
@@ -840,7 +936,7 @@ export async function runBrowserGalleryUpload(form, progress, operation, signal 
             mergeBrowserResult(aggregate, result);
             await batch.cleanup();
         }
-        if (typeof batcher.cleanupPrepared === 'function') {
+        if (batcher && typeof batcher.cleanupPrepared === 'function') {
             await batcher.cleanupPrepared();
         }
         updateBrowserUploadPhase(progress, 'confirming', i18n('admin.browser_upload.finishing', 'Finishing browser-prepared upload...'));
@@ -934,6 +1030,12 @@ function browserUploadConfig(form) {
     return {
         enabled: Boolean(parsed.enabled),
         endpoint: String(parsed.endpoint || ''),
+        originalRequestBytes: clampInteger(parsed.original_request_bytes, uploadLimitBytes, 1, Number.MAX_SAFE_INTEGER),
+        fragmentBytes: clampInteger(parsed.fragment_bytes, batchTargetBytes, 1, Number.MAX_SAFE_INTEGER),
+        originalSessionEpoch: clampInteger(parsed.original_session_epoch, 0, 0, Number.MAX_SAFE_INTEGER),
+        pdfOriginalMaxBytes: clampInteger(parsed.pdf_original_max_bytes, Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER),
+        imageOriginalMaxBytes: clampInteger(parsed.image_original_max_bytes, uploadLimitBytes, 1, Number.MAX_SAFE_INTEGER),
+        musicOriginalMaxBytes: clampInteger(parsed.music_original_max_bytes, Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER),
         workerCount,
         maxWorkers,
         hardCap,
@@ -946,6 +1048,40 @@ function browserUploadConfig(form) {
         webpQuality: clampQuality(parsed.webp_quality, 82),
         supportedMimeTypes: Array.isArray(parsed.supported_mime_types) ? parsed.supported_mime_types.map(String) : ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
     };
+}
+
+/** Reject original sources above server logical limits before gallery creation or staging.
+ * @param {ReturnType<typeof browserUploadConfig>} config Effective browser/server policy.
+ * @param {File[]} images Selected image originals.
+ * @param {File[]} pdfs Selected PDF originals.
+ * @param {File[]} music Selected audio originals.
+ * @returns {void} Throws a localized admission error before any request starts.
+ */
+function validateOriginalSelection(config, images, pdfs, music) {
+    const oversized = [
+        ...images.filter(file => !isBrowserUploadZipFile(file) && file.size > config.imageOriginalMaxBytes),
+        ...pdfs.filter(file => file.size > config.pdfOriginalMaxBytes),
+        ...music.filter(file => file.size > config.musicOriginalMaxBytes),
+    ];
+    if (oversized.length) {
+        throw new Error(i18n('browser_upload.original_size', 'One or more selected originals exceed the configured maximum file size. No upload was started.'));
+    }
+}
+
+/** Validate every selected PDF header before gallery creation or upload staging.
+ * @param {File[]} files Selected PDF source files.
+ * @returns {Promise<void>} Resolves for readable PDF headers; otherwise rejects before requests.
+ */
+async function validateSelectedPdfSources(files) {
+    for (const file of files) {
+        if (!(file instanceof File) || file.size < 8) {
+            throw new Error(i18n('browser_upload.original_invalid', 'Choose a readable PDF file and try again.'));
+        }
+        const header = await file.slice(0, Math.min(1024, file.size)).text();
+        if (!/%PDF-[0-9]\.[0-9]/.test(header)) {
+            throw new Error(i18n('browser_upload.original_invalid', 'Choose a readable PDF file and try again.'));
+        }
+    }
 }
 
 /** Expose the existing effective per-image limit to the ZIP File-stream adapter without a second policy owner.
@@ -1339,14 +1475,22 @@ function selectedBrowserUploadMusicFiles(form) {
 async function uploadSelectedGalleryAttachments(
     form, progress, pdfFiles, musicFiles, operation, baseResult
 ) {
+    operation.confirmedOriginals ||= new Map();
+    if (Number(baseResult?.uploaded || 0) > 0) {
+        selectedBrowserUploadFiles(form).forEach((file, index) => {
+            operation.confirmedOriginals.set('image:' + index, file);
+        });
+    }
     let result = baseResult;
+    const galleryId = Number(baseResult?.gallery_id || selectedBrowserGalleryId(form));
     if (pdfFiles.length) {
         result = await uploadSelectedGalleryPdfFiles(
-            form, progress, pdfFiles, operation, result
+            form, progress, pdfFiles, operation, galleryId, result
         );
     }
     if (musicFiles.length) result = await uploadGalleryMusicFiles(form, musicFiles,
-        selectedBrowserGalleryId(form), operation, result);
+        galleryId, operation, result, progress,
+        state => updateLargeOriginalProgress(progress, musicFiles[Number(state.occurrenceIndex || 0)] || musicFiles[0], state));
     return result;
 }
 
@@ -1384,6 +1528,7 @@ function isBrowserUploadPdfFile(file) {
  * @param {HTMLElement} progress Existing gallery upload progress surface.
  * @param {File[]} files Selected PDF originals in picker order.
  * @param {import('./admin-operation-keys.js').AdminOperationIntent} operation Existing upload operation owning retries.
+ * @param {number} galleryId Destination gallery ID, including an acknowledged create result.
  * @param {import('./admin-side-panel.js').AdminPanelResponse|null} baseResult
  *     Acknowledged photo aggregate, or null for PDF-only submissions.
  * @returns {Promise<import('./admin-side-panel.js').AdminPanelResponse & {
@@ -1392,15 +1537,14 @@ function isBrowserUploadPdfFile(file) {
  *     Canonical aggregate with PDF identities and acknowledged envelopes;
  *     clears the separate PDF picker only after success.
  */
-async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, baseResult) {
-    const helper = await import('./admin-pdf-documents.js?v=20261214-stage5b-qualification-r3');
+async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, galleryId, baseResult) {
+    const helper = await import('./admin-pdf-documents.js?v=20260618-large-original-v5');
     if (typeof helper.uploadGalleryPdfFiles !== 'function') {
         throw new Error(i18n('pdf.upload.helper_unavailable', 'The PDF upload workflow is unavailable. No PDF was attached.'));
     }
     const target = form.querySelector('[name="pdf_target_mode"]');
     const dpi = form.querySelector('[name="pdf_dpi"]');
     const convertPages = form.querySelector('[name="pdf_convert_pages"][data-gallery-upload-pdf-convert]');
-    const galleryId = selectedBrowserGalleryId(form);
     const result = await helper.uploadGalleryPdfFiles(form, progress, files, {
         galleryId,
         targetMode: target instanceof HTMLSelectElement ? target.value : 'child',
@@ -1409,6 +1553,10 @@ async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, b
         operation,
         baseResult,
         onProgress: (state) => {
+            if (['preparing', 'uploading', 'finalizing'].includes(String(state.phase || ''))) {
+                updateLargeOriginalProgress(progress, files[Number(state.occurrenceIndex || 0)] || files[0], state);
+                return;
+            }
             const pages = Math.max(0, Number(state.pages || 0));
             const page = Math.max(0, Number(state.page || 0));
             if (progress.hasAttribute?.('data-mounted-browser-upload-progress')
@@ -1419,6 +1567,31 @@ async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, b
     const pdfInput = form.querySelector('input[type="file"][name="pdf_files[]"][data-gallery-upload-pdf-input]');
     if (Number(result.pdf_documents_uploaded || 0) > 0 && pdfInput instanceof HTMLInputElement) pdfInput.value = '';
     return result;
+}
+
+/** Render localized progress for one original-file transfer.
+ * @param {HTMLElement} progress Existing shared upload progress surface.
+ * @param {File} file Exact source file being transferred.
+ * @param {{phase:string,uploadedBytes?:number,totalBytes?:number}} state Transfer phase and source-byte counters.
+ * @returns {void} Updates the existing progress component.
+ */
+function updateLargeOriginalProgress(progress, file, state) {
+    const phase = String(state.phase || 'preparing');
+    const filename = String(file?.name || 'file');
+    let displayPhase = 'preparing';
+    let message;
+    if (phase === 'uploading') {
+        displayPhase = 'transferring';
+        message = i18nForElement(progress, 'browser_upload.original_transferring', 'Uploading {filename}: {sent} of {total}.', {
+            filename, sent: formatFileSize(Number(state.uploadedBytes || 0)), total: formatFileSize(Number(state.totalBytes || file?.size || 0)),
+        });
+    } else if (phase === 'finalizing') {
+        displayPhase = 'confirming';
+        message = i18nForElement(progress, 'browser_upload.original_finalizing', 'Finishing upload of {filename}…', {filename});
+    } else {
+        message = i18nForElement(progress, 'browser_upload.original_preparing', 'Preparing {filename}…', {filename});
+    }
+    updateBrowserUploadPhase(progress, displayPhase, message);
 }
 
 /** Return whether the current selection contains a user ZIP archive.
@@ -1496,13 +1669,18 @@ function uploadFileNameCollator() {
  * @return {{ok: boolean, reason: string} } Capability result.
  */
 function browserUploadCapability(config, files) {
-    if (!config.endpoint || !window.Worker || !window.Blob || !window.File || !window.FormData || !window.TextEncoder || !window.crypto) {
+    if (!config.endpoint || !window.Blob || !window.File || !window.FormData || !window.crypto) {
         return {ok: false, reason: 'missing_core_browser_api'};
     }
-    if (!window.indexedDB) {
+    const needsPreparation = files.some(file => isBrowserUploadZipFile(file)
+        || Number(file.size) <= Number(config.originalRequestBytes || 0));
+    if (needsPreparation && (!window.Worker || !window.TextEncoder)) {
+        return {ok: false, reason: 'missing_core_browser_api'};
+    }
+    if (needsPreparation && !window.indexedDB) {
         return {ok: false, reason: 'missing_indexeddb'};
     }
-    if (!('OffscreenCanvas' in window) || !('createImageBitmap' in window)) {
+    if (needsPreparation && (!('OffscreenCanvas' in window) || !('createImageBitmap' in window))) {
         return {ok: false, reason: 'missing_canvas_worker_api'};
     }
     const supportedTypes = new Set(config.supportedMimeTypes || []);
@@ -1514,6 +1692,10 @@ function browserUploadCapability(config, files) {
         if (!supportedTypes.has(type) && !extensionAllowed) {
             return {ok: false, reason: 'unsupported_file_type'};
         }
+        if (file.size > Number(config.imageOriginalMaxBytes || Number.MAX_SAFE_INTEGER)) {
+            return {ok: false, reason: 'single_file_larger_than_upload_limit'};
+        }
+        if (file.size > Number(config.originalRequestBytes || 0)) continue;
         if (file.size > Number(config.uploadLimitBytes || 0)) {
             return {ok: false, reason: 'single_file_larger_than_upload_limit'};
         }
@@ -1710,11 +1892,11 @@ function processFilesWithWorkerPool(files, config, onItem) {
 async function createBrowserBatcher(config, uploadSessionId, hooks = {}) {
     const tempStore = await openPreparedBatchStore();
     const targetBytes = Number(config.batchTargetBytes || 1);
-    // The configured batch size is a packing target, not an absolute rejection limit.
-    // A single source image plus its prepared thumbnails cannot be split safely across
-    // requests, so allow that one-image batch to grow up to the detected PHP upload
-    // ceiling. Multi-image batches still split at targetBytes below.
-    const maxBytes = Math.max(targetBytes, Number(config.uploadLimitBytes || targetBytes));
+    // A prepared original and its thumbnails share one ZIP entry and cannot be
+    // fragmented independently. Keep each complete request under the configured
+    // safe payload budget; an item that cannot fit is transferred as an original.
+    const uploadLimitBytes = Number(config.uploadLimitBytes || targetBytes);
+    const maxBytes = Math.max(1, Math.min(Number(config.originalRequestBytes || uploadLimitBytes), uploadLimitBytes));
     const maxItemsPerBatch = Math.max(1, Math.min(Number(config.maxItemsPerBatch || 8), 64));
     let nextBatchIndex = Math.max(0, Math.floor(Number(config.startBatchIndex || 0)));
     const pendingItems = [];
@@ -2012,8 +2194,11 @@ function indexedDbRequest(database, mode, operation) {
  * @return {Promise<Record<string, *>>} Server response.
  */
 async function createGalleryForBrowserUpload(form, operation) {
+    const known = browserGalleryReceipts.get(form);
+    if (known && known.signature === operation.signature) return known.result;
     const body = new FormData(form);
     body.delete('images[]');
+    body.delete('pdf_files[]');
     body.set('ajax', '1');
     adminOperationBody(operation, 0, body);
     const response = await fetch(form.action || window.location.href, {
@@ -2026,7 +2211,20 @@ async function createGalleryForBrowserUpload(form, operation) {
     if (!response.ok || result.ok !== true || !result.mutation || !Array.isArray(result.contexts)) {
         throw new Error(result.error || i18n('admin.browser_upload.gallery_create_failed', 'Gallery creation failed.'));
     }
+    browserGalleryReceipts.set(form, {signature: operation.signature, result});
     return result;
+}
+
+/** @type {WeakMap<HTMLFormElement, {signature:string,result:Record<string,unknown>}>} Gallery creation receipts for safe continuation after a definitive refusal. */
+const browserGalleryReceipts = new WeakMap();
+
+/**
+ * Retire the known creation receipt after the ordinary upload flow completes.
+ * @param {HTMLFormElement} form Original upload form.
+ * @returns {void} Forget the form's previous acknowledged destination.
+ */
+export function retireBrowserGalleryReceipt(form) {
+    browserGalleryReceipts.delete(form);
 }
 
 /**

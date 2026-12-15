@@ -856,8 +856,15 @@ contract_require(
 );
 contract_require(
     $browserUpload,
-    'const maxBytes = Math.max(targetBytes, Number(config.uploadLimitBytes || targetBytes));',
+    'const maxBytes = Math.max(1, Math.min(Number(config.originalRequestBytes || uploadLimitBytes), uploadLimitBytes));',
     'Browser upload can regress to treating the configured batch target as the hard limit for one oversized image package.',
+    $failures,
+    $checks,
+);
+contract_require(
+    $sidePanel,
+    'const useUploadPipeline = useBrowserUpload || galleryUploadNeedsLargeTransport(form);',
+    'An original over the safe request budget must enter the browser upload pipeline automatically.',
     $failures,
     $checks,
 );

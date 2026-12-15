@@ -17,6 +17,7 @@
  *   - Parse store-only ZIP packages without depending on ZipArchive
  *   - Place browser-prepared originals and thumbnails inside a gallery folder
  *   - Refresh image and thumbnail metadata after a successful batch
+ *   - Retain private, resumable transfers of originals larger than one request
  *   - Own the shared module constant and load the part files below in dependency order
  *
  * Author:
@@ -71,3 +72,5 @@ require_once __DIR__ . '/browser_uploads/payload_validation.php';
 require_once __DIR__ . '/browser_uploads/manifest.php';
 // Batch ingestion orchestration entry points.
 require_once __DIR__ . '/browser_uploads/pipeline.php';
+// Bounded fragment staging and exact original transfer receipts.
+require_once __DIR__ . '/browser_uploads/large_files.php';

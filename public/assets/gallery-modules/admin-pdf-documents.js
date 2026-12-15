@@ -10,10 +10,11 @@
  */
 import {scanPdfPageCountCells} from './gallery-pdf-metadata.js?v=20261214-stage5b-qualification-r3';
 import {createPdfPngUploadStream} from './admin-pdf-conversion.js?v=20261214-stage5b-qualification-r3';
-import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20261214-stage5b-qualification-r3';
+import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20260618-large-original-v5';
 import {beginAdminOperation, finishAdminOperation, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {i18nForElement, appendUploadProgressLog, createThumbnailProgress, ADMIN_PROGRESS_PERCENT_MAX} from './admin-core.js?v=20261214-stage5b-qualification-r3';
+import {uploadLargeOriginal, discardDefinitiveLargeOriginal, createLargeUploadId} from './large-file-upload.js?v=20260618-large-original-v5';
 
 /** @type {WeakMap<HTMLFormElement, AbortController>} Active conversion cancellation owners. */
 const conversions = new WeakMap();
@@ -97,7 +98,7 @@ async function savePdfTitle(form) {
  * @property {Record<string, unknown>|null} attachment Canonical attachment response after acknowledgment.
  * @property {HTMLFormElement|null} conversionForm Server-rendered conversion controls with fresh CSRF.
  * @property {Record<string, unknown>|null} result Canonical finalized conversion response.
- * @property {boolean} attachmentPending Whether an attachment response is still unknown.
+ * @property {boolean} fragmented Whether this occurrence uses the resumable transport.
  */
 
 /**
@@ -151,7 +152,10 @@ export async function uploadGalleryPdfFiles(form, progress, files, options) {
             container.dataset.pdfUploadWorkflow = 'true';
             form.insertAdjacentElement('afterend', container);
         }
-        attempt = {container, records: files.map(file => ({file, attachment: null, conversionForm: null, result: null, attachmentPending: false})), convertPages: options.convertPages === true};
+        attempt = {container, records: files.map(file => ({
+            file, attachment: null, pdfUploadKey: createLargeUploadId(form),
+            conversionForm: null, result: null, fragmented: false,
+        })), convertPages: options.convertPages === true};
         pdfUploadAttempts.set(options.operation, attempt);
     }
     if (attempt.convertPages !== (options.convertPages === true)) {
@@ -162,31 +166,55 @@ export async function uploadGalleryPdfFiles(form, progress, files, options) {
     }
     const envelopes = options.baseResult ? [options.baseResult] : [];
     const language = form.closest('[data-admin-i18n-language]')?.dataset.adminI18nLanguage || document.documentElement.lang;
-    for (const record of attempt.records) {
+    const configInput = form.querySelector('[data-browser-upload-toggle]');
+    let uploadConfig = {};
+    try { uploadConfig = JSON.parse(configInput?.dataset.browserUploadConfig || '{}'); } catch {}
+    const requestBudget = Number(uploadConfig.original_request_bytes || 0);
+    for (const [sourceIndex, record] of attempt.records.entries()) {
         assertAdminOperationCurrent(options.operation);
         if (!record.attachment) {
-            if (record.attachmentPending) {
-                throw new Error(i18nForElement(form, 'pdf.upload.attachment_unknown', 'The original PDF attachment response is unknown. Review this gallery’s documents before starting another upload.'));
-            }
-            const requestForm = document.createElement('form');
-            requestForm.action = endpoint.href;
-            const body = new FormData();
-            body.set('csrf_token', String(form.querySelector('[name="csrf_token"]')?.value || ''));
-            body.set('id', String(options.galleryId));
-            body.set('pdf_action', 'upload');
-            body.set('pdf_file', record.file, record.file.name);
-            body.set('pdf_title', record.file.name);
-            body.set('pdf_ui_language', language);
-            options.operation.unresolved = true;
-            record.attachmentPending = true;
+            record.fragmented ||= requestBudget > 0 && record.file.size > requestBudget;
+            const earlierReceipt = envelopes.length > 0;
+            const originalOptions = {
+                kind: 'pdf', galleryId: options.galleryId, occurrenceIndex: sourceIndex,
+                uploadId: record.pdfUploadKey, progress, convertPages: attempt.convertPages,
+                onProgress: options.onProgress,
+            };
             try {
-                record.attachment = await pdfRequest(requestForm, body);
-                record.attachmentPending = false;
+                if (!record.fragmented) {
+                    const requestForm = document.createElement('form');
+                    const directPdfEndpoint = new URL(endpoint.href);
+                    directPdfEndpoint.searchParams.set('original_pdf_upload', '1');
+                    requestForm.action = directPdfEndpoint.href;
+                    const body = new FormData();
+                    body.set('csrf_token', String(form.querySelector('[name="csrf_token"]')?.value || ''));
+                    body.set('id', String(options.galleryId));
+                    body.set('pdf_action', 'upload');
+                    body.set('pdf_upload_key', record.pdfUploadKey);
+                    body.set('pdf_file', record.file, record.file.name);
+                    body.set('pdf_title', record.file.name);
+                    body.set('pdf_ui_language', language);
+                    options.operation.unresolved = true;
+                    try {
+                        record.attachment = await pdfRequest(requestForm, body);
+                    } catch (error) {
+                        if (error?.status !== 413 || error?.definitive !== true) throw error;
+                        record.fragmented = true;
+                        if (!earlierReceipt) options.operation.unresolved = false;
+                    }
+                }
+                if (record.fragmented) {
+                    record.attachment = await uploadLargeOriginal(form, record.file, originalOptions, options.operation);
+                }
             } catch (error) {
-                if (error?.responseReceived === true) record.attachmentPending = false;
+                if (error?.definitive === true) {
+                    if (record.fragmented) discardDefinitiveLargeOriginal(record.file, originalOptions, options.operation);
+                    if (!earlierReceipt) options.operation.unresolved = false;
+                }
                 throw error;
             }
         }
+        options.operation.confirmedOriginals?.set('pdf:' + sourceIndex, record.file);
         envelopes.push(record.attachment);
         if (attempt.convertPages && !record.result) {
             if (!record.conversionForm) {
@@ -360,11 +388,17 @@ async function pdfRequest(form, body, signal = null) {
     let result;
     try { result = await response.json(); }
     catch {
-        throw new Error(i18nForElement(form, 'pdf.session_error', 'The PDF request was not acknowledged. Check your session and PHP upload limits, then retry.'));
+        const error = new Error(i18nForElement(form, 'pdf.session_error', 'The PDF request was not acknowledged. Check your session and PHP upload limits, then retry.'));
+        error.status = response.status;
+        error.responseReceived = response.status > 0;
+        error.definitive = response.status === 413;
+        throw error;
     }
     if (!response.ok || result.ok !== true) {
         const error = new Error(String(result.message || result.error || i18nForElement(form, 'pdf.failed', 'PDF operation failed.')));
         error.responseReceived = true;
+        error.status = response.status;
+        error.definitive = response.status === 413 || result.definitive === true;
         error.pdfRestartAvailable = result.pdf_restart_available === true;
         throw error;
     }

@@ -27,12 +27,13 @@ import {ADMIN_PROGRESS_PERCENT_MAX} from '../public/assets/gallery-modules/admin
  * @typedef {Object} PdfWorkflowHarness
  * @property {PdfWorkflowSubmitHandler} submit Dispatch the delegated submit listener for a dynamically supplied form and return its status text.
  * @property {PdfWorkflowCancelHandler} cancel Dispatch the delegated cancel click for a form.
- * @property {(operation: {running: boolean, unresolved?: boolean}, file: {name: string, type: string}, convertPages?: boolean) => Promise<Record<string, unknown>>} attachOnly Submit an original PDF adapter under an active operation with an optional explicit conversion choice.
+ * @property {(operation: {running: boolean, unresolved?: boolean}, file: File|File[], convertPages?: boolean, requestBudget?: number) => Promise<Record<string, unknown>>} attachOnly Submit original PDF adapters with the selected conversion and transport policy.
  * @property {PdfWorkflowRequest[]} requests Requests received by the mocked server.
  * @property {Array<{url: string, options: Record<string, unknown>}>} fetchCalls Full request call details.
  * @property {Array<{url: string, options: Record<string, unknown>}>} streamCalls Protected PDF source and renderer options.
  * @property {Array<{form: PdfWorkflowForm, stream: PdfWorkflowStream}>} streams Created conversion streams.
  * @property {Array<{form: PdfWorkflowForm, progress: PdfWorkflowProgress, operation: PdfWorkflowOperation, stream: PdfWorkflowStream, options: Record<string, unknown>}>} uploads Existing uploader calls.
+ * @property {Array<{file: File, options: Record<string, unknown>}>} fragmented Calls to the staged original transport.
  * @property {PdfWorkflowOperation[]} operations Form-scoped operation intent records.
  * @property {string} initialUrl Browser URL before the test actions.
  * @property {{href: string, origin: string}} location Observable mock browser location.
@@ -45,12 +46,15 @@ import {ADMIN_PROGRESS_PERCENT_MAX} from '../public/assets/gallery-modules/admin
  * @typedef {Object} PdfWorkflowResponse
  * @property {boolean} ok HTTP response success flag.
  * @property {Record<string, unknown>} payload JSON response fields.
+ * @property {number} [status] Explicit HTTP status when the transport needs it.
  */
 
 /**
  * Describe the callback selecting a deterministic mocked lifecycle response.
  * @typedef {(request: PdfWorkflowRequest, index: number) => PdfWorkflowResponse} PdfWorkflowResponseSelector
  */
+
+/** @typedef {(file: File, options: Record<string, unknown>) => Record<string, unknown>} PdfWorkflowOriginalResponseSelector */
 
 /** @typedef {(form: PdfWorkflowForm) => Promise<string>} PdfWorkflowSubmitHandler */
 /** @typedef {(form: PdfWorkflowForm) => void} PdfWorkflowCancelHandler */
@@ -120,15 +124,17 @@ import {ADMIN_PROGRESS_PERCENT_MAX} from '../public/assets/gallery-modules/admin
  * @param {PdfWorkflowResponseSelector} responseFor Select a deterministic response for each endpoint action.
  * @param {boolean} [waitForCancel=false] Keep the uploader pending until the delegated cancel control fires.
  * @param {boolean} [failUpload=false] Reject the uploader after lifecycle admission to retain uncertain intent.
+ * @param {PdfWorkflowOriginalResponseSelector|null} [originalResponseFor=null] Optional staged attachment response owner.
  * @returns {Promise<PdfWorkflowHarness>} Form workflow adapters and observable requests.
  */
-async function makeWorkflowHarness(responseFor, waitForCancel = false, failUpload = false) {
+async function makeWorkflowHarness(responseFor, waitForCancel = false, failUpload = false, originalResponseFor = null) {
     const source = await readFile(new URL('../public/assets/gallery-modules/admin-pdf-documents.js', import.meta.url), 'utf8');
     const requests = [];
     const fetchCalls = [];
     const streamCalls = [];
     const streams = [];
     const uploads = [];
+    const fragmented = [];
     const operations = [];
     const listeners = new Map();
     const intents = new WeakMap();
@@ -162,7 +168,7 @@ async function makeWorkflowHarness(responseFor, waitForCancel = false, failUploa
         requests.push(request);
         fetchCalls.push({url: String(url), options});
         const response = responseFor(request, requests.length - 1);
-        return {ok: response.ok, json: async () => response.payload};
+        return {ok: response.ok, status: response.status ?? (response.ok ? 200 : 422), json: async () => response.payload};
     };
     const createPdfPngUploadStream = async (url, options) => {
         streamCalls.push({url, options});
@@ -211,6 +217,7 @@ async function makeWorkflowHarness(responseFor, waitForCancel = false, failUploa
     };
     const completeAdminMutation = async () => {};
     const i18nForElement = (_element, _key, fallback) => fallback;
+    let uploadIdentity = 0;
     const context = vm.createContext({
         AbortController,
         ADMIN_PROGRESS_PERCENT_MAX,
@@ -233,6 +240,13 @@ async function makeWorkflowHarness(responseFor, waitForCancel = false, failUploa
         completeAdminMutation,
         i18nForElement,
         appendUploadProgressLog: () => {},
+        createLargeUploadId: () => String(++uploadIdentity).padStart(64, '0'),
+        uploadLargeOriginal: async (_form, file, options) => {
+            fragmented.push({file, options});
+            assert.ok(originalResponseFor, 'This scenario expects only ordinary PDF transport.');
+            return originalResponseFor(file, options);
+        },
+        discardDefinitiveLargeOriginal: () => {},
         console,
     });
     const transformed = source
@@ -273,17 +287,24 @@ async function makeWorkflowHarness(responseFor, waitForCancel = false, failUploa
         clickListeners.forEach(listener => listener.callback(event));
     };
 
-    const attachOnly = async (operation, file, convertPages = false) => {
+    const attachOnly = async (operation, file, convertPages = false, requestBudget = 0) => {
         const form = {dataset: {pdfAttachmentUrl: '/admin.php?tab=edit'}, action: '/admin.php?tab=edit',
             closest: () => null,
-            querySelector: selector => selector === '[name="csrf_token"]' ? {value: 'csrf-fresh'} : null,
+            querySelector: selector => {
+                if (selector === '[name="csrf_token"]') return {value: 'csrf-fresh'};
+                if (selector === '[data-browser-upload-toggle]') {
+                    return {dataset: {browserUploadConfig: JSON.stringify({original_request_bytes: requestBudget})}};
+                }
+                return null;
+            },
             insertAdjacentElement: () => {}};
         const progress = {querySelector: () => null};
-        return context.__uploadGalleryPdfFiles(form, progress, [file], {galleryId: 17, targetMode: 'child', dpi: 150,
+        const files = Array.isArray(file) ? file : [file];
+        return context.__uploadGalleryPdfFiles(form, progress, files, {galleryId: 17, targetMode: 'child', dpi: 150,
             convertPages, operation, baseResult: null});
     };
     return {submit, cancel, attachOnly, requests, fetchCalls, streamCalls, streams, uploads, operations,
-        initialUrl, location,
+        fragmented, initialUrl, location,
         submitListenerCount: (listeners.get('submit') || []).length, uploadStarted};
 }
 
@@ -382,7 +403,19 @@ const attachmentOnlyHarness = await makeWorkflowHarness(() => ({ok: true, payloa
     mutation: {entity: 'pdf_document', entity_ids: ['doc-attachment']}, panel: {},
 }}));
 const attachmentOperation = {running: true};
-const originalPdf = {name: 'flight.pdf', type: 'application/pdf'};
+let pdfBody = '%PDF-1.4\n';
+const pdfObjects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
+];
+let xref = 'xref\n0 4\n0000000000 65535 f \n';
+for (const [index, object] of pdfObjects.entries()) {
+    xref += String(pdfBody.length).padStart(10, '0') + ' 00000 n \n';
+    pdfBody += `${index + 1} 0 obj\n${object}\nendobj\n`;
+}
+const pdfTrailer = `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${pdfBody.length}\n%%EOF\n`;
+const originalPdf = new File([pdfBody, xref, pdfTrailer], 'flight.pdf', {type: 'application/pdf'});
 const attached = await attachmentOnlyHarness.attachOnly(attachmentOperation, originalPdf);
 assert.equal(attachmentOnlyHarness.requests.length, 1, 'Default PDF upload sends only one original attachment request.');
 assert.equal(attachmentOnlyHarness.requests[0].body.get('pdf_action'), 'upload');
@@ -396,6 +429,46 @@ assert.equal(attachmentOnlyHarness.requests.length, 1, 'Retry after acknowledged
 await assert.rejects(attachmentOnlyHarness.attachOnly(attachmentOperation, originalPdf, true), /conversion choice/i,
     'Retry must preserve the originally frozen conversion choice.');
 assert.equal(attachmentOnlyHarness.requests.length, 1, 'Changing conversion intent is rejected before another attachment.');
+
+const overBoundaryPdf = new File([originalPdf, '\n'], 'next.pdf', {type: 'application/pdf'});
+const boundaryHarness = await makeWorkflowHarness(() => ({ok: true, payload: {
+    ok: true, document_id: 'boundary-direct', contexts: [], panel: {},
+}}), false, false, () => ({ok: true, document_id: 'boundary-fragmented', contexts: [], panel: {}}));
+const boundaryResult = await boundaryHarness.attachOnly(
+    {running: true}, [originalPdf, overBoundaryPdf], false, originalPdf.size,
+);
+assert.equal(boundaryHarness.requests.length, 1, 'A PDF exactly at the budget uses ordinary transport.');
+assert.equal(boundaryHarness.requests[0].body.get('pdf_file'), originalPdf);
+assert.equal(boundaryHarness.fragmented.length, 1, 'An original one byte over budget uses the staged transport.');
+assert.equal(boundaryHarness.fragmented[0].file, overBoundaryPdf);
+assert.deepEqual(Array.from(boundaryResult.pdf_document_ids), ['boundary-direct', 'boundary-fragmented']);
+assert.equal(boundaryHarness.streamCalls.length, 0, 'Both transport paths retain original PDFs.');
+
+let interruptFallback = true;
+const fallbackHarness = await makeWorkflowHarness(() => ({ok: false, status: 413, payload: {
+    ok: false, message: 'Request too large',
+}}), false, false, () => {
+    if (interruptFallback) {
+        interruptFallback = false;
+        throw new Error('Temporary interruption');
+    }
+    return {ok: true, document_id: 'recovered-fragments', contexts: [], panel: {}};
+});
+const fallbackOperation = {running: true};
+await assert.rejects(fallbackHarness.attachOnly(fallbackOperation, originalPdf), /Temporary interruption/);
+const fallbackResult = await fallbackHarness.attachOnly(fallbackOperation, originalPdf);
+assert.equal(fallbackHarness.requests.length, 1, 'Once fragmented, retries skip the rejected full-file request.');
+assert.equal(fallbackHarness.fragmented.length, 2);
+assert.equal(fallbackHarness.fragmented[0].options.uploadId, fallbackHarness.fragmented[1].options.uploadId);
+assert.equal(fallbackHarness.fragmented[0].options.uploadId, fallbackHarness.requests[0].body.get('pdf_upload_key'));
+assert.equal(fallbackResult.pdf_document_ids[0], 'recovered-fragments');
+
+const rejectedHarness = await makeWorkflowHarness(() => ({ok: false, status: 422, payload: {
+    ok: false, definitive: true, message: 'Invalid PDF',
+}}));
+const rejectedOperation = {running: true};
+await assert.rejects(rejectedHarness.attachOnly(rejectedOperation, originalPdf), /Invalid PDF/);
+assert.equal(rejectedOperation.unresolved, false, 'A definitive refusal releases a PDF-only intent.');
 
 const failedFinalizeHarness = await makeWorkflowHarness((request, index) => {
     if (request.body.get('pdf_action') === 'begin') return successfulResponses(request, index);

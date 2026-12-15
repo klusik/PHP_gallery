@@ -78,6 +78,7 @@ import './gallery_music_upload_scenarios.mjs';
  * Describe the minimal browser uploader harness returned by the loader.
  * @typedef {Object} PdfUploadTestHarness
  * @property {(form: HTMLFormElement, progress: HTMLElement, operation: {prepared: object|null, unresolved: boolean}, fileStream: PdfUploadTestStream, options: Record<string, unknown>) => Promise<Record<string, unknown>>} upload Reusable upload entry point.
+ * @property {(form: HTMLFormElement, progress: HTMLElement, operation: object) => Promise<Record<string, unknown>>} uploadSelection Ordinary FileList entry point.
  * @property {PdfUploadTestState} state Observed stream, upload and acknowledgment order.
  */
 
@@ -101,10 +102,18 @@ import './gallery_music_upload_scenarios.mjs';
  */
 
 /**
+ * Describe the request policy and staged upload adapter in the FileList fixture.
+ * @typedef {Object} OriginalTransportTestAdapter
+ * @property {number} requestBudget Safe payload size for an ordinary request.
+ * @property {(form: HTMLFormElement, file: File, options: {sourceIndex: number}) => Promise<object>} upload Simulated original registration.
+ */
+
+/**
  * Load the reusable uploader with deterministic image-worker and ZIP-batcher adapters.
+ * @param {OriginalTransportTestAdapter|null} [originalTransport=null] Optional staged original upload adapter.
  * @returns {Promise<PdfUploadTestHarness>} VM upload entry point and observed stream order.
  */
-async function loadUploaderHarness() {
+async function loadUploaderHarness(originalTransport = null) {
     const source = await readFile(new URL('../public/assets/gallery-modules/admin-browser-upload.js', import.meta.url), 'utf8');
     const state = {generatedPages: [], acknowledged: [], uploadedBatchIndexes: [], disposed: 0};
     const context = vm.createContext({
@@ -115,13 +124,17 @@ async function loadUploaderHarness() {
         FormData,
         HTMLInputElement: Object,
         URL,
-        window: {location: {href: 'https://gallery.example/admin.php', origin: 'https://gallery.example'}},
+        window: {Blob, File, FormData, crypto: globalThis.crypto,
+            location: {href: 'https://gallery.example/admin.php', origin: 'https://gallery.example'}},
         i18n: (_key, fallback, parameters = {}) => Object.entries(parameters).reduce((message, [name, value]) => message.replaceAll(`{${name}}`, String(value)), fallback),
         appendUploadProgressLog: () => {},
         updateBasicProgress: () => {},
         updateUploadProgressMetrics: () => {},
         adminOperationBody: () => new FormData(),
         assertAdminOperationCurrent: () => {},
+        isBrowserUploadAudioFile: () => false,
+        originalTransport,
+        uploadLargeOriginal: originalTransport?.upload,
         state,
         console,
     });
@@ -129,7 +142,8 @@ async function loadUploaderHarness() {
         renderBrowserProgressMetrics = () => {};
         function browserUploadConfig() {
             return {enabled: true, endpoint: '/upload', thumbnailSizes: [], thumbnailFormats: [], workerCount: 1,
-                uploadLimitBytes: 1024 * 1024, batchTargetBytes: 1024 * 1024, maxItemsPerBatch: 2};
+                uploadLimitBytes: 1024 * 1024, batchTargetBytes: 1024 * 1024, maxItemsPerBatch: 2,
+                originalRequestBytes: originalTransport?.requestBudget || 0, imageOriginalMaxBytes: 1024 * 1024};
         }
         function browserUploadSessionId() { return 'pdf-session-test'; }
         function selectedBrowserGalleryId() { return 41; }
@@ -168,13 +182,14 @@ async function loadUploaderHarness() {
             };
         }
         globalThis.__uploadBrowserFileStream = uploadBrowserFileStream;
+        globalThis.__runBrowserGalleryUpload = runBrowserGalleryUpload;
     `;
     const transformed = source
         .replace(/^import .*;\s*$/gm, '')
         .replace(/^export (async function|function) /gm, '$1 ')
         .replaceAll('import.meta.url', "'https://gallery.example/assets/gallery-modules/admin-browser-upload.js'");
     vm.runInContext(`${transformed}\n${overrides}`, context);
-    return {upload: context.__uploadBrowserFileStream, state};
+    return {upload: context.__uploadBrowserFileStream, uploadSelection: context.__runBrowserGalleryUpload, state};
 }
 
 /**
@@ -289,6 +304,37 @@ assert.deepEqual(cancelRun.state.generatedPages, [1, 2], 'Cancellation prevents 
 assert.deepEqual(cancelRun.state.acknowledged, [0], 'Cancellation retains the acknowledged batch result.');
 assert.equal(cancelRun.state.disposed, 1, 'The source renderer is disposed after cancellation.');
 
+const largePhotos = [
+    new File(['first fixture photo'], 'first.jpg', {type: 'image/jpeg'}),
+    new File(['second fixture photo'], 'second.jpg', {type: 'image/jpeg'}),
+];
+let interruptSecondOriginal = true;
+const originalsRun = await loadUploaderHarness({
+    requestBudget: 8,
+    upload: async (_form, _file, {sourceIndex}) => {
+        if (sourceIndex === 1 && interruptSecondOriginal) {
+            interruptSecondOriginal = false;
+            throw new Error('Second original interrupted');
+        }
+        return {ok: true, gallery_id: 41, image_ids: [sourceIndex + 1], uploaded: 1};
+    },
+});
+const originalSelection = {
+    dataset: {},
+    querySelector: selector => selector === 'input[type="file"][name="images[]"]'
+        ? {files: largePhotos} : selector === '[data-gallery-upload-preview]' ? {} : null,
+};
+const originalProgress = {querySelector: () => null};
+const originalOperation = {prepared: null, unresolved: false};
+await assert.rejects(originalsRun.uploadSelection(originalSelection, originalProgress, originalOperation), /Second original interrupted/);
+assert.equal(originalOperation.prepared.progressState.uploadedFiles, 1);
+assert.equal(originalOperation.prepared.progressState.preparedOriginalBytes, largePhotos[0].size);
+const recoveredOriginals = await originalsRun.uploadSelection(originalSelection, originalProgress, originalOperation);
+assert.equal(recoveredOriginals.uploaded, largePhotos.length);
+assert.equal(originalOperation.prepared.progressState.uploadedFiles, largePhotos.length);
+assert.equal(originalOperation.prepared.progressState.preparedFiles, largePhotos.length);
+assert.equal(originalOperation.prepared.progressState.preparedOriginalBytes, largePhotos[0].size + largePhotos[1].size);
+
 const retryBatcherHarness = await loadProductionBatcherHarness();
 let rejectFirstBatchUpload = true;
 const retryBatcher = await retryBatcherHarness.createBatcher({batchTargetBytes: 4096, uploadLimitBytes: 8192}, 'retry-session', {
@@ -312,7 +358,9 @@ assert.equal(retryBatcherHarness.store.has('retry-session-prepared-000000'), fal
 assert.equal((await retryBatcher.finish()).length, 1, 'Retry completion does not repackage the trailing item from a stale pending reference.');
 
 const uploaderSource = await readFile(new URL('../public/assets/gallery-modules/admin-browser-upload.js', import.meta.url), 'utf8');
-assert.match(uploaderSource, /processFilesWithWorkerPool\(files, \{\.\.\.processingConfig, signal\}/, 'Classic FileList browser uploads retain the existing worker path with explicit optional cancellation.');
+assert.match(uploaderSource, /preparedSourceIndexes = files\.map\(.*?\)\.filter\(entry =>\s*!originalRequestBudget \|\| entry\.file\.size <= originalRequestBudget\)/, 'The worker selection includes files up to the exact safe request budget.');
+assert.match(uploaderSource, /preparedFiles = preparedSourceIndexes\.map\(entry => entry\.file\)/, 'The worker uses the request-budget selection.');
+assert.match(uploaderSource, /processFilesWithWorkerPool\(preparedFiles, \{\.\.\.processingConfig, signal\}/, 'Eligible FileList browser uploads retain the existing worker path with explicit optional cancellation.');
 assert.match(uploaderSource, /const batches = await batcher\.finish\(\)/, 'Classic browser uploads still finish their existing ZIP batcher.');
 assert.match(uploaderSource, /options\.signal\.addEventListener\('abort', abortRequest/, 'Conversion cancellation aborts an in-flight prepared-batch request.');
 

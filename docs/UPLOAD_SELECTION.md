@@ -49,9 +49,8 @@ They retain source Files and directory descriptors, not all extracted originals;
 the 64 MiB ceiling applies to each extracted image together with the effective
 server limit. Mixed selections preserve explicit drawer order or standalone
 natural image order. Exact pending ZIP bytes and the source cursor survive retry.
-A source ZIP is not compared with the PHP per-request limit in preview; direct
-image originals retain that warning. These bounds are independent from preview
-admission and upload batch size.
+Source ZIP preview uses archive admission rules. Direct-file previews display
+the applicable logical file limit when fragmented transfer is available.
 
 | Resource | Bound | Effect outside the bound |
 | --- | --- | --- |
@@ -101,11 +100,8 @@ The current picker exposes JPEG/PNG/GIF/WebP and optional server-capability
 formats. Clipboard extraction accepts optional HEIC/HEIF/DNG only with the
 existing explicit picker hint. Client warnings are advisory; MIME sniffing, path
 validation, authentication, CSRF, target ownership, final collision-safe
-filenames, ingestion and visibility remain server-owned. This batch changes no
-schema, media route, scanner or writer, and introduces no draft/staging
-publication path. Direct access protection for any future persisted staging
-feature therefore still requires its separate security review before ingestion
-changes.
+filenames, ingestion and visibility remain server-owned. The browser original
+staging directory is private. A gallery receives only the verified original.
 
 Every occurrence with the same exact filename receives a repeated-name warning,
 including intentional duplicate screenshots. The queue keeps all originals and
@@ -137,8 +133,7 @@ and original input rather than weakening that CSP or upload authorization.
 Remove and Clear affect only unsent local selection. Native reset also clears
 its FileList and miniatures. Before a drawer close or context switch, the inline
 warning offers Continue selecting or Discard selection; Escape cancels that
-warning and restores focus. No temporary server draft or browser-local durable
-storage is implied.
+warning and restores focus. Server staging starts when the user submits.
 
 Once an operation owns the input, queue mutations and reset are blocked until
 its result is resolved. Lost replies or partial classic/prepared failure retain
@@ -162,3 +157,27 @@ drafts. Those transitions require the later security/ingestion milestones and
 the independent review boundary recorded in the parent issue. Synthetic Chromium
 tests do not replace the OS clipboard and Firefox/Safari manual matrix in
 `TESTING.md`.
+
+
+## Large original transport
+
+The shared browser upload form automatically fragments an individual supported
+original when its request cannot fit the effective safe payload budget. The
+budget comes from the server's PHP upload/request capability with reserved space
+for multipart metadata. Fragment size also follows the configured ZIP target
+and a 16 MiB ceiling. The existing ZIP path carries full images and variants.
+The browser sends bounded slices and reports acknowledged original bytes.
+The server verifies the assembled original before registration. PDF validation
+samples up to four KiB at each end for its MIME signature and EOF marker and
+streams the complete file through SHA-256.
+
+General gallery PDFs and staged image originals are limited to 64 MiB each.
+Music retains its existing 64 MiB policy and gallery quota. SimBrief OFP and
+WinApp/API PDF paths retain their separate 25 MiB policy. These are logical
+source limits, independent of any single HTTP request limit. Oversized transport
+uses private, actor- and gallery-bound staging with at most 4096 fragments, a
+24-hour receiving idle lifetime and seven-day completed receipts. Fragment and
+assembled SHA-256 checks and the durable media identity prevent conflicting
+replays or duplicate registration. Admission and the Maintenance Center cache
+task reclaim expired records in bounded passes. A pending transfer can resume in
+the same tab after the browser verifies a reselected file's SHA-256 digest.

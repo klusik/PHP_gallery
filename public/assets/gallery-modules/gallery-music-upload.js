@@ -10,6 +10,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
+import {uploadLargeOriginal, discardDefinitiveLargeOriginal} from './large-file-upload.js?v=20260618-large-original-v5';
 import {normalizeAdminMutationEnvelope} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 
 /**
@@ -31,8 +32,7 @@ export function isBrowserUploadAudioFile(file) {
  *     reconstructed.
  * @property {import('./admin-side-panel.js').AdminPanelResponse|null} result
  *     Acknowledged canonical response.
- * @property {boolean} pending Whether a submitted upload outcome is still
- *     unknown.
+ * @property {string} musicUploadKey Stable identity for ordinary upload retries.
  */
 /**
  * Exact selected attempts bound to an existing upload intent.
@@ -53,12 +53,14 @@ const attempts = new WeakMap();
  *     operation Existing intent owning retry state.
  * @param {import('./admin-side-panel.js').AdminPanelResponse|null}
  *     baseResult Earlier acknowledged image/PDF envelope, if present.
+ * @param {HTMLElement|null} progress Existing shared upload progress surface.
+ * @param {function({phase:string,uploadedBytes:number,totalBytes:number,occurrenceIndex:number}):void|undefined} onProgress Reports progress for oversized original transfers.
  * @returns {Promise<import('./admin-side-panel.js').AdminPanelResponse>}
  *     Canonical aggregate retaining each original mutation response and
  *     image counts.
  */
 export async function uploadGalleryMusicFiles(
-    form, files, galleryId, operation, baseResult = null
+    form, files, galleryId, operation, baseResult = null, progress = null, onProgress = undefined
 ) {
     const failure = form.dataset.musicUploadError
         || 'Music upload failed. Reopen the gallery editor.';
@@ -75,7 +77,7 @@ export async function uploadGalleryMusicFiles(
     let attempt = attempts.get(operation);
     if (!attempt) {
         attempt = {galleryId, revision: '', records: files.map(file => ({
-            file, result: null, pending: false,
+            file, result: null, musicUploadKey: randomMusicUploadKey(),
         }))};
         attempts.set(operation, attempt);
     }
@@ -102,18 +104,44 @@ export async function uploadGalleryMusicFiles(
             attempt.revision = result.revision;
         } catch { throw new Error(failure); }
     }
-    for (const record of attempt.records) {
+    for (const [sourceIndex, record] of attempt.records.entries()) {
         assertAdminOperationCurrent(operation);
-        if (record.result) continue;
-        if (record.pending) throw new Error(unknown);
+        if (record.result) {
+            if (/^[a-f0-9]{32}$/.test(String(record.result.music_revision || ''))) attempt.revision = record.result.music_revision;
+            continue;
+        }
+        let browserConfig = {};
+        try { browserConfig = JSON.parse(form.querySelector('[data-browser-upload-toggle]')?.dataset.browserUploadConfig || '{}'); } catch {}
+        if (Number(browserConfig.original_request_bytes || 0) > 0
+            && record.file.size > Number(browserConfig.original_request_bytes)) {
+            try {
+                record.result = await uploadLargeOriginal(form, record.file, {
+                    kind: 'music', galleryId, musicRevision: attempt.revision,
+                    occurrenceIndex: sourceIndex,
+                    progress,
+                    onProgress: state => onProgress?.({...state, occurrenceIndex: sourceIndex}),
+                }, operation);
+                attempt.revision = String(record.result.music_revision || attempt.revision);
+                operation.confirmedOriginals?.set('music:' + sourceIndex, record.file);
+                continue;
+            } catch (error) {
+                if (error?.definitive) {
+                    discardDefinitiveLargeOriginal(record.file, {
+                        kind: 'music', galleryId, musicRevision: attempt.revision,
+                        occurrenceIndex: sourceIndex, progress,
+                    }, operation);
+                }
+                throw error;
+            }
+        }
         const body = new FormData();
         body.set('id', String(galleryId));
         body.set('csrf_token', String(form.querySelector('[name="csrf_token"]')?.value || ''));
         body.set('ajax', '1');
         body.set('music_action', 'upload');
         body.set('music_revision', attempt.revision);
+        body.set('music_upload_key', record.musicUploadKey);
         body.set('music_file', record.file, record.file.name);
-        record.pending = true;
         operation.unresolved = true;
         let response;
         let result;
@@ -123,8 +151,9 @@ export async function uploadGalleryMusicFiles(
             result = await response.json();
         } catch { throw new Error(unknown); }
         if (response.status === 422 && result?.ok === false) {
-            record.pending = false;
-            throw new Error(String(result.message || failure));
+            const error = new Error(String(result.message || failure));
+            error.definitive = result.definitive === true && result.persisted !== true;
+            throw error;
         }
         if (!response.ok || !/^[a-f0-9]{32}$/.test(result?.music_revision)
             || !/^[a-f0-9]{32}$/.test(result?.track_id)) {
@@ -132,8 +161,8 @@ export async function uploadGalleryMusicFiles(
         }
         try { normalizeAdminMutationEnvelope(result); }
         catch { throw new Error(unknown); }
-        record.pending = false;
         record.result = result;
+        operation.confirmedOriginals?.set('music:' + sourceIndex, record.file);
         attempt.revision = result.music_revision;
         assertAdminOperationCurrent(operation);
     }
@@ -153,4 +182,11 @@ export async function uploadGalleryMusicFiles(
         music_tracks_uploaded: files.length,
         music_track_ids: attempt.records.map(record => record.result.track_id),
         panel: {...last.panel, keep_open: true}};
+}
+
+/** Generate a stable per-occurrence music upload key.
+ * @returns {string} Sixty-four lowercase hexadecimal characters.
+ */
+function randomMusicUploadKey() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
