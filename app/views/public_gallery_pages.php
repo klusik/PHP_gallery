@@ -573,7 +573,15 @@ function view_render_public_gallery_image_card(array $viewModel): void
                 . (!empty($viewModel['viewer_favourite']) ? '1' : '0')
                 . '"';
     }
-    echo '><div class="public-photo-action-row">';
+    $hasPhotoActions = !empty($viewModel['picture_manager_enabled'])
+        || !empty($viewModel['reorder_enabled'])
+        || trim((string) ($viewModel['admin_controls_html'] ?? '')) !== ''
+        || (!empty($viewModel['quick_tag_enabled'])
+            && (int) ($viewModel['image_id'] ?? 0) > 0);
+    echo '>';
+    if ($hasPhotoActions) {
+        echo '<div class="public-photo-action-row">';
+    }
 
     if (!empty($viewModel['picture_manager_enabled'])) {
         $selectLabel = t('picture_manager.select_photo', 'Select photo');
@@ -604,7 +612,9 @@ function view_render_public_gallery_image_card(array $viewModel): void
     }
     echo (string) ($viewModel['admin_controls_html'] ?? '');
     view_render_quick_photo_tag_button($viewModel);
-    echo '</div>';
+    if ($hasPhotoActions) {
+        echo '</div>';
+    }
 
     echo '<div class="image-stage">';
     echo
@@ -783,6 +793,7 @@ function view_render_quick_photo_tag_popover(array $viewModel): void
  *     grid_class?:string,photo_card_ratio?:string,gallery_id?:int,
  *     total_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,
  *     lightbox_enabled?:bool,lightbox_endpoint?:string,lightbox_total?:int,
+ *     description_overlay_defaults?:array<string,bool|int|string>,lightbox_gallery_url?:string,
  *     lightbox_browsing_mode?:string,lightbox_maps_enabled?:bool,
  *     gallery_map_url?:string,gallery_map_title?:string,cards_html?:string}
  *     $viewModel Prepared photo-section markup, identity, pagination and
@@ -833,7 +844,8 @@ function view_render_public_gallery_image_section(array $viewModel): void
                 . e((string) ($viewModel['gallery_map_url'] ?? ''))
                 . '" data-lightbox-gallery-map-title="'
                 . e((string) ($viewModel['gallery_map_title'] ?? ''))
-                . '"';
+                . '"'
+                . view_lightbox_context_data_attributes($viewModel);
     }
     echo '>';
     echo (string) ($viewModel['cards_html'] ?? '');

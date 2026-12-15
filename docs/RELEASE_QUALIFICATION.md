@@ -5,8 +5,9 @@ The maintainer approves the resulting exact-Q PR once; automation merges and
 tags,
 while GitHub Release publication remains manual. The steps below describe the
 retained local evidence/recovery utility, not additional required release steps.
-See [RELEASE_LIFECYCLE.md](RELEASE_LIFECYCLE.md) for hosted ownership and live
-acceptance limits. CI-first instructions in root `AGENTS.md` take precedence.
+Follow [RELEASE_LIFECYCLE.md](RELEASE_LIFECYCLE.md) for exact-candidate hosted
+ownership and live acceptance. Source authoring feedback is covered in
+[TESTING.md](../TESTING.md#agent-execution-rule).
 
 `RELEASE.md` remains the authoritative release workflow. This companion tool
 records what still needs human review for an exact release artifact. It does not

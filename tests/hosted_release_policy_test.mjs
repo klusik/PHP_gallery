@@ -6,7 +6,7 @@
  * Purpose: Refuse stale, partial and unaudited hosted release promotion without network writes.
  * Responsibilities:
  *   - Exercise real qualification validators with immutable synthetic server records
- *   - Protect CI-first instructions, branch triggers and isolated release credentials
+ *   - Verify hosted qualification, branch triggers and isolated release credentials
  *   - Initialize a successor of an unpublished schema-3 release using authenticated FULL/BASIC ZIPs
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)

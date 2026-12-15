@@ -26,8 +26,11 @@ function source_git_read(array $arguments, string $root): array
     // Git may emit one CRLF warning per changed file. Discard that untrusted
     // diagnostic stream directly; sequentially draining two pipes can deadlock.
     $nullDevice = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+    $git = trim((string) getenv('PHP_GALLERY_GIT'));
+    // Avoid Git diff's stat refresh, which can write even without optional locks.
+    $command = [$git !== '' ? $git : 'git', '--no-optional-locks', '-c', 'diff.autoRefreshIndex=false', '-C', $root];
     $process = @proc_open(
-        array_merge(['git', '--no-optional-locks', '-C', $root], $arguments),
+        array_merge($command, $arguments),
         [
             0 => ['pipe', 'r'],
             1 => ['pipe', 'w'],

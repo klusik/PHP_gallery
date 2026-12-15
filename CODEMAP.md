@@ -112,11 +112,10 @@ Hosted source/release lifecycle ownership:
   Central audit profile `readability` owns execution; required profiles are
   unchanged.
 
-- `.github/workflows/candidate-preparation.yml`: source-only preflight,
-  canonical
-  generated-state commit on authorized feature/fix/codex branches, exact-SHA
-  full
-  matrix and stale-head gate; agents follow the CI-first contract in AGENTS.md.
+- `.github/workflows/candidate-preparation.yml` runs source-only BASIC on
+  authorized feature/fix/codex branches. Protected develop integration handles
+  canonical preparation and the exact-SHA FULL matrix. See the [authoring and
+  hosted verification workflow](TESTING.md#agent-execution-rule).
 - `.github/workflows/release-qualification.yml`: release preparation/manual
   batch,
   authoritative release matrix, candidate-bound check and qualification record.
@@ -265,6 +264,9 @@ feature independently of anonymous preview.
 | Progressive browser activation | `public/assets/gallery-modules/progressive-thumbnail-renderer.js`, `public/assets/gallery-modules/progressive-thumbnail-upgrade.js` | Conditional from `public/assets/public-gallery.js` and `public/assets/gallery.js`; near-viewport observer, two-slot scheduler, measured candidate selection, decode-before-swap. |
 | Public thumbnail placeholder/layout CSS | `public/assets/styles/utilities.css` | Existing stable image-slot background and no-flicker rules are shared; intrinsic image dimensions are emitted by `thumbnail_html.php`. |
 | Lightbox JSON | `app/controllers/gallery_lightbox.php` | `app/services/lightbox_metadata.php`; bounded sparse metadata windows, including authorized `target_image_id` lookup for map-selected photos outside the current page. |
+| Public viewer payload | `app/controllers/public_gallery_page.php`, `app/controllers/smart_galleries.php`, `app/controllers/public_gallery_lightbox.php`, `app/views/public_gallery_lightbox.php` | Shared lightbox context with sparse photo values. Browser consumption lives in `public/assets/gallery-modules/lightbox.js`. The HTTP coverage is in `tests/gallery_workflow_integration_test.php`. |
+| Caption defaults and photo overrides | `app/services/gallery_lightbox_mode.php`, `public/assets/gallery-modules/description-overlay-renderer.js` | One PHP overlay policy with a sparse public projection. The renderer applies the effective mode and style to the current photo. |
+| Photo-map marker projection | `app/services/exif.php`, `app/controllers/exif.php`, `app/controllers/smart_galleries.php` | Card coordinates and popup overrides share the gallery authorization path and gallery map endpoint. Map navigation and fragment behavior are exercised by the existing Lightbox map tests. |
 | Lightbox browsing modes | `app/services/gallery_lightbox_mode.php` | Theme default plus per-gallery override resolution for single-image, picture-strip, and 3D-carousel modes. |
 | Public modal focus | `public/assets/gallery-modules/public-modal-lifecycle.js`, `lightbox-deferred.js`, `lightbox.js` | One focus/background stack for the loader, lightbox and map; opener restoration and top-layer keyboard routing. |
 | Public text projection and counts | `app/services/gallery_description_layout.php`, `app/services/public_search.php`, `app/services/translations.php`, `app/helpers_public_urls.php` | Safe plain search snippets, maintained cardinal forms and authored/numbered photo names. |

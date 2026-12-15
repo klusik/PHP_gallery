@@ -5,8 +5,9 @@ Read [root AGENTS](../AGENTS.md) and
 For scanner/audit/CI composition or evidence changes also read
 [.github instructions](../.github/AGENTS.md) and the
 [CI technical contract](../docs/CI_COVERAGE_REUSE_CONTRACT.md).
-Do not run local audits, generators or duplicate lint by default; the root
-exceptional diagnosis/recovery rule controls every command below.
+Use the [authoring preflight](../TESTING.md#agent-execution-rule) and affected
+registered suites in the agent workspace. Hosted preparation owns the generated
+artifacts below.
 
 ## WinApp Qt-only tooling
 
@@ -99,12 +100,12 @@ and the existing inventory/selection semantics, retain diagnostics and
 explicitly
 qualify/install any affected CI authority before relying on it.
 
-`quick` uses a curated `php-fast` subset for diagnostic feedback. `full`
-retains
-all deterministic owners; `release` adds release checks where selected by the
-release lifecycle. None of these profile interfaces grants agent execution or
-release approval. Use installed workflow ownership, not profile names, to claim
-coverage. Missing required runtime/base/parser coverage is BLOCKED.
+`authoring` checks the current working tree against a verified immutable base.
+`quick` combines curated functional checks, runtime probes and a narrower source
+check set. `full` retains the
+complete owners and `release` adds release checks under the release lifecycle.
+Use installed workflow ownership to establish hosted coverage. Missing required
+runtime, base or parser coverage is BLOCKED.
 
 Preserve hard include-probe and request-memory ceilings where declared by the
 trusted registry. Route probes cover their registered routes with an owned

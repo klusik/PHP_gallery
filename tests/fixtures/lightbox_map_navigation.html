@@ -202,7 +202,7 @@ License: MIT License (see LICENSE file in repository)
             tileLayer: () => ({addTo: (map) => { map.tileLayers += 1; }}),
             polyline: (points) => ({addTo: (map) => map.lines.push(points)}),
             marker: (position, options) => {
-                const marker = {position, options, bindPopup: () => {}};
+                const marker = {position, options, bindPopup: (html) => { marker.popup = html; }};
                 return {addTo: (map) => { map.markers.push(marker); return marker; }};
             },
             divIcon: (options) => options,
@@ -225,9 +225,9 @@ License: MIT License (see LICENSE file in repository)
         const config = document.querySelector('[data-lightbox-config]');
         card.remove(); config.dataset.lightboxTotal = '0';
         const galleryUrl = location.href;
-        const openRecordedMap = async () => {
+        const openRecordedMap = async (trigger = mapButton) => {
             const countBefore = maps.length;
-            mapButton.click();
+            trigger.click();
             for (let attempt = 0; attempt < 30; attempt += 1) {
                 await tick();
                 if (maps.length > countBefore && maps.at(-1).center) return maps.at(-1);
@@ -326,7 +326,60 @@ License: MIT License (see LICENSE file in repository)
             check(withRoute ? map.bounds.length === 4 : map.zoom === 15, 'existing photo viewport fitting must remain available');
             teardownGalleryLightbox();
         }
-        card.remove(); config.dataset.lightboxTotal = '0';
+
+        // Exercise the production card contract with only coordinates in the marker,
+        // the full source shared as the preview, and navigation from the native link.
+        const compactCard = document.createElement('article');
+        compactCard.setAttribute('data-lightbox-image', '');
+        Object.assign(compactCard.dataset, {
+            imageId: '1', galleryId: '7', lightboxIndex: '0', title: 'Photo 1',
+            fullSrc: media, imageWidth: '800', imageHeight: '600',
+            photoMapLocation: JSON.stringify({lat: photoPoint.lat, lng: photoPoint.lng}),
+        });
+        const nativePhoto = document.createElement('a');
+        nativePhoto.className = 'image-preview-link';
+        nativePhoto.href = '/photo/1';
+        const photoPin = document.createElement('button');
+        photoPin.setAttribute('data-photo-map', '');
+        compactCard.append(nativePhoto, photoPin);
+        card.replaceWith(compactCard);
+        galleryMapPayload = {title: 'Photo gallery', points: [{...photoPoint, title: 'Photo 1'}]};
+        setupGalleryLightbox();
+        const mapRequestCount = galleryMapRequests;
+        const compactMap = await openRecordedMap(photoPin);
+        const compactMarker = compactMap.markers[0];
+        check(compactMap.markers.length === 1 && compactMarker.position[0] === photoPoint.lat
+            && compactMarker.position[1] === photoPoint.lng && compactMarker.options.title.endsWith('Photo 1'),
+            'compact photo coordinates must render the intended named marker');
+        const popup = document.createElement('template');
+        popup.innerHTML = compactMarker.popup;
+        const popupLink = popup.content.querySelector('a[data-map-open-photo]');
+        check(popupLink?.getAttribute('href') === '/photo/1'
+            && popup.content.querySelector('img')?.getAttribute('src') === media,
+            'compact marker popup must reuse native photo navigation and authorized media');
+        document.querySelector('[data-map-overlay] [data-map-close]').click();
+        await openRecordedMap(photoPin);
+        check(galleryMapRequests === mapRequestCount + 1,
+            'reopening a photo map must reuse the current gallery map response');
+        document.querySelector('[data-map-overlay] [data-map-close]').click();
+        document.dispatchEvent(new CustomEvent('php-gallery:image-grid-reconciled', {
+            detail: {context: {type: 'gallery'}, imageIds: ['1']},
+        }));
+        await openRecordedMap(photoPin);
+        check(galleryMapRequests === mapRequestCount + 2,
+            'reconciling a retained gallery grid must refresh its map response');
+        document.querySelector('[data-map-overlay] [data-map-close]').click();
+        nativePhoto.click(); await tick();
+        const viewerMap = await openRecordedMap(document.querySelector('[data-lightbox-map]'));
+        popup.innerHTML = viewerMap.markers[0].popup;
+        const viewerLink = popup.content.querySelector('a[data-map-open-photo]');
+        document.querySelector('[data-map-overlay]').append(viewerLink);
+        viewerLink.click(); await tick();
+        check(!overlay.hidden && overlay.dataset.currentImageId === '1',
+            'compact marker navigation must preserve the currently open photo viewer');
+        document.querySelector('[data-lightbox-action="close"]').click();
+        teardownGalleryLightbox();
+        compactCard.remove(); config.dataset.lightboxTotal = '0';
         galleryMapPayload = {title: 'Empty gallery', points: []};
         setupGalleryLightbox();
         const countBeforeEmpty = maps.length;

@@ -31,7 +31,7 @@
  * Notes:
  *   - Keep comments and docstrings intact when modifying this file.
  *   - The source test tree is intentionally absent from normal production deployment packages.
- *   - CI-first agents qualify the prepared SHA through hosted GitHub Actions; local profiles are exceptional diagnostics.
+ *   - Authoring feedback binds the current checkout; hosted jobs qualify the exact prepared SHA.
  *
  * @phpstan-type AuditPhpRegistry array{packaging_tests:list<string>,php_fast_tests:list<string>,thumbnail_batch_tests:list<string>,gallery_request_tests:list<string>,php_test_requirements:array<string,array{extensions?:list<string>,reason?:string,timeout?:int,serial?:bool,serial_reason?:string,missing_status?:string}>,hosted_full_required_php_tests:list<string>,hosted_full_required_database_php_tests:list<string>,hosted_full_php_shard_count:int,hosted_full_database_allowed_skips:array<string,array<string,string>>}
  * @phpstan-type AuditPhpChild array{name:string,status:string,exit_code:?int,timed_out:bool,duration_seconds:float,serial:bool,metrics?:array<string,int|float>,metrics_error?:string}
@@ -49,6 +49,12 @@ use function PhpGallery\Audit\exit_code_for_status;
 use function PhpGallery\Audit\find_executable;
 use function PhpGallery\Audit\format_duration;
 use function PhpGallery\Audit\git_changed_paths;
+use function PhpGallery\Audit\audit_authoring_report_target;
+use function PhpGallery\Audit\audit_authoring_environment;
+use function PhpGallery\Audit\audit_authoring_source_identity;
+use function PhpGallery\Audit\audit_cleanup_authoring_reports;
+use function PhpGallery\Audit\audit_report_path;
+use function PhpGallery\Audit\audit_tool_version;
 use function PhpGallery\Audit\missing_required_php_test_passes;
 use function PhpGallery\Audit\audit_hosted_full_suite_ownership;
 use function PhpGallery\Audit\audit_required_suite_pass;
@@ -277,7 +283,7 @@ if ($options['help']) {
     PHP Gallery central audit
 
     Usage:
-      php scripts/audit.php [--profile basic|quick|thumbnail-batch|full|release|release-preflight|release-stage-b|candidate-preflight|source-contracts|portable|hosted-full|hosted-full-db]
+      php scripts/audit.php [--profile authoring|basic|quick|thumbnail-batch|full|release|release-preflight|release-stage-b|candidate-preflight|source-contracts|portable|hosted-full|hosted-full-db]
       php scripts/audit.php --suite <suite-id>
       php scripts/audit.php --suite=winapp-partitioned
       php scripts/audit.php --suite=winapp-simbrief-preview
@@ -292,11 +298,11 @@ if ($options['help']) {
 
     Options:
       --profile <name>   Audit profile. Default: full.
-      --suite <id>       Run one registered suite only. Intended for diagnosis and tests/run.php compatibility.
+      --suite <id>       Run one registered suite for focused coverage or compatibility.
       --changed          Use complete Git-changed PHP/JS/MJS files; full/release retain whole-tree lint.
-      --report <path>    Override the Markdown report path.
-      --json <path>      Override the JSON report path.
-      --no-report        Do not persist reports or logs. Intended for compatibility wrappers.
+      --report <path>    Also write Markdown to the given path.
+      --json <path>      Also write JSON to the given path.
+      --no-report        Do not persist reports or logs.
       --help             Show this help.
 
     Environment overrides:
@@ -305,11 +311,12 @@ if ($options['help']) {
       PHP_GALLERY_SOURCE_BASE (immutable branch merge-base or previous release tag SHA)
 
     Profiles:
+      authoring  Read-only source feedback for current checkout bytes, from the HEAD/origin/main merge base.
       basic    PHP/JavaScript syntax and changed named-declaration documentation only.
       quick    Curated PHP smoke, fast Node/contracts, bootstrap probes and changed-file syntax checks.
       full     Complete source audit, including slow ZIP64, syntax, and available Chromium fixtures.
       release  Full audit plus release consistency, manifest freshness, and Git validation.
-      release-preflight  Cheap source-only authoring feedback, including debt budgets; no release actions.
+      release-preflight  Source checks before hosted preparation, including zero reliable findings.
       release-stage-b    Medium-cost source-only MVC and mutation contracts before release generation.
       candidate-preflight  Read-only generated-artifact, CI-workflow and changed-source header gate before heavy CI.
       source-contracts  Shared whole-tree syntax, declaration, policy and architecture owners.
@@ -346,6 +353,11 @@ if ($options['suite'] !== null) {
     }
     $suiteIds = array_values($profiles[$profile]);
     $profileLabel = $profile;
+}
+$isAuthoringProfile = $profileLabel === 'authoring';
+if ($isAuthoringProfile) {
+    // Keep optional index refreshes out of every inherited read-only Git invocation.
+    putenv('GIT_OPTIONAL_LOCKS=0');
 }
 $delegatedToPreflight = [];
 if ($options['suite'] === null) {
@@ -445,39 +457,94 @@ $startedAt = new DateTimeImmutable('now');
 $startedClock = microtime(true);
 $persistReports = !$options['no_report'];
 $runId = $startedAt->format('Ymd-His') . '-' . getmypid();
+$reportRoot = $root . '/cache/test-audit';
 $runDirectory = $persistReports
-    ? $root . '/cache/test-audit/' . $runId
+    ? $reportRoot . '/' . $runId
     : sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'php-gallery-audit-' . $runId;
-if (
-    !is_dir($runDirectory)
-    && !mkdir($runDirectory, 0775, true)
-    && !is_dir($runDirectory)
-) {
-    fwrite(
-        STDERR,
-        'Unable to create audit work directory: ' . $runDirectory . "\n",
-    );
-    exit(2);
-}
+$runMarkdownPath = $runDirectory . '/report.md';
+$runJsonPath = $runDirectory . '/report.json';
+$markdownPath = audit_report_path(
+    $root,
+    $options['report'],
+    $isAuthoringProfile ? $runMarkdownPath : $reportRoot . '/latest.md',
+);
+$jsonPath = audit_report_path(
+    $root,
+    $options['json'],
+    $isAuthoringProfile ? $runJsonPath : $reportRoot . '/latest.json',
+);
 
 $isBasicProfile = $profileLabel === 'basic';
 $isMinimalProfile =
     $isBasicProfile
+    || $isAuthoringProfile
     || in_array(
         $profileLabel,
         ['suite:packaging', 'suite:production-package'],
         true,
     );
-$node = resolve_executable('PHP_GALLERY_NODE', ['node']);
+$authoringEnvironment = null;
+$authoringEnvironmentDuration = 0.0;
+if ($isAuthoringProfile) {
+    $authoringEnvironmentStarted = microtime(true);
+    require_once __DIR__ . '/audit_authoring_environment.php';
+    $authoringEnvironment = audit_authoring_environment($registry);
+    $authoringEnvironmentDuration = microtime(true) - $authoringEnvironmentStarted;
+}
+$node = $authoringEnvironment === null
+    ? resolve_executable('PHP_GALLERY_NODE', ['node'])
+    : $authoringEnvironment['node'];
 $python = $isMinimalProfile ? null : resolve_python_command();
-$git = resolve_executable('PHP_GALLERY_GIT', ['git']);
+$git = $authoringEnvironment === null
+    ? resolve_executable('PHP_GALLERY_GIT', ['git'])
+    : $authoringEnvironment['git'];
+if ($isAuthoringProfile && $git !== null) {
+    putenv('PHP_GALLERY_GIT=' . $git);
+}
+if ($isAuthoringProfile && $persistReports) {
+    try {
+        if (is_link(dirname($reportRoot)) || is_link($reportRoot)) {
+            throw new RuntimeException('The authoring report directory must be local to the checkout.');
+        }
+        if ($options['report'] !== null) {
+            $markdownPath = audit_authoring_report_target($root, $markdownPath, $git);
+        }
+        if ($options['json'] !== null) {
+            $jsonPath = audit_authoring_report_target($root, $jsonPath, $git);
+        }
+        if (
+            $markdownPath === $jsonPath
+            || $markdownPath === $runJsonPath
+            || $jsonPath === $runMarkdownPath
+        ) {
+            throw new RuntimeException('Markdown and JSON require distinct report destinations.');
+        }
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . PHP_EOL);
+        exit(2);
+    }
+}
+$runDirectoryReady = $isAuthoringProfile
+    ? @mkdir($runDirectory, 0700, true)
+    : is_dir($runDirectory) || @mkdir($runDirectory, 0775, true) || is_dir($runDirectory);
+if (!$runDirectoryReady) {
+    fwrite(STDERR, 'BLOCKED Unable to create audit work directory: ' . $runDirectory . PHP_EOL);
+    exit(2);
+}
 $browser = $isMinimalProfile ? null : resolve_browser_executable();
 $requestedSourceBase = trim((string) getenv('PHP_GALLERY_SOURCE_BASE'));
-$sourceIdentity = PhpGallery\Audit\audit_source_identity(
-    $root,
-    $git,
-    $requestedSourceBase !== '' ? $requestedSourceBase : 'HEAD',
-);
+$authoringIdentityStarted = microtime(true);
+$sourceIdentity = $isAuthoringProfile
+    ? audit_authoring_source_identity($root, $git, $requestedSourceBase)
+    : PhpGallery\Audit\audit_source_identity(
+        $root,
+        $git,
+        $requestedSourceBase !== '' ? $requestedSourceBase : 'HEAD',
+    );
+$authoringIdentityDuration = microtime(true) - $authoringIdentityStarted;
+if ($isAuthoringProfile && !$authoringEnvironment['php_usable']) {
+    $sourceIdentity['blocker'] = 'Source identity is unavailable until PHP prerequisites are met.';
+}
 // Child contract tools consume the same resolved immutable base as this report.
 // Manual workflow callers may supply HEAD^; retain that request in the report,
 // while passing its exact resolved identity across independent child processes.
@@ -573,28 +640,6 @@ if (in_array($profileLabel, ['hosted-full', 'hosted-full-db'], true)) {
     ];
 }
 
-/**
- * Return a concise executable version string without exposing noisy tool output.
- *
- * @param list<string> $command Command prefix.
- * @param list<string> $versionArgs Version arguments.
- * @return string Version or unavailable marker.
- */
-function audit_tool_version(array $command, array $versionArgs): string
-{
-    $result = run_process(
-        array_merge($command, $versionArgs),
-        project_root(),
-        10,
-    );
-    $output = trim($result['stdout'] . "\n" . $result['stderr']);
-    if ($result['exit_code'] !== 0 || $output === '') {
-        return 'unavailable';
-    }
-    $line = preg_split('/\R/', $output)[0] ?? $output;
-    return trim($line);
-}
-
 $environment = $isMinimalProfile
     ? [
         [
@@ -679,6 +724,24 @@ $environment = $isMinimalProfile
     ];
 
 $tasks = [];
+$selectedSuiteIds = $suiteIds;
+if ($authoringEnvironment !== null) {
+    $environment = $authoringEnvironment['environment'];
+    $problems = $authoringEnvironment['problems'];
+    $tasks[] = task_result(
+        'authoring-environment',
+        'Authoring runtime prerequisites',
+        $problems === [] ? STATUS_PASS : STATUS_BLOCKED,
+        $authoringEnvironmentDuration,
+        [],
+        $problems === [] ? 'Required source-check runtimes available.' : 'Required source-check runtimes unavailable.',
+        null,
+        ['problems' => $problems],
+    );
+    if (!$authoringEnvironment['php_usable'] || $sourceIdentity['blocker'] !== null) {
+        $suiteIds = [];
+    }
+}
 $slowChecks = [];
 
 /**
@@ -3597,7 +3660,7 @@ function audit_run_source_contract_inventory(): array
  */
 function audit_run_changed_source_headers(): array
 {
-    global $root, $runDirectory, $sourceIdentity;
+    global $root, $runDirectory, $sourceIdentity, $isAuthoringProfile;
     $started = microtime(true);
     $base = $sourceIdentity['comparison_base'] ?? null;
     if (!is_string($base) || preg_match('/^[a-f0-9]{40}$/D', $base) !== 1) {
@@ -3636,13 +3699,15 @@ function audit_run_changed_source_headers(): array
             ? 'Passed exact changed-source native header checks.'
             : 'Changed-source native header admission did not pass.',
         relative_path($path, $root),
-        ['problems' => array_merge(
-            $report['blocked'],
-            array_map(
-                static fn(array $finding): string => $finding['path'] . ': ' . $finding['rule'],
-                $report['findings'],
+        [
+            'problems' => array_merge(
+                $report['blocked'],
+                array_map(
+                    static fn(array $finding): string => $finding['path'] . ': ' . $finding['rule'],
+                    $report['findings'],
+                ),
             ),
-        )],
+        ] + ($isAuthoringProfile ? ['artifacts' => ['changed_header_json' => relative_path($path, $root)]] : []),
     );
 }
 
@@ -3808,14 +3873,40 @@ function audit_lint_targets(
     ?string $baseSha = null,
     bool $requireGitEvidence = false,
 ): array {
-    global $root;
+    global $root, $isAuthoringProfile;
     return \PhpGallery\Audit\select_lint_targets(
         $root,
         $extensions,
         $changedOnly,
         $baseSha,
         $requireGitEvidence,
+        $isAuthoringProfile ? \PhpGallery\SourceContracts\inventory($root)['files'] : null,
     );
+}
+
+/**
+ * Report syntax failures without echoing source excerpts from parser output.
+ * @param array{exit_code:int,stdout:string,stderr:string,timed_out:bool,blocked?:bool,duration:float} $process Captured native parser result.
+ * @param string $file Repository-relative source path.
+ * @param string $language Rule prefix identifying the PHP or JavaScript parser.
+ * @return string Source location and a syntax, timeout or launch diagnostic.
+ */
+function audit_lint_problem(array $process, string $file, string $language): string
+{
+    if ($process['timed_out']) {
+        return $file . ': ' . $language . '.syntax parser timed out.';
+    }
+    if ($process['blocked'] ?? false) {
+        return $file . ': ' . $language . '.syntax parser could not start.';
+    }
+    $output = audit_process_output($process);
+    if (preg_match('/\bon line (\d+)\b/', $output, $location) !== 1) {
+        preg_match('/^.*?:(\d+)(?::\d+)?\r?$/m', $output, $location);
+    }
+    preg_match('/(?:^|\R)(?:PHP\s+)?(?:Parse error|Fatal error|SyntaxError):\s*([^\r\n]+)/', $output, $detail);
+    $message = preg_replace('/\s+in .+\s+on line \d+$/', '', $detail[1] ?? '');
+    return $file . (isset($location[1]) ? ':' . $location[1] : '')
+        . ': ' . $language . '.syntax ' . ($message === '' ? 'check failed.' : $message);
 }
 
 /**
@@ -3869,6 +3960,7 @@ function audit_run_php_lint(
     }
     $files = $targets['files'];
     $failed = [];
+    $problems = [];
     $log = [$label];
 
     // Syntax parsing needs no installed extensions or php.ini startup work.
@@ -3885,8 +3977,10 @@ function audit_run_php_lint(
             (float) $process['duration'],
         );
         if ((int) $process['exit_code'] !== 0 || $process['timed_out']) {
-            $failed[] = relative_path($file, $root);
-            $log[] = '[FAIL] ' . relative_path($file, $root);
+            $path = relative_path($file, $root);
+            $failed[] = $path;
+            $problems[] = audit_lint_problem($process, $path, 'php');
+            $log[] = '[FAIL] ' . $path;
             $log[] = audit_process_output($process);
         } else {
             $log[] = '[PASS] ' . relative_path($file, $root);
@@ -3914,12 +4008,7 @@ function audit_run_php_lint(
         $logPath,
         [
             'selection' => $targets['reason'],
-            'problems' => array_map(
-                static fn(string $file): string => (
-                    $file . ': PHP syntax check failed.'
-                ),
-                $failed,
-            ),
+            'problems' => $problems,
         ],
     );
 }
@@ -3939,7 +4028,7 @@ function audit_run_js_lint(
     ?string $baseSha = null,
     bool $requireGitEvidence = false,
 ): array {
-    global $root;
+    global $root, $isAuthoringProfile;
     $id = $changedOnly ? 'js-lint-changed' : 'js-lint';
     $label = $changedOnly ? 'JavaScript syntax (changed)' : 'JavaScript syntax';
     if ($node === null) {
@@ -3971,7 +4060,7 @@ function audit_run_js_lint(
         );
     }
     $targets = audit_lint_targets(
-        ['js', 'mjs'],
+        $isAuthoringProfile ? ['js', 'mjs', 'cjs'] : ['js', 'mjs'],
         $changedOnly,
         $baseSha,
         $requireGitEvidence,
@@ -3992,6 +4081,7 @@ function audit_run_js_lint(
     }
     $files = $targets['files'];
     $failed = [];
+    $problems = [];
     $log = [$label];
     foreach (run_javascript_file_checks(
         $files,
@@ -4006,8 +4096,10 @@ function audit_run_js_lint(
             (float) $process['duration'],
         );
         if ((int) $process['exit_code'] !== 0 || $process['timed_out']) {
-            $failed[] = relative_path($file, $root);
-            $log[] = '[FAIL] ' . relative_path($file, $root);
+            $path = relative_path($file, $root);
+            $failed[] = $path;
+            $problems[] = audit_lint_problem($process, $path, 'javascript');
+            $log[] = '[FAIL] ' . $path;
             $log[] = audit_process_output($process);
         } else {
             $log[] = '[PASS] ' . relative_path($file, $root);
@@ -4015,18 +4107,19 @@ function audit_run_js_lint(
     }
 
     $status = $failed === [] ? STATUS_PASS : STATUS_FAIL;
-    $jsCount = count(array_filter(
+    $fileCounts = array_count_values(array_map(
+        static fn(string $file): string => strtolower(pathinfo($file, PATHINFO_EXTENSION)),
         $files,
-        static fn(string $file): bool => (
-            strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'js'
-        ),
     ));
-    $mjsCount = count($files) - $jsCount;
+    $jsCount = $fileCounts['js'] ?? 0;
+    $mjsCount = $fileCounts['mjs'] ?? 0;
+    $cjsCount = $fileCounts['cjs'] ?? 0;
     $summary =
         $jsCount
         . ' JS / '
         . $mjsCount
         . ' MJS files; '
+        . ($cjsCount > 0 ? $cjsCount . ' CJS files; ' : '')
         . $targets['reason']
         . ($failed !== [] ? ', ' . count($failed) . ' failed' : '');
     $logPath = audit_write_log($id, $log);
@@ -4040,17 +4133,12 @@ function audit_run_js_lint(
             'js' => $jsCount,
             'mjs' => $mjsCount,
             'failed' => count($failed),
-        ],
+        ] + ($isAuthoringProfile ? ['cjs' => $cjsCount] : []),
         $summary,
         $logPath,
         [
             'selection' => $targets['reason'],
-            'problems' => array_map(
-                static fn(string $file): string => (
-                    $file . ': JavaScript syntax check failed.'
-                ),
-                $failed,
-            ),
+            'problems' => $problems,
         ],
     );
 }
@@ -4174,6 +4262,23 @@ fwrite(
 );
 fwrite(STDOUT, str_repeat('=', 72) . "\n");
 fflush(STDOUT);
+if ($isAuthoringProfile) {
+    $runtimeTask = $tasks[0];
+    fwrite(STDOUT, '[prerequisites] ' . $runtimeTask['status'] . ' ' . $runtimeTask['summary'] . "\n");
+    fwrite(STDOUT, \PhpGallery\Audit\render_console_problems($runtimeTask));
+    if ($sourceIdentity['worktree_sha256'] !== null) {
+        fwrite(
+            STDOUT,
+            'HEAD ' . $sourceIdentity['head_sha']
+                . ' | Base ' . $sourceIdentity['comparison_base']
+                . ' | Worktree ' . $sourceIdentity['worktree_sha256'] . "\n",
+        );
+        if ($sourceIdentity['partially_staged_paths'] > 0) {
+            fwrite(STDOUT, 'Partially staged paths: ' . $sourceIdentity['partially_staged_paths']
+                . '. Review the index and verify the actual commit before pushing.' . "\n");
+        }
+    }
+}
 if ($delegatedToPreflight !== []) {
     fwrite(
         STDOUT,
@@ -4343,15 +4448,15 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
         'php-lint' => audit_run_php_lint(false),
         'php-lint-changed' => audit_run_php_lint(
             true,
-            $basicChangedLintBase,
-            $basicChangedLintRequiresBase,
+            $isAuthoringProfile ? $sourceIdentity['comparison_base'] : $basicChangedLintBase,
+            $isAuthoringProfile || $basicChangedLintRequiresBase,
         ),
         'js-lint' => audit_run_js_lint(false, $node),
         'js-lint-changed' => audit_run_js_lint(
             true,
             $node,
-            $basicChangedLintBase,
-            $basicChangedLintRequiresBase,
+            $isAuthoringProfile ? $sourceIdentity['comparison_base'] : $basicChangedLintBase,
+            $isAuthoringProfile || $basicChangedLintRequiresBase,
         ),
         'manifest' => audit_run_php_command(
             'manifest',
@@ -4362,6 +4467,10 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
         ),
         'git-diff-check' => audit_run_git_diff_check($git),
     };
+    if ($isAuthoringProfile && $task['status'] === STATUS_SKIP) {
+        $task['status'] = STATUS_BLOCKED;
+        $task['details']['problems'][] = 'Authoring requires this selected source check to complete.';
+    }
     $tasks[] = $task;
 
     $statusText = str_pad((string) $task['status'], 8);
@@ -4383,6 +4492,35 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     );
     fwrite(STDOUT, \PhpGallery\Audit\render_console_problems($task));
     fflush(STDOUT);
+}
+
+if ($isAuthoringProfile) {
+    $identityProblem = $sourceIdentity['blocker'];
+    $finalAuthoringIdentity = null;
+    if ($suiteIds !== []) {
+        $identityCheckStarted = microtime(true);
+        $finalAuthoringIdentity = audit_authoring_source_identity($root, $git, $requestedSourceBase);
+        $authoringIdentityDuration += microtime(true) - $identityCheckStarted;
+        if ($finalAuthoringIdentity !== $sourceIdentity) {
+            $identityProblem = $finalAuthoringIdentity['blocker']
+                ?? 'HEAD, base, index or source bytes changed during the audit. Rerun after edits finish.';
+        }
+    }
+    $sourceTask = task_result(
+        'authoring-source-state',
+        'Authoring source identity',
+        $identityProblem === null ? STATUS_PASS : STATUS_BLOCKED,
+        $authoringIdentityDuration,
+        ['source_files' => $sourceIdentity['source_files']],
+        $identityProblem ?? 'Captured worktree bytes and separate index provenance.',
+        null,
+        [
+            'source_after' => $finalAuthoringIdentity,
+            'problems' => $identityProblem === null ? [] : [$identityProblem],
+        ],
+    );
+    $tasks[] = $sourceTask;
+    fwrite(STDOUT, '[source] ' . $sourceTask['status'] . ' ' . $sourceTask['summary'] . "\n");
 }
 
 // The delegated preflight ran before disposable DB tests. Guard their final
@@ -4529,6 +4667,19 @@ if ($profileLabel === 'release') {
     );
 }
 
+if ($isAuthoringProfile && !$persistReports) {
+    try {
+        $scratchRemoved = audit_cleanup_authoring_reports($runDirectory);
+    } catch (Throwable) {
+        $scratchRemoved = false;
+    }
+    if (!$scratchRemoved) {
+        $problem = 'Could not remove authoring scratch files at ' . $runDirectory . '.';
+        $tasks[] = task_result('authoring-cleanup', 'Authoring scratch cleanup', STATUS_BLOCKED, 0.0, [], $problem);
+        fwrite(STDOUT, '[cleanup] BLOCKED ' . $problem . PHP_EOL);
+    }
+}
+
 usort(
     $slowChecks,
     static fn(array $left, array $right): int => (
@@ -4538,28 +4689,6 @@ usort(
 $slowChecks = array_slice($slowChecks, 0, 10);
 $status = overall_status($tasks);
 $duration = microtime(true) - $startedClock;
-
-$reportRoot = $root . '/cache/test-audit';
-$defaultMarkdown = $reportRoot . '/latest.md';
-$defaultJson = $reportRoot . '/latest.json';
-$markdownPath = $options['report'] !== null
-    ? (
-        str_starts_with((string) $options['report'], '/')
-            || preg_match('/^[A-Za-z]:[\\\\\/]/', (string) $options['report'])
-            === 1
-                ? (string) $options['report']
-                : $root . '/' . $options['report']
-    )
-    : $defaultMarkdown;
-$jsonPath = $options['json'] !== null
-    ? (
-        str_starts_with((string) $options['json'], '/')
-            || preg_match('/^[A-Za-z]:[\\\\\/]/', (string) $options['json'])
-            === 1
-                ? (string) $options['json']
-                : $root . '/' . $options['json']
-    )
-    : $defaultJson;
 
 $report = [
     'schema_version' => 1,
@@ -4608,6 +4737,10 @@ if ($profileLabel === 'release') {
     $report['manual_review_summary'] = $manualReviewSummary;
 }
 
+if ($isAuthoringProfile) {
+    $report['selected_suites'] = $selectedSuiteIds;
+}
+
 if ($persistReports) {
     $sourceFailuresPath = PhpGallery\Audit\write_source_failures(
         $report,
@@ -4617,8 +4750,6 @@ if ($persistReports) {
     if ($sourceFailuresPath !== null) {
         $report['report_files']['source_failures'] = $sourceFailuresPath;
     }
-    $runJsonPath = $runDirectory . '/report.json';
-    $runMarkdownPath = $runDirectory . '/report.md';
     $json = json_encode(
         $report,
         JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
@@ -4628,9 +4759,19 @@ if ($persistReports) {
         exit(2);
     }
     write_text_file($runJsonPath, $json . "\n");
-    write_text_file($runMarkdownPath, render_markdown_report($report));
-    write_text_file($jsonPath, $json . "\n");
-    write_text_file($markdownPath, render_markdown_report($report));
+    $markdown = render_markdown_report($report);
+    write_text_file($runMarkdownPath, $markdown);
+    try {
+        if ($jsonPath !== $runJsonPath) {
+            write_text_file($jsonPath, $json . "\n", $isAuthoringProfile);
+        }
+        if ($markdownPath !== $runMarkdownPath) {
+            write_text_file($markdownPath, $markdown, $isAuthoringProfile);
+        }
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . PHP_EOL);
+        exit(2);
+    }
 }
 
 fwrite(STDOUT, str_repeat('-', 72) . "\n");
@@ -4661,7 +4802,7 @@ if ($persistReports) {
                 . "\n",
         );
     }
-} else {
+} elseif (!$isAuthoringProfile) {
     @rmdir($runDirectory);
 }
 

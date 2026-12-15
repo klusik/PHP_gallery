@@ -324,6 +324,23 @@ namespace {
             ]);
         }
         $cards = (string) ob_get_clean();
+        display_editor_assert(
+            substr_count($cards, 'public-photo-action-row') === 0,
+            'Physical photo cards without authorized actions omit the empty action row.',
+        );
+        ob_start();
+        \Gallery\Views\view_render_public_gallery_image_card([
+            'class' => 'image-card',
+            'image_id' => 1,
+            'picture_manager_enabled' => true,
+            'thumbnail_html' => '<span>Fixture</span>',
+        ]);
+        $actionCard = (string) ob_get_clean();
+        display_editor_assert(
+            substr_count($actionCard, 'public-photo-action-row') === 1
+                && str_contains($actionCard, 'data-picture-manager-select'),
+            'Physical photo action row remains when a Picture Manager control renders.',
+        );
         \Gallery\Views\view_render_public_gallery_image_section([
             'visible' => true,
             'gallery_id' => 42,

@@ -925,6 +925,11 @@ function cms_gallery(): void
         !function_exists(
             'Gallery\\Services\\feature_capability_effective_enabled',
         ) || feature_capability_effective_enabled('lightbox_modes');
+    $overlayDefaults = $lightboxFeatureEnabled
+        ? \Gallery\Services\description_overlay_public_defaults(
+            $gallery['presentation_json'] ?? null,
+        )
+        : [];
     // $publicThumbnailRenderingMode stores the validated site-level picture strategy for selected-gallery photo cards.
     $publicThumbnailRenderingMode = public_thumbnail_rendering_mode();
 
@@ -996,6 +1001,7 @@ function cms_gallery(): void
         $images,
         $gallery,
         $publicOnly,
+        $visitorMayAccessNsfw,
         $mutationMetadata,
         $photoMapsAllowed,
         $imageTagsById,
@@ -1007,6 +1013,7 @@ function cms_gallery(): void
         $pictureManagerEnabled,
         $lightboxExcludesRestrictedNsfw,
         $lightboxFeatureEnabled,
+        $overlayDefaults,
         $quickTagEnabled,
         $quickPhotoTagsById,
         $publicMediaManifest,
@@ -1132,6 +1139,8 @@ function cms_gallery(): void
                     null,
                     $quickTagEnabled,
                     $quickPhotoTagsById[(int) $image['id']] ?? [],
+                    overlayDefaults: $overlayDefaults,
+                    sharedGalleryUrl: true,
                 )
                 : '';
             $viewerFavouriteAvailableForImage =
@@ -1257,6 +1266,8 @@ function cms_gallery(): void
         'total_pages' => (int) ($photoPagination['total_pages'] ?? 1),
         'lightbox_enabled' => $lightboxFeatureEnabled,
         'lightbox_endpoint' => $lightboxEndpoint,
+        'description_overlay_defaults' => $overlayDefaults,
+        'lightbox_gallery_url' => $lightboxFeatureEnabled ? gallery_public_url($gallery) : '',
         'lightbox_total' => $lightboxTotalCount,
         'lightbox_browsing_mode' => $lightboxBrowsingMode,
         'lightbox_maps_enabled' => $mapsAllowed,

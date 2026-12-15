@@ -23,9 +23,8 @@ actionable guidance and remove duplicate formulations. Keep current operations
 separate from dated evidence, completed phases and finite transition exceptions.
 Historical records never authorize writes or install changed CI authority.
 Preserve the existing checked-example markers and examples: the registered test
-parses them directly. Measure first-pass batches/repair commits/avoidable FULL
-starts with existing reports; do not claim effectiveness from shorter text
-alone.
+parses them directly. Use [existing reports](AGENT_AUTHORING.md#measuring-prevention)
+to measure first-pass authoring batches, repair commits and avoidable FULL starts.
 
 ## WinApp Qt-only documentation (Binding)
 

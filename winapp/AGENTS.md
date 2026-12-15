@@ -96,8 +96,9 @@ and access policy; preserve the companion's documented compatibility
 entrypoints.
 Keep permanent Markdown and affected sections in all four TeX sources
 synchronized.
-Hosted central CI owns native WinApp coverage; do not substitute routine local
-loops.
+Run the [authoring preflight and affected WinApp owners](../TESTING.md#agent-execution-rule)
+where their prerequisites are available. Record portable and native Qt coverage
+individually. Hosted central CI qualifies the exact candidate.
 
 Preserve the independent WinApp version unless explicitly asked to change it.
 Rebuild the installer only when shipped app code/assets/dependencies/runtime

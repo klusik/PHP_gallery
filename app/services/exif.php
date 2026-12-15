@@ -790,6 +790,37 @@ function image_map_point(
 }
 
 /**
+ * Project a full map marker into the card-local coordinates and optional popup overrides.
+ *
+ * @param array{id:int,lat:float,lng:float,title?:string,thumb?:string} $point Canonical map marker.
+ * @param string $displayTitle Title already rendered for the photo card.
+ * @param string $previewUrl Preview image URL already carried by the card.
+ * @param string $fullUrl Full image URL already carried by the card.
+ * @return array{lat:float,lng:float,title?:string,thumb?:string} Compact card marker; popup values appear only when not implied by card metadata.
+ */
+function image_map_card_location(
+    array $point,
+    string $displayTitle,
+    string $previewUrl,
+    string $fullUrl,
+): array {
+    $location = [
+        'lat' => (float) $point['lat'],
+        'lng' => (float) $point['lng'],
+    ];
+    $title = (string) ($point['title'] ?? '');
+    if ($title !== '' && $title !== $displayTitle) {
+        $location['title'] = $title;
+    }
+    $thumb = (string) ($point['thumb'] ?? '');
+    $impliedThumb = $previewUrl !== '' ? $previewUrl : $fullUrl;
+    if ($thumb !== $impliedThumb) {
+        $location['thumb'] = $thumb;
+    }
+    return $location;
+}
+
+/**
  * Return the cache directory used for lazily generated gallery map point payloads.
  *
  * @return string Text result for the caller.

@@ -136,6 +136,7 @@ namespace {
     use function Gallery\Views\view_render_public_gallery_home;
 
     require_once dirname(__DIR__) . '/app/views/public_content_widgets.php';
+    require_once dirname(__DIR__) . '/app/views/public_gallery_lightbox.php';
     require_once dirname(__DIR__) . '/app/views/public_gallery_pages.php';
 
     $check = static function (bool $condition, string $message): void {

@@ -565,6 +565,49 @@ function lightbox_zoom_quality_candidates(
 }
 
 /**
+ * Return geometry keyed by the protected preview and full source aliases.
+ *
+ * The existing candidate builder remains authoritative for selected variant,
+ * URL coalescing and rotation-aware dimensions. Empty aliases are omitted.
+ *
+ * @param array<string,mixed> $image Image metadata with display dimensions.
+ * @param string $previewUrl Already-authorized preview URL.
+ * @param string $fullUrl Already-authorized original-media URL.
+ * @param ?array{image:array<string,mixed>,gallery:array<string,mixed>|null,media_url:string,sizes:list<int>,variants:array{jpg:array<int,string>,webp:array<int,string>},warmup_sizes:list<int>} $bundle Optional prepared thumbnail bundle.
+ * @return array{preview?:array{int,int},full?:array{int,int}} Dimensions for each supplied source alias.
+ */
+function lightbox_zoom_quality_dimensions(
+    array $image,
+    string $previewUrl,
+    string $fullUrl,
+    ?array $bundle = null,
+): array {
+    $dimensions = [];
+    foreach (lightbox_zoom_quality_candidates(
+        $image,
+        $previewUrl,
+        $fullUrl,
+        $bundle,
+    ) as $candidate) {
+        $source = (string) ($candidate['src'] ?? '');
+        $geometry = [
+            (int) ($candidate['width'] ?? 0),
+            (int) ($candidate['height'] ?? 0),
+        ];
+        if ($source === '') {
+            continue;
+        }
+        if ($source === $previewUrl && $previewUrl !== $fullUrl) {
+            $dimensions['preview'] = $geometry;
+        }
+        if ($source === $fullUrl) {
+            $dimensions['full'] = $geometry;
+        }
+    }
+    return $dimensions;
+}
+
+/**
  * Return a srcset string using only variants already resolved in a thumbnail bundle.
  *
  * @param array{image:array<string,mixed>,gallery:array<string,mixed>|null,media_url:string,sizes:list<int>,variants:array{jpg:array<int,string>,webp:array<int,string>},warmup_sizes:list<int>} $bundle Precomputed authorized variants and source metadata.

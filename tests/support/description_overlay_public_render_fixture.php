@@ -90,13 +90,14 @@ namespace {
                 ]],
             )['config']],
     ];
+    $defaults = \Gallery\Services\description_overlay_public_defaults(['description_overlay' => $base]);
     ?><!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <?php foreach (\Gallery\Controllers\shared_layout_public_stylesheet_files() as $asset): ?>
     <link rel="stylesheet" href="/public/<?= \Gallery\Core\e($asset) ?>">
     <?php endforeach; ?>
     <link rel="stylesheet" href="/public/assets/styles/mobile-gallery.css">
-    </head><body class="public-page"><pre id="results">RUNNING</pre><div data-lightbox-config data-lightbox-total="<?= count($rows) ?>" data-lightbox-window-size="12"></div><main id="cards">
+    </head><body class="public-page"><pre id="results">RUNNING</pre><div data-lightbox-config <?= \Gallery\Views\view_lightbox_context_data_attributes(['description_overlay_defaults' => $defaults]) ?> data-lightbox-total="<?= count($rows) ?>" data-lightbox-window-size="12"></div><main id="cards">
     <?php foreach ($rows as $index => $row):
         $attributes = \Gallery\Views\view_lightbox_image_data_attributes([
             'image_id' => $row['id'], 'gallery_id' => 77,
@@ -104,7 +105,11 @@ namespace {
             'lightbox_index' => $index, 'media_url' => $row['src'],
             'preview_url' => $row['src'], 'page_url' => '/fixture-photo/' . $row['id'],
             'gallery_url' => '/fixture-gallery', 'title' => 'Fixture photo ' . $row['id'],
-            'description' => $row['description'], 'description_overlay' => $row['config'],
+            'description' => $row['description'],
+            'description_overlay_override' => \Gallery\Services\description_overlay_public_overrides(
+                $defaults,
+                ['version' => 1, 'fields' => array_diff_assoc($row['config'], $base)],
+            ),
             'image_width' => 960,
             'image_height' => in_array($row['identity'], ['physical-bright', 'disabled-photo', 'markup-description'], true) ? 539 : 630,
         ]);

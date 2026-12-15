@@ -48,6 +48,33 @@ namespace PhpGallery\Audit;
 const ROUTINE_PHP_TEST_TIMEOUT_LIMIT = 300;
 
 /**
+ * Validate JavaScript module syntax in a fixed grammar.
+ * @var list<string>
+ * Units: Node command-line arguments. Scope: one module syntax check.
+ * Consumers: run_javascript_file_checks(), audit_authoring_environment().
+ * Rationale: explicit module syntax prevents format inference from accepting
+ * malformed modules and lets the prerequisite probe verify the same flags.
+ */
+const JAVASCRIPT_MODULE_LINT_OPTIONS = [
+    '--experimental-default-type=module',
+    '--check',
+];
+
+/**
+ * Validate ordinary scripts with automatic module detection disabled.
+ * @var list<string>
+ * Units: Node command-line arguments. Scope: one ordinary .js syntax check.
+ * Consumers: run_javascript_file_checks(), audit_authoring_environment().
+ * Rationale: ordinary scripts use the existing CommonJS parser fallback and
+ * the prerequisite probe must verify those same switches.
+ */
+const JAVASCRIPT_SCRIPT_LINT_OPTIONS = [
+    '--experimental-default-type=commonjs',
+    '--no-experimental-detect-module',
+    '--check',
+];
+
+/**
  * Admit large database work only through one explicitly selected capacity suite.
  * @param array<string,mixed> $registry Central audit profiles and capacity cases.
  * @param list<string> $suites Suite identifiers actually selected for execution.
@@ -584,6 +611,27 @@ function resolve_executable(
 }
 
 /**
+ * Return the first line of a successful tool version probe.
+ * @param list<string> $command Command prefix.
+ * @param list<string> $versionArgs Version arguments.
+ * @return string Version or unavailable marker.
+ */
+function audit_tool_version(array $command, array $versionArgs): string
+{
+    $result = run_process(
+        array_merge($command, $versionArgs),
+        project_root(),
+        10,
+    );
+    $output = trim($result['stdout'] . "\n" . $result['stderr']);
+    if ($result['exit_code'] !== 0 || $output === '') {
+        return 'unavailable';
+    }
+    $line = preg_split('/\R/', $output)[0] ?? $output;
+    return trim($line);
+}
+
+/**
  * Return true when a command prefix starts a usable Python 3 interpreter.
  *
  * The probe deliberately executes the command instead of relying only on filesystem inspection.
@@ -811,7 +859,7 @@ function run_file_checks(
  * when it infers the module format. Try the module grammar explicitly, then
  * allow ordinary .js scripts to pass with module inference disabled.
  *
- * @param list<string> $files Ordered absolute .js and .mjs source paths.
+ * @param list<string> $files Ordered absolute .js, .mjs or .cjs source paths.
  * @param string $node Node executable selected by the audit.
  * @param string $cwd Child working directory.
  * @param int $workers Maximum concurrently running syntax checks.
@@ -827,7 +875,7 @@ function run_javascript_file_checks(
 ): array {
     $moduleResults = run_file_checks(
         $files,
-        [$node, '--experimental-default-type=module', '--check'],
+        [$node, ...JAVASCRIPT_MODULE_LINT_OPTIONS],
         $cwd,
         $workers,
         $timeoutSeconds,
@@ -846,7 +894,7 @@ function run_javascript_file_checks(
     $scriptIndices = array_keys($scriptFiles);
     foreach (run_file_checks(
         array_values($scriptFiles),
-        [$node, '--experimental-default-type=commonjs', '--no-experimental-detect-module', '--check'],
+        [$node, ...JAVASCRIPT_SCRIPT_LINT_OPTIONS],
         $cwd,
         $workers,
         $timeoutSeconds,
@@ -915,16 +963,18 @@ function discover_files(
 function git_changed_paths(string $rootPath, ?string $baseSha = null): ?array
 {
     $git = resolve_executable('PHP_GALLERY_GIT', ['git']);
-    if ($git === null || !is_dir($rootPath . '/.git')) {
+    if ($git === null || !file_exists($rootPath . '/.git')) {
         return null;
     }
+    // Worktree diff can refresh stat entries even with optional Git locks disabled.
+    $read = [$git, '--no-optional-locks', '-c', 'diff.autoRefreshIndex=false'];
 
     if ($baseSha !== null) {
         if (preg_match('/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/D', $baseSha) !== 1) {
             return null;
         }
         $resolvedBase = run_process(
-            [$git, 'rev-parse', '--verify', $baseSha . '^{commit}'],
+            [...$read, 'rev-parse', '--verify', $baseSha . '^{commit}'],
             $rootPath,
             15,
         );
@@ -935,7 +985,7 @@ function git_changed_paths(string $rootPath, ?string $baseSha = null): ?array
             return null;
         }
         $ancestry = run_process(
-            [$git, 'merge-base', '--is-ancestor', $baseSha, 'HEAD'],
+            [...$read, 'merge-base', '--is-ancestor', $baseSha, 'HEAD'],
             $rootPath,
             15,
         );
@@ -944,7 +994,7 @@ function git_changed_paths(string $rootPath, ?string $baseSha = null): ?array
         }
         $committed = run_process(
             [
-                $git,
+                ...$read,
                 'diff',
                 '--name-only',
                 '-z',
@@ -956,24 +1006,19 @@ function git_changed_paths(string $rootPath, ?string $baseSha = null): ?array
             $rootPath,
             15,
         );
-        $tracked = run_process(
-            [$git, 'diff', '--name-only', '-z', 'HEAD', '--'],
-            $rootPath,
-            15,
-        );
         if ($committed['exit_code'] !== 0) {
             return null;
         }
     } else {
         $committed = ['stdout' => ''];
-        $tracked = run_process(
-            [$git, 'diff', '--name-only', '-z', 'HEAD'],
-            $rootPath,
-            15,
-        );
     }
+    $tracked = run_process(
+        [...$read, 'diff', '--name-only', '-z', '--no-renames', 'HEAD', '--'],
+        $rootPath,
+        15,
+    );
     $untracked = run_process(
-        [$git, 'ls-files', '--others', '--exclude-standard', '-z'],
+        [...$read, 'ls-files', '--others', '--exclude-standard', '-z'],
         $rootPath,
         15,
     );
@@ -987,6 +1032,9 @@ function git_changed_paths(string $rootPath, ?string $baseSha = null): ?array
         $tracked['stdout'],
         $untracked['stdout'],
     ] as $output) {
+        if ($output !== '' && !str_ends_with($output, "\0")) {
+            return null;
+        }
         foreach (explode("\0", $output) as $path) {
             // Git's NUL-delimited paths already use repository separators;
             // whitespace belongs to the filename and must survive selection.
@@ -1007,6 +1055,7 @@ function git_changed_paths(string $rootPath, ?string $baseSha = null): ?array
  * @param bool $changedOnly Whether the caller requested immutable-delta selection.
  * @param ?string $baseSha Immutable ancestor commit, or null for local working-tree feedback.
  * @param bool $requireGitEvidence Whether absent baseline evidence must block.
+ * @param ?array<string,string> $admittedSources Current source inventory keyed by relative path, or null for the existing hosted lint surface.
  * @return array{files:list<string>,fallback:bool,blocked:bool,reason:string} Complete source paths and explicit selection evidence.
  */
 function select_lint_targets(
@@ -1015,6 +1064,7 @@ function select_lint_targets(
     bool $changedOnly,
     ?string $baseSha,
     bool $requireGitEvidence,
+    ?array $admittedSources = null,
 ): array {
     $reason = 'whole-tree';
     if ($changedOnly) {
@@ -1062,7 +1112,7 @@ function select_lint_targets(
                             PATHINFO_EXTENSION,
                         ))],
                     )
-                    && is_file($absolute)
+                    && ($admittedSources === null ? is_file($absolute) : isset($admittedSources[$relative]))
                 ) {
                     $files[] = $absolute;
                 }
@@ -1075,6 +1125,18 @@ function select_lint_targets(
                 'reason' => $reason,
             ];
         }
+    }
+    if ($admittedSources !== null) {
+        $files = array_keys(array_filter(
+            $admittedSources,
+            static fn(string $extension): bool => in_array($extension, $extensions, true),
+        ));
+        return [
+            'files' => array_map(static fn(string $path): string => $rootPath . '/' . $path, $files),
+            'fallback' => $changedOnly,
+            'blocked' => false,
+            'reason' => $reason,
+        ];
     }
     return [
         'files' => discover_files($rootPath, $extensions, [
@@ -1681,13 +1743,107 @@ function exit_code_for_status(string $status): int
 }
 
 /**
+ * Resolve a caller-supplied report name relative to the checkout if needed.
+ * @param string $root Repository root.
+ * @param ?string $requested Explicit report filename, or null for the profile default.
+ * @param string $default Absolute default filename.
+ * @return string Absolute report path on the current host.
+ */
+function audit_report_path(string $root, ?string $requested, string $default): string
+{
+    if ($requested === null) {
+        return $default;
+    }
+    return str_starts_with($requested, '/')
+        || preg_match('~^[A-Za-z]:[/\\\\]~', $requested) === 1
+        ? $requested
+        : $root . '/' . $requested;
+}
+
+/**
+ * Validate an additional authoring report destination before running any checks.
+ *
+ * Resolve existing ancestors before checking the checkout boundary. Inside the
+ * checkout, Git must also confirm the destination is ignored and absent from
+ * HEAD. Every additional report is written with exclusive creation.
+ *
+ * @param string $root Canonical checkout root.
+ * @param string $path Absolute requested report destination.
+ * @param ?string $git Verified Git executable, or null when unavailable.
+ * @return string Canonical destination with any missing parent directories retained.
+ * @throws \RuntimeException When the destination points at source, already exists or cannot be verified.
+ */
+function audit_authoring_report_target(string $root, string $path, ?string $git): string
+{
+    $root = str_replace('\\', '/', realpath($root) ?: $root);
+    $path = str_replace('\\', '/', $path);
+    if (
+        file_exists($path) || is_link($path) || str_ends_with($path, '/')
+        || preg_match('~(?:^|/)\.{1,2}(?:/|$)~', $path) === 1
+    ) {
+        throw new \RuntimeException('Choose a new report filename without links or navigation components.');
+    }
+    $suffix = '/' . basename($path);
+    $parent = dirname($path);
+    while (!is_dir($parent)) {
+        if (dirname($parent) === $parent || file_exists($parent) || is_link($parent)) {
+            throw new \RuntimeException('The report parent directory is unavailable.');
+        }
+        $suffix = '/' . basename($parent) . $suffix;
+        $parent = dirname($parent);
+    }
+    $resolved = realpath($parent);
+    if ($resolved === false) {
+        throw new \RuntimeException('The report parent directory could not be resolved.');
+    }
+    $resolved = str_replace('\\', '/', $resolved);
+    $target = rtrim($resolved, '/') . $suffix;
+    $windows = PHP_OS_FAMILY === 'Windows';
+    $key = $windows ? strtolower($target) : $target;
+    $rootKey = $windows ? strtolower($root) : $root;
+    $pathKey = $windows ? strtolower($path) : $path;
+    if (str_starts_with($pathKey, $rootKey . '/') && $key !== $pathKey) {
+        throw new \RuntimeException('Authoring report paths inside the checkout cannot use linked directories.');
+    }
+    if (str_starts_with($key, $rootKey . '/')) {
+        $relative = substr($target, strlen($root) + 1);
+        if (!str_starts_with($relative, 'cache/') || $git === null) {
+            throw new \RuntimeException('Choose an ignored report path in cache/ or a new file outside the checkout.');
+        }
+        $ignored = run_process([$git, 'check-ignore', '-q', '--', $relative], $root);
+        $tracked = run_process([$git, '--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', $relative], $root);
+        if ($ignored['exit_code'] !== 0 || $tracked['exit_code'] !== 0 || $tracked['stdout'] !== '') {
+            throw new \RuntimeException('An in-checkout report must be ignored and outside the authored tree.');
+        }
+    }
+    return $target;
+}
+
+/**
+ * Remove an authoring run's private scratch files without traversing directories.
+ * @param string $directory Temporary directory created exclusively for this run.
+ * @return bool Whether all owned scratch files and their directory were removed.
+ */
+function audit_cleanup_authoring_reports(string $directory): bool
+{
+    $removed = true;
+    foreach (new \FilesystemIterator($directory, \FilesystemIterator::SKIP_DOTS) as $entry) {
+        if ((!$entry->isFile() && !$entry->isLink()) || !@unlink($entry->getPathname())) {
+            $removed = false;
+        }
+    }
+    return $removed && @rmdir($directory);
+}
+
+/**
  * Write text atomically enough for local audit reporting.
  *
  * @param string $path Destination path.
  * @param string $contents File contents.
+ * @param bool $createOnly Require exclusive creation for an additional authoring report.
  * @return void
  */
-function write_text_file(string $path, string $contents): void
+function write_text_file(string $path, string $contents, bool $createOnly = false): void
 {
     $directory = dirname($path);
     if (
@@ -1698,7 +1854,18 @@ function write_text_file(string $path, string $contents): void
         throw new \RuntimeException('Unable to create report directory: '
             . $directory);
     }
-    if (file_put_contents($path, $contents) === false) {
+    if ($createOnly) {
+        $handle = @fopen($path, 'xb');
+        if ($handle === false) {
+            throw new \RuntimeException('Unable to create new report: ' . $path);
+        }
+        $written = fwrite($handle, $contents);
+        $closed = fclose($handle);
+        if ($written !== strlen($contents) || !$closed) {
+            @unlink($path);
+            throw new \RuntimeException('Unable to write report: ' . $path);
+        }
+    } elseif (file_put_contents($path, $contents) === false) {
         throw new \RuntimeException('Unable to write report: ' . $path);
     }
 }
@@ -1706,7 +1873,7 @@ function write_text_file(string $path, string $contents): void
 /**
  * Return a compact Markdown report with exact source and parallel owner bindings.
  *
- * @param array{status:string,profile:string,started_at:string,duration_seconds:int|float,source?:array{head_sha:?string,comparison_base:?string,requested_base:string,worktree_dirty:?bool},parallel_owner?:array{profile:string,owner:?string,candidate:?string,comparison_base:?string,database:?string,shard_index:?int,shard_total:?int},database_owner_policy?:array{database:string,allowed_skips:array<string,string>|null},delegated_to_parallel_owners?:list<array{owner:string,profile:?string,candidate:?string,comparison_base:?string,suites:list<string>}>,environment:list<array{component:string,status:string,value:string}>,tasks:list<array{id:string,label:string,status:string,duration_seconds:int|float,summary:string,log?:?string,counts?:array<string,int>,details?:array{problems?:list<string>,gaps?:list<string>,metrics?:list<array{probe:string,included_php_files:int,peak_memory_bytes:int,wall_ms?:int,bootstrap_wall_ms?:int,limits:array{max_included_php_files:int,max_peak_memory_bytes:int}}>}}>,slowest?:list<array{name:string,duration_seconds:int|float}>,manual_review_summary?:string,source_fingerprint_before?:?string,source_fingerprint_after?:?string,report_files:array{json:string,run_directory:string}} $report Structured audit outcomes, exact source identity, and optional same-candidate parallel owner records.
+ * @param array{status:string,profile:string,started_at:string,duration_seconds:int|float,source?:array{head_sha:?string,comparison_base:?string,requested_base:string,worktree_dirty:?bool,main_sha?:?string,worktree_sha256?:?string,index_sha256?:?string,staged_paths?:int,unstaged_paths?:int,untracked_paths?:int,partially_staged_paths?:int},selected_suites?:list<string>,parallel_owner?:array{profile:string,owner:?string,candidate:?string,comparison_base:?string,database:?string,shard_index:?int,shard_total:?int},database_owner_policy?:array{database:string,allowed_skips:array<string,string>|null},delegated_to_parallel_owners?:list<array{owner:string,profile:?string,candidate:?string,comparison_base:?string,suites:list<string>}>,environment:list<array{component:string,status:string,value:string}>,tasks:list<array{id:string,label:string,status:string,duration_seconds:int|float,summary:string,log?:?string,counts?:array<string,int>,details?:array{problems?:list<string>,gaps?:list<string>,metrics?:list<array{probe:string,included_php_files:int,peak_memory_bytes:int,wall_ms?:int,bootstrap_wall_ms?:int,limits:array{max_included_php_files:int,max_peak_memory_bytes:int}}>}}>,slowest?:list<array{name:string,duration_seconds:int|float}>,manual_review_summary?:string,source_fingerprint_before?:?string,source_fingerprint_after?:?string,report_files:array{json:string,run_directory:string}} $report Structured audit outcomes, exact source identity, and optional same-candidate parallel owner records.
  * @return string Markdown document.
  */
 function render_markdown_report(array $report): string
@@ -1739,6 +1906,18 @@ function render_markdown_report(array $report): string
             false => 'clean',
             default => 'unavailable',
         };
+        if ($report['profile'] === 'authoring') {
+            $lines[] = '- Fetched origin/main: `' . ($source['main_sha'] ?? 'unavailable') . '`';
+            $lines[] = '- Worktree SHA-256: `' . ($source['worktree_sha256'] ?? 'unavailable') . '`';
+            $lines[] = '- Index SHA-256: `' . ($source['index_sha256'] ?? 'unavailable') . '`';
+            $lines[] = '- Worktree changes: ' . $source['staged_paths'] . ' staged, '
+                . $source['unstaged_paths'] . ' unstaged, ' . $source['untracked_paths'] . ' untracked, '
+                . $source['partially_staged_paths'] . ' staged with additional worktree changes.';
+            $lines[] = '- Selected suites: `' . implode('`, `', $report['selected_suites']) . '`';
+            if ($source['partially_staged_paths'] > 0) {
+                $lines[] = '- Review staged content and verify the actual commit before pushing.';
+            }
+        }
         if (isset($report['report_files']['source_failures'])) {
             $lines[] =
                 '- Complete source findings: `'

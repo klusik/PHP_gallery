@@ -262,7 +262,6 @@ retained shared-decoder scope as recorded above. Integrated central/browser
 qualification remains with the parent; these focused results do not claim all
 acceptance criteria for every upload mode or library configuration.
 
-Integrated handoff requires the hosted `full` matrix for the exact prepared
-candidate SHA. Existing focused test commands remain available only for explicit
-reproduction or diagnosis; they do not replace the parent workflow's centrally
-orchestrated GitHub CI or justify a parallel test runner.
+Use the existing focused owners for affected behavior during implementation.
+Integrated handoff requires the centrally orchestrated hosted FULL matrix for
+the exact prepared candidate. [Agent verification](../TESTING.md#agent-execution-rule).

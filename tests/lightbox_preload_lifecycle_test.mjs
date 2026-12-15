@@ -440,7 +440,7 @@ const viewerSource = readFileSync(new URL('../public/assets/gallery-modules/ligh
  * @throws {AssertionError} When the production source no longer contains the seam.
  */
 function productionFunction(name) {
-    const match = viewerSource.match(new RegExp(`^    function ${name}\\([^]*?^    }`, 'm'));
+    const match = viewerSource.match(new RegExp(`^(?:    )?function ${name}\\([^]*?^(?:    )?}`, 'm'));
     assert.ok(match, `Missing production viewer seam: ${name}`);
     return match[0];
 }
@@ -481,6 +481,7 @@ for (const renderer of ['progressive', 'responsive']) {
             lightboxPreloads: {rebase: items => rebases.push(items)},
         });
         const declarations = [
+            'lightboxPreviewSource',
             'currentLightboxConnection', 'shouldLimitLightboxPreloading',
             'lightboxActivePreviewPreloadRadius', 'lightboxActiveFullPreloadRadius',
             'preloadAdjacentImages',

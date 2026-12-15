@@ -38,9 +38,9 @@ python -m http.server 8090 --directory cache/website-preview
 
 Open `http://localhost:8090/PHP_gallery/`, including direct `/cs/docs/`, `/de/`
 and `/sv/docs/` navigation. The output directory must not already exist: choose
-a fresh directory for every build. Output under `cache/` is ignored and must
-never be committed. No local application audit is part of ordinary website
-edits.
+a fresh directory for every build. Output under `cache/` is ignored. Use the
+[repository authoring workflow](../TESTING.md#agent-execution-rule) for source
+feedback and the website's own checks for affected behavior.
 
 ## Release ownership
 

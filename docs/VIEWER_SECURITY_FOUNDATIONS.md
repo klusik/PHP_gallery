@@ -2619,3 +2619,25 @@ join, so their filenames, AI text and tags cannot influence public ranking or
 subtitles. The existing disposable catalog test checks public/private and
 NSFW positive/negative model cases. No TeX manual impact: tag browsing and
 search still expose only discoverable content.
+
+## Public viewer payload (#522 P2-B)
+
+Shared viewer data is assembled after the gallery controller has resolved the
+current audience, visible photo order and Smart Gallery source eligibility. The
+physical gallery applies the resolved visitor NSFW grant when building visible
+cards. The gallery's presentation and the authorized window provide the shared
+caption context. A photo override carries effective presentation fields only.
+Media URLs and photo links still come from the normal authorized server helpers.
+
+Photo map cards carry coordinates and only the popup fields that differ from
+authorized card metadata. Existing map routes remain private and non-storable
+for visitors and perform their original source, share, password, NSFW, and
+filter checks when called. The viewer reuses a completed map response in the
+current document and clears those promises when the fragment's viewer context
+is replaced or a verified photo grid is reconciled in place. The server's
+existing rendered map cache remains limited to
+eligible ordinary Admin requests. Admin controls, media authority and mutation
+tokens keep their existing audience and route checks.
+
+No TeX manual impact. The controls and supported operations for viewing,
+editing, and sharing photos and attachments use the existing workflows.

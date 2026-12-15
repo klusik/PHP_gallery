@@ -38,6 +38,13 @@ declare(strict_types=1);
 
 $phpRegistry = require __DIR__ . '/audit_php_registry.php';
 
+$sourcePreflight = [
+    'source-documentation-changed',
+    'source-policy-changed',
+    'source-contract-inventory',
+    'python-import-policy',
+];
+
 $registry = [
     'profiles' => [
         // Opt-in advice only; never part of BASIC/FULL/release qualification.
@@ -51,14 +58,20 @@ $registry = [
             'js-lint',
             'source-documentation-changed',
         ],
+        // Feedback for the current agent checkout; no preparation or fixture owners.
+        'authoring' => [
+            'php-lint-changed',
+            'js-lint-changed',
+            ...$sourcePreflight,
+            'source-headers-changed',
+            'mvc-boundaries',
+            'ci-workflow-contract',
+        ],
         // Source-only authoring and preparation feedback; no release actions or heavy regressions.
         'release-preflight' => [
             'php-lint',
             'js-lint',
-            'source-documentation-changed',
-            'source-policy-changed',
-            'source-contract-inventory',
-            'python-import-policy',
+            ...$sourcePreflight,
             'ci-workflow-contract',
         ],
         // Medium-cost source-only contracts; no generated release artifact prerequisite.
@@ -78,10 +91,7 @@ $registry = [
         'source-contracts' => [
             'php-lint',
             'js-lint',
-            'source-documentation-changed',
-            'source-policy-changed',
-            'source-contract-inventory',
-            'python-import-policy',
+            ...$sourcePreflight,
             'mvc-boundaries',
             'mutation-contracts',
             'ci-workflow-contract',

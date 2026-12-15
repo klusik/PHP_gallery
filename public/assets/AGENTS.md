@@ -5,9 +5,9 @@ public/browser code and matching PHP markup, routes and regression expectations.
 Use [app instructions](../../app/AGENTS.md) for Admin panel mutations and route
 policy; use [fixture rules](../../tests/AGENTS.md) when changing browser
 harnesses.
-All test commands below describe coverage owned by hosted CI; root CI-first
-rules
-control execution.
+Use the [central authoring preflight](../../TESTING.md#agent-execution-rule) and
+affected JavaScript and browser owners. Run browser fixtures in a disposable
+environment and record unavailable coverage.
 
 For **every visible public or Admin UI change**, automatically read and apply
 [the mandatory design contract](../../docs/ADMIN_DESIGN.md). This is required

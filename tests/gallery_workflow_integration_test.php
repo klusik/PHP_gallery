@@ -656,6 +656,116 @@ try {
     }
     $stage = 'login and negative mutation controls';
     $csrf = $admin->login($seed);
+    $stage = 'physical gallery compact public viewer payload';
+    $payloadGalleryId = (int) $seed['root_id'];
+    $payloadGallery = row(
+        $pdo,
+        'SELECT presentation_json, gps_map_enabled FROM galleries WHERE id = ?',
+        [$payloadGalleryId],
+    );
+    $payloadPhoto = row(
+        $pdo,
+        'SELECT id, description_overlay_json, gps_lat, gps_lng FROM images WHERE gallery_id = ? ORDER BY id LIMIT 1',
+        [$payloadGalleryId],
+    );
+    $payloadPhotoId = (int) $payloadPhoto['id'];
+    // Schema version 1 and these values exercise exact enabled, explicit false,
+    // and null inheritance semantics without depending on the total HTML size.
+    $captionDefaults = ['lightbox' => true, 'position' => 'top-left'];
+    $captionOverride = ['lightbox' => false, 'shadow_strength' => 0];
+    try {
+        $pdo->prepare(
+            'UPDATE galleries SET presentation_json = ?, gps_map_enabled = 1 WHERE id = ?',
+        )->execute([
+            json_encode([
+                'version' => 1,
+                'description_overlay' => ['version' => 1] + $captionDefaults,
+            ], JSON_THROW_ON_ERROR),
+            $payloadGalleryId,
+        ]);
+        $pdo->prepare(
+            'UPDATE images SET description_overlay_json = ?, gps_lat = 50, gps_lng = 14 WHERE id = ?',
+        )->execute([
+            json_encode([
+                'version' => 1,
+                'fields' => $captionOverride + ['position' => null],
+            ], JSON_THROW_ON_ERROR),
+            $payloadPhotoId,
+        ]);
+        $payloadRoute = '/index.php?page=gallery&gallery_path=seed';
+        foreach (['cs', 'de', 'sv', 'en'] as $locale) {
+            $payloadVisitor = new Http($origin);
+            $response = $payloadVisitor->request($payloadRoute . '&lang=' . $locale);
+            $payloadDom = new DOMDocument();
+            check($response['status'] === 200 && @$payloadDom->loadHTML($response['body']),
+                'Localized compact gallery must render an HTML document.');
+            $payloadXPath = new DOMXPath($payloadDom);
+            $config = $payloadXPath->query('//*[@data-description-overlay-defaults]');
+            $override = $payloadXPath->query('//*[@data-description-overlay-override]');
+            check(
+                $payloadDom->documentElement?->getAttribute('lang') === $locale
+                    && $config->length === 1 && $override->length === 1
+                    && json_decode($config->item(0)->getAttribute('data-description-overlay-defaults'), true)
+                        === $captionDefaults
+                    && json_decode($override->item(0)->getAttribute('data-description-overlay-override'), true)
+                        === $captionOverride,
+                'Localized gallery must carry one shared caption configuration and one exact explicit override.',
+            );
+            $photo = $override->item(0);
+            $nativeImage = $payloadXPath->query('.//a[@href]//img', $photo)->item(0);
+            check(
+                $nativeImage instanceof DOMElement
+                    && $nativeImage->getAttribute('src') !== ''
+                    && $nativeImage->hasAttribute('alt'),
+                'The localized fixture photo must retain native linked image markup.',
+            );
+            check(
+                $photo->getAttribute('data-full-src') !== '',
+                'The localized fixture photo must retain its authorized full source.',
+            );
+            check(
+                $payloadXPath->query('//*[@data-lightbox-image and ('
+                    . '@data-description-overlay or @data-map-point or @data-page-url '
+                    . 'or @data-gallery-url or @data-lightbox-quality-sources)]')->length === 0
+                    && $payloadXPath->query('//*[@data-lightbox-image]/*[@class="public-photo-action-row"]')->length === 0,
+                'Visitor cards must omit repeated payloads and empty Admin rows.',
+            );
+            $coordinates = json_decode($override->item(0)->getAttribute('data-photo-map-location'), true);
+            check(($coordinates['lat'] ?? null) === 50 && ($coordinates['lng'] ?? null) === 14
+                && array_diff_key($coordinates, array_flip(['lat', 'lng', 'title', 'thumb'])) === [],
+                'The photo card map location must reuse the card identity and route.');
+        }
+        $windowRoute = '/index.php?page=gallery_lightbox_data&id=' . $payloadGalleryId;
+        $window = $payloadVisitor->request($windowRoute);
+        $items = array_column($window['json']['items'] ?? [], null, 'id');
+        $windowPhoto = $items[$payloadPhotoId] ?? [];
+        check(
+            $window['status'] === 200
+                && str_contains(strtolower($window['headers']['cache-control'] ?? ''), 'no-store')
+                && ($window['json']['description_overlay_defaults'] ?? null) === $captionDefaults
+                && ($windowPhoto['description_overlay_override'] ?? null) === $captionOverride
+                && !empty($window['json']['gallery_url'])
+                && !empty($windowPhoto['full_src']) && !empty($windowPhoto['quality_dimensions'])
+                && ($windowPhoto['map_location']['lat'] ?? null) === 50
+                && array_intersect_key($windowPhoto, array_flip([
+                    'description_overlay', 'quality_sources', 'map_point', 'gallery_url',
+                ])) === [],
+            'Private lightbox windows must assemble the same caption and map metadata from their compact fields.',
+        );
+        $nativeHref = $override->item(0)->getElementsByTagName('a')->item(0)->getAttribute('href');
+        check(!empty($windowPhoto['page_url']) && $nativeHref === $windowPhoto['page_url']
+            && $payloadVisitor->request($nativeHref)['status'] === 200,
+            'The native link must reach the same photo as the authorized window with scripting absent.');
+    } finally {
+        $pdo->prepare(
+            'UPDATE galleries SET presentation_json = ?, gps_map_enabled = ? WHERE id = ?',
+        )->execute([$payloadGallery['presentation_json'], $payloadGallery['gps_map_enabled'], $payloadGalleryId]);
+        $pdo->prepare(
+            'UPDATE images SET description_overlay_json = ?, gps_lat = ?, gps_lng = ? WHERE id = ?',
+        )->execute([$payloadPhoto['description_overlay_json'], $payloadPhoto['gps_lat'], $payloadPhoto['gps_lng'], $payloadPhotoId]);
+    }
+    echo "PASS gallery workflow compact localized gallery and lightbox payload\n";
+    $stage = 'login and negative mutation controls';
     $adminDiscovery = $admin->request($discoveryPath);
     check($adminDiscovery['status'] === 200
         && $adminDiscovery['json'] === $expectedDiscovery,
@@ -1640,6 +1750,12 @@ try {
         $pdo->prepare(
             'UPDATE images SET gps_lat = 50, gps_lng = 14 WHERE id IN (?, ?)',
         )->execute([$publicPhotoId, $restrictedPhotoId]);
+        // The Smart Gallery owns its viewer modes across every physical source.
+        $smartCaptionDefaults = ['fullscreen' => true, 'font' => 'serif'];
+        $smartPresentation = json_decode($savedSmart['presentation_json'], true, flags: JSON_THROW_ON_ERROR);
+        $smartPresentation['description_overlay'] = ['version' => 1] + $smartCaptionDefaults;
+        $pdo->prepare('UPDATE smart_galleries SET presentation_json = ? WHERE id = ?')
+            ->execute([json_encode($smartPresentation, JSON_THROW_ON_ERROR), $smartId]);
         // Use the ordinary Admin response as a positive control before
         // evaluating anonymous output in independent and shared Admin sessions.
         foreach ([
@@ -1678,6 +1794,16 @@ try {
                         'Smart visitor metadata included Admin editor configuration.',
                     );
                 }
+                if ($field === 'items') {
+                    $publicItem = array_column($visitorItems, null, 'id')[$publicPhotoId];
+                    check(
+                        ($visitorResponse['json']['description_overlay_defaults'] ?? null) === $smartCaptionDefaults
+                            && ($publicItem['source_gallery_id'] ?? null) === $publicSourceId
+                            && ($publicItem['map_location']['lat'] ?? null) === 50
+                            && !array_key_exists('description_overlay', $publicItem),
+                        'The Smart window must share virtual caption settings and retain the authorized physical location.',
+                    );
+                }
             }
         }
         $previewPage = $admin->request($smartRoute . $previewSuffix);
@@ -1693,7 +1819,9 @@ try {
         check(
             $lazyConfig instanceof DOMElement
                 && str_contains($lazyConfig->getAttribute('data-lightbox-endpoint'), 'view_as=anonymous')
-                && str_contains($lazyConfig->getAttribute('data-lightbox-gallery-map-url'), 'view_as=anonymous'),
+                && str_contains($lazyConfig->getAttribute('data-lightbox-gallery-map-url'), 'view_as=anonymous')
+                && json_decode($lazyConfig->getAttribute('data-description-overlay-defaults'), true) === $smartCaptionDefaults
+                && $previewXPath->query('//*[@data-lightbox-image]/div[@class="public-photo-action-row"]')->length === 0,
             'Smart lazy requests must retain the anonymous-preview audience.',
         );
         check(
@@ -1753,6 +1881,8 @@ try {
                 ->execute([$restrictedTagId]);
         }
     } finally {
+        $pdo->prepare('UPDATE smart_galleries SET presentation_json = ? WHERE id = ?')
+            ->execute([$savedSmart['presentation_json'], $smartId]);
         foreach ($sourceMapStates as $sourceId => $previousMapState) {
             $pdo->prepare(
                 'UPDATE galleries SET gps_map_enabled = ? WHERE id = ?',

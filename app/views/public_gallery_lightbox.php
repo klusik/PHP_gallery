@@ -51,18 +51,52 @@ function view_render_presentation_snapshot(string $snapshotJson): void
 }
 
 /**
+ * Render values shared by the current lightbox gallery or results fragment.
+ * @param array{description_overlay_defaults?:array<string,bool|int|string>,
+ *     lightbox_gallery_url?:string} $viewModel Prepared sparse caption defaults
+ *     and an optional canonical return URL for a physical gallery.
+ * @return string Escaped attributes for the lightbox configuration element.
+ */
+function view_lightbox_context_data_attributes(array $viewModel): string
+{
+    $attributes = '';
+    $defaults = $viewModel['description_overlay_defaults'] ?? [];
+    if ($defaults !== []) {
+        $attributes .= ' data-description-overlay-defaults="'
+            . e(json_encode($defaults, JSON_THROW_ON_ERROR)) . '"';
+    }
+    $galleryUrl = $viewModel['lightbox_gallery_url'] ?? '';
+    if ($galleryUrl !== '') {
+        $attributes .= ' data-lightbox-gallery-url="' . e($galleryUrl) . '"';
+    }
+    return $attributes;
+}
+
+/**
  * Build the shared data attributes consumed by the public lightbox.
  *
- * @param array<string, mixed> $viewModel Prepared lightbox-image attribute model.
+ * @param array{source_attribute:string,image_id:int,lightbox_index:?int,
+ *     gallery_id:int,media_url:string,preview_url:string,page_url:string,
+ *     gallery_url:string,title:string,description:string,score:int,vote:int,
+ *     image_width:int,image_height:int,voting_allowed:bool,
+ *     quality_dimensions:array{preview?:array{int,int},full?:array{int,int}},
+ *     description_overlay_override:array<string,bool|int|string>,
+ *     map_location:?array{lat:float,lng:float,title?:string,thumb?:string},
+ *     source_gallery_id:int,source_gallery_title:string,
+ *     source_gallery_breadcrumb:string,source_gallery_url:string,
+ *     description_edit_enabled:bool,source_description:string,
+ *     description_revision:string,description_source:string,
+ *     description_edit_url:string,...} $viewModel Prepared image, feature, and
+ *     navigation data. Empty optional values use the shared viewer context.
  * @return string Rendered attribute string.
  */
 function view_lightbox_image_data_attributes(array $viewModel): string
 {
-    $mapPoint = $viewModel['map_point'] ?? null;
-    $mapPointAttribute = is_array($mapPoint)
-        ? ' data-map-point="'
+    $mapLocation = $viewModel['map_location'] ?? null;
+    $mapLocationAttribute = is_array($mapLocation)
+        ? ' data-photo-map-location="'
         . e(json_encode(
-            $mapPoint,
+            $mapLocation,
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
         ))
         . '"'
@@ -74,25 +108,25 @@ function view_lightbox_image_data_attributes(array $viewModel): string
     $indexAttribute = is_int($lightboxIndex)
         ? ' data-lightbox-index="' . max(0, $lightboxIndex) . '"'
         : '';
-    $qualityCandidates = (array) ($viewModel['quality_candidates'] ?? []);
-    $qualityAttribute = $qualityCandidates !== []
-        ? ' data-lightbox-quality-sources="'
-        . e(json_encode(
-            $qualityCandidates,
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-        ))
+    $qualityDimensions = $viewModel['quality_dimensions'] ?? [];
+    $qualityAttribute = $qualityDimensions !== []
+        ? ' data-lightbox-quality-dimensions="'
+        . e(json_encode($qualityDimensions, JSON_THROW_ON_ERROR))
         . '"'
         : '';
-    $descriptionOverlay = $viewModel['description_overlay'] ?? null;
-    $descriptionOverlayAttribute = is_array($descriptionOverlay)
-        ? ' data-description-overlay="'
-            . e(json_encode(
-                $descriptionOverlay,
-                JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
-                    | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-            ))
+    $descriptionOverlay = $viewModel['description_overlay_override'] ?? [];
+    $descriptionOverlayAttribute = $descriptionOverlay !== []
+        ? ' data-description-overlay-override="'
+            . e(json_encode($descriptionOverlay, JSON_THROW_ON_ERROR))
             . '"'
         : '';
+    $fullUrl = $viewModel['media_url'] ?? '';
+    $previewUrl = $viewModel['preview_url'] ?? '';
+    $pageUrl = $viewModel['page_url'] ?? '';
+    $galleryUrl = $viewModel['gallery_url'] ?? '';
+    $description = $viewModel['description'] ?? '';
+    $score = (int) ($viewModel['score'] ?? 0);
+    $vote = (int) ($viewModel['vote'] ?? 0);
     $sourceGalleryTitle = trim(
         (string) ($viewModel['source_gallery_title'] ?? ''),
     );
@@ -143,31 +177,20 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . (int) ($viewModel['gallery_id'] ?? 0)
             . '"'
             . ' data-full-src="'
-            . e((string) ($viewModel['media_url'] ?? ''))
+            . e($fullUrl)
             . '"'
-            . ' data-preview-src="'
-            . e((string) ($viewModel['preview_url'] ?? ''))
-            . '"'
+            . ($previewUrl !== '' && $previewUrl !== $fullUrl
+                ? ' data-preview-src="' . e($previewUrl) . '"' : '')
             . $qualityAttribute
-        . $descriptionOverlayAttribute
-            . ' data-page-url="'
-            . e((string) ($viewModel['page_url'] ?? ''))
-            . '"'
-            . ' data-gallery-url="'
-            . e((string) ($viewModel['gallery_url'] ?? ''))
-            . '"'
+            . $descriptionOverlayAttribute
+            . ($pageUrl !== '' ? ' data-page-url="' . e($pageUrl) . '"' : '')
+            . ($galleryUrl !== '' ? ' data-gallery-url="' . e($galleryUrl) . '"' : '')
             . ' data-title="'
             . e((string) ($viewModel['title'] ?? ''))
             . '"'
-            . ' data-description="'
-            . e((string) ($viewModel['description'] ?? ''))
-            . '"'
-            . ' data-score="'
-            . (int) ($viewModel['score'] ?? 0)
-            . '"'
-            . ' data-user-vote="'
-            . (int) ($viewModel['vote'] ?? 0)
-            . '"'
+            . ($description !== '' ? ' data-description="' . e($description) . '"' : '')
+            . ($score !== 0 ? ' data-score="' . $score . '"' : '')
+            . ($vote !== 0 ? ' data-user-vote="' . $vote . '"' : '')
             . ' data-image-width="'
             . (int) ($viewModel['image_width'] ?? 0)
             . '"'
@@ -175,7 +198,7 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . (int) ($viewModel['image_height'] ?? 0)
             . '"'
             . $votingAttribute
-            . $mapPointAttribute
+            . $mapLocationAttribute
             . $sourceGalleryAttribute
             . $descriptionEditAttribute
     );
