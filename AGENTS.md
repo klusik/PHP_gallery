@@ -26,19 +26,19 @@ Update affected callers, tooling, tests and docs. Follow the
 
 ## Authoring Contract (Read Before Editing)
 
-Read affected rules and nested AGENTS before editing. User rules prevail.
-Verify branch, scope, owners and declaration examples. Public/Admin UI changes
-follow the [design contract](docs/ADMIN_DESIGN.md) and require rendered desktop
-and narrow verification.
+Read scoped AGENTS before editing. User rules prevail. Verify branch and scope.
+Review existing owners, implementations, callers, and test and documentation
+contracts. Render affected [Public/Admin UI](docs/ADMIN_DESIGN.md) at desktop
+and narrow widths.
 
 For reusable Web controls, use the owner in the [component catalog](docs/UI_COMPONENT_CATALOG.md).
 Review rendered production examples independently and keep the shared CSS
 ownership check passing when extending a component.
 Use the catalog's maintenance contract to record consumer coverage and variant changes.
 
-Write declarations and permanent docs together. Preserve comments, address
-recurring faults and keep types, checks, limits and baselines strict.
-Complete the [authoring impact review](docs/AGENT_AUTHORING.md) before FULL.
+Write declarations and their complete contracts together. Update affected
+docstrings, types, policy comments, headers and permanent docs in the same edit.
+Review the [combined change and its consumers](docs/AGENT_AUTHORING.md).
 
 ## Read the applicable area before editing
 
@@ -57,11 +57,7 @@ Complete the [authoring impact review](docs/AGENT_AUTHORING.md) before FULL.
 | Compatibility | [lifecycle contract](docs/COMPATIBILITY_LIFECYCLE.md) |
 | Releases | [RELEASE.md](RELEASE.md), [lifecycle](docs/RELEASE_LIFECYCLE.md), [docs rules](docs/AGENTS.md) |
 
-Scoped rules preserve authorization, CI and security.
 [CI history](docs/AGENT_CI_HISTORY.md) grants no permission or install proof.
-
-Admin log archive and export capacity work requires an explicit request from
-the repository owner. See the [CI rules](.github/AGENTS.md#owner-requested-admin-log-capacity).
 
 ## Branch authorization and repository safety
 
@@ -143,81 +139,34 @@ types, headers, policies and narrow exceptions.
 
 ## Mandatory Agent Verification Contract
 
-**CI-first, working-branch-only writes override local test instructions.**
-`scripts/audit.php` is the sole orchestrator; no parallel YAML test registry.
-No routine local audits/lint/tests/generators or repeats of green CI. Local
-focused diagnosis requires an observed environment-specific CI failure,
-inaccessible CI or explicit user request. Red/slow CI remains available;
-local evidence never replaces hosted qualification.
+After each meaningful edit batch, run `php scripts/audit.php --profile=authoring`
+in the agent workspace. Repair findings before committing. Run affected
+functional and isolated integration owners before pushing. Match staged source
+to tested bytes or check a clean checkout of the intended commit. Delegated
+workers report checks and the coordinator verifies the combined candidate.
 
-Finish source, tests and docs, commit, push the exact branch and check hosted
-**Basic source checks**. BASIC checks syntax and changed declarations. Review
-headers before commit. `candidate-preflight` also checks immutable-base changed
-source headers before the expensive matrix; the required shared source owner
-still performs complete source/header inventory and policy coverage. This
-early check does not replace or narrow FULL owners.
-
-Integration/release require separate approval and all candidate, seal, lease,
-owner, FULL, protected-FF, assembly and publication rules in
-[CI instructions](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md),
-[RELEASE.md](RELEASE.md) and [lifecycle](docs/RELEASE_LIFECYCLE.md).
-
-Hosted preparation owns modules, index inventory and complete-file manifest
-hashes in dependency order. Stage every new/deleted path, including development/
-docs; edit authored inputs, never modules.php. Never hash truncated Contents API
-data; later edits invalidate evidence. Read compact summaries, source-failures.md
-once per failed batch, then linked JSON; raw logs only for FAIL/BLOCKED/material
-SKIP. Immutable bases: feature BASIC origin/main merge-base, integration observed
-develop P, release delta A. Missing history/base is BLOCKED, never HEAD.
-
-Handoff reports the workflow URL, branch, exact checked/prepared SHA, immutable
-base, required results and missing/manual coverage. Qualification requires
-current successful mandatory checks. Distinguish BASIC, FULL, open PR, merge/tag,
-draft and publication.
+See [TESTING.md](TESTING.md#agent-execution-rule) for setup, bases and results.
+Hosted preparation owns modules, inventory and complete-file manifest hashes.
+Check hosted BASIC on the pushed SHA. Integration requires exact BASIC and FULL.
+Follow the [protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
+and [release lifecycle](docs/RELEASE_LIFECYCLE.md) for separate authorization,
+candidate preparation, seals, leases and publication.
 
 ## Regression and capacity workload policy
 
-Classify tests through the central audit registry by owner, purpose and
-execution class: source/unit contract, functional/integration regression, or
-capacity/stress/soak/benchmark qualification. The effective workload includes
-delegated children and nested discovery; a small wrapper does not change the
-class of a large child. Unclassified, conflicting or profile-ineligible
-execution must fail its audit contract.
-
-Ordinary FULL keeps the short representative functional and security
-regressions required for the relevant behavior. It must not start a full-scale
-capacity workload implicitly or through a wrapper. Capacity tests retain their
-full workload, assertions and value, but use an explicit central capacity
-profile. For the Admin log jobs that profile is `log-archive-capacity` or
-`log-export-capacity`; the same test entrypoint may select a short default or
-explicit `--capacity` workload. Do not duplicate test registries in workflow
-YAML or hide expensive setup behind a regression label.
-
-Only the repository owner may request the standalone Admin log capacity
-workflow. Routine develop integration and release preparation run the bounded
-regressions with no capacity scheduling, waiting or evidence requirement. If a
-change can materially affect archive or export capacity, explain the affected
-behavior and recommend the specific workload to the owner. Wait for the owner's
-explicit request before dispatching it. Use the existing owner-selected
-workflow process to qualify and integrate CI policy changes with BASIC and FULL.
-
-Review PHP, Node, Chromium, WinApp, build/install and benchmark owners under
-the same policy. Preserve required lifecycle, security and compatibility
-coverage. A long owner is not automatically a capacity test; use its actual
-dataset, measurements, execution path and purpose to make the classification.
+Classify actual workloads and delegated children through the [central registry
+rules](tests/AGENTS.md#workload-class-and-fixture-admission). Routine qualification
+runs the bounded regressions. Use standalone capacity profiles only on explicit
+owner request. Explain any material impact and identify the relevant workload.
+[Admin log capacity](.github/AGENTS.md#owner-requested-admin-log-capacity).
 
 ## Before-commit and handoff checklist
 
-- Review the whole diff/new files, tools/fixtures included; check declarations,
-  headers/paths, types/shapes and policy comments.
-- Preserve MVC, security/routes and Admin contracts; finish permanent docs with code.
-- Keep user and administrator guidance aligned in all four affected TeX sources.
-  For internal changes, update the maintainer references and record
-  `No TeX manual impact` with reason. Follow docs rules for PDFs, markers and typography.
-- PATCH_NOTES.md, packages/installers and release actions require their authorized
-  lifecycle. Use focused imperative commits; explain behavior, schema/filesystem
-  impact and validation.
-- Verify exact-SHA CI and [persisted metadata](app/AGENTS.md); state gaps.
-  All GitHub titles, bodies and comments are English; chat may be Czech.
+- Review the whole diff, including tools and fixtures. Stage new and deleted paths.
+- Update permanent docs and all affected TeX editions. For internal changes,
+  record `No TeX manual impact` with the reason. Follow the [docs rules](docs/AGENTS.md).
+- Use focused imperative commits. Report behavior, schema/filesystem impact,
+  exact-SHA checks, [persisted metadata](app/AGENTS.md) and gaps. GitHub titles,
+  bodies and comments use English. Chat may be Czech.
 
 Keep root at 6-10 kB. Keep lessons topical and measure prevention.

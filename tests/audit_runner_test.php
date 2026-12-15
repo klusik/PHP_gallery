@@ -593,14 +593,18 @@ $supportSource = str_replace(
     "\n",
     (string) file_get_contents(dirname(__DIR__) . '/scripts/audit_lib.php'),
 );
+$changedLintArguments = isset($profiles['authoring'])
+    ? '$isAuthoringProfile ? $sourceIdentity[\'comparison_base\'] : $basicChangedLintBase, '
+        . '$isAuthoringProfile || $basicChangedLintRequiresBase'
+    : '$basicChangedLintBase, $basicChangedLintRequiresBase';
 audit_test_assert(
     php_source_contains(
         $runnerSource,
-        "'php-lint-changed' => audit_run_php_lint(true, \$basicChangedLintBase, \$basicChangedLintRequiresBase)",
+        "'php-lint-changed' => audit_run_php_lint(true, " . $changedLintArguments . ')',
     )
         && php_source_contains(
             $runnerSource,
-            "'js-lint-changed' => audit_run_js_lint(true, \$node, \$basicChangedLintBase, \$basicChangedLintRequiresBase)",
+            "'js-lint-changed' => audit_run_js_lint(true, \$node, " . $changedLintArguments . ')',
         )
         && php_source_contains(
             $runnerSource,

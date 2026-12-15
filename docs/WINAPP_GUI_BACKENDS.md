@@ -37,9 +37,8 @@ instruction in current or historical documentation.
 ### Automatic enforcement
 
 Hosted BASIC runs the central whole-tree source policy before its retained
-syntax/declaration profile. The shared source-contracts FULL and release
-profiles also require it. Run the exact suite directly for exceptional local
-diagnosis:
+syntax/declaration profile. Authoring, shared FULL source-contracts and release
+also require it. To inspect just the import policy, run its registered suite.
 
 ```sh
 php scripts/audit.php --suite=python-import-policy

@@ -1,5 +1,8 @@
 # Testing Guide
 
+Start with the [agent execution rule](#agent-execution-rule) for pre-push
+source feedback, focused tests and fixture setup.
+
 ## WinApp verification priorities
 
 Apply the binding [Qt-only support policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
@@ -14,8 +17,8 @@ checks. Historical dual-toolkit test descriptions and old suite names later
 in this guide record earlier releases; they are not current execution
 instructions.
 
-Use hosted GitHub Actions and the central audit. Distinguish portable core
-coverage from native Qt results, and do not treat dependency skips, missing
+Use the central audit in the agent workspace and hosted CI. Distinguish portable
+core coverage from native Qt results, and do not treat dependency skips, missing
 reports or historical success as qualification of a current native change.
 Record exact candidate SHA, platform limits, and retained profile/queue
 authority. Verify clean installation and in-place upgrades when affected.
@@ -720,12 +723,10 @@ Landscape formatting uses a frozen recorded flight in an ignored workspace
 copy. Inspect every page in EN/CS/DE/SV for true 297 x 210 mm geometry, large
 regular/bold glyphs, unclipped metric labels, chart axes, wind card and footer.
 Check five pages for the supplied single-landing capture, including translated
-notes and the two-page landing spread. This is focused visual diagnosis, not
-FULL qualification or an instruction to run routine local suites. The current
-formatting-only batch changes no telemetry, landing calculations, upload or
-finish controls. The maintainer reported successful hosting PDF upload and
-repeat flight closure on 2026-10-18; actual future native cadence remains a
-separate live acceptance check. Only hosted BASIC is requested for this batch.
+notes and the two-page landing spread. The 2026-10-18 formatting batch used that
+visual diagnosis and requested hosted BASIC. The maintainer reported successful
+hosting PDF upload and repeat flight closure. Live native cadence remains a
+separate acceptance check.
 
 Current feedback acceptance adds creation time/page counts, version-first PDF
 labels, compact phase/landing/configuration drawings and a true-heading wind
@@ -2884,43 +2885,99 @@ not execute this final cleanup step.
 
 ### Agent execution rule
 
-**GitHub Actions is the default and authoritative agent test environment.** The
-[CI-first and branch-write contract](AGENTS.md#mandatory-agent-verification-contract)
-overrides every later instruction to run focused/local commands in this guide.
+Read the [root verification and branch rules](AGENTS.md#mandatory-agent-verification-contract)
+and the applicable scoped instructions. Verify the branch and its remote before
+writes. Refresh `origin/main` and `origin/develop` before choosing the branch
+and comparison base. Use a checkout with complete history. Run this command
+from the repository root after each meaningful batch and before the first push.
 
-Before writes verify current working branch/HEAD, exact remote head, explicit
-user
-authorization and usable branch-scoped push permission. Agents never directly
-mutate `develop` or `main`. Missing/ambiguous access means BLOCKED before
-writes.
-Commit source/tests/docs and push only the exact authorized working ref.
+```bash
+php scripts/audit.php --profile=authoring
+```
 
-| Hosted owner | Verification |
-| --- | --- |
-| Candidate preparation | Central source preflight; canonical generators; leased bot commit |
-| Reusable ordinary CI | Read-only candidate preflight; complete full matrix |
-| Release qualification | Hosted preparation/manual builds; authoritative release audit and matrix |
-| Final gate | Exact prepared SHA still equals current branch head |
+The audit tests current worktree bytes and changes already committed on the
+branch. It includes staged edits present on disk, unstaged edits, new admitted
+paths, deletions and moves. It checks PHP and JavaScript syntax, changed
+declarations, runtime policy comments and native headers, whole-tree source
+inventories, Python import policy, MVC and workflow contracts. It reuses the
+registered evaluators and writes diagnostics to ignored audit storage.
 
-Inspect hosted jobs and failure artifacts, fix the full batch, commit and push
-the
-same branch for fresh CI. Do not routinely run local audits, test loops,
-generators
-or lint passes. A focused local diagnostic is exceptional for an observed
-environment-specific failure, genuinely inaccessible CI or explicit user
-request.
-Red/slow CI is not unavailable CI; local PASS never substitutes for hosted
-evidence.
+The base is the unique merge-base of `HEAD` with fetched `origin/main`, which
+is the feature BASIC comparison. An explicit `PHP_GALLERY_SOURCE_BASE` must
+match the resolved full SHA. Missing or ambiguous history blocks the run.
+The report records the profile, selected suites, main ref SHA, HEAD, immutable
+base, worktree and index fingerprints, and staged, unstaged, untracked and
+partially staged path counts. A difference between the starting and ending
+source snapshots blocks the result. The direct command runs in ordinary and
+managed checkouts without versioned hooks. An equivalent `pre-commit` hook would
+need to check an isolated staged snapshot. If the index holds different bytes,
+align the edits before committing or run authoring in a clean checkout of the
+exact commit before pushing.
 
-Report workflow URL, branch, prepared SHA, immutable comparison base, required
-job
-results and manual/material gaps. Required FAIL, BLOCKED, SKIP, missing,
-cancelled
-or stale evidence cannot be green. Read summaries and `source-failures.md`
-first;
-raw suite logs are for failures/blocked/material skips only. Preserve central
-audit
-ownership and every existing mandatory matrix environment.
+#### Runtime and isolated fixtures
+
+Reuse compatible installed tools. Authoring needs PHP CLI 8.1 or later with
+ctype, JSON, PDO, tokenizer and process support, Git, Python 3.10 or later for AST
+analysis, and the explicit JavaScript syntax modes supported by the hosted
+Node.js 22 runtime. Use `PHP_GALLERY_GIT`, `PHP_GALLERY_PYTHON` and
+`PHP_GALLERY_NODE` to select compatible executables. Composer, npm packages,
+application databases and browsers are unnecessary for source preflight.
+
+Choose functional coverage from the affected owners and consumers. Use the
+central `php-fast` and `node-fast` suites when their registered selection covers
+the change. Use `php-regression` or `node-full` when a narrower scope would miss
+an affected behavior. Select a registered suite with `--suite=<id>` and check
+its required PHP extensions in `scripts/audit_registry.php`. Record the
+selection, its reason and any gaps.
+
+The updater regression in `php-fast` checks generated file membership. If a
+change adds or removes managed paths, use a disposable checkout with its
+intended paths staged. Run `php scripts/generate_production_files.php` in that
+checkout before the suite to refresh its fixture inventory. The integration
+workflow generates the inventory for the protected candidate.
+
+For integration work, use the existing fixture owners with bounded execution.
+
+- Chromium fixtures use `browser-map`, an existing compatible browser and their
+  owned profile and loopback server. Set `PHP_GALLERY_BROWSER` when discovery
+  needs an explicit path and `PHP_GALLERY_BROWSER_REQUIRED=1` when browser
+  coverage is required. [Chromium prerequisites](#required-chromium-ci).
+- Database and application HTTP tests use the disposable workflow fixture. Use
+  a private migrated database, synthetic data and separate HTTP processes.
+  The fixture owns cleanup of the database, HTTP service and temporary data.
+  [Disposable workflow setup](docs/GALLERY_WORKFLOWS.md).
+- WinApp portable tests use `winapp/requirements-core.txt` and the checked-in
+  constraints. Hosted CI selects Python 3.14.10. Reuse an existing compatible
+  virtual environment or install the declared dependencies in an ignored virtual
+  environment for the selected tests. Qt tests use `winapp/requirements.txt`
+  and a compatible display.
+  Use the existing WinApp suite for the affected behavior and retain platform
+  or dependency gaps. [WinApp verification](winapp/README.md#verification).
+
+Keep production data, credentials and installations outside fixture inputs.
+Provision only dependencies needed by the selected owners. Retain reports for
+fixture setup and cleanup failures. Capture missing required coverage as
+BLOCKED and optional unavailable coverage as SKIP with the reason. Preflight
+reports optional fixture capabilities as observations. The owning suite
+verifies actual startup and coverage. Keep capacity workloads on the standalone
+owner-requested path.
+
+#### Results and hosted qualification
+
+Read the compact task results and the printed report path. Authoring saves
+`report.md` and `report.json` under its own `cache/test-audit/<run-id>/`.
+Use the run's `source-failures.md` and linked JSON before reading raw logs for
+FAIL, BLOCKED or material SKIP.
+Keep the first failure and use the smallest retry justified by a changed input,
+source fix or documented infrastructure cause. Successful prior results apply
+to the source identity and coverage recorded in their reports.
+
+Finish staging and commit the tested source, tests and docs. Push the exact
+authorized working ref and inspect hosted **Basic source checks** for that SHA.
+Authorized integration prepares the candidate and requires exact-candidate
+BASIC and FULL. Its shared owners and required checks remain the authority for
+protected publication. Report the workflow URL, branch, prepared SHA, immutable
+comparison base, mandatory job outcomes and material or manual gaps.
 
 The MVC boundary suite is a zero-baseline contract.
 `scripts/mvc_boundary_baseline.json` contains no reviewed legacy occurrences;
@@ -2935,11 +2992,7 @@ reports the candidate count so it can be driven toward zero and later promoted
 into hard rules.
 
 
-```bash
-php scripts/audit.php --profile=quick
-php scripts/audit.php --profile=full
-php scripts/audit.php --profile=release
-```
+#### Profile reference
 
 `quick` runs `php-fast`: the explicit `quick_tests` subset in
 `scripts/audit_php_registry.php`, selected for audit infrastructure,
@@ -2952,13 +3005,10 @@ inventory and debt budgets, WinApp tests, slow Node work, and Chromium. If Git
 metadata is unavailable, changed-file linting safely falls back to the full
 source tree. A quick PASS does not replace full handoff verification.
 
-`basic` is a deliberately narrower source-only profile: PHP/JavaScript syntax
-and complete named-declaration documentation checks. With `--changed`, it
-requires and records an immutable comparison base and checks only the changed
-source. It does not run functional/regression tests, runtime Node fixtures,
-Python imports, browser/database workflows, WinApp, packaging qualification or
-whole-tree debt inventories. These semantics alone do not activate a workflow
-policy; see the #185 lifecycle target above.
+`basic` checks PHP/JavaScript syntax and complete named-declaration
+documentation. With `--changed`, it requires and records an immutable
+comparison base. Evaluator or configuration edits expand syntax checks to the
+admitted tree. Hosted BASIC runs the whole-tree Python import policy separately.
 
 `full` retains the complete PHP regression tree, whole-tree source inventory and
 debt budgets, WinApp tests, all deterministic source checks, the slow ZIP64
@@ -3040,16 +3090,18 @@ remains subject to strict validation before any notes are applied.
 
 ### Hosted coverage ownership
 
-GitHub Actions, not local developer test loops, owns an ordinary candidate's
-qualification. Candidate preparation is triggered by pushes to the allowed
+GitHub Actions owns an ordinary candidate's qualification. BASIC is triggered
+by pushes to the allowed
 `feature/**`, `fix/**`, `bugfix/**`, `hotfix/**`, and `codex/**`
-branches; the reusable CI workflow also runs on pull requests. Bot-generated
-candidate artifacts are qualified explicitly for the emitted SHA rather than by
-a recursive bot-triggered push. A source-only PASS is feedback, not handoff.
+branches. A protected integration dispatch prepares the final candidate and
+calls the reusable workflow for its exact SHA. A generated bot update is
+qualified through its caller's explicit workflow.
 
 | Mandatory hosted owner | Registered coverage and environment | Failure boundary |
 | --- | --- | --- |
-| `candidate-preparation:prepare` | Central `release-preflight`, authored dependency/inventory generation, complete-file manifest and branch-head lease | A source-policy or preparation failure prevents qualification; generated files are committed only on the working branch |
+| `candidate-preparation:basic` | Whole-tree Python imports, BASIC syntax and changed declarations on the exact feature SHA | A failed check blocks admission of that SHA |
+| `develop-integration:prepare` | Generate runtime modules, production inventory and complete-file manifest; publish prepared artifacts to the integration workflow | Source changes or a preparation failure block the leased candidate update |
+| `candidate-preparation:prepare` (maintenance only) | `release-preflight` and canonical generation for an explicitly selected maintenance run | A source-policy or preparation failure stops qualification. Generated commits belong to the authorized working branch |
 | `gallery-workflows:preflight` | Read-only central `candidate-preflight`: workflow integrity and canonical generated-state freshness | Stale/unprepared source cannot enter expensive jobs |
 | `source-contracts` | Central `source-contracts`: whole-tree PHP 8.5/JS syntax, documentation/policy inventories and unchanged debt budgets, strict changed-source gates, Python imports, MVC, mutation and version contracts | Required same-candidate owner; starts beside safety preflight because it does not consume generated artifacts |
 | `portable` | Central `portable`: every registered non-browser Node fixture, including ZIP64, and the complete canonical WinApp inventory through the existing partitioned coordinator; the report retains task identity `winapp` | Required once for the candidate, starts beside preflight; the adapter preserves child limits, exact inventory, and fail-closed outcomes |
@@ -3081,8 +3133,7 @@ and `release` remain complete, unsharded interfaces. For live acceptance record
 the workflow URL, source event SHA, generated candidate SHA, immutable base, all
 required job outcomes and remote-head check. Measure step/job wall time and
 runner cost separately; avoid inferring savings from a static ownership map.
-Optional local diagnostics remain usable offline but never promote stale,
-dirty-tree or incomplete hosted results to qualified status.
+Use the current source identity and complete hosted results to assess qualification.
 
 After preparation, integration dispatches `Advisory macOS production package`
 through the existing reusable workflow's separate manual-dispatch mode,
@@ -3122,17 +3173,12 @@ operational acceptance. Follow the owner-approved disposable-repository E2E plan
 in
 `docs/RELEASE_LIFECYCLE.md`; no production release is an implementation test.
 
-Hosted preparation uses `release-preflight` for syntax, changed
-declarations/policy,
-whole-tree budgets, Python imports and workflow contracts before generation.
-This
-is source feedback, not full qualification. The immutable merge-base with
-origin/main
-is retained for ordinary branches; releases use the previous stable tag. Missing
-history blocks qualification. Agents inspect the hosted artifact rather than run
-the same profile locally. Exceptional local diagnostics remain explicitly
-limited
-by AGENTS.md and cannot replace hosted CI.
+Hosted maintenance and release bootstrap use `release-preflight` for syntax,
+changed declarations and policy, whole-tree inventory and budgets, Python
+imports and workflow contracts before generation. `release-stage-b` covers MVC
+and mutation contracts during release bootstrap. `candidate-preflight` checks
+generated-state freshness and changed native headers before the reusable FULL
+matrix. Use [authoring](#agent-execution-rule) for worktree feedback.
 
 ### Clean PHP include-phase probes
 
@@ -3546,13 +3592,12 @@ cache/test-audit/<run-id>/mvc-architecture.json
 cache/test-audit/<run-id>/*.log
 ```
 
-Read `latest.md` first. Open a suite log only when that suite is `FAIL` or
-`BLOCKED`, or when diagnosing a `SKIP`. Status has strict meaning: `PASS`
-executed and passed; `FAIL` executed and detected a regression; `SKIP` is
-intentionally unavailable optional coverage such as a missing real browser or
-self-skipped database integration; `BLOCKED` means required coverage could not
-execute because its source/dependency is unavailable. The overall command exits
-`0` on PASS, `1` on FAIL, and `2` on BLOCKED.
+Read the report path printed for the run. Authoring uses its run-specific paths
+and leaves the shared `latest` paths for the other profiles. Open logs for FAIL,
+BLOCKED or a relevant SKIP. PASS means the check executed successfully. FAIL
+records a detected failure. SKIP records optional unavailable coverage. BLOCKED
+records missing required source, environment or test evidence. The command
+exits `0` on PASS, `1` on FAIL, and `2` on BLOCKED.
 
 Node execution is registry-driven through `scripts/audit_registry.php`, not a
 blind `*_test.mjs` glob. This is required because ZIP writer fixtures need
@@ -4389,14 +4434,10 @@ triggering a
 new connection. Fake-DLL tests and packaging checks cannot establish live native
 compatibility or simulator response timing on another workstation.
 
-`php tests/run.php` is retained only for compatibility and delegates to
-`scripts/audit.php --suite=php-regression --no-report`. It is not an agent
-entrypoint. Focused commands elsewhere in this document are
-reproduction/diagnostic references or manual acceptance steps only; the global
-agent execution rule above takes precedence over them. Do not pre-run focused
-tests "just in case", and do not replay them after a successful central audit.
-Duplicate runs are justified only while investigating a concrete failure or
-validating a new test before registry integration.
+`php tests/run.php` is retained for compatibility and delegates to
+`scripts/audit.php --suite=php-regression --no-report`. Agents use the central
+entrypoint with reports and select focused checks according to changed behavior.
+Reuse a successful result while its source, inputs and coverage remain current.
 
 ## Gallery integrity and panel integration
 
@@ -4710,9 +4751,8 @@ verify:
 
 For ordinary source handoff, use hosted candidate preparation and its mandatory
 `full` CI for the exact prepared SHA; releases use the hosted `release` profile.
-Focused local commands below are for observed CI failures, genuinely unavailable
-CI, or explicit maintainer-requested diagnosis only. A local PASS never
-qualifies handoff.
+Use relevant focused checks below as implementation feedback and retain their
+coverage and environment limits. The hosted matrix qualifies the prepared SHA.
 
 ## Test Layers
 
@@ -4770,10 +4810,9 @@ gallery-trash workflow.
 
 ### Version 0.96 recursive gallery migration
 
-The following checks are registered CI owners for gallery migration changes; run
-them locally only for targeted diagnosis after changing gallery migration
-manifests, API routes, package planning, target-tree creation, resume state, the
-Admin migration form, translations, or browser orchestration:
+Select the registered gallery migration checks for changes to manifests, API
+routes, package planning, target-tree creation, resume state, the Admin form,
+translations or browser orchestration.
 
 ```text
 php tests/gallery_migration_model_test.php
@@ -4887,9 +4926,9 @@ intentionally parallel, not mandatory yet:
    these values through `cms_runtime_limit()` rather than redeclaring numeric
    policy constants.
 
-Hosted candidate preparation checks generated integrity and the mandatory matrix
-owns PHP syntax and the capability regression; run a focused check locally only
-to diagnose a reported failure.
+Run the relevant capability regression when changing this flow. Hosted
+preparation checks generated integrity and the mandatory matrix independently
+checks PHP syntax and the capability regression.
 
 ### Public download hardening: Stage 3
 
@@ -7343,14 +7382,10 @@ batching layer, or dynamic form wiring, run the repository contract check first:
 php scripts/check_admin_mutation_contracts.php
 ```
 
-For ordinary handoff, require hosted full qualification of the prepared source
-checkout instead of a local full audit. Invoke focused mutation-related PHP/Node
-tests separately only when diagnosing an audit failure or reproducing a specific
-mutation regression. Deployment ZIPs intentionally exclude `tests/`, so absence
-of that directory in a deployment artifact is not a passing test result and must
-be reported as an unavailable source-tree validation step. The hosted central
-audit owns complete PHP/JavaScript syntax checks; repeat one locally only for a
-concrete diagnostic need.
+Use the focused PHP/Node mutation owners for changed behavior and the central
+audit for syntax feedback. Run from a source checkout with `tests/` available.
+Report its absence as unavailable coverage when inspecting a deployment ZIP.
+Handoff requires hosted FULL for the exact prepared source checkout.
 
 The mutation contract check protects strict canonical-envelope consumption,
 stable ID survival through classic upload aggregation, Metadata Organizer
@@ -7698,8 +7733,8 @@ highest-risk paths first.
    deleted and no unrelated image was removed.
 ### Smart Galleries
 
-The following focused Smart Gallery regressions are registered under hosted full
-CI and may be invoked individually only for explicit diagnosis:
+Select the relevant Smart Gallery regressions during implementation. The hosted
+FULL matrix retains these registered tests.
 
 ```bash
 php tests/smart_gallery_rules_test.php
@@ -8732,10 +8767,10 @@ suites pass.
 
 ## Explicit caller contexts and temporary-file ownership
 
-Every profile also runs `source-documentation-changed` and
-`source-policy-changed` through read-only Git. The first enforces declaration
-contracts against HEAD locally, or the explicit `PHP_GALLERY_SOURCE_BASE` ref;
-the second checks documented uppercase definitions, recognized
+The `authoring`, `quick`, `source-contracts`, `full` and `release` profiles run
+`source-documentation-changed` and `source-policy-changed` through read-only Git.
+The first enforces changed declaration contracts. The second checks documented
+uppercase definitions, recognized
 operational numeric assignments and direct timer literals in runtime PHP/JS.
 Missing history or failed parsing blocks the relevant gate. The policy artifact
 records unparsed formats, embedded scripts and configuration-map entries for
@@ -8794,8 +8829,9 @@ Preserve useful documentation when moving code; do not mass-generate comments.
 
 ### Documentation and declaration types across PHP, JavaScript and Python
 
-Full and release audits scan the complete admitted source tree through
-`source-contract-inventory`. Every quick/full/release audit strictly checks
+Authoring, the hosted source owner, full and release audits scan the complete
+admitted source tree through `source-contract-inventory`. Their changed-source
+task and `quick` strictly check
 added or materially changed
 named functions, methods, and classes (including interfaces, traits, and enums)
 through `source-documentation-changed`. Documentation-only regressions in those
@@ -8918,18 +8954,11 @@ so fixing old syntax unsupported by the current PHP version does not block its
 repair.
 
 Complete value-free findings are in the audit's `source-documentation.json` and
-`source-documentation-changed.json` artifacts. GitHub Actions fetches full
-history
-and sets `PHP_GALLERY_SOURCE_BASE` to the pull request's target SHA or the
-previous
-head for a push, covering all commits in a push. Manual runs use `HEAD^`. A
-clean
-CI checkout therefore checks committed changes. An unavailable base (including a
-root commit or unreachable force-push predecessor) blocks this comparison;
-choose
-an available immutable comparison ref deliberately rather than bypassing
-coverage.
-GitHub uploads both documentation reports with the compact audit summary.
+`source-documentation-changed.json` artifacts. Hosted feature BASIC pins the
+merge-base with `origin/main`, and protected integration binds FULL to the
+observed develop parent of the prepared candidate. Release bootstrap pins the
+previous stable release base. The relevant hosted owner uploads its reports
+with the compact summary. An unavailable required base blocks coverage.
 
 For diagnosis or an explicit whole-tree migration check:
 
@@ -9859,9 +9888,8 @@ proving that initialization refuses creation or qualification handoff
 respectively
 without rewriting the origin. These tests do not certify that any
 GitHub environment or ruleset is installed, that a human approved an actual
-PR, or that a real release was published/reconciled. CI-first hosted
-qualification
-and exact source SHA remain authoritative; no new local handoff gate is implied.
+PR, or that a real release was published/reconciled. Hosted qualification binds
+to the exact source SHA and supplies protected handoff evidence.
 
 The registered `release_reconciliation_test.mjs` also exercises the actual
 retained

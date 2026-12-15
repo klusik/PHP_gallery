@@ -34,12 +34,10 @@ architecture documentation before changing code. In particular:
 - Add schema changes as new timestamp-prefixed migration files. Preserve
   upgrade compatibility and cover behavior through the central audit where
   practical.
-- For any material change to user/admin behavior, architecture, runtime,
-  security, deployment, CI, or developer workflows, update relevant permanent
-  Markdown documentation and all four maintained TeX manual source editions
-  in the same batch. Do not wait for release automation to author the prose.
-  Ordinary development does not rebuild PDFs or update `PATCH_NOTES.md`.
-  See `AGENTS.md` and `docs/LATEX_BUILD.md`.
+- Update permanent Markdown for material changes in the same batch. Synchronize
+  all four TeX manual sources when product usage or administration changes.
+  Record `No TeX manual impact` for internal changes with a brief reason.
+  Release preparation owns PDF builds and release notes. [Documentation rules](docs/AGENTS.md).
 - Keep changes focused. Do not include local configuration, credentials,
   uploads, caches, generated deployment archives, or unrelated formatting
   changes.
@@ -52,56 +50,33 @@ architecture documentation before changing code. In particular:
 
 ## Preparing and verifying an ordinary source candidate
 
-Read the top-priority
-[CI-first contract](AGENTS.md#mandatory-agent-verification-contract).
+Read the [agent verification contract](AGENTS.md#mandatory-agent-verification-contract).
 Before writing, verify the current working branch/HEAD, remote head and explicit
 branch-scoped user authorization plus usable write permission. Agents must never
 directly mutate `develop` or `main`, even through APIs or broad credentials.
 Missing authorization or access is BLOCKED before writes.
 
-Finish source, tests, relevant permanent Markdown and all four maintained TeX
-manual sources. Leave PDFs, manual version/date metadata and patch notes to
-release preparation. Make atomic source commits and push only the exact
-authorized
-`feature/*`, `fix/*`, `bugfix/*`, `hotfix/*` or `codex/*` ref with a normal
-push.
-Check for concurrent writers and incorporate bot commits before subsequent
-fixes.
+Finish source, tests, permanent Markdown and affected TeX sections. Leave
+PDFs, manual version/date metadata and patch notes to release preparation.
+Run `php scripts/audit.php --profile=authoring` after meaningful batches and
+before pushing. Repair the complete set of findings and run the affected
+functional and integration owners on disposable fixtures. Record unavailable
+coverage and check that staged contents match the tested state. See
+[the central testing guide](TESTING.md#agent-execution-rule).
 
-[Candidate preparation](.github/workflows/candidate-preparation.yml) generates
-runtime plans, indexed production inventory and complete-file integrity hashes,
-commits only changed artifacts, then calls full central CI for its exact
-prepared
-SHA. Its lease and final gate refuse stale branches. Read-only candidate
-preflight
-blocks expensive jobs for stale artifacts or source violations. Bot commits do
-not trigger recursion: the caller owns the reusable qualification.
+Make atomic commits. Push the exact authorized `feature/*`, `fix/*`, `bugfix/*`,
+`hotfix/*` or `codex/*` ref after checking for concurrent changes. Inspect the
+hosted [BASIC results](.github/workflows/candidate-preparation.yml) for that SHA.
+Authorized [develop integration](.github/workflows/develop-integration.yml)
+prepares generated runtime modules, inventory and full-file hashes and
+qualifies the exact prepared SHA with the required BASIC and FULL owners.
+Release qualification follows [RELEASE.md](RELEASE.md).
 
-Inspect hosted summaries, required jobs and `source-failures.md`/linked JSON or
-failure logs. Repair the complete batch, commit and push the same branch until
-fresh required CI is green. Do not routinely prepare generated artifacts,
-execute
-audits, run test loops or duplicate lint locally. Focused local reproduction is
-exceptional for an observed environment-specific CI failure, genuinely
-inaccessible
-CI or explicit user request. Red or slow CI is not unavailable CI; local
-evidence
-never replaces hosted qualification.
-
-The central audit remains the only test orchestrator in GitHub Actions. Ordinary
-handoffs need full hosted coverage; release qualification uses the release
-profile
-and matrix in `RELEASE.md`. Required FAIL/BLOCKED/SKIP/missing/cancelled/stale
-jobs
-prevent a green handoff. Report workflow URL, branch, prepared SHA, immutable
-comparison base, required job results and material/manual gaps. Preserve all
-PHP, Node, Python, browser, database, WinApp, runtime and source-policy
-coverage.
-
-Local generator/audit commands documented elsewhere are recovery/diagnostic
-tools,
-not mandatory agent steps. Source debt budgets remain decrease-only; never add
-baselines or weaken assertions to obtain green CI.
+Read the hosted summaries and `source-failures.md` before opening linked JSON
+or raw logs. Preserve all mandatory coverage and zero source-contract debt.
+Handoff evidence includes the workflow URL, branch, prepared SHA, immutable
+comparison base, required job results, and material or manual gaps. Integration
+requires successful current hosted evidence for every mandatory owner.
 
 ## Guarded release contribution policy
 
@@ -126,8 +101,8 @@ rebuilds tracked manual PDFs.
 
 ## Pull requests
 
-1. Start from the repository's current default branch and keep the change
-   focused.
+1. Start from verified `origin/develop` or the explicitly selected working
+   branch and keep the change focused.
 2. Explain the user-visible behavior and the reason for the change. Link a
    related issue when one exists.
 3. Describe schema, filesystem, compatibility, security, or configuration
@@ -145,8 +120,8 @@ Opening a pull request does not authorize a release, publication, or deployment.
 Push a new `release/v_X.Y[.Z]` from develop, wait for automatic preparation and
 exact-Q hosted qualification, then approve the bot PR once. Automation performs
 a protected standard merge, immutable tag and safe develop FF; GitHub Release
-publication stays manual. Feature integration remains a maintainer-performed
-true non-force FF of one qualified logical squash commit. See
+publication stays manual. The maintainer authorizes protected develop
+integration to fast-forward to the single qualified squash commit. See
 [the release lifecycle](docs/RELEASE_LIFECYCLE.md) for policy visibility,
 retries,
 parallel develop and separately authorized live acceptance.

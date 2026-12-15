@@ -112,11 +112,10 @@ Hosted source/release lifecycle ownership:
   Central audit profile `readability` owns execution; required profiles are
   unchanged.
 
-- `.github/workflows/candidate-preparation.yml`: source-only preflight,
-  canonical
-  generated-state commit on authorized feature/fix/codex branches, exact-SHA
-  full
-  matrix and stale-head gate; agents follow the CI-first contract in AGENTS.md.
+- `.github/workflows/candidate-preparation.yml` runs source-only BASIC on
+  authorized feature/fix/codex branches. Protected develop integration handles
+  canonical preparation and the exact-SHA FULL matrix. See the [authoring and
+  hosted verification workflow](TESTING.md#agent-execution-rule).
 - `.github/workflows/release-qualification.yml`: release preparation/manual
   batch,
   authoritative release matrix, candidate-bound check and qualification record.

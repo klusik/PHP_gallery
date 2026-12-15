@@ -4,11 +4,10 @@ Read [root AGENTS](../AGENTS.md), the relevant [TESTING.md](../TESTING.md)
 section,
 and [checked authoring examples](../docs/AGENT_AUTHORING.md) before editing.
 Tests are plain CLI PHP scripts, not PHPUnit; keep new fixtures executable as
-`php tests/<name>_test.php`. Hosted `scripts/audit.php` owns execution and
-registry
-selection. Root CI-first rules override example commands; do not run local test
-loops by default. Cover behavior with focused existing owners where practical;
-require a browser/database only when the behavior needs one.
+`php tests/<name>_test.php`. `scripts/audit.php` owns profiles, selection and
+reporting in the [agent workspace](../TESTING.md#agent-execution-rule) and CI.
+Choose focused existing owners for the affected behavior and exercise isolated
+browser or database fixtures when the behavior depends on them.
 
 ## Workload class and fixture admission
 

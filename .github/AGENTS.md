@@ -27,9 +27,9 @@ The repository owner ended automatic Admin log capacity qualification in #490
 because repeated false activations, instability and cost delayed routine
 integration. Develop integration and release preparation have no capacity
 planning, dispatch, wait, evidence authentication or reuse step. Ordinary
-BASIC, FULL and protected publication still apply, including changes to log
-archive or export. Use a current feature workflow revision for integration
-while main still contains the retired capacity gate.
+BASIC, FULL and protected publication apply, including changes to log archive
+or export. Select an authorized integration workflow revision with the current
+capacity policy.
 
 Use the central audit registry for workload classification and execution. FULL
 keeps the short archive and export regressions along with source, functional,
@@ -54,11 +54,11 @@ export test. Run it only on an explicit owner request.
 
 ## Current operational sequence
 
-1. Finish source, tests, permanent docs and membership staging; commit and push
-   only the working branch authorized by the task under root AGENTS, with an
-   exact ref and a checked
-   remote-head lease. `candidate-preparation.yml` is currently **Basic source
-   checks** on ordinary feature pushes: BASIC `--changed`, no preparation/FULL.
+1. Finish source, tests, permanent docs and membership staging. Run the central
+   [authoring preflight and affected suites](../TESTING.md#agent-execution-rule).
+   Commit and push only the authorized working branch with an exact ref and a
+   checked remote-head lease. `candidate-preparation.yml` runs **Basic source
+   checks** with `--changed` on ordinary feature pushes.
 2. In **Integrate into develop**, select the intended main or feature workflow
    ref in GitHub and its source branch. The owner-selected feature workflow
    executes its changed tests/CI; it needs no preliminary main installation.

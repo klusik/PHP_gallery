@@ -84,9 +84,9 @@ validates every registered route, including routes not advertised in discovery.
 
 Before claiming a runnable checkout, qualify the persisted commit and compare
 its generated files with that SHA's hosted re-preparation outputs. Later edits
-invalidate this proof. BASIC and fixtures that regenerate before testing cannot
-alone establish persisted freshness. Keep CI-first/no-local-generator rules;
-never hand-edit the plan, compile during web requests or bypass the stale guard.
+invalidate this proof. Use [authoring and focused tests](../TESTING.md#agent-execution-rule)
+for source and fixture feedback. Never hand-edit the plan, compile during web
+requests or bypass the stale guard.
 Do not dispatch protected integration/release merely to obtain generated files.
 
 When localhost smoke is explicitly requested, reload the exact mount and open a

@@ -10,6 +10,11 @@ unchanged for inherited evidence readers. Failure or incomplete coverage in
 either command fails the hosted BASIC job. `scripts/audit.php` and its registries
 remain the sole test orchestrator. BASIC does not replace complete integration.
 
+Run [authoring preflight and affected suites](../TESTING.md#agent-execution-rule)
+in the agent workspace before pushing. Its report covers the tested worktree
+against the feature comparison base. Only the authenticated hosted owners below
+qualify the exact candidate for protected publication.
+
 Before the reusable ordinary matrix starts, read-only `candidate-preflight`
 checks the exact checkout, generated-state freshness, workflow integrity and
 the cheap immutable-base changed-source native-header contract. That early
@@ -72,8 +77,8 @@ feature branch** in GitHub's workflow-ref selector, then select the source
 branch.
 An explicit repository-owner dispatch authorizes that immutable workflow/test
 revision. Ordinary test, registry and evaluator changes need no preliminary main
-installation. The selected workflow executes its changed tests. Use the current
-feature workflow while main still contains the former Admin log capacity gate.
+installation. The selected workflow executes its changed tests. Select a workflow
+revision with the current capacity policy.
 An older workflow trying to start that gate from a frozen post-retirement
 develop tree fails before planning or dispatch.
 

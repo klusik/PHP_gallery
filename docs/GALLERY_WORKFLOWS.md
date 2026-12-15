@@ -123,19 +123,20 @@ changing
 credentials or issuing SHUTDOWN. It generates a dedicated account whose grants
 cover only the escaped gallery_workflow_ database-name prefix.
 
-The --development mode runs only the newly added HTTP/browser tests while they
-are being developed. For normal integrated verification use:
+Use `--development` for the HTTP/browser fixture group during implementation.
+When the affected PHP cases need the disposable database, use
+`--audit-php-regression` to run the existing central PHP regression suite.
+Choose `--audit` when the work needs a full local run on one fixture.
 
 ~~~text
 php scripts/gallery_workflow_mysql.php --audit
 ~~~
 
-That mode delegates to php scripts/audit.php --profile=full once and supplies
-the
-seeded fixture to both the new tests and the existing
-viewer_phase07_mysql_concurrency_test.php. It is not a replacement audit runner.
-The central audit's compact reports remain in cache/test-audit. No release
-preparation, manifest refresh, publication, or production migration is implied.
+That mode delegates once to `php scripts/audit.php --profile=full` and supplies
+the seeded fixture to both the workflow tests and
+`viewer_phase07_mysql_concurrency_test.php`. The central audit reports under
+`cache/test-audit`. Protected qualification uses the hosted candidate and its
+required database owners. [Agent verification](../TESTING.md#agent-execution-rule).
 
 For release preparation, finish the version, documentation, manual, and manifest
 steps in `RELEASE.md` and initialize the qualification fingerprint first. Then

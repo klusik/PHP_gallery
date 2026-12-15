@@ -3424,27 +3424,20 @@ in the `flight/` domain owners.
 
 ## Verification
 
-Hosted CI owns routine implementation verification through the central audit.
-Finish source, tests and documentation, push the authorized feature branch and
-inspect its exact-SHA BASIC and relevant runtime results. Do not run the local
-application, audit, lint, tests or generators for routine agent verification.
-An explicit local request or an allowed concrete CI diagnosis is required for
-the commands below; local results do not replace hosted qualification:
+From the repository root, run the central authoring preflight after meaningful
+edits and before pushing the current source.
 
 ```bat
-php scripts/audit.php --profile=quick
-php scripts/audit.php --profile=full
+php scripts/audit.php --profile=authoring
 ```
 
-For release preparation, follow `RELEASE.md` and use the release audit profile
-instead. The central runner owns Python tests and syntax validation as well as
-PHP regression checks. Read its compact summary first.
-
-Direct Python commands are reserved for an authorized focused diagnosis of a
-specific failure. They are not a separate routine test registry. For example:
+Use the central WinApp suite for the affected behavior and its consumers.
+Portable fixtures use the existing core requirements. Qt fixtures require the
+declared Qt dependencies and a compatible display. Record any missing fixture
+coverage and use a disposable profile for application tests. The Update Helper
+unit test can be selected directly when its contract is the affected owner.
 
 ```bat
-python -m py_compile winapp\uploader\qt_update.py
 python -m unittest discover -s winapp\tests -p test_update_helper.py -v
 ```
 
@@ -3453,7 +3446,9 @@ migration, redaction, URL normalization, file stability, dedup/retry state, ZIP
 safety and cleanup, HEIC/DNG capability behavior, durable jobs, pause/cancel
 controls, SimConnect-unavailable handling, AI shutdown isolation, tray callback
 scheduling, update integrity, cancellation, worker admission and helper
-readiness.
+readiness. Use the [agent testing workflow](../TESTING.md#agent-execution-rule)
+to select tests, then verify exact-SHA hosted BASIC and FULL as required.
+Release preparation follows [RELEASE.md](../RELEASE.md).
 
 For uncertain Watcher recovery, select `watcher-recovery` in **WinApp
 diagnostics**. It runs the complete WinApp partitions on hosted Linux and

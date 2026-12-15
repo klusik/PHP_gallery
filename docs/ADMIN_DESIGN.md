@@ -582,8 +582,8 @@ desktop/narrow result. Check one-, two- and three-column flow, unequal group
 heights, translated/wrapping labels, keyboard focus, narrow/touch targets and
 viewport-bounded help. Confirm the title and arrow resolve to the same settings
 destination and neither changes the preference. Verify immediate save feedback,
-authoritative refusal and uncertain-result handling through the existing hosted
-coverage; follow the repository's CI-first verification contract. Preserve
+authoritative refusal and uncertain-result handling through the existing test
+owners and [hosted qualification](../TESTING.md#hosted-coverage-ownership). Preserve
 no-script forms, Theme colors and forced-color controls. Record any missing
 manual/device coverage rather than treating source review as rendered proof.
 

@@ -5,8 +5,8 @@ ingestion, destructive operations or optional presentation. It preserves the
 behavior formerly specified in root AGENTS; observation belongs to
 `app/services/schema_inspection.php`, policy to the named domain services.
 See [DATABASE.md](../DATABASE.md) and [TESTING.md](../TESTING.md) for permanent
-architecture and regression ownership. Root authorization and CI-first rules
-apply.
+architecture and regression ownership. Follow the [root verification and branch
+rules](../AGENTS.md#mandatory-agent-verification-contract).
 
 ## Schema Inspection Reliability Guidelines
 Schema capability checks use explicit `available`, `missing`, and `unknown`

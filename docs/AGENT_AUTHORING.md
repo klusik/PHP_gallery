@@ -364,15 +364,10 @@ example therefore cannot silently drift away from the implemented checkers.
 
 ## Source feedback and comparison base
 
-The [CI-first contract](../AGENTS.md#mandatory-agent-verification-contract) owns
-agent execution. Verify branch identity, HEAD, remote head and task-scoped
-working-branch authorization under root AGENTS before writes. Commit authored
-source, tests and documentation;
-push only the exact authorized working ref. Never directly mutate develop/main.
-Missing access means BLOCKED, before writes.
-
-Before requesting FULL, read the complete base-to-candidate batch, including
-delegated edits, against its affected owners and consumers:
+Follow the [agent verification contract](../AGENTS.md#mandatory-agent-verification-contract).
+Verify branch, HEAD, remote head and working-branch authorization before writes.
+Read the complete batch, including delegated edits, against affected owners and
+consumers.
 
 | Changed contract | Review together |
 | --- | --- |
@@ -383,64 +378,54 @@ delegated edits, against its affected owners and consumers:
 | Runtime dependency | Exact trusted-base/candidate graph diff, route ownership, resource evidence, and structural changes requiring review. |
 | Catalog/policy | All four JSON key/placeholder sets and comments attached to owning policy sites. |
 
-Record reviewed contracts and unresolved points in the working summary; label
-estimates. Static review is not executed evidence and grants no local audit,
-generator or CI-authority exception. Apply the whole-class repair procedure in
-[.github instructions](../.github/AGENTS.md) before retrying a failed batch.
+Run the [authoring preflight](../TESTING.md#agent-execution-rule) after each
+meaningful batch and before pushing the current source state. The central audit
+uses the feature BASIC merge-base with fetched `origin/main`, checking branch
+changes together with current filesystem edits. Review staged content and
+verify a clean checkout of the intended commit if its bytes differ from the
+checked state. Use the whole-tree inventories and focused functional owners to
+verify affected callers outside the diff.
 
-Follow that file's installed automatic preparation/squash path; use the manual
-checkpoint only when automatic mode is disabled or unavailable. Include
-generated
-bot commits, preserve the prepared tree and verify one commit above the exact
-develop parent, clean checkout and fresh BASIC for the final SHA. FULL must
-qualify
-that unchanged candidate before the guarded fast-forward.
+Read the compact result and `source-failures.md`, then linked evidence for
+findings or coverage gaps. Repair the whole batch and rerun affected checks
+against the new state. Record reviewed contracts, unresolved points and actual
+test results. Finish permanent Markdown and affected TeX sections in the same
+batch. Leave PDFs, release markers and release notes to release preparation.
 
-Feature pushes/final squash run hosted **Basic source checks**, BASIC
-`--changed`
-against `git merge-base HEAD origin/main`, without preparation/FULL. The
-approved
-**Integrate into develop** action observes P, prepares A and runs FULL using the
-owner-selected main or feature workflow. Seal execution before publication;
-identical inputs may reuse it. Release trusts protected develop and assembles
-artifacts without another source audit. Missing history/base blocks CI;
-never substitute HEAD. Reports retain candidate/base/dirty-state identity. The
-[CI technical contract](CI_COVERAGE_REUSE_CONTRACT.md) owns
-authority/installation.
-
-BASIC covers syntax and changed declaration docs, not native headers/FULL
-inventory.
-Review new/changed headers before commit. Any early gate must reuse the header
-scanner/negative cases and receive separate CI-authority
-qualification/installation;
-documentation changes do not install coverage.
-
-Local diagnostics follow only the root exceptions; do not routinely run audits,
-generators or repeat green coverage. Inaccessible mandatory CI remains BLOCKED;
-local/profile PASS is not release approval. Read scoped rules through the root
-map.
-
-Read hosted `source-failures.md` once per failed batch, then linked evidence;
-repair all related findings before committing/pushing the same authorized branch
-for fresh preparation/qualification. Read no passing child logs. Finish
-permanent
-Markdown/all-four-TeX edits before commit; leave PDFs/release markers/notes
-alone
-during ordinary development.
-
-Handoff records workflow URL, branch, exact prepared SHA, immutable base, all
-hosted
-job results and skipped/blocked/manual coverage. Earlier source-event SHAs,
-green
-runs or stale candidates cannot qualify the current branch.
+Hosted **Basic source checks** qualifies feature source against its own frozen
+merge-base. The authorized **Integrate into develop** workflow observes exact
+develop parent P, prepares A and requires fresh BASIC and FULL for A before
+protected publication. Read the [CI instructions](../.github/AGENTS.md) and
+[coverage contract](CI_COVERAGE_REUSE_CONTRACT.md) for seals, leases and the
+squash checkpoint. Handoff identifies the workflow URL, checked branch and
+SHA, immutable base, mandatory job results and missing or manual coverage.
 
 ## Measuring prevention
 
-Use existing run reports and commit history; do not add telemetry or a new
-runner.
-For a documented sample of authoring batches, record the first source-preflight
-result, number of source-policy repair commits/runs, audit wall time and time to
-actionable diagnostics. Count overlapping changed-source and inventory findings
-separately, not as distinct defects. A representative fixture passing on its
-first check proves the example contracts, not future agent reliability. Report
-unknown real-workload savings until enough actual batches have been observed.
+For each sampled change, keep its first preflight report, source identity,
+profile, elapsed time, summary size in bytes and time to actionable diagnostics.
+Record focused suites and durations, confirmed distinct source findings before
+the first push, first hosted BASIC and FULL outcomes, predictable authored
+findings that reached CI, and later repair commits. Match repeated diagnostics
+by source location, declaration and rule, then count each underlying defect
+once. Record environment, fixture, test and source failures with their causes
+and retain first-attempt evidence when a retry is justified.
+
+Use the GitHub job and attempt records to measure repeated owner executions.
+Keep queue time, wall time and total runner time distinct. Compare equivalent
+coverage and environments. Leave token savings and long-term effects unknown
+until they are directly measurable.
+
+- The #121 source preflight failed in 19.36 seconds with 17 changed-declaration
+  findings, 12 runtime policy findings and three overlapping inventory categories.
+  [Preparation job](https://github.com/klusik/PHP_gallery/actions/runs/37803233962/job/113400642434).
+- The first #523 FULL attempt reported an MVC failure with zero reliable inventory
+  findings, alongside other regression failures owned by separate jobs.
+  [Source-contracts job](https://github.com/klusik/PHP_gallery/actions/runs/49419885830/job/152119362763).
+- The first #524 MySQL owner failed after the database and HTTP fixture started.
+  Its retained browser progress artifact records `endpoint_file valid-but-unreachable`
+  when the Chromium startup deadline expired. The next FULL on the same candidate
+  passed and repeated successful owners tracked by #476.
+  [Failed owner](https://github.com/klusik/PHP_gallery/actions/runs/49447779578/job/152214760692) ·
+  [Verified browser report](https://github.com/klusik/PHP_gallery/issues/460#issuecomment-7722457032) ·
+  [Repeat run](https://github.com/klusik/PHP_gallery/actions/runs/49449148480).

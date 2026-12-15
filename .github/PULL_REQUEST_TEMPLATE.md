@@ -22,10 +22,10 @@ Compatibility changes (write `none` when not applicable):
 
 - Applicable authoring contracts reviewed (declarations/types/shapes/policy, MVC
   and documentation as relevant):
+- Agent-environment preflight, source identity and focused test results:
 - Final candidate SHA and immutable source comparison base:
 - Hosted workflow URL, checked working branch, required jobs and result:
-- Material missing/skipped/blocked or stale CI coverage (local evidence is
-  exceptional):
+- Material missing, skipped, blocked or stale coverage:
 - Manual checks performed or still needed:
 
 ## Review notes

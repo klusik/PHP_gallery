@@ -186,9 +186,9 @@ all four manual PDFs, manifest/inventory/version metadata, checksums, release
 notes
 and permanent assembly/completion receipts. Ignored cache holds diagnostics.
 
-Local audits/builds are exceptional diagnosis or explicitly requested recovery,
-not a routine release staircase. Do not repeat green hosted source
-qualification.
+Reserve local release assembly audits and builds for diagnosis or explicitly
+requested recovery. Run ordinary source checks through the [agent authoring
+workflow](TESTING.md#agent-execution-rule).
 For an observed assembly failure inspect its compact summary and failed owner's
 referenced diagnostics, repair the cause and resume only the necessary stage.
 
