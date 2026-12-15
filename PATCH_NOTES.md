@@ -1,12 +1,66 @@
 # Patch notes
 
-## Unreleased
+## Version 1.12.10
 
-- Reduced the HTML and lazy viewer data sent by physical and Smart Galleries.
-  Photo captions share gallery defaults, map markers reuse photo metadata, and
-  the viewer uses its existing media URLs for zoom and preloading. Native photo
-  links, responsive thumbnails, and authorized editing remain available.
+PHP Gallery reduced the data sent by physical and Smart Galleries to render
+photo grids and open the lightbox. It also added an authoring profile for
+checking source changes before pushing.
+
+### Highlights
+
+#### Photo grids and lightbox
+
+- Shared caption defaults within each gallery and its lightbox window. Photo
+  cards now carry caption overrides only when their effective settings differ.
   [#522](https://github.com/klusik/PHP_gallery/issues/522)
+- Reduced repeated map and media data in photo cards while retaining native
+  photo links, responsive thumbnails, and direct navigation.
+  [#522](https://github.com/klusik/PHP_gallery/issues/522)
+
+### Technical Details
+
+#### Gallery responses
+
+- Assembled caption and media data from the photos visible to the current
+  viewer. Preserved explicit caption overrides and authorized full and preview
+  sources, including the dimensions used to select zoom quality.
+- Reused shared card metadata for map popups and fetched map data through the
+  existing access-checked endpoint. Reused the response on reopen and cleared
+  it when the viewer context or a verified photo grid was replaced.
+- Reconciled photo links and viewer data when an inline Admin edit refreshed
+  the grid. Extended HTTP and browser regressions for four languages, Smart
+  Gallery source permissions, caption inheritance, map refresh, and zoom and
+  preload behavior. [#522](https://github.com/klusik/PHP_gallery/issues/522)
+
+#### Source verification
+
+- Added `php scripts/audit.php --profile=authoring` to run existing source
+  checks against committed and uncommitted changes. Reports record the
+  comparison base, worktree state, and index state. Missing prerequisites
+  and ambiguous history stop verification.
+  [#121](https://github.com/klusik/PHP_gallery/issues/121)
+- Added isolated Git fixtures for mixed working-tree states, missing
+  prerequisites, and source-policy failures. Updated contributor guidance
+  for focused checks with disposable test data and authoritative hosted
+  BASIC and FULL qualification.
+  [#121](https://github.com/klusik/PHP_gallery/issues/121)
+
+### User Impact
+
+#### For visitors and administrators
+
+- In a paired test of an 18-photo gallery with five PDFs and one music track,
+  raw HTML was 25.15% smaller for anonymous visitors and 9.74% smaller for
+  signed-in administrators. Observed database query counts were the same in
+  each pair. The browser test loaded map data once and opened visible photos
+  using the data already on the page.
+  [#522](https://github.com/klusik/PHP_gallery/issues/522)
+
+#### For maintainers
+
+- Received source-policy findings during editing and could run focused
+  functional tests in the same workspace before hosted qualification.
+  [#121](https://github.com/klusik/PHP_gallery/issues/121)
 
 ## Version 1.12.9
 
