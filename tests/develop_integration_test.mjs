@@ -17,19 +17,18 @@ import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
 import {buildBootstrapCandidate,requireBrokenAuthority,resolveIntegrationBootstrap,verifyBootstrapChain,validateBootstrapSource} from '../.github/scripts/integration-bootstrap.mjs';
 import {integrateDevelop,recoverDevelop,cleanupIntegratedBranch,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validateDevelopIntegration,requireTrustedBasicEvidence,
     requireAuthorityUpdateSource,requireAuthorityUpdateSourcePaths,dispatchPreparedBasic,waitForPreparedBasic,
     requireWinappVersion,dispatchAdvisoryMacos} from '../.github/scripts/develop-integration.mjs';
 import {runAdvisoryMacos476Fixture} from './support/advisory_macos_476_fixture.mjs';
-import {runRetainedCapacity476Fixture} from './support/retained_capacity_476_fixture.mjs';
 import {runIntegrationDiagnostics476Fixture} from './support/integration_diagnostics_476_fixture.mjs';
 import {bindTrustedBasicRoot,bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {verifyIntegrationEvidence} from '../.github/scripts/release-promotion.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
 import {fullMatrixLogicalOwners,fullMatrixOwners,requireCurrentWorkflowOwners} from '../.github/scripts/ci-owner-contract.mjs';
-import {createCapacityLifecycle} from '../.github/scripts/log-capacity-lifecycle.mjs';
 
 /** Complete recursive-tree leaf used by version admission fixtures.
  * @typedef {{path:string,mode:string,type:string,sha:string}} WinappTreeRow
@@ -287,7 +286,6 @@ assert.equal(fullMatrixLogicalOwners().length,27,
 
 runAdvisoryMacos476Fixture(dispatchAdvisoryMacos,
     {repository,branch:'feature/advisory',candidateSha,expectedDevelopSha:developSha,context});
-runRetainedCapacity476Fixture();
 runIntegrationDiagnostics476Fixture();
 
 {
@@ -1019,34 +1017,19 @@ for (const [label,change] of [
         assert.equal(runInNewContext(executableFullCondition,{cancelled:()=>scenario.cancelled,needs,inputs}),scenario.expected,
             'FULL condition evaluation: '+scenario.name);
     }
-    const planJob=workflow.match(/^  log-capacity-plan:\n([\s\S]*?)(?=^  log-capacity:)/m)?.[1] ?? '';
-    const capacityJob=workflow.match(/^  log-capacity:\n([\s\S]*?)(?=^  full:)/m)?.[1] ?? '';
-    assert.match(planJob,/^    needs: \[select, publish-candidate, inherited-basic\]$/m,
-        'applicability planning can finish while the ordinary matrix runs');
-    assert.match(planJob,/^    permissions:\n      contents: read$/m,
-        'the early plan has a read-only token');
-    assert.doesNotMatch(planJob,/develop-log-capacity\.mjs" qualify|actions: write/,
-        'the plan cannot dispatch capacity');
-    assert.match(capacityJob,/^    needs: \[select, publish-candidate, inherited-basic, full, log-capacity-plan\]$/m,
-        'the capacity gate sees the authoritative ordinary matrix outcome');
-    const capacityCondition=capacityJob.match(/^    if: \$\{\{ ([^\n]+) \}\}$/m)?.[1] ?? '';
-    const executableCapacityCondition=capacityCondition.replace(/needs\.([a-z]+(?:-[a-z]+)+)/g,
-        (_match,job)=>'needs["'+job+'"]');
-    for (const [full,plan,qualified,expected] of [
-        ['success','success','',true],
-        ['failure','success','',false],
-        ['cancelled','success','',false],
-        ['skipped','success','',false],
-        ['success','failure','',false],
-        ['skipped','skipped','123',true],
-    ]) {
-        const needs={select:{result:'success'},
-            'publish-candidate':{result:'success',outputs:{candidate_sha:sourceSha,final_source_sha:sourceSha}},
-            'inherited-basic':{result:'success'},full:{result:full},'log-capacity-plan':{result:plan}};
-        const inputs={qualified_run:qualified,recover_existing:false};
-        assert.equal(runInNewContext(executableCapacityCondition,{cancelled:()=>false,needs,inputs}),expected,
-            'capacity gate admission for FULL '+full+', plan '+plan+', retained run '+qualified);
+    assert.doesNotMatch(workflow,/^  log-capacity(?:-plan)?:|capacity_evidence_run|develop-log-capacity|log_capacity_impact_artifact/m,
+        'Protected integration never plans, dispatches, waits for or authenticates log capacity.');
+    const retiredEntry=fileURLToPath(new URL('../.github/scripts/develop-log-capacity.mjs',import.meta.url));
+    for (const command of ['plan','qualify','verify']) {
+        const retired=spawnSync(process.execPath,[retiredEntry,command],{encoding:'utf8'});
+        assert.equal(retired.status,1,'Older integration snapshots must fail before invoking retired automation.');
+        assert.match(retired.stderr,/BLOCKED automatic log capacity qualification was retired/);
+        assert.equal(retired.stdout,'','Retired automation cannot produce a qualification result.');
     }
+    const seal=workflow.match(/^  retain-execution:\n([\s\S]*?)(?=^  publish-develop:)/m)?.[1] ?? '';
+    assert.match(seal,/^    needs: \[select, prepare, publish-candidate, inherited-basic, full\]$/m);
+    assert.match(seal,/needs\.inherited-basic\.result == 'success'/);
+    assert.match(seal,/needs\.full\.result == 'success'/);
     const publisher=workflow.match(/^  publish-candidate:\n([\s\S]*?)(?=^  full:)/m)?.[1] ?? '';
     const finalPublisher=workflow.match(/^  publish-develop:\n([\s\S]*)/m)?.[1] ?? '';
     assert.match(publisher,/checks: read/,'fresh BASIC authentication can read native and custom checks');
@@ -1437,174 +1420,4 @@ for (const mutate of [
     };
     assert.throws(()=>recoverDevelop(recoveryRequest,context,repository,f.call),/BLOCKED/);
     assert.equal(f.state.updates.length,0,'a mid-publication race must never be repaired with a ref write');
-}
-
-/** Complete job rows used by the lifecycle API fixture.
- * @typedef {Array<Record<string,unknown>>} LifecycleTestJobs
- */
-/** Data returned by the fake lifecycle API.
- * @typedef {{requests:Array<{path:string,method:string}>,api:(path:string,method?:string,payload?:unknown|null)=>unknown}} LifecycleApiFixture
- */
-/** Create a bounded exact-attempt job inventory for lifecycle policy fixtures.
- * @param {string} runId Exact hosted workflow run ID.
- * @param {number} attempt Exact hosted workflow attempt.
- * @param {LifecycleTestJobs} [overrides] Job rows replacing same-name defaults, with an empty list by default.
- * @returns {LifecycleTestJobs} Complete required-owner rows and one advisory row.
- */
-function lifecycleJobs(runId,attempt,overrides=[]) {
-    const changed=new Map(overrides.map(job=>[job.name,job]));
-    return [...fullMatrixOwners().map((name,index)=>({id:index+1,run_id:Number(runId),run_attempt:attempt,
-        name:'Develop integration / '+name,status:'in_progress',conclusion:null})),
-    {id:999,run_id:Number(runId),run_attempt:attempt,name:'Develop integration / Advisory macOS production package',
-        status:'completed',conclusion:'failure'}].map(job=>({...job,...changed.get(job.name)}));
-}
-
-/** Create a hermetic lifecycle API with exact workflow metadata and mutable capacity jobs.
- * @param {LifecycleTestJobs} capacityJobs Exact attempt capacity job rows.
- * @param {string} [title] Provider run title; defaults to a marked archive request.
- * @param {string} [actor] Provider actor login; defaults to github-actions[bot].
- * @param {string} [status=queued] Provider run status; defaults to queued.
- * @returns {LifecycleApiFixture} Inert adapter and captured calls.
- */
-function lifecycleApiFixture(capacityJobs,title=`Log capacity archive ${candidateSha} | automatic ${capacityRequest}`,
-    actor='github-actions[bot]',status='queued') {
-    const requests=[];
-    const run={id:Number(capacityRunId),run_attempt:Number(capacityAttempt),path:'.github/workflows/gallery-workflows.yml',
-        event:'workflow_dispatch',name:'Isolated gallery workflows',display_title:title,status,actor:{login:actor},
-        repository:{full_name:repository},head_repository:{full_name:repository},head_branch:'feature/lifecycle',head_sha:candidateSha};
-    return {requests,api:(path,method='GET')=>{
-        requests.push({path,method});
-        if (path===`repos/${repository}/actions/runs/${capacityRunId}/cancel` && method==='POST') return {};
-        if (path===`repos/${repository}/actions/runs/${capacityRunId}`) return run;
-        if (path===`repos/${repository}/actions/runs/${capacityRunId}/attempts/${capacityAttempt}/jobs?per_page=100&page=1`) {
-            return {total_count:capacityJobs.length,jobs:capacityJobs};
-        }
-        if (path===`repos/${repository}/actions/runs/${integrationRunId}/attempts/${integrationAttempt}/jobs?per_page=100&page=1`) {
-            const jobs=lifecycleJobs(integrationRunId,Number(integrationAttempt));
-            return {total_count:jobs.length,jobs};
-        }
-        throw new Error('Unexpected lifecycle fixture API: '+path);
-    }};
-}
-
-const integrationRunId='7001',integrationAttempt='2',capacityRunId='8001',capacityAttempt='1';
-const capacityRequest=`${integrationRunId}.${integrationAttempt}.${'a'.repeat(64)}`;
-const capacityRunRow=actor=>({id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
-    actor:{login:actor ?? 'github-actions[bot]'},repository:{full_name:repository},
-    head_repository:{full_name:repository},head_branch:'feature/lifecycle',head_sha:candidateSha});
-{
-    const workflow=readFileSync(new URL('../.github/workflows/gallery-workflows.yml',import.meta.url),'utf8');
-    assert.match(workflow,/github\.actor == 'github-actions\[bot\]' && inputs\.capacity_request != ''\s+&& format\('automatic-\{0\}', inputs\.capacity_request\)/,
-        'only the token-owned marked dispatch uses automatic fingerprint concurrency');
-    assert.match(workflow,/format\('manual-\{0\}', github\.run_id\)/,
-        'manual capacity invocations receive independent concurrency groups');
-    let reads=0;
-    assert.equal(createCapacityLifecycle({}, {api:()=>{reads++;throw new Error('unexpected API');}}).stopReason(),null,
-        'hermetic callers without GITHUB_RUN_ID do not query hosted state');
-    assert.equal(reads,0);
-    const failed='Develop integration / '+fullMatrixOwners()[0];
-    const failedJobs=lifecycleJobs(integrationRunId,Number(integrationAttempt),[
-        {name:failed,run_id:Number(integrationRunId),run_attempt:Number(integrationAttempt),status:'completed',conclusion:'failure'},
-    ]);
-    const failedApi=(_path)=>({total_count:failedJobs.length,jobs:failedJobs});
-    assert.deepEqual(createCapacityLifecycle({GITHUB_REPOSITORY:repository,GITHUB_RUN_ID:integrationRunId,
-        GITHUB_RUN_ATTEMPT:integrationAttempt},{api:failedApi}).stopReason(),
-    {job:failed,conclusion:'failure',reason:`Required FULL job ${failed} ended with failure.`},
-    'a terminal required FULL failure yields a useful stop diagnosis');
-    const skipped='Develop integration / '+fullMatrixOwners()[1];
-    const skippedJobs=lifecycleJobs(integrationRunId,Number(integrationAttempt),[
-        {name:skipped,run_id:Number(integrationRunId),run_attempt:Number(integrationAttempt),status:'completed',conclusion:'skipped'},
-    ]);
-    assert.equal(createCapacityLifecycle({GITHUB_REPOSITORY:repository,GITHUB_RUN_ID:integrationRunId,
-        GITHUB_RUN_ATTEMPT:integrationAttempt},{api:()=>({total_count:skippedJobs.length,jobs:skippedJobs})}).stopReason().conclusion,'skipped',
-    'skipped required FULL owners are adverse terminal outcomes');
-    const advisoryOnly=lifecycleJobs(integrationRunId,Number(integrationAttempt));
-    assert.equal(createCapacityLifecycle({GITHUB_REPOSITORY:repository,GITHUB_RUN_ID:integrationRunId,
-        GITHUB_RUN_ATTEMPT:integrationAttempt},{api:()=>({total_count:advisoryOnly.length,jobs:advisoryOnly})}).stopReason(),null,
-    'an advisory failure does not stop capacity admission');
-}
-{
-    const queued=[{id:1,run_id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
-        name:'Log capacity archive / mariadb-10-11',status:'queued',conclusion:null}];
-    const make=(jobs,title,actor,status)=>{
-        const fixture=lifecycleApiFixture(jobs,title,actor,status);
-        return {...fixture,lifecycle:createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:fixture.api})};
-    };
-    const owned=make(queued);
-    assert.deepEqual(owned.lifecycle.handleStop(capacityRunRow(),
-        {owned:true,shared:false,request:capacityRequest}),
-    {action:'cancel_requested',reason:'Redundant automatic capacity run had not started capacity work.'});
-    assert.equal(owned.requests.filter(request=>request.method==='POST').length,1,
-        'an exact exclusively owned queued automatic run is cancelled once');
-    for (const [label,options,jobs,title,actor] of [
-        ['manual', {owned:false,shared:false,request:capacityRequest},queued],
-        ['manual marked', {owned:true,shared:false,request:capacityRequest},queued,
-            `Log capacity archive ${candidateSha} | automatic ${capacityRequest}`,'contributor'],
-        ['shared', {owned:true,shared:true,request:capacityRequest},queued],
-        ['spoofed marker', {owned:true,shared:false,request:capacityRequest},queued,
-            'Log capacity archive '+candidateSha+' | automatic '+capacityRequest.replace(/a{64}$/,'b'.repeat(64))],
-        ['started', {owned:true,shared:false,request:capacityRequest},
-            [{...queued[0],status:'in_progress'}]],
-        ['completed', {owned:true,shared:false,request:capacityRequest},
-            [{...queued[0],status:'completed',conclusion:'success'}]],
-    ]) {
-        const fixture=make(jobs,title,actor);
-        const decision=fixture.lifecycle.handleStop(capacityRunRow(actor),options);
-        assert.notEqual(decision.action,'cancel_requested',`${label} capacity must be preserved`);
-        assert.equal(fixture.requests.filter(request=>request.method==='POST').length,0,
-            `${label} capacity never receives a cancellation request`);
-    }
-    const noJobs=make([]);
-    assert.equal(noJobs.lifecycle.handleStop(capacityRunRow(),
-        {owned:true,shared:false,request:capacityRequest}).action,'cancel_requested',
-    'a queued run with no provider jobs yet remains inside the pre-start cancellation boundary');
-    const validating=make([{id:2,run_id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
-        name:'Validate isolated capacity dispatch',status:'in_progress',conclusion:null}],undefined,undefined,'in_progress');
-    assert.equal(validating.lifecycle.handleStop(capacityRunRow(),
-        {owned:true,shared:false,request:capacityRequest}).action,'cancel_requested',
-    'an in-progress input validator can stop before the matrix begins');
-    const validatorCompleted=make([{id:3,run_id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
-        name:'Validate isolated capacity dispatch',status:'completed',conclusion:'success'}],undefined,undefined,'in_progress');
-    assert.equal(validatorCompleted.lifecycle.handleStop(capacityRunRow(),
-        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
-    'a completed validator without an observable matrix boundary is preserved');
-    const incomplete=make(queued);
-    const incompleteLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
-        const result=incomplete.api(path,method,payload);
-        return path.includes('/attempts/') && path.endsWith('/jobs?per_page=100&page=1')
-            ? {...result,total_count:result.total_count+1} : result;
-    }});
-    assert.equal(incompleteLifecycle.handleStop(capacityRunRow(),
-        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
-    'a truncated provider job inventory cannot authorize cancellation');
-    const duplicate=make([...queued,{...queued[0],name:'Log capacity archive / mysql-8-4'}]);
-    const duplicateLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
-        const result=duplicate.api(path,method,payload);
-        if (path.includes('/attempts/') && path.endsWith('/jobs?per_page=100&page=1')) {
-            return {total_count:2,jobs:[result.jobs[0],{...result.jobs[1],id:result.jobs[0].id}]};
-        }
-        return result;
-    }});
-    assert.equal(duplicateLifecycle.handleStop(capacityRunRow(),
-        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
-    'duplicate provider job IDs invalidate the attempt inventory');
-    const moved=make(queued);
-    const movedLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
-        const result=moved.api(path,method,payload);
-        return path===`repos/${repository}/actions/runs/${capacityRunId}`
-            ? {...result,head_sha:'f'.repeat(40)} : result;
-    }});
-    assert.equal(movedLifecycle.handleStop(capacityRunRow(),
-        {owned:true,shared:false,request:capacityRequest}).action,'preserved',
-    'a source identity change between discovery and cancellation prevents the write');
-    const racing=make(queued);
-    const raceLifecycle=createCapacityLifecycle({GITHUB_REPOSITORY:repository},{api:(path,method,payload)=>{
-        if (path===`repos/${repository}/actions/runs/${capacityRunId}/cancel`) {
-            throw new Error('provider cancellation race');
-        }
-        return racing.api(path,method,payload);
-    }});
-    assert.equal(raceLifecycle.handleStop({id:Number(capacityRunId),run_attempt:Number(capacityAttempt),
-        actor:{login:'github-actions[bot]'}},{owned:true,shared:false,request:capacityRequest}).action,'preserved',
-    'a cancellation API race is recorded without replacing the original FULL stop diagnosis');
 }

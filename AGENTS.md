@@ -60,12 +60,8 @@ Complete the [authoring impact review](docs/AGENT_AUTHORING.md) before FULL.
 Scoped rules preserve authorization, CI and security.
 [CI history](docs/AGENT_CI_HISTORY.md) grants no permission or install proof.
 
-For Admin log archive/export capacity qualification, apply the distinct
-not-applicable, fresh and reused evidence states in the CI contract. Reuse must
-prove equivalent per-owner workload inputs from immutable trees and authenticate
-the complete original provider run and artifacts; unresolved inputs remain
-conservative. Do not equate reuse with a new run or let it replace exact-candidate
-BASIC/FULL, branch policy, declaration documentation or ABI/runtime checks.
+Admin log archive and export capacity work requires an explicit request from
+the repository owner. See the [CI rules](.github/AGENTS.md#owner-requested-admin-log-capacity).
 
 ## Branch authorization and repository safety
 
@@ -197,17 +193,13 @@ profile. For the Admin log jobs that profile is `log-archive-capacity` or
 explicit `--capacity` workload. Do not duplicate test registries in workflow
 YAML or hide expensive setup behind a regression label.
 
-Derive per-owner capacity relevance from immutable base/candidate workloads,
-dependencies and qualification inputs. Bind loaded effects and reachable PHP
-declarations. Project shared registries, workflows and catalogs using trusted
-semantics. Document the owners of each new shared qualification root. Prove
-disjoint routine tests, version markers and generated metadata from their
-contents. Record `not_applicable` for disjoint owners and qualify affected or
-unresolved owners. Report changed inputs, reasons and unresolved edges.
-Qualify policy changes under frozen develop. Admit fresh work after ordinary
-FULL succeeds. Bind evidence and same-parent reuse to candidate, base, policy,
-workflow, inventory, platforms and results. Invalid evidence blocks admission.
-Require explicit owner review and workload evidence for cost exceptions.
+Only the repository owner may request the standalone Admin log capacity
+workflow. Routine develop integration and release preparation run the bounded
+regressions with no capacity scheduling, waiting or evidence requirement. If a
+change can materially affect archive or export capacity, explain the affected
+behavior and recommend the specific workload to the owner. Wait for the owner's
+explicit request before dispatching it. Use the existing owner-selected
+workflow process to qualify and integrate CI policy changes with BASIC and FULL.
 
 Review PHP, Node, Chromium, WinApp, build/install and benchmark owners under
 the same policy. Preserve required lifecycle, security and compatibility

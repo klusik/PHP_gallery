@@ -16,6 +16,42 @@
     "frozen_unresolved_paths": ["install.php"],
     "capacity_dispatches": 0
   },
+  "public_tag_preflight": {
+    "name": "pr-523-public-admin-security-boundary",
+    "recorded_at": "2026-12-14",
+    "base_sha": "ed84e3de6860116d3e4afa57d0a2d8a453b3aba2",
+    "candidate_sha": "ff31f73f27f47e5c7822534deb6d0b1cf5f4c029",
+    "integration_run": "49422715806",
+    "impact_artifact": {
+      "id": "16823889396",
+      "digest": "sha256:c2f87a0764d4cce8f69e027aab960c882a601bb8eda8611cf02d299c27757118"
+    },
+    "frozen_decisions": { "archive": "required", "export": "required" },
+    "frozen_unresolved_paths": [],
+    "frozen_relevant_paths": {
+      "app/services/tag_metadata.php": "effective-capacity-input"
+    },
+    "projection_check": {
+      "path": "app/services/tag_metadata.php",
+      "retained_symbol": "gallery\\services\\tags_for_entity",
+      "unreached_symbols": [
+        "gallery\\services\\contained_tags_for_gallery",
+        "gallery\\services\\public_galleries_for_tag",
+        "gallery\\services\\public_tag_nsfw_allowed",
+        "gallery\\services\\public_tag_source_allowed"
+      ]
+    }
+  },
+  "archive_view_preflight": {
+    "name": "stage-5b-archive-policy-presentation",
+    "base_sha": "c22c9d98ff8d6db07d94c9fd1f81b180d62ba2f1",
+    "candidate_sha": "e0220d23da5f959333f0e658cb3da6d1924776ba",
+    "frozen_decisions": { "archive": "required", "export": "not_applicable" },
+    "frozen_unresolved_paths": [],
+    "frozen_relevant_paths": {
+      "app/views/admin_log_archive_policy.php": "owned-capacity-implementation"
+    }
+  },
   "scenarios": [
     {
       "name": "issue-510",

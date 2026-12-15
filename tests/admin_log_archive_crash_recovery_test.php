@@ -705,15 +705,20 @@ try {
     $pdo = fixtureDatabase($root, $fixture->token);
     archive_crash_boot($root);
     $pdo->exec('TRUNCATE TABLE admin_logs');
-    $datePublished = (new DateTimeImmutable('today'))
+    $referenceDay = new DateTimeImmutable('today');
+    $datePublished = $referenceDay
         ->modify('-' . ARCHIVE_CRASH_FIRST_DAY_AGE_DAYS . ' days')
         ->format('Y-m-d');
-    $dateReceipt = (new DateTimeImmutable('today'))
+    $dateReceipt = $referenceDay
         ->modify('-' . ARCHIVE_CRASH_SECOND_DAY_AGE_DAYS . ' days')
         ->format('Y-m-d');
     $dateDatabaseRetry = (new DateTimeImmutable($dateReceipt))
         ->modify('-1 day')
         ->format('Y-m-d');
+    archive_crash_check(
+        count(array_unique([$datePublished, $dateReceipt, $dateDatabaseRetry])) === 3,
+        'Publication, cleanup receipt and database retry fixtures require separate archive days.',
+    );
     $insert = $pdo->prepare(
         "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
             . " VALUES (NULL, 'warning', 'archive_crash_recovery', ?, '{}', ?)",

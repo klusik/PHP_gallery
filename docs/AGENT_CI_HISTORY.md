@@ -129,3 +129,21 @@ release operations remain in RELEASE.md and RELEASE_LIFECYCLE.md.
 > older proposal to authenticate and inherit per-child develop coverage on
 > release
 > Q is superseded and remains only as historical context there.
+
+
+## Admin log capacity policy retirement (#490)
+
+The repository owner retired automatic Admin log capacity qualification on
+2026-12-15 after repeated false activations, instability and excessive routine
+CI cost. Standalone owner-requested capacity retains both 200,000-row profiles
+and all database lanes. The preceding qualification results remain attached to
+their original provider runs. [Issue #490](https://github.com/klusik/PHP_gallery/issues/490)
+
+The original PR #523 classification is retained in the
+[impact artifact](https://github.com/klusik/PHP_gallery/actions/runs/49422715806/artifacts/16823889396).
+The midnight failure was reproduced and repaired in the archive fixtures.
+The superseded policy trial retained its ordinary FULL and separate capacity
+results. [Trial FULL](https://github.com/klusik/PHP_gallery/actions/runs/49437805676) · [Archive](https://github.com/klusik/PHP_gallery/actions/runs/49439094280) · [Export](https://github.com/klusik/PHP_gallery/actions/runs/49439103263)
+
+The prior replay source and its immutable evidence inventory remain available
+at the exact trial commit. [Replay source and inventory](https://github.com/klusik/PHP_gallery/tree/46dfb2069110316bc24e76eb962d95fd2353f9f2/tests)

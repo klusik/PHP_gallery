@@ -256,11 +256,10 @@ audit_test_assert(
     'Execution inventory must retain the effective child classification and exact arguments.',
 );
 audit_test_assert(
-    str_contains($workflowSource, "format('automatic-{0}', inputs.capacity_request)")
-        && str_contains($workflowSource, "github.actor == 'github-actions[bot]' && inputs.capacity_request != ''")
-        && str_contains($workflowSource, "format('manual-{0}', github.run_id)")
+    str_contains($workflowSource, "format('manual-capacity-{0}', github.run_id)")
         && str_contains($workflowSource, "format('macos-advisory-{0}', github.run_id)")
-        && str_contains($workflowSource, "cancel-in-progress: \${{ inputs.log_capacity == '' && !inputs.advisory_macos }}")
+        && str_contains($workflowSource, 'cancel-in-progress: ${{ !inputs.log_capacity && !inputs.advisory_macos }}')
+        && !str_contains($workflowSource, 'capacity_request')
         && str_contains($workflowSource, "  log-capacity:\n    needs: capacity-input-check")
         && str_contains($workflowSource, "if report.get('status') != 'PASS':")
         && str_contains($workflowSource, 'image: ${{ matrix.engine.image }}@${{ matrix.engine.digest }}')
@@ -271,8 +270,7 @@ audit_test_assert(
         && str_contains($workflowSource, 'shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962')
         && str_contains($workflowSource, 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a')
         && str_contains($workflowSource, "CAPACITY_RUNTIME_PHP=%s\\n")
-        && str_contains($workflowSource, "if git cat-file -e \"\${EXPECTED_BASE}:.github/scripts/log-capacity-inputs.mjs\"")
-        && str_contains($workflowSource, "attestation['schema_version'] = 2")
+        && str_contains($workflowSource, "'schema_version': 2")
         && str_contains($workflowSource, "'image_os': os.environ['ImageOS']")
         && str_contains($workflowSource, "'image_version': os.environ['ImageVersion']")
         && str_contains($workflowSource, "'arch': os.environ['RUNNER_ARCH']")
@@ -280,19 +278,14 @@ audit_test_assert(
         && str_contains($workflowSource, "inventory = (task.get('details') or {}).get('execution_inventory')")
         && str_contains($workflowSource, "child.get('classification') != 'capacity'")
         && str_contains($workflowSource, "child.get('arguments') != ['--capacity']"),
-    'Protected capacity dispatches need bot-owned automatic grouping, isolated manual groups, no capacity cancellation, and the original required/advisory separation.',
+    'Owner-dispatched capacity needs independent concurrency, pinned runtime inputs and the complete attestation.',
 );
 audit_test_assert(
-    str_contains($developIntegrationSource, 'node "${authority}/.github/scripts/develop-log-capacity.mjs" plan')
-        && str_contains($developIntegrationSource, "git cat-file -e \"\${DEVELOP_SHA}:.github/scripts/log-capacity-inputs.mjs\"")
-        && str_contains($developIntegrationSource, "\n  log-capacity-plan:\n")
-        && str_contains($developIntegrationSource, 'needs: [select, publish-candidate, inherited-basic, full, log-capacity-plan]')
-        && str_contains($developIntegrationSource, "needs.full.result == 'success' && needs.log-capacity-plan.result == 'success'")
-        && str_contains($developIntegrationSource, "needs.log-capacity-plan.outputs.applicable == 'true'")
-        && str_contains($developIntegrationSource, "steps.runtime-probe.outputs.version == ''")
-        && str_contains($developIntegrationSource, "php8.5 -r 'echo PHP_VERSION;'")
-        && str_contains($developIntegrationSource, 'CAPACITY_PLAN_ANALYSIS_MS'),
-    'Protected integration plans with frozen P and probes PHP 8.5 only after FULL for applicable owners.',
+    !preg_match('/log-capacity-plan|Verify applicable log capacity|capacity_evidence_run|develop-log-capacity|LOG_CAPACITY_REPORT/',
+        $developIntegrationSource)
+        && str_contains($developIntegrationSource, 'needs: [select, publish-candidate, inherited-basic]')
+        && str_contains($developIntegrationSource, "needs.full.result == 'success'"),
+    'Protected integration must require its native FULL evidence without a capacity gate.',
 );
 
 $actualNodeFiles = glob(__DIR__ . '/*_test.mjs') ?: [];
@@ -305,6 +298,11 @@ sort($registeredNodeNames, SORT_STRING);
 audit_test_assert(
     $actualNodeNames === $registeredNodeNames,
     'Every tests/*_test.mjs file must have exactly one explicit audit registry entry.',
+);
+audit_test_assert(
+    !empty($registry['node_tests']['develop_log_capacity_test.mjs']['diagnostic_only'])
+        && !empty($registry['node_tests']['log_capacity_policy_test.mjs']['diagnostic_only']),
+    'Historical automatic-capacity fixtures must stay outside required Node regression profiles.',
 );
 audit_test_assert(
     count($registeredNodeNames) === count(array_unique($registeredNodeNames)),

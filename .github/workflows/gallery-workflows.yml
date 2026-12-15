@@ -17,11 +17,11 @@
 # A separate advisory_macos dispatch runs only macOS packaging and cannot
 # publish the required aggregate or block the caller's integration.
 name: Isolated gallery workflows
-run-name: ${{ inputs.log_capacity != '' && format('Log capacity {0} {1}{2}', inputs.log_capacity, inputs.checkout_ref, inputs.capacity_request != '' && format(' | automatic {0}', inputs.capacity_request) || '') || inputs.advisory_macos && format('Advisory macOS package {0} | base {1}', inputs.checkout_ref, inputs.source_base) || 'Isolated gallery workflows' }}
+run-name: ${{ inputs.log_capacity && format('Log capacity {0} {1}', inputs.log_capacity, inputs.checkout_ref) || inputs.advisory_macos && format('Advisory macOS package {0} | base {1}', inputs.checkout_ref, inputs.source_base) || 'Isolated gallery workflows' }}
 
 # Entry points and typed inputs: these select when this workflow can run.
 on:
-  # Manual entry is the independent advisory macOS package run.
+  # Direct requests select isolated capacity or advisory macOS independently.
   workflow_dispatch:
     inputs:
 
@@ -48,18 +48,11 @@ on:
 
       # Separate manual workflow path for archive/export capacity qualification.
       log_capacity:
-        description: Optional isolated archive/export capacity suite; leave empty for normal workflow.
+        description: Owner-requested standalone archive, export, or all capacity suites.
         required: false
         type: string
         default: ''
 
-      # Only the protected integration's github-actions[bot] dispatch is automatic.
-      # A manually supplied marker retains its own invocation concurrency group.
-      capacity_request:
-        description: Protected automatic request marker; leave empty for a manual capacity run.
-        required: false
-        type: string
-        default: ''
   # Integration/maintenance call the complete reusable matrix with exact A/P.
   workflow_call:
     inputs:
@@ -85,20 +78,6 @@ on:
         type: string
         default: ''
 
-      # Separate reusable workflow path; empty preserves existing full/release behavior.
-      log_capacity:
-        description: Optional isolated archive/export capacity suite; empty for normal workflow.
-        required: false
-        type: string
-        default: ''
-
-      # Keep the protected automatic identity available to reusable callers.
-      capacity_request:
-        description: Protected automatic request marker; empty for ordinary full/release qualification.
-        required: false
-        type: string
-        default: ''
-
 # Default GITHUB_TOKEN scope. A job-level permissions block replaces this
 # default; permissions omitted from that block receive no access.
 permissions:
@@ -110,11 +89,8 @@ permissions:
 # Separate required qualification from advisory macOS concurrency so
 # an advisory dispatch cannot cancel the caller's required matrix.
 concurrency:
-  # GitHub exposes the token actor to workflow expressions. Manual dispatches
-  # use a unique group even if someone copies a valid-looking request marker.
-  # Advisory runs are per-run and never cancel existing advisory or required work.
-  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ github.actor == 'github-actions[bot]' && inputs.capacity_request != '' && format('automatic-{0}', inputs.capacity_request) || inputs.log_capacity != '' && format('manual-{0}', github.run_id) || inputs.advisory_macos && format('macos-advisory-{0}', github.run_id) || 'required' }}
-  cancel-in-progress: ${{ inputs.log_capacity == '' && !inputs.advisory_macos }}
+  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ inputs.log_capacity && format('manual-capacity-{0}', github.run_id) || inputs.advisory_macos && format('macos-advisory-{0}', github.run_id) || 'required' }}
+  cancel-in-progress: ${{ !inputs.log_capacity && !inputs.advisory_macos }}
 
 # The helper actions use Node 24; node-version below selects the separate test runtime.
 
@@ -132,7 +108,7 @@ jobs:
   # Cheap read-only safety gate: confirm exact checkout, changed-source headers
   # and canonical generated-state freshness before dependent coverage starts.
   preflight:
-    if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
+    if: ${{ !inputs.advisory_macos && !inputs.log_capacity }}
     name: Read-only generated-state and source preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -224,7 +200,7 @@ jobs:
   # Whole-tree source policy has its own native owner. It can start without
   # waiting for generated-state preflight because it inspects source contracts.
   source-contracts:
-    if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
+    if: ${{ !inputs.advisory_macos && !inputs.log_capacity }}
     # Static contracts read the exact candidate independently of generated data.
     name: Shared source contracts
     runs-on: ubuntu-24.04
@@ -277,7 +253,7 @@ jobs:
   # Declared image/PDF dependencies make missing capabilities fail visibly.
   portable:
     needs: preflight
-    if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
+    if: ${{ !inputs.advisory_macos && !inputs.log_capacity }}
     # Keep portable functional work behind the cheap exact-candidate gate.
     name: Portable Node and WinApp
     runs-on: ubuntu-24.04
@@ -410,7 +386,7 @@ jobs:
 
       # Refuse a conflicting request before checkout or package work begins.
       - name: Reject combined advisory and capacity modes
-        if: ${{ inputs.log_capacity != '' }}
+        if: ${{ inputs.log_capacity }}
         run: |
           echo '::error::Capacity and advisory macOS modes are mutually exclusive.' >&2
           exit 1
@@ -467,7 +443,7 @@ jobs:
   # Independent dispatch path for explicitly selected archive/export capacity.
   # It shares neither the normal audit matrix nor the optional macOS job.
   capacity-input-check:
-    if: ${{ inputs.log_capacity != '' || inputs.capacity_request != '' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.workflow == 'Isolated gallery workflows' && inputs.log_capacity }}
     name: Validate isolated capacity dispatch
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -478,10 +454,13 @@ jobs:
           ADVISORY_MACOS: ${{ inputs.advisory_macos && '1' || '0' }}
           CANDIDATE_SHA: ${{ inputs.checkout_ref }}
           SOURCE_BASE: ${{ inputs.source_base }}
-          CAPACITY_REQUEST: ${{ inputs.capacity_request }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "${GITHUB_ACTOR}" != "${GITHUB_REPOSITORY_OWNER}" || "${GITHUB_TRIGGERING_ACTOR}" != "${GITHUB_REPOSITORY_OWNER}" ]]; then
+            echo '::error::The repository owner must explicitly dispatch capacity qualification.' >&2
+            exit 1
+          fi
           if [[ "${ADVISORY_MACOS}" == '1' ]]; then
             echo '::error::Capacity and advisory macOS modes are mutually exclusive.' >&2
             exit 1
@@ -498,15 +477,14 @@ jobs:
             echo '::error::Capacity dispatch requires the exact 40-character source_base SHA.' >&2
             exit 1
           fi
-          if [[ -n "${CAPACITY_REQUEST}" && ! "${CAPACITY_REQUEST}" =~ ^(0|[1-9][0-9]*)\.[1-9][0-9]*\.[a-f0-9]{64}$ ]]; then
-            echo '::error::capacity_request must be RUN_ID.ATTEMPT.FINGERPRINT with a lowercase 64-character fingerprint.' >&2
-            exit 1
-          fi
 
   # Each owner/engine pair has its own disposable database and immutable proof.
   log-capacity:
     needs: capacity-input-check
-    if: ${{ inputs.log_capacity != '' && !inputs.advisory_macos }}
+    # Failed-job reruns can reuse the earlier admission result.
+    if: >-
+      ${{ needs.capacity-input-check.result == 'success' && inputs.log_capacity && !inputs.advisory_macos
+          && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     name: Log capacity ${{ matrix.owner }} / ${{ matrix.engine.slug }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -616,11 +594,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if git cat-file -e "${EXPECTED_BASE}:.github/scripts/log-capacity-inputs.mjs" 2>/dev/null; then
-            export CAPACITY_ATTESTATION_SCHEMA=2
-          else
-            export CAPACITY_ATTESTATION_SCHEMA=1
-          fi
           python3 - <<'PY'
           import hashlib
           import json
@@ -655,7 +628,9 @@ jobs:
                   or child.get('workload') != 200000):
               raise SystemExit('Capacity execution inventory did not match the contract.')
           results = (task.get('details') or {}).get('tests') or []
-          if len(results) != 1 or (results[0].get('metrics') or {}).get('verified_capacity_rows') != 200000:
+          if (len(results) != 1 or results[0].get('status') != 'PASS'
+                  or results[0].get('name') != child['test']
+                  or (results[0].get('metrics') or {}).get('verified_capacity_rows') != 200000):
               raise SystemExit('Capacity report must prove 200,000 verified rows.')
           expected_sha = os.environ['EXPECTED_SHA']
           source_base = os.environ['EXPECTED_BASE']
@@ -665,7 +640,7 @@ jobs:
           if not os.environ.get('CAPACITY_RUNTIME_PHP', '').startswith('8.5.'):
               raise SystemExit('Capacity runtime PHP patch identity is missing or outside PHP 8.5.')
           attestation = {
-              'schema_version': 1,
+              'schema_version': 2,
               'owner': owner,
               'engine': os.environ['ENGINE'],
               'source_sha': expected_sha,
@@ -677,19 +652,17 @@ jobs:
               'status': 'PASS',
               'report_sha256': hashlib.sha256(raw).hexdigest(),
           }
-          if os.environ.get('CAPACITY_ATTESTATION_SCHEMA') == '2':
-              environment = {
-                  'image_os': os.environ['ImageOS'],
-                  'image_version': os.environ['ImageVersion'],
-                  'arch': os.environ['RUNNER_ARCH'],
-                  'engine_digest': os.environ['ENGINE_DIGEST'],
-              }
-              if (not environment['image_os'] or not environment['image_version']
-                      or not environment['arch']
-                      or not environment['engine_digest'].startswith('sha256:')):
-                  raise SystemExit('Capacity runtime environment identity is incomplete.')
-              attestation['schema_version'] = 2
-              attestation['environment'] = environment
+          environment = {
+              'image_os': os.environ['ImageOS'],
+              'image_version': os.environ['ImageVersion'],
+              'arch': os.environ['RUNNER_ARCH'],
+              'engine_digest': os.environ['ENGINE_DIGEST'],
+          }
+          if (not environment['image_os'] or not environment['image_version']
+                  or not environment['arch']
+                  or not environment['engine_digest'].startswith('sha256:')):
+              raise SystemExit('Capacity runtime environment identity is incomplete.')
+          attestation['environment'] = environment
           Path('cache/test-audit/log-capacity-attestation.json').write_text(
               json.dumps(attestation, sort_keys=True, indent=2) + '\n',
               encoding='utf-8',
@@ -975,14 +948,14 @@ jobs:
           # Only the integration issuer's explicit one-parent A/P FULL run
           # may use bounded history. All direct and multi-commit events keep
           # the established complete-history checkout.
-          fetch-depth: ${{ github.workflow == 'Integrate into develop' && github.event_name == 'workflow_dispatch' && inputs.audit_profile == 'full' && inputs.checkout_ref != '' && inputs.source_base != '' && inputs.log_capacity == '' && inputs.capacity_request == '' && !inputs.advisory_macos && '2' || '0' }}
+          fetch-depth: ${{ github.workflow == 'Integrate into develop' && github.event_name == 'workflow_dispatch' && inputs.audit_profile == 'full' && inputs.checkout_ref != '' && inputs.source_base != '' && !inputs.log_capacity && !inputs.advisory_macos && '2' || '0' }}
           fetch-tags: false
 
       # Prove the selected integration's exact immutable A/P relation before
       # source audit. If a shallow boundary hides P, fetch A's full ancestry
       # once and repeat the proof; an unrelated or malformed base still blocks.
       - name: Verify selected integration source history
-        if: ${{ github.workflow == 'Integrate into develop' && github.event_name == 'workflow_dispatch' && inputs.audit_profile == 'full' && inputs.checkout_ref != '' && inputs.source_base != '' && inputs.log_capacity == '' && inputs.capacity_request == '' && !inputs.advisory_macos }}
+        if: ${{ github.workflow == 'Integrate into develop' && github.event_name == 'workflow_dispatch' && inputs.audit_profile == 'full' && inputs.checkout_ref != '' && inputs.source_base != '' && !inputs.log_capacity && !inputs.advisory_macos }}
         env:
           EXPECTED_SHA: ${{ inputs.checkout_ref }}
           EXPECTED_BASE: ${{ inputs.source_base }}
@@ -1074,7 +1047,7 @@ jobs:
   # release-audit is additionally mandatory for the release profile.
   ci-gate:
     name: ${{ inputs.advisory_macos && 'Advisory macOS matrix gate (unused)' || 'Complete required CI matrix' }}
-    if: ${{ always() && !inputs.advisory_macos && inputs.log_capacity == '' }}
+    if: ${{ always() && !inputs.advisory_macos && !inputs.log_capacity }}
     needs: [preflight, source-contracts, portable, production-package, real-database-browser, runtime-compatibility, browser-tests, release-audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

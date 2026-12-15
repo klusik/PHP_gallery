@@ -235,6 +235,7 @@ export function loadFullOwnerRuntimeProof(repository,execution,expected,adapters
 export const INTEGRATION_OPTIONAL_JOBS=Object.freeze([
     'Retry integrated source cleanup',
     'Adverse-path integration diagnostics',
+    // Historical workflow evidence can contain this retired optional job.
     'Plan applicable log capacity',
 ]);
 
