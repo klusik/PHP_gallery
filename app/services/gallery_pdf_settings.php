@@ -19,6 +19,41 @@ namespace Gallery\Services;
  */
 const GALLERY_PDF_FILENAME_MAX_BYTES = 240;
 
+/**
+ * Minimum length of an original PDF accepted for structural validation.
+ * Type: int. Units: bytes. Scope: one gallery PDF.
+ * Consumers: PDF validation and unified upload preflight.
+ * Rationale: Reject empty and truncated signature/footer-only inputs early.
+ */
+const GALLERY_PDF_DOCUMENT_MIN_BYTES = 16;
+
+/**
+ * Bound the samples used to classify and validate an original PDF.
+ * Type: int. Units: bytes. Scope: each end of one local PDF source.
+ * Consumers: PDF MIME and end-of-file validation.
+ * Rationale: The PDF signature identifies its MIME at the start, and the final
+ * four KiB retain the existing allowance for bytes after the EOF marker.
+ */
+const GALLERY_PDF_DOCUMENT_PROBE_BYTES = 4096;
+
+/**
+ * Bound stored general PDF originals independently of PHP request limits.
+ * Type: int. Units: bytes. Scope: one general gallery document.
+ * Consumers: PDF validation and browser upload capabilities.
+ * Rationale: Admit larger chart documents while bounding disk and integrity work.
+ * Value: 64 MiB.
+ */
+const GALLERY_PDF_DOCUMENT_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Keep the established ceiling used by legacy OFP accounting and flight reports.
+ * Type: int. Units: bytes. Scope: one legacy OFP or companion flight report.
+ * Consumers: attachment usage and the existing WinApp upload service.
+ * Rationale: Their storage, hashing and API contracts remain independently bounded.
+ * Value: 25 MiB.
+ */
+const GALLERY_PDF_LEGACY_SOURCE_MAX_BYTES = 25 * 1024 * 1024;
+
 /** Validate a direct portable PDF filename without admitting a path or device.
  * @param string $filename Candidate physical basename, including the PDF extension.
  * @return bool True for one non-hidden portable PDF basename; false for unsafe input.
@@ -193,7 +228,7 @@ function gallery_pdf_operation_error_message(
 ): string {
     $message = trim($error->getMessage());
     $categories = [
-        'size' => '/^(?:The PDF must be between 16 bytes and 25 MiB\.|Select a PDF of up to 25 MiB and check PHP upload limits\.)$/i',
+        'size' => '/^(?:The PDF is outside the allowed size range\.|Select a PDF and check PHP upload limits\.)$/i',
         'confirmation' => '/^(?:Replacing an existing PDF requires explicit confirmation\.|Deleting a PDF document requires explicit confirmation\.|A conversion with different render settings already exists\. Explicitly confirm a new conversion before continuing\.|The source PDF page count or target changed\. Confirm a new conversion before replacing its lifecycle\.)$/i',
         'invalid_pdf' => '/^(?:Select a readable PDF file\.|The uploaded PDF cannot be read\.|The uploaded PDF is incomplete\.|The file is not a valid PDF document\.)$/i',
         'edited' => '/^(?:The source PDF changed or failed integrity validation\.|The incomplete child was edited\..*|A previously acknowledged page was edited\..*|A PDF page changed after its upload acknowledgment\.)$/i',
@@ -255,7 +290,7 @@ function gallery_pdf_operation_error_fallback(string $category): string
         'invalid_pdf'
             => 'The selected file is not a readable, valid PDF. Choose another PDF.',
         'size'
-            => 'The PDF is outside the allowed size range. Choose a PDF between 16 bytes and 25 MiB.',
+            => 'Choose a PDF between 16 bytes and 64 MiB.',
         'settings'
             => 'Choose a supported DPI and destination, then retry with a valid PDF page count.',
         'session'

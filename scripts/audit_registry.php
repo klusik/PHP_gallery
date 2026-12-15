@@ -713,6 +713,10 @@ $registry = [
         'admin_side_panel_delegation_test.mjs' => [],
         'admin_side_panel_gallery_refresh_test.mjs' => [],
         'browser_upload_zip_worker_test.mjs' => [],
+        // Type: int. Units: seconds. Scope: complete Chromium upload child.
+        // Consumers: browser-map. Rationale: two isolated viewport journeys
+        // leave time for bounded transport retries and Chromium teardown.
+        'large_file_upload_browser_test.mjs' => ['browser' => true, 'timeout' => 60],
         'gallery_benchmark_runtime_scope_test.mjs' => [],
         'gallery_download_client_test.mjs' => [],
         // Purpose: Bound production PHP-rendered dialog scenarios in two Chromium viewports.

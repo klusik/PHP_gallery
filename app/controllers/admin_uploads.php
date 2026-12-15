@@ -97,6 +97,7 @@ use function Gallery\Services\upload_ingestion_schema_status;
 use function Gallery\Services\thumbnail_metadata_preflight_write_schema;
 
 require_once dirname(__DIR__) . '/services/admin_operation_keys.php';
+require_once __DIR__ . '/admin_uploads/large_files.php';
 
 /**
  * Admin upload controller model.
@@ -193,6 +194,10 @@ function admin_upload_safe_refresh_url(mixed $value): string
  *     content_length?:int,
  *     upload_limit_bytes?:int,
  *     retryable?:bool,
+ *     definitive?:bool,
+ *     state?:'receiving'|'finalizing'|'completed'|'cancelled',
+ *     next_offset?:int,
+ *     result?:array<string,mixed>|null,
  *     error_context?:array{
  *         error:string,
  *         gallery_id:int,
@@ -317,7 +322,7 @@ function admin_upload_browser_reject_discarded_body(): bool
     );
     $message = t(
         'browser_upload.error_php_discarded_body',
-        'The prepared ZIP batch was larger than this PHP request can accept. Lower the browser ZIP ratio, maximum ZIP batch size, or maximum images per batch in Admin upload settings.',
+        'The server received an upload request that was too large. Retry the upload.',
     );
     admin_upload_browser_json_response(array_merge(
         admin_mutation_error_envelope(
@@ -537,6 +542,13 @@ function cms_admin_upload_browser_batch(): void
         return;
     }
     if (admin_upload_browser_reject_discarded_body()) {
+        return;
+    }
+    if (array_key_exists('large_file_action', $_POST)) {
+        if (function_exists('Gallery\\Core\\cms_runtime_kernel')) {
+            \Gallery\Core\cms_runtime_kernel()->load('browser-original-upload');
+        }
+        admin_upload_original_request((int) $user['id']);
         return;
     }
 
@@ -1503,34 +1515,12 @@ function render_admin_upload_existing_gallery_form(
     int $prefillGalleryId,
     bool $panelMode = false,
 ): void {
-    require_once __DIR__ . '/../services/gallery_music.php';
     $targetGallery = $panelMode && $prefillGalleryId > 0
         ? find_gallery($prefillGalleryId, true)
         : null;
-    $pdfEnabled = \Gallery\Services\feature_capability_effective_enabled(
-        'gallery_pdf_documents',
-    );
-    $musicEnabled = \Gallery\Services\feature_capability_effective_enabled(
-        'gallery_music',
-    );
     \Gallery\Views\view_render_admin_upload_existing_gallery_form([
         'panel_mode' => $panelMode,
         'action_url' => url_for('admin_upload'),
-        'pdf_enabled' => $pdfEnabled,
-        'music_enabled' => $musicEnabled,
-        'pdf_attachment_url' => $pdfEnabled
-            ? url_for('admin_edit_gallery')
-            : '',
-        'music_attachment_url' => $musicEnabled
-            ? url_for('admin_edit_gallery')
-            : '',
-        'music_playlist_url' => $musicEnabled ? url_for('gallery_music') : '',
-        'music_accept_value' => $musicEnabled
-            ? implode(',', array_map(
-                static fn(string $extension): string => '.' . $extension,
-                array_keys(\Gallery\Services\gallery_music_formats()),
-            ))
-            : '',
         'csrf_html' => csrf_field(),
         'operation_key' => admin_operation_form_key(
             $_POST['operation_key'] ?? null,
@@ -1549,7 +1539,33 @@ function render_admin_upload_existing_gallery_form(
         ): void {
             render_admin_upload_browser_checkbox($panelMode, 'existing');
         }),
-    ]);
+    ] + admin_upload_attachment_fields());
+}
+
+/**
+ * Prepare optional attachment inputs for either upload destination form.
+ * @return array{pdf_enabled:bool,music_enabled:bool,pdf_attachment_url:string,music_attachment_url:string,music_playlist_url:string,music_accept_value:string} Capability-specific presentation data.
+ */
+function admin_upload_attachment_fields(): array
+{
+    $pdfEnabled = \Gallery\Services\feature_capability_effective_enabled('gallery_pdf_documents');
+    $musicEnabled = \Gallery\Services\feature_capability_effective_enabled('gallery_music');
+    if ($musicEnabled) {
+        require_once __DIR__ . '/../services/gallery_music.php';
+    }
+    return [
+        'pdf_enabled' => $pdfEnabled,
+        'music_enabled' => $musicEnabled,
+        'pdf_attachment_url' => $pdfEnabled ? url_for('admin_edit_gallery') : '',
+        'music_attachment_url' => $musicEnabled ? url_for('admin_edit_gallery') : '',
+        'music_playlist_url' => $musicEnabled ? url_for('gallery_music') : '',
+        'music_accept_value' => $musicEnabled
+            ? implode(',', array_map(
+                static fn(string $extension): string => '.' . $extension,
+                array_keys(\Gallery\Services\gallery_music_formats()),
+            ))
+            : '',
+    ];
 }
 
 /**
@@ -1585,6 +1601,14 @@ function render_admin_upload_new_gallery_form_shell(
     int $prefillParentId,
     bool $panelMode,
 ): void {
+    $attachments = admin_upload_attachment_fields();
+    $accept = admin_browser_upload_accept_value();
+    if ($attachments['pdf_enabled']) {
+        $accept .= ',.pdf,application/pdf';
+    }
+    if ($attachments['music_enabled']) {
+        $accept .= ',' . $attachments['music_accept_value'];
+    }
     \Gallery\Views\view_render_admin_upload_new_gallery_form([
         'panel_mode' => $panelMode,
         'action_url' => url_for('admin_upload'),
@@ -1599,11 +1623,11 @@ function render_admin_upload_new_gallery_form_shell(
                 'upload',
             );
         }),
-        'accept_value' => admin_browser_upload_accept_value(),
+        'accept_value' => $accept,
         'browser_checkbox_html' => admin_upload_capture_html(static function () use (
             $panelMode,
         ): void {
             render_admin_upload_browser_checkbox($panelMode, 'new');
         }),
-    ]);
+    ] + $attachments);
 }

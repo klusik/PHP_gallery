@@ -105,6 +105,9 @@ function runtime_dynamic_dependency_reviewed_sites(): array
     // Core's passive PDO hook accepts only a proven Closure registered by the
     // trusted native service after server-side opt-in. The scanner excludes
     // this typed local invocation from its unresolved dynamic-site inventory.
+    // Browser original staging invokes only lexical callbacks defined by the
+    // authenticated controller and staging service. The checkpoint closure
+    // persists bounded evidence and the client never supplies a callable.
     $signatures = <<<'SITES'
     Gallery\Controllers\admin_gallery_discovery_capture_html|variable_callable|$renderer()
     Gallery\Controllers\admin_maintenance_center_json_action|variable_callable|$callback()
@@ -172,6 +175,11 @@ function runtime_dynamic_dependency_reviewed_sites(): array
     Gallery\Services\browser_thumbnail_rebuild_stream_file_payload|variable_callable|$emit()
     Gallery\Services\browser_thumbnail_rebuild_stream_source_zip|variable_callable|$emit()
     Gallery\Services\browser_thumbnail_rebuild_stream_source_zip|variable_callable|$writeEntry()
+    Gallery\Services\browser_upload_large_file_access|variable_callable|$operation()
+    Gallery\Services\browser_upload_large_file_finalize|variable_callable|$finalizer()
+    Gallery\Services\browser_upload_large_file_with_lock|variable_callable|$operation()
+    Gallery\Services\browser_upload_install_staged_image|variable_callable|$checkpoint()
+    Gallery\Services\browser_upload_register_staged_image|variable_callable|$checkpoint()
     Gallery\Services\cache_lifecycle_checkpoint_capacity|variable_callable|$probe()
     Gallery\Services\cache_lifecycle_with_lock|variable_callable|$operation()
     Gallery\Services\content_translation_rows|dynamic_callback_argument|is_callable($contentLocalizationLoaderForTests)

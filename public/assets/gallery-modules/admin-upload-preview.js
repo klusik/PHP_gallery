@@ -12,7 +12,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 
-import {isBrowserUploadAudioFile} from './gallery-music-upload.js?v=20261214-stage5b-qualification-r3';
+import {isBrowserUploadAudioFile} from './gallery-music-upload.js?v=20260618-large-original-v5';
 import {adminOperationOwnsInput, allowAdminOperationTransition} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {createGalleryUploadQueue} from './admin-upload-queue.js?v=20261008-issue118-v1';
 import {requestGalleryUploadThumbnail, galleryUploadPreviewPolicy} from './admin-upload-thumbnail.js?v=20261008-issue118-v1';
@@ -653,6 +653,39 @@ export function clearGalleryUploadQueue(form) {
     state.queue.clear();
     try { state.input.value = ''; } catch { /* Detached browser input. */ }
     renderQueue(state);
+}
+
+/**
+ * Remove committed occurrences while keeping the rejected and unsent originals selected.
+ * @param {HTMLFormElement} form Upload form awaiting recovery after a definitive result.
+ * @param {File[]} committed Canonically acknowledged occurrences including any duplicates.
+ * @returns {boolean} Whether the remaining native and preview selections were preserved.
+ */
+export function retireAcknowledgedUploadFiles(form, committed) {
+    const state = queues.get(form);
+    if (committed.length === 0) {
+        if (state) queueMicrotask(() => renderQueue(state));
+        return true;
+    }
+    if (typeof DataTransfer !== 'function') return false;
+    const pending = committed.slice();
+    const updates = new Map();
+    for (const input of form.querySelectorAll('input[type="file"][name="images[]"],input[type="file"][name="pdf_files[]"]')) {
+        const remaining = new DataTransfer();
+        for (const file of input.files || []) {
+            const index = pending.indexOf(file);
+            if (index >= 0) pending.splice(index, 1);
+            else remaining.items.add(file);
+        }
+        updates.set(input, remaining.files);
+    }
+    if (pending.length !== 0) return false;
+    for (const [input, files] of updates) input.files = files;
+    if (state) {
+        state.queue.reconcile(state.input.files);
+        queueMicrotask(() => renderQueue(state));
+    }
+    return true;
 }
 
 /**

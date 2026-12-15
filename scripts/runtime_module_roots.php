@@ -90,6 +90,14 @@ return [
         'domain-admin-uploads' => [
             'Gallery\\Controllers\\gallery_pdf_documents_admin_controls',
         ],
+        // The authorized multipart commands and private maintenance have
+        // separate roots so ordinary uploads and public requests stay narrow.
+        'browser-original-upload' => [
+            'Gallery\\Controllers\\admin_upload_original_request',
+        ],
+        'browser-upload-staging' => [
+            'Gallery\\Services\\browser_upload_large_file_cleanup',
+        ],
         // Settings-only and rendering callers share each owner independently.
         'breadcrumb-policy' => [
             'Gallery\\Services\\breadcrumb_view_model',
@@ -335,6 +343,30 @@ return [
     // Injected loaders execute before deferred worker calls. Guarded diagnostics
     // hooks are supplied by the opt-in request-diagnostics lifecycle module.
     'deferred_calls' => [
+        'Gallery\\Controllers\\cms_admin_upload_browser_batch' => [
+            'Gallery\\Core\\cms_runtime_kernel',
+            'Gallery\\Controllers\\admin_upload_original_request',
+        ],
+        'Gallery\\Services\\browser_upload_load_attachment_owner' => [
+            'Gallery\\Core\\cms_runtime_kernel',
+        ],
+        'Gallery\\Services\\maintenance_center_browser_upload_staging_cleanup' => [
+            'Gallery\\Core\\cms_runtime_kernel',
+            'Gallery\\Services\\browser_upload_large_file_cleanup',
+        ],
+        'Gallery\\Controllers\\admin_upload_original_result' => [
+            'Gallery\\Controllers\\admin_gallery_pdf_documents_html',
+        ],
+        'Gallery\\Controllers\\admin_upload_original_max_bytes' => [
+            'Gallery\\Services\\gallery_music_formats',
+        ],
+        'Gallery\\Services\\browser_upload_register_original' => [
+            'Gallery\\Services\\gallery_pdf_documents_attach',
+            'Gallery\\Services\\gallery_pdf_documents_upload_id',
+            'Gallery\\Services\\gallery_music_state',
+            'Gallery\\Services\\gallery_music_mutate',
+            'Gallery\\Services\\gallery_music_upload_id',
+        ],
         // The authorized storage maintenance tab loads its existing panel owner.
         // The ordinary dashboard shares the storage view without the maintenance panel.
         'Gallery\\Controllers\\cms_admin_storage_statistics' => [

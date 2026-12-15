@@ -17,6 +17,14 @@ declare(strict_types=1);
 namespace Gallery\Core;
 
 /**
+ * Bound a gallery music original independently of the request transport.
+ * Type: int. Units: bytes. Scope: one original track.
+ * Consumers: gallery_music_validate_source and unified browser upload capabilities.
+ * Rationale: Retain the established track size while bounding shared-host storage.
+ */
+const GALLERY_MUSIC_ORIGINAL_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
  * Bound one PDF conversion lifecycle sidecar before decoding its acknowledgment map.
  * @var int
  * Units: bytes. Scope: one source-side conversion marker.

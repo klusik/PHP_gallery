@@ -70,7 +70,7 @@ namespace {
      * Rationale: One byte above the shared service limit must be rejected.
      */
     const FLIGHT_REPORT_TEST_OVERSIZE_BYTES =
-        \Gallery\Services\GALLERY_PDF_DOCUMENT_MAX_BYTES + 1;
+        \Gallery\Services\GALLERY_PDF_LEGACY_SOURCE_MAX_BYTES + 1;
 
     /**
      * Stop this service fixture with a clear failure when an expectation fails.

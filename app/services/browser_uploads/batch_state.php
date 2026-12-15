@@ -55,16 +55,17 @@ use function Gallery\Models\image_model_next_sort_order;
 /**
  * Return a safe idempotency cache directory for acknowledged batches.
  *
- * @return string Text result for the caller.
+ * @param bool $create Create the directory on demand, defaulting to true for transfer callers.
+ * @return string Cache directory path. Observation and maintenance can request it without allocation.
  */
-function browser_upload_batch_cache_dir(): string
+function browser_upload_batch_cache_dir(bool $create = true): string
 {
     $configured = (string) (cms_config()['zip_cache_path'] ?? '');
     $base = $configured !== ''
         ? dirname($configured)
         : dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . 'cache';
     $path = $base . DIRECTORY_SEPARATOR . 'browser_upload_batches';
-    if (!is_dir($path)) {
+    if ($create && !is_dir($path)) {
         @mkdir($path, 0775, true);
     }
     return $path;

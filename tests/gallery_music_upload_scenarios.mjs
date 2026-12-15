@@ -9,6 +9,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 
@@ -21,6 +22,8 @@ const uploader = await readFile(new URL(
 const location = {href: 'https://gallery.example/galerie/',
     origin: 'https://gallery.example'};
 let posts = [];
+const committedUploads = new Map();
+const submittedKeys = [];
 let rejectSecond = true;
 let loseResponse = false;
 const revision = 'a'.repeat(32);
@@ -58,7 +61,7 @@ const base = {ok: true, uploaded: 1, scanned: 1, thumbnails: 2,
     panel: {workflow: 'gallery-upload', keep_open: true},
     contexts: [{type: 'gallery', gallery_id: 42}], fallback: {}};
 const context = vm.createContext({
-    URL, File, Blob, FormData, location, HTMLInputElement: Input,
+    URL, File, Blob, FormData, location, HTMLInputElement: Input, crypto: webcrypto,
     assertAdminOperationCurrent: () => {},
     normalizeAdminMutationEnvelope: result => {
         assert.ok(result.mutation && Array.isArray(result.contexts));
@@ -72,20 +75,28 @@ const context = vm.createContext({
         }
         assert.equal(options.method, 'POST');
         const body = options.body;
-        posts.push(body.get('music_file').name);
+        const name = body.get('music_file').name;
+        const uploadKey = body.get('music_upload_key');
+        posts.push(name);
+        submittedKeys.push(uploadKey);
         assert.equal(body.get('csrf_token'), 'fixture-csrf');
         assert.equal(body.get('music_action'), 'upload');
         assert.equal(body.get('music_revision'), revision);
-        if (loseResponse) throw new Error('lost transport');
-        if (body.get('music_file').name === 'two.wav' && rejectSecond) {
+        assert.match(uploadKey, /^[a-f0-9]{64}$/);
+        if (name === 'two.wav' && rejectSecond) {
             rejectSecond = false;
             return {ok: false, status: 422,
-                json: async () => ({ok: false, message: 'try again'})};
+                json: async () => ({ok: false, message: 'try again',
+                    persisted: false, definitive: true})};
         }
+        const previous = committedUploads.get(uploadKey);
+        if (previous) assert.equal(previous.name, name);
+        const commitment = previous || {name, trackId: name === 'one.mp3' ? firstId : secondId};
+        committedUploads.set(uploadKey, commitment);
+        if (loseResponse) throw new Error('lost transport after commit');
         return {ok: true, status: 200, json: async () => ({
             ...base, uploaded: undefined, music_revision: revision,
-            track_id: body.get('music_file').name === 'one.mp3'
-                ? firstId : secondId,
+            track_id: commitment.trackId,
             mutation: {type: 'gallery.music.upload', entity: 'gallery',
                 action: 'update', entity_ids: [42]},
         })};
@@ -103,6 +114,8 @@ const result = await context.uploadGalleryMusicFiles(
 );
 assert.deepEqual(posts, ['one.mp3', 'two.wav', 'two.wav'],
     'Retry must never re-upload an acknowledged original');
+assert.notEqual(submittedKeys[0], submittedKeys[1], 'Selected occurrences have distinct keys');
+assert.equal(submittedKeys[1], submittedKeys[2], 'A rejected occurrence reuses its key');
 assert.equal(result.uploaded, 1);
 assert.equal(result.thumbnails, 2);
 assert.equal(result.mutation_envelopes.length, 3);
@@ -113,17 +126,24 @@ await assert.rejects(context.uploadGalleryMusicFiles(
     form, [second, first], 42, operation
 ), /unknown result/, 'Changed source order must not reuse an upload attempt');
 
+const committedBeforeLoss = committedUploads.size;
+const nextKeyIndex = submittedKeys.length;
 loseResponse = true;
 posts = [];
 const uncertain = {running: true};
 await assert.rejects(context.uploadGalleryMusicFiles(
     form, [first], 42, uncertain
 ), /unknown result/);
-await assert.rejects(context.uploadGalleryMusicFiles(
+loseResponse = false;
+const recovered = await context.uploadGalleryMusicFiles(
     form, [first], 42, uncertain
-), /unknown result/);
-assert.deepEqual(posts, ['one.mp3'],
-    'An unknown write must require reconciliation before another upload');
+);
+assert.deepEqual(posts, ['one.mp3', 'one.mp3']);
+assert.equal(submittedKeys[nextKeyIndex], submittedKeys[nextKeyIndex + 1],
+    'An unknown write retries with the exact key that identifies its commitment');
+assert.equal(committedUploads.size, committedBeforeLoss + 1,
+    'Recovery must leave one committed upload for the occurrence');
+assert.equal(recovered.music_track_ids[0], firstId);
 
 // Load the actual chooser partition and attachment-only dispatcher with the
 // image-preparation switch off. No image worker adapter is provided: entering
@@ -133,6 +153,8 @@ context.throwIfUploadStreamAborted = () => {};
 context.selectedBrowserGalleryId = () => 42;
 context.compareUploadFilesByDefaultFolderOrder = () => 0;
 context.i18n = (_key, fallback) => fallback;
+const progressPhases = [];
+context.updateBasicProgress = (_progress, _percent, _label, phase) => progressPhases.push(phase);
 context.form = form;
 vm.runInContext(uploader.replace(/^import .*;\s*$/gm, '')
     .replace(/^export (async function|function) /gm, '$1 ')
@@ -153,4 +175,5 @@ const musicOnly = await context.runBrowserGalleryUpload(
 );
 assert.equal(musicOnly.music_tracks_uploaded, 1);
 assert.equal(musicOnly.uploaded, 0);
+assert.deepEqual(progressPhases, ['preparing'], 'The form owner reports completion after the receipt');
 console.log('Gallery music upload partition, envelopes and retry tests passed.');

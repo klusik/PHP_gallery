@@ -76,6 +76,11 @@ function cms_admin_edit_gallery(): void
         cms_not_found();
         return;
     }
+    if (request_method() === 'POST' && ($_GET['original_pdf_upload'] ?? '') === '1'
+        && admin_wants_json() && admin_upload_browser_reject_discarded_body()
+    ) {
+        return;
+    }
     if (admin_gallery_music_catalog_response($gallery)) {
         return;
     }

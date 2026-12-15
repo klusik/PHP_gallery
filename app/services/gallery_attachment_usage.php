@@ -55,7 +55,7 @@ const GALLERY_ATTACHMENT_USAGE_PRIVATE_FILE_MODE = 0600;
  * Type: int. Units: bytes. Scope: one legacy OFP digest backfill.
  * Consumers: gallery_attachment_usage_store_ofp_digest.
  * Rationale: A PDF needs a complete header and must fit the existing upload cap.
- * Value: 8 bytes minimum; GALLERY_PDF_DOCUMENT_MAX_BYTES maximum.
+ * Value: 8 bytes minimum; GALLERY_PDF_LEGACY_SOURCE_MAX_BYTES maximum.
  */
 const GALLERY_ATTACHMENT_USAGE_MIN_PDF_BYTES = 8;
 
@@ -431,7 +431,7 @@ function gallery_attachment_usage_store_ofp_digest(
         if (
             $size === false
             || $size < GALLERY_ATTACHMENT_USAGE_MIN_PDF_BYTES
-            || $size > GALLERY_PDF_DOCUMENT_MAX_BYTES
+            || $size > GALLERY_PDF_LEGACY_SOURCE_MAX_BYTES
         ) {
             throw new \RuntimeException('Legacy OFP attachment exceeds its digest limit.');
         }

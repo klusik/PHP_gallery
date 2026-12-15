@@ -1019,6 +1019,13 @@ dokumentu, názvem souboru, titulkem, původem, přesnou velikostí a~kontrolní
 součtem SHA-256. Chráněný odkaz pro zobrazení a~stažení na~stejné doméně
 respektuje viditelnost galerie, heslo, sdílecí odkaz a~pravidla NSFW. Stávající
 manifest a~odkazy SimBrief OFP zůstávají samostatné.
+Velké originály používají stejný postup \ui{Nahrát soubory}. Pokud by se~soubor
+nevešel do~bezpečného limitu jednoho požadavku, prohlížeč automaticky zvolí
+přenos po~omezených částech. Obecná
+PDF galerie a~nahrávané obrázky mají limit 64 MiB na~soubor. Hudba si zachovává
+samostatný limit 64 MiB a~kvótu galerie. Limity OFP SimBrief a~hlášení WinApp/API
+zůstávají 25 MiB. Tyto limity souborů jsou nezávislé na~maximální velikosti
+jednoho HTTP požadavku.
 
 Volba \ui{Převést stránky PDF} vykreslí dokument v~prohlížeči. PDF.js vytváří
 stránky PNG postupně a~stávající proces nahrávání zobrazuje průběh, potvrzuje

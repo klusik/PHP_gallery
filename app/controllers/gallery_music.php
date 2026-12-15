@@ -665,6 +665,7 @@ function admin_edit_gallery_handle_music_action(array $gallery): void
         }
         $source = '';
         $filename = '';
+        $uploadId = null;
         if ($action === 'upload') {
             $upload = $_FILES['music_file'] ?? null;
             if (
@@ -680,6 +681,11 @@ function admin_edit_gallery_handle_music_action(array $gallery): void
             }
             $source = $upload['tmp_name'];
             $filename = $upload['name'];
+            if (isset($_POST['music_upload_key'])) {
+                $key = \Gallery\Services\admin_operation_require_key($_POST['music_upload_key']);
+                $user = \Gallery\Core\current_user();
+                $uploadId = \Gallery\Services\gallery_music_upload_id((int) $user['id'], $id, $key);
+            }
         }
         if ($action === 'choices') {
             $stage = 'catalog_read';
@@ -741,6 +747,7 @@ function admin_edit_gallery_handle_music_action(array $gallery): void
                 ? (int) $_POST['music_position']
                 : null,
             (string) ($_POST['catalog_revision'] ?? ''),
+            $uploadId,
         );
         $persisted = true;
         $stage = 'response';
@@ -784,6 +791,9 @@ function admin_edit_gallery_handle_music_action(array $gallery): void
         $result['diagnostic_reference'] = $diagnostic['reference'];
         $result['failure_reason'] = $diagnostic['reason'];
         $result['persisted'] = $persisted;
+        $result['definitive'] = $action === 'upload' && !$persisted && (
+            $stage === 'validation' || $error instanceof \Gallery\Services\GalleryMusicUploadRefusal
+        );
     }
     if ($ajax) {
         header('Content-Type: application/json; charset=utf-8');

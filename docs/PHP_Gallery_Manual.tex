@@ -1017,7 +1017,14 @@ closes help. \ui{Advanced} contains iCloud and~processing options; PDF page
 conversion remains an~unchecked opt-in. Former Images links remain supported.
 
 An~administrator can~attach a~general PDF to~a~physical gallery even when it~has
-no~SimBrief data. The~gallery keeps the~original file and~a~small index with its
+no~SimBrief data.
+Large originals use the~same \ui{Upload files} workflow. The~browser selects a~bounded
+fragment transport automatically when a~single request would exceed the~safe
+hosting budget. General gallery
+PDFs and~staged images are limited to~64 MiB each. Music retains its~separate
+64 MiB and~gallery quota policy. The~SimBrief OFP and~WinApp/API report limits
+remain 25 MiB. These file limits are independent of~the~maximum size of~one
+HTTP request. The~gallery keeps the~original file and~a~small index with its
 stable document ID, filename, title, provenance, exact size and~SHA-256 digest.
 The~protected same-origin viewer and~download link follows the~gallery's
 visibility, password, share-link and~NSFW access rules. SimBrief OFPs keep their

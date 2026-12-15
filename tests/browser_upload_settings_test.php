@@ -41,9 +41,11 @@ use function Gallery\Services\browser_thumbnail_rebuild_megabytes_to_bytes;
 use function Gallery\Services\browser_thumbnail_rebuild_normalized_formats;
 use function Gallery\Services\browser_upload_batch_target_bytes;
 use function Gallery\Services\browser_upload_effective_batch_target_bytes;
+use function Gallery\Services\browser_upload_fragment_bytes;
 use function Gallery\Services\browser_upload_megabytes_to_bytes;
 use function Gallery\Services\browser_upload_normalize_settings;
 use function Gallery\Services\browser_upload_php_size_to_bytes;
+use function Gallery\Services\browser_upload_request_payload_bytes;
 
 require_once __DIR__ . '/../app/bootstrap/configuration.php';
 require_once __DIR__ . '/../app/services/browser_uploads.php';
@@ -67,6 +69,15 @@ function browser_upload_test_assert(bool $condition, string $message): void
 }
 
 $defaults = browser_upload_normalize_settings([]);
+// Deliberately low PHP request ceiling for a bounded transport-policy check.
+$lowRequestLimit = browser_upload_php_size_to_bytes('2M');
+$safePayload = browser_upload_request_payload_bytes($lowRequestLimit);
+browser_upload_test_assert(
+    $safePayload > 0 && $safePayload < $lowRequestLimit
+        && browser_upload_fragment_bytes($lowRequestLimit, $defaults) <= $safePayload
+        && browser_upload_fragment_bytes($lowRequestLimit, $defaults) <= $defaults['max_zip_batch_bytes'],
+    'multipart and fragment budgets reserve request metadata and respect the configured ZIP target',
+);
 browser_upload_test_assert(
     $defaults['enabled'] === true,
     'browser upload is enabled by default',
@@ -282,13 +293,21 @@ browser_upload_test_assert(
 browser_upload_test_assert(
     str_contains(
         (string) $sidePanelSource,
-        'if (!useBrowserUpload || result?.fallback === true)',
+        'if (!useUploadPipeline || result?.fallback === true)',
+    )
+        && str_contains(
+            (string) $sidePanelSource,
+            'const useUploadPipeline = useBrowserUpload || galleryUploadNeedsLargeTransport(form);',
+        )
+        && str_contains(
+            (string) $sidePanelSource,
+            'return !zip && file.size > budget;',
     )
         && str_contains(
             (string) $browserUploadSource,
             "return {fallback: true, reason: 'no_files'};",
         ),
-    'classic fallback is limited to an explicit server choice or an empty create-gallery submission',
+    'classic fallback preserves ordinary requests, fragments oversized originals, and permits empty gallery creation',
 );
 browser_upload_test_assert(
     str_contains(

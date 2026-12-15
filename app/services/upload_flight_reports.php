@@ -144,7 +144,10 @@ function upload_flight_report_attach(
         throw new RuntimeException('The flight session identity is invalid.');
     }
 
-    $validated = gallery_pdf_documents_validate_pdf_source($source);
+    $validated = gallery_pdf_documents_validate_pdf_source(
+        $source,
+        GALLERY_PDF_LEGACY_SOURCE_MAX_BYTES,
+    );
     $sha256 = strtolower(trim($sha256));
     if (!hash_equals($validated['sha256'], $sha256)) {
         throw new RuntimeException(

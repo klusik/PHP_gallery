@@ -31,6 +31,8 @@ function admin_edit_gallery_handle_pdf_action(array $gallery): void
         'tab' => 'admin-edit-media',
         'media_section' => 'pdf',
     ]);
+    $pdfMutationStarted = false;
+    $failureStatus = 422;
     try {
         if ((int) ($_POST['id'] ?? 0) !== $galleryId) {
             throw new \RuntimeException(
@@ -41,14 +43,19 @@ function admin_edit_gallery_handle_pdf_action(array $gallery): void
         $result = [];
         if (in_array($action, ['upload', 'replace'], true)) {
             $upload = $_FILES['pdf_file'] ?? null;
+            $uploadError = $upload['error'] ?? UPLOAD_ERR_NO_FILE;
+            if ($uploadError === UPLOAD_ERR_INI_SIZE || $uploadError === UPLOAD_ERR_FORM_SIZE) {
+                $failureStatus = 413;
+                throw new \RuntimeException('The PDF exceeded the multipart request limit.');
+            }
             if (
                 !is_array($upload)
-                || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+                || $uploadError !== UPLOAD_ERR_OK
                 || !is_string($upload['tmp_name'] ?? null)
                 || !is_uploaded_file($upload['tmp_name'])
             ) {
                 throw new \RuntimeException(
-                    'Select a PDF of up to 25 MiB and check PHP upload limits.',
+                    'Select a PDF and check PHP upload limits.',
                 );
             }
             $title = trim((string) ($_POST['pdf_title'] ?? ''));
@@ -65,6 +72,17 @@ function admin_edit_gallery_handle_pdf_action(array $gallery): void
                     ?? 'document.pdf'
                 );
             }
+            $uploadId = null;
+            if ($action === 'upload' && isset($_POST['pdf_upload_key'])) {
+                $key = \Gallery\Services\admin_operation_require_key($_POST['pdf_upload_key']);
+                $user = \Gallery\Core\current_user();
+                $uploadId = \Gallery\Services\gallery_pdf_documents_upload_id(
+                    (int) $user['id'],
+                    $galleryId,
+                    $key,
+                );
+            }
+            $pdfMutationStarted = true;
             $document = \Gallery\Services\gallery_pdf_documents_attach(
                 $gallery,
                 $upload['tmp_name'],
@@ -73,6 +91,7 @@ function admin_edit_gallery_handle_pdf_action(array $gallery): void
                 'manual',
                 $action === 'replace' ? $documentId : null,
                 (string) ($_POST['confirmed'] ?? '') === '1',
+                $uploadId,
             );
             $result['document_id'] = $document['id'];
             $result['panel_html'] = admin_gallery_pdf_documents_html(
@@ -282,12 +301,14 @@ function admin_edit_gallery_handle_pdf_action(array $gallery): void
                 'error' => $exception->getMessage(),
             ],
         );
-        $message = \Gallery\Services\gallery_pdf_operation_error_message(
-            $exception,
-            (string) ($_POST['pdf_ui_language'] ?? ''),
-        );
+        $message = $failureStatus === 413
+            ? \Gallery\Services\t('browser_upload.original_request_size')
+            : \Gallery\Services\gallery_pdf_operation_error_message(
+                $exception,
+                (string) ($_POST['pdf_ui_language'] ?? ''),
+            );
         if ($ajax) {
-            http_response_code(422);
+            http_response_code($failureStatus);
             header('Content-Type: application/json; charset=utf-8');
             header('Cache-Control: private, no-store');
             $failure = \Gallery\Core\admin_mutation_error_envelope(
@@ -306,6 +327,10 @@ function admin_edit_gallery_handle_pdf_action(array $gallery): void
                 && \Gallery\Services\gallery_pdf_conversion_restart_available(
                     $exception,
                 );
+            $failure['definitive'] = $action === 'upload' && (
+                !$pdfMutationStarted
+                || $exception instanceof \Gallery\Services\GalleryPdfSourceException
+            );
             echo json_encode($failure, JSON_UNESCAPED_UNICODE);
             return;
         }

@@ -51,6 +51,81 @@ const GALLERY_WORKFLOW_CONSISTENCY_MAX_STEPS = 128;
 const GALLERY_WORKFLOW_UPLOAD_PROBE_RANDOM_BYTES = 16;
 
 /**
+ * Keep each authenticated fragment fixture smaller than the PDF original.
+ * Type: int. Units: bytes. Scope: one fragment in the disposable HTTP journey.
+ * Consumers: galleryWorkflowFragmentedPdf.
+ * Rationale: A small test payload exercises multiple real multipart requests.
+ */
+const GALLERY_WORKFLOW_PDF_FRAGMENT_BYTES = 128;
+
+/**
+ * Exercise the real browser upload route with an exact original and recover its final response.
+ * @param Http $admin Signed-in fixture administrator.
+ * @param Http $anonymous Separate cookie-isolated public client.
+ * @param string $csrf Administrator form's current CSRF value.
+ * @param int $galleryId Writable physical fixture gallery.
+ * @param string $directory Disposable directory for each multipart file.
+ * @param string $pdf Complete small PDF used only to exercise transport controls.
+ * @return string Committed PDF document ID for verification and fixture cleanup.
+ */
+function galleryWorkflowFragmentedPdf(
+    Http $admin,
+    Http $anonymous,
+    string $csrf,
+    int $galleryId,
+    string $directory,
+    string $pdf,
+): string {
+    $route = '/index.php?page=admin_upload_browser_batch';
+    $id = sprintf('%08x', time()) . bin2hex(random_bytes(28));
+    $common = [
+        'gallery_id' => (string) $galleryId,
+        'kind' => 'pdf',
+        'upload_id' => $id,
+    ];
+    $begin = $common + [
+        'large_file_action' => 'begin',
+        'name' => 'fragmented.pdf',
+        'size' => (string) strlen($pdf),
+        'sha256' => hash('sha256', $pdf),
+    ];
+    check($anonymous->request($route, $begin, true)['status'] === 401, 'Anonymous original initiation is refused.');
+    $noCsrf = $admin->request($route, $begin, true);
+    check($noCsrf['status'] === 403, 'Original initiation requires current CSRF. Status ' . $noCsrf['status'] . '.');
+    $common['csrf_token'] = $csrf;
+    $opened = $admin->request($route, $begin + ['csrf_token' => $csrf], true);
+    check($opened['status'] === 200 && $opened['json']['next_offset'] === 0, 'Open isolated original transfer.');
+    $finalize = $common + ['large_file_action' => 'finalize'];
+    check($admin->request($route, $finalize, true)['status'] === 409, 'Incomplete original cannot publish.');
+    $path = $directory . '/browser-original-fragment.tmp';
+    foreach (str_split($pdf, GALLERY_WORKFLOW_PDF_FRAGMENT_BYTES) as $index => $fragment) {
+        $offset = $index * GALLERY_WORKFLOW_PDF_FRAGMENT_BYTES;
+        file_put_contents($path, $fragment);
+        $form = $common + [
+            'large_file_action' => 'fragment',
+            'offset' => (string) $offset,
+            'fragment_sha256' => hash('sha256', $fragment),
+            'fragment' => new CURLFile($path, 'application/octet-stream', 'original.bin'),
+        ];
+        $accepted = $admin->request($route, $form, true);
+        check($accepted['status'] === 200 && $accepted['json']['next_offset'] === $offset + strlen($fragment), 'Acknowledge exact original fragment bytes.');
+        if ($index === 0) {
+            $replayed = $admin->request($route, $form, true);
+            check($replayed['json'] === $accepted['json'], 'An exact fragment replay preserves progress.');
+        }
+    }
+    $finished = $admin->request($route, $finalize, true);
+    $documentId = $finished['json']['result']['document_id'] ?? '';
+    check($finished['status'] === 200 && $finished['json']['state'] === 'completed'
+        && ($finished['json']['result']['mutation']['type'] ?? '') === 'gallery.pdf.upload'
+        && is_string($documentId) && $documentId !== '',
+        'Finalization acknowledges canonical PDF registration.');
+    $recovered = $admin->request($route, $common + ['large_file_action' => 'status'], true);
+    check(($recovered['json']['result']['document_id'] ?? null) === $documentId, 'Status recovers the committed original.');
+    return $documentId;
+}
+
+/**
  * Exercise actual source ZIP, scoped publication and confirmation HTTP endpoints.
  * @param Http $client Fixture administrator with its retained session.
  * @param array{token:string,sequence:int,processed:int,status:string,
@@ -2038,13 +2113,25 @@ try {
 
     $stage = 'Admin media capability switches and physical storage totals';
     $mediaPdfBytes = galleryWorkflowOfpFixturePdf();
+    $fragmentedId = galleryWorkflowFragmentedPdf($admin, $anonymous, $csrf, $id, $directory, $mediaPdfBytes);
+    $fragmentedPath = $folder . '/.gallery-pdf-documents/' . $fragmentedId . '.pdf';
+    check(hash_file('sha256', $fragmentedPath) === hash('sha256', $mediaPdfBytes), 'Persisted multipart original digest matches.');
+    envelope($admin->request('/index.php?page=admin_edit_gallery&id=' . $id, [
+        'csrf_token' => $csrf,
+        'id' => $id,
+        'pdf_action' => 'delete',
+        'document_id' => $fragmentedId,
+        'confirmed' => '1',
+    ], true), 'Remove verified disposable original');
     $mediaPdfSource = $directory . '/admin-attachment.pdf';
     file_put_contents($mediaPdfSource, $mediaPdfBytes);
     $mediaEditRoute = '/index.php?page=admin_edit_gallery&id=' . $id;
+    $mediaPdfUploadRoute = $mediaEditRoute . '&original_pdf_upload=1';
     $mediaPdfUpload = [
         'csrf_token' => $csrf,
         'id' => $id,
         'pdf_action' => 'upload',
+        'pdf_upload_key' => bin2hex(random_bytes(32)),
         'pdf_title' => 'Stored attachment',
         'pdf_file' => new CURLFile(
             $mediaPdfSource,
@@ -2053,11 +2140,13 @@ try {
         ),
     ];
     $mediaDocument = envelope($admin->request(
-        $mediaEditRoute,
+        $mediaPdfUploadRoute,
         $mediaPdfUpload,
         true,
     ), 'Upload independent media PDF');
     $mediaDocumentId = $mediaDocument['document_id'];
+    $mediaPdfReplay = envelope($admin->request($mediaPdfUploadRoute, $mediaPdfUpload, true), 'Replay independent media PDF');
+    check($mediaPdfReplay['document_id'] === $mediaDocumentId, 'Ordinary browser PDF retries retain the original document ID.');
     $mediaPdfRoute =
         '/index.php?page=gallery_ofp_pdf&id='
         . $id

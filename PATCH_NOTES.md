@@ -8,6 +8,14 @@ checking source changes before pushing.
 
 ### Highlights
 
+#### Browser uploads
+
+- Added automatic bounded-fragment transport for supported originals that exceed
+  the safe request payload. General gallery PDFs and staged images now allow up
+  to 64 MiB while respecting the hosting request budget. The server verifies
+  each PDF original before registration. SimBrief OFP and WinApp/API report
+  limits remain 25 MiB.
+
 #### Photo grids and lightbox
 
 - Shared caption defaults within each gallery and its lightbox window. Photo

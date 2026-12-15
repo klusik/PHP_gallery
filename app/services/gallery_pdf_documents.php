@@ -176,15 +176,22 @@ function gallery_attachment_storage_file_size(
     return $bytes === false ? null : max(0, $bytes);
 }
 
+/** Report a conclusive refusal before an original PDF or its index is modified. */
+final class GalleryPdfSourceException extends RuntimeException
+{
+}
+
 /**
- * Maximum size accepted for one general gallery PDF document.
- * @var int
- * Units: bytes.
- * Scope: one uploaded gallery PDF document.
- * Consumers: gallery_pdf_documents_validate_pdf_source.
- * Rationale: Match the existing OFP attachment limit and bound gallery storage use.
+ * Derive a stable document ID from one actor-bound browser upload key.
+ * @param int $actorId The freshly authenticated administrator.
+ * @param int $galleryId The authorized physical destination.
+ * @param string $key Validated random 64-character hexadecimal upload key.
+ * @return string Stable 32-character ID in the ordinary PDF index.
  */
-const GALLERY_PDF_DOCUMENT_MAX_BYTES = 26214400;
+function gallery_pdf_documents_upload_id(int $actorId, int $galleryId, string $key): string
+{
+    return substr(hash('sha256', "browser-pdf:$actorId:$galleryId:$key"), 0, 32);
+}
 
 /**
  * Bound a document's display title in the existing attachment index.
@@ -263,57 +270,57 @@ function gallery_pdf_documents_gallery_directory(array $gallery): ?string
 }
 
 /**
- * Validate a local source file using the existing OFP PDF byte policy.
+ * Validate bounded samples and stream the digest of a local PDF.
  *
  * @param string $source Local source file selected by an authenticated caller.
+ * @param int $maxBytes General PDF ceiling by default; legacy consumers pass their own ceiling.
  * @return array{size:int,sha256:string} Validated source size and exact-byte digest.
- * @throws RuntimeException When the source is not a bounded, complete PDF.
+ * @throws GalleryPdfSourceException When the source is not a bounded, complete PDF.
  */
-function gallery_pdf_documents_validate_pdf_source(string $source): array
-{
+function gallery_pdf_documents_validate_pdf_source(
+    string $source,
+    int $maxBytes = GALLERY_PDF_DOCUMENT_MAX_BYTES,
+): array {
     if (!is_file($source) || is_link($source)) {
-        throw new RuntimeException('Select a readable PDF file.');
+        throw new GalleryPdfSourceException('Select a readable PDF file.');
     }
     $size = @filesize($source);
     if (
         $size === false
-        || $size < 16
-        || $size > GALLERY_PDF_DOCUMENT_MAX_BYTES
+        || $size < GALLERY_PDF_DOCUMENT_MIN_BYTES
+        || $size > $maxBytes
     ) {
-        throw new RuntimeException(
-            'The PDF must be between 16 bytes and 25 MiB.',
+        throw new GalleryPdfSourceException(
+            'The PDF is outside the allowed size range.',
         );
     }
     $handle = @fopen($source, 'rb');
     if ($handle === false) {
-        throw new RuntimeException('The uploaded PDF cannot be read.');
+        throw new GalleryPdfSourceException('The uploaded PDF cannot be read.');
     }
     try {
-        $magic = fread($handle, 5);
-        if (fseek($handle, max(0, $size - 4096), SEEK_SET) !== 0) {
-            throw new RuntimeException('The uploaded PDF is incomplete.');
+        $header = fread($handle, GALLERY_PDF_DOCUMENT_PROBE_BYTES);
+        if (fseek($handle, max(0, $size - GALLERY_PDF_DOCUMENT_PROBE_BYTES), SEEK_SET) !== 0) {
+            throw new GalleryPdfSourceException('The uploaded PDF is incomplete.');
         }
-        $tail = stream_get_contents($handle);
+        $tail = stream_get_contents($handle, GALLERY_PDF_DOCUMENT_PROBE_BYTES);
     } finally {
         fclose($handle);
     }
-    $mime = function_exists('finfo_open')
-        ? (new \finfo(FILEINFO_MIME_TYPE))->file($source)
-        : null;
-    if (
-        $magic !== '%PDF-'
-        || !is_string($tail)
-        || !str_contains($tail, '%%EOF')
-        || (
-            $mime !== null
-            && !in_array($mime, ['application/pdf', 'application/x-pdf'], true)
-        )
+    if (!is_string($header) || !str_starts_with($header, '%PDF-')
+        || !is_string($tail) || !str_contains($tail, '%%EOF')
     ) {
-        throw new RuntimeException('The file is not a valid PDF document.');
+        throw new GalleryPdfSourceException('The file is not a valid PDF document.');
+    }
+    $mime = function_exists('finfo_open')
+        ? (new \finfo(FILEINFO_MIME_TYPE))->buffer($header)
+        : null;
+    if ($mime !== null && !in_array($mime, ['application/pdf', 'application/x-pdf'], true)) {
+        throw new GalleryPdfSourceException('The file is not a valid PDF document.');
     }
     $digest = hash_file('sha256', $source);
     if (!is_string($digest)) {
-        throw new RuntimeException('The PDF digest could not be calculated.');
+        throw new GalleryPdfSourceException('The PDF digest could not be calculated.');
     }
     return ['size' => $size, 'sha256' => $digest];
 }
@@ -628,6 +635,8 @@ function gallery_pdf_documents_list(array $gallery): array
  * @param string $provenance Short origin label describing how the PDF was obtained.
  * @param ?string $replaceId Existing opaque document id to replace, or null to add.
  * @param bool $confirmed Whether the caller received explicit replacement confirmation.
+ * @param ?string $uploadId Server-derived attachment identity for one replayable addition.
+ * @param ?string $expectedSha256 Frozen source digest for an assembled browser original.
  * @return array{id:string,size:int,sha256:string,filename:string,title:string,provenance:string,created_at:string,updated_at:string,hidden:bool,storage_filename?:string} Saved document metadata.
  * @throws RuntimeException When validation, confirmation, locking or atomic publication fails.
  */
@@ -639,6 +648,8 @@ function gallery_pdf_documents_attach(
     string $provenance,
     ?string $replaceId = null,
     bool $confirmed = false,
+    ?string $uploadId = null,
+    ?string $expectedSha256 = null,
 ): array {
     $root = gallery_pdf_documents_gallery_directory($gallery);
     if ($root === null) {
@@ -647,6 +658,9 @@ function gallery_pdf_documents_attach(
         );
     }
     $validated = gallery_pdf_documents_validate_pdf_source($source);
+    if ($expectedSha256 !== null && !hash_equals($expectedSha256, $validated['sha256'])) {
+        throw new GalleryPdfSourceException('The PDF source failed integrity validation.');
+    }
     $filename = basename(str_replace('\\', '/', trim($filename)));
     $filename = preg_replace('/[\x00-\x1F\x7F]/u', '', $filename) ?? '';
     $filename = trim(substr($filename, 0, 240));
@@ -661,9 +675,14 @@ function gallery_pdf_documents_attach(
         || $provenance === ''
         || strlen($provenance) > 80
     ) {
-        throw new RuntimeException(
+        throw new GalleryPdfSourceException(
             'Provide a filename, a title and a short document origin.',
         );
+    }
+    if ($uploadId !== null && (
+        $replaceId !== null || preg_match('/^[a-f0-9]{32}$/D', $uploadId) !== 1
+    )) {
+        throw new GalleryPdfSourceException('The PDF upload identity is invalid.');
     }
     if (
         $replaceId !== null
@@ -720,7 +739,34 @@ function gallery_pdf_documents_attach(
                 'Replacing an existing PDF requires explicit confirmation.',
             );
         }
-        if ($replaceId === null) {
+        if ($uploadId !== null) {
+            $id = $uploadId;
+            $existing = $documents[$id] ?? null;
+            if ($existing !== null) {
+                $original = gallery_pdf_documents_read($gallery, $id);
+                if ($original !== null
+                    && $existing['size'] === $validated['size']
+                    && hash_equals($existing['sha256'], $validated['sha256'])
+                    && $existing['filename'] === $filename
+                    && $existing['title'] === $title
+                    && $existing['provenance'] === $provenance
+                ) {
+                    return $existing;
+                }
+                throw new RuntimeException('The existing PDF upload could not be verified.');
+            }
+            // A stopped process may have installed the exact original before its
+            // index. Reuse its identity, but never overwrite unrelated bytes.
+            $installed = $directory . DIRECTORY_SEPARATOR . $id . '.pdf';
+            if (is_link($installed) || (file_exists($installed)
+                && (!is_file($installed)
+                    || (int) @filesize($installed) !== $validated['size']
+                    || !hash_equals($validated['sha256'], (string) @hash_file('sha256', $installed))
+                )
+            )) {
+                throw new RuntimeException('The existing PDF upload could not be verified.');
+            }
+        } elseif ($replaceId === null) {
             $id = bin2hex(random_bytes(16));
             while (
                 isset($documents[$id])

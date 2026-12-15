@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Gallery\Services;
 
+require_once __DIR__ . '/../policy_constants.php';
 require_once __DIR__ . '/../models/gallery_music.php';
 require_once __DIR__ . '/../models/music_catalog.php';
 require_once __DIR__ . '/../models/galleries.php';
@@ -33,7 +34,24 @@ require_once __DIR__ . '/gallery_music/repository.php';
  *     work.
  * Value: 64 MiB per original.
  */
-const GALLERY_MUSIC_MAX_BYTES = 64 * 1024 * 1024;
+const GALLERY_MUSIC_MAX_BYTES = \Gallery\Core\GALLERY_MUSIC_ORIGINAL_MAX_BYTES;
+
+/** Identify source validation or quota refusal before a track is registered. */
+final class GalleryMusicUploadRefusal extends \RuntimeException
+{
+}
+
+/**
+ * Assign a stable track identity to one authenticated browser upload.
+ * @param int $actorId The current administrator.
+ * @param int $galleryId The authorized gallery receiving the track.
+ * @param string $key Validated random 64-character hexadecimal upload key.
+ * @return string Stable 32-character track ID for the canonical playlist.
+ */
+function gallery_music_upload_id(int $actorId, int $galleryId, string $key): string
+{
+    return substr(hash('sha256', "browser-music:$actorId:$galleryId:$key"), 0, 32);
+}
 
 /**
  * Bound playlist metadata and traversal independently of individual audio
@@ -309,11 +327,11 @@ function gallery_music_validate_source(string $source, string $filename): array
         || $format === null
         || !class_exists(\finfo::class)
     ) {
-        throw new \RuntimeException(t('music.invalid_file'));
+        throw new GalleryMusicUploadRefusal(t('music.invalid_file'));
     }
     $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($source);
     if (!in_array($mime, $format['detected'], true)) {
-        throw new \RuntimeException(t('music.invalid_file'));
+        throw new GalleryMusicUploadRefusal(t('music.invalid_file'));
     }
     $digest = hash_file('sha256', $source);
     if (!is_string($digest))
@@ -614,6 +632,8 @@ function gallery_music_track(array $gallery, string $id): ?array
  * @param int $selectionId Catalog song or album identity for add_song/add_album.
  * @param int|null $position Optional zero-based source position for reorder_source.
  * @param string $catalogRevision Catalog revision displayed with assignment choices.
+ * @param ?string $uploadId Server-derived track ID for an exact retry of one upload.
+ * @param ?string $expectedSha256 Frozen source digest for an assembled browser original.
  * @return array{revision:string,track_id:?string,catalog_sync_pending:bool,usage_sync_pending:bool} Exact committed revision
  *     and new upload identity, or null identity for non-upload actions;
  *     refusals preserve the prior playlist; pending flags a durable snapshot
@@ -632,6 +652,8 @@ function gallery_music_mutate(
     int $selectionId = 0,
     ?int $position = null,
     string $catalogRevision = '',
+    ?string $uploadId = null,
+    ?string $expectedSha256 = null,
 ): array {
     if (!in_array(
         $action,
@@ -662,6 +684,14 @@ function gallery_music_mutate(
     }
     if ($action === 'upload') {
         $validatedUpload = gallery_music_validate_source($source, $filename);
+        if ($expectedSha256 !== null && !hash_equals($expectedSha256, $validatedUpload['sha256'])) {
+            throw new GalleryMusicUploadRefusal(t('music.invalid_file'));
+        }
+    }
+    if ($uploadId !== null && ($action !== 'upload'
+        || preg_match('/^[a-f0-9]{32}$/D', $uploadId) !== 1)
+    ) {
+        throw new GalleryMusicUploadRefusal(t('music.invalid_file'));
     }
     if (in_array($action, ['add_song', 'add_album'], true)) {
         if (
@@ -769,8 +799,28 @@ function gallery_music_mutate(
         if (!flock($lock, LOCK_EX))
             throw new \RuntimeException(t('music.failed'));
         $state = gallery_music_state($gallery);
+        if ($uploadId !== null) {
+            foreach ($state['tracks'] as $track) {
+                if ($track['id'] !== $uploadId) {
+                    continue;
+                }
+                if ($track['size'] !== $validatedUpload['size']
+                    || !hash_equals($track['sha256'], $validatedUpload['sha256'])
+                ) {
+                    throw new \RuntimeException(t('music.conflict'));
+                }
+                return [
+                    'revision' => $state['revision'],
+                    'track_id' => $uploadId,
+                    'catalog_sync_pending' => false,
+                    'usage_sync_pending' => false,
+                ];
+            }
+        }
         if (!hash_equals($state['write_revision'], $revision)) {
-            throw new \RuntimeException(t('music.conflict'));
+            throw $action === 'upload'
+                ? new GalleryMusicUploadRefusal(t('music.conflict'))
+                : new \RuntimeException(t('music.conflict'));
         }
         if (in_array($action, ['add_song', 'add_album'], true)
             && !hash_equals(
@@ -795,7 +845,9 @@ function gallery_music_mutate(
                 || array_sum(array_column($projected['tracks'], 'size'))
                     + $incomingBytes > GALLERY_MUSIC_TOTAL_BYTES
             ) {
-                throw new \RuntimeException(t('music.quota'));
+                throw $action === 'upload'
+                    ? new GalleryMusicUploadRefusal(t('music.quota'))
+                    : new \RuntimeException(t('music.quota'));
             }
             if ($action === 'upload') {
                 $asset = music_repository_store_source($source, $filename, null);
@@ -812,7 +864,7 @@ function gallery_music_mutate(
             ) {
                 throw new \RuntimeException(t('music.quota'));
             }
-            $id = bin2hex(random_bytes(16));
+            $id = $uploadId ?? bin2hex(random_bytes(16));
             $state['version'] = 2;
             $state['tracks'][] = [
                     'id' => $id,
