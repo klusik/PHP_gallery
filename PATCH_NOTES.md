@@ -1,5 +1,33 @@
 # Patch notes
 
+## Version 1.13.1
+
+This maintenance release completed verification of the permanent
+source-contract rules. [#467](https://github.com/klusik/PHP_gallery/issues/467)
+
+### Highlights
+
+- Verified zero reliable findings across 2,219 admitted source files and
+  confirmed that all 95 historical caps were integer zero.
+- Clarified the rules for local testing, isolated fixtures, deterministic
+  generated files, and recording issue evidence.
+
+### Technical Details
+
+- Made the MVC baseline read-only. The checker requires an empty signature
+  list, rejects baseline creation and refresh, and fails on every strict MVC
+  finding.
+- Extended the existing regressions to catch a missing return contract in an
+  unchanged file and reject a stored signature matching a real MVC violation.
+- Documented which checks block qualification, which findings need semantic
+  review, and where scanner coverage ends.
+
+### User Impact
+
+- The changes affect maintainer tooling and documentation. Maintainers can
+  reproduce source-contract failures locally and trace the verified candidate
+  and test results when closing an issue.
+
 ## Version 1.13.0
 
 PHP Gallery improved the source of public pages and the metadata used by search
