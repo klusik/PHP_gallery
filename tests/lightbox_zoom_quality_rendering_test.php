@@ -30,6 +30,16 @@ namespace Gallery\Core {
         return null;
     }
 
+    /**
+     * Capture the browser translations required by the isolated wrapper.
+     * @param string ...$features Names of prepared public browser groups.
+     * @return void Retain registrations for the fixture's assertions.
+     */
+    function register_public_browser_i18n_features(string ...$features): void
+    {
+        $GLOBALS['lightboxFixtureFeatures'] = $features;
+    }
+
     /** Escape the canonical view fixture's scalar output using production semantics.
      * @param ?string $value Value supplied to the HTML view.
      * @return string Escaped string safe for the fixture's HTML assertions.
@@ -253,6 +263,10 @@ ob_start();
     'fixture-token',
 );
 $authorizedLightboxHtml = (string) ob_get_clean();
+lightbox_zoom_quality_rendering_assert(
+    $GLOBALS['lightboxFixtureFeatures'] === ['lightbox'],
+    'The viewer without maps must request only its Lightbox message group.',
+);
 lightbox_zoom_quality_rendering_assert(
     substr_count(
         $authorizedLightboxHtml,

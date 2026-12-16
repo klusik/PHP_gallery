@@ -364,6 +364,20 @@ try {
             $publicFromAdmin['status'] === 200 && $publicFromAdmin['body'] === $publicCatalog['body'],
             'Explicit public catalog must have the same audience across principals.',
         );
+        $downloadCatalog = $anonymous->request($publicRoute . '&features=downloads');
+        $downloads = json_decode(
+            substr($downloadCatalog['body'], strlen($prefix), -1),
+            true,
+            flags: JSON_THROW_ON_ERROR,
+        );
+        check(
+            $downloadCatalog['status'] === 200
+                && $downloads['language'] === $language
+                && isset($downloads['strings']['download.progress.failed'])
+                && !isset($downloads['strings']['lightbox.no_gps_title'])
+                && !isset($downloads['strings'][$privateKey]),
+            'Projected download translations must keep their locale and exclude other features.',
+        );
     }
 
     $forgedScope = $anonymous->request('/index.php?page=browser_i18n&scope=admin&lang=en');
@@ -386,6 +400,26 @@ try {
         str_contains(strtolower((string) ($ordinaryPublic['headers']['cache-control'] ?? '')), 'private'),
         'Session-dependent public documents must not enter shared caches.',
     );
+    $adminDocument = new DOMDocument();
+    @$adminDocument->loadHTML($ordinaryAdmin['body']);
+    $adminAssetNode = (new DOMXPath($adminDocument))
+        ->query('//script[contains(@src, "page=admin_browser_i18n")]')->item(0);
+    check($adminAssetNode instanceof DOMElement, 'Admin overlay must link its projected catalog.');
+    $adminAssetRoute = $adminAssetNode->getAttribute('src');
+    $adminAsset = $admin->request($adminAssetRoute);
+    check(
+        $adminAsset['status'] === 200
+            && str_contains($adminAsset['body'], $privateKey)
+            && !str_contains($adminAsset['body'], 'admin.dashboard.open_maintenance_hint'),
+        'Admin overlay must keep inline messages and exclude unrelated workspace translations.',
+    );
+    visualPreviewWorkflowAssertNoStore($adminAsset, 'Admin overlay catalog');
+    $deniedOverlay = $anonymous->request($adminAssetRoute);
+    check(
+        in_array($deniedOverlay['status'], [401, 403, 404], true)
+            && !str_contains($deniedOverlay['body'], $privateKey),
+        'A public visitor cannot read the Admin overlay projection.',
+    );
     $publicDocument = new DOMDocument();
     @$publicDocument->loadHTML($ordinaryPublic['body']);
     $assetNode = (new DOMXPath($publicDocument))
@@ -393,17 +427,33 @@ try {
     check($assetNode instanceof DOMElement, 'Public document must link its versioned browser catalog.');
     $assetRoute = $assetNode->getAttribute('src');
     $asset = $anonymous->request($assetRoute);
+    parse_str((string) parse_url($assetRoute, PHP_URL_QUERY), $assetQuery);
     check(
         $asset['status'] === 200
             && str_contains((string) ($asset['headers']['cache-control'] ?? ''), 'immutable')
+            && ($assetQuery['features'] ?? '') === 'visit'
+            && str_contains($asset['body'], 'gallery.visit.partial')
+            && !str_contains($asset['body'], 'download.progress.failed')
             && !str_contains($asset['body'], $privateKey),
-        'Versioned public catalog must remain safely cacheable.',
+        'Versioned Home catalog must include only enabled visitor messages and remain cacheable.',
     );
     $conditional = $anonymous->request(
         $assetRoute,
         ifNoneMatch: (string) ($asset['headers']['etag'] ?? ''),
     );
     check($conditional['status'] === 304 && $conditional['body'] === '', 'Public catalog revalidation must remain functional.');
+    $assetQuery['features'] = 'favourites';
+    $favouritesRoute = '/index.php?' . http_build_query($assetQuery);
+    $anonymousFavourites = $anonymous->request($favouritesRoute);
+    check(
+        $anonymousFavourites['status'] === 200
+            && !str_contains($anonymousFavourites['body'], 'viewer.favourites.add'),
+        'A visitor without a Viewer session cannot select the favourites projection.',
+    );
+    visualPreviewWorkflowAssertNoStore($anonymousFavourites, 'Session-specific browser catalog');
+    $assetQuery['features'] = 'downloads,' . $privateKey;
+    $invalidProjection = $anonymous->request('/index.php?' . http_build_query($assetQuery));
+    check($invalidProjection['status'] === 400, 'Unknown browser feature names must fail closed.');
 
     $anonymousGallery = $anonymous->request('/gallery/seed/');
     check(

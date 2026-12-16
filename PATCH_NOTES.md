@@ -1,5 +1,15 @@
 # Patch notes
 
+## Unreleased
+
+- Author bundled translations in JSON. The existing PHP fallback files are
+  generated from the same translations and retain their historical key coverage.
+- Public pages request browser messages for their rendered features. The Admin
+  overlay on public pages uses a smaller, private catalog.
+- Visit Progress and direct photo links use data prepared by the server and
+  initialized by their existing browser modules. Public music tracks share
+  playback labels through the document catalog.
+
 ## Version 1.12.11
 
 PHP Gallery made large uploads resumable in the unified Admin upload form.

@@ -41,6 +41,7 @@ use Throwable;
 
 use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\append_cms_footer_script;
+use function Gallery\Core\register_public_browser_i18n_features;
 use function Gallery\Core\append_cms_head_extras;
 use function Gallery\Core\csrf_field;
 use function Gallery\Core\csrf_token;
@@ -554,6 +555,9 @@ function render_public_gallery_branding_header(
         ob_start();
         $musicModel = gallery_music_view_model($gallery);
         $hasMusic = $musicModel['tracks'] !== [] && $musicModel['error'] === '';
+        if ($hasMusic) {
+            register_public_browser_i18n_features('music');
+        }
         \Gallery\Views\view_render_gallery_music($musicModel);
         $pdfHtml .= (string) ob_get_clean();
     }

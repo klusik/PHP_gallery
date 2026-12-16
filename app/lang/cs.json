@@ -8898,5 +8898,8 @@
     "admin.components.owner": "Zdroj",
     "admin.components.tokens": "Tokeny",
     "admin.components.use": "Použití",
-    "admin.components.avoid": "Nevhodné použití"
+    "admin.components.avoid": "Nevhodné použití",
+    "language.selector_label": "Jazyk",
+    "language.english": "English",
+    "language.czech": "Česky"
 }

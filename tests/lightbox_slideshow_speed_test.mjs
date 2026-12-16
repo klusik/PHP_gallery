@@ -145,18 +145,28 @@ test('presentation links launch once and require an authorized viewer', async ()
     );
     assert.ok(setup, 'Deferred setup owner must remain available.');
     const launches = [];
+    const photoSelections = [];
     let eligible = true;
+    let linkedPhotoId = '';
     const state = {
         setupToken: 0, presentationConsumed: false,
         module: {startGalleryPresentation: () => launches.push('start')},
     };
     const context = vm.createContext({
-        AbortController, URLSearchParams,
+        AbortController, URLSearchParams, CSS: {escape: value => value},
         deferredLightboxState: state,
         location: {search: '?lang=cs&presentation=1'}, window: {},
         document: {
-            querySelector: selector => selector === '[data-lightbox]'
-                ? (eligible ? {} : null) : {},
+            querySelector: selector => {
+                if (selector === '[data-lightbox]') return eligible ? {} : null;
+                if (selector === '[data-lightbox-open-image-id]') {
+                    return linkedPhotoId ? {dataset: {lightboxOpenImageId: linkedPhotoId}} : null;
+                }
+                if (selector.includes('[data-image-id=')) {
+                    return {click: () => photoSelections.push(selector)};
+                }
+                return {};
+            },
             addEventListener: () => {},
         },
         teardownGalleryLightbox: () => {},
@@ -176,6 +186,12 @@ test('presentation links launch once and require an authorized viewer', async ()
     context.setupGalleryLightbox();
     await Promise.resolve();
     assert.equal(launches.length, 2, 'Missing authorized viewer must not launch.');
+    linkedPhotoId = '42';
+    context.setupGalleryLightbox();
+    context.setupGalleryLightbox();
+    assert.deepEqual(photoSelections, [
+        '[data-lightbox-image][data-image-id="42"], [data-lightbox-source][data-image-id="42"]',
+    ], 'A prepared direct photo link selects one authorized source once.');
 });
 
 test('link snapshots override saved defaults with a closed playback vocabulary', () => {

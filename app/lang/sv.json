@@ -8898,5 +8898,8 @@
     "admin.components.owner": "Ägande kod",
     "admin.components.tokens": "Token",
     "admin.components.use": "Använd",
-    "admin.components.avoid": "Undvik"
+    "admin.components.avoid": "Undvik",
+    "language.selector_label": "Språk",
+    "language.english": "Engelska",
+    "language.czech": "Tjeckiska"
 }

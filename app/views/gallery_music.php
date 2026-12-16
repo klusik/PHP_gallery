@@ -338,10 +338,10 @@ function view_render_gallery_music(array $model): void
                 . '<button type="button" class="music-icon music-track-toggle"'
                 . ' data-music-action="toggle" data-music-track-id="'
                 . e($track['id'])
-                . '" data-music-play-label="'
-                . e(t('music.play'))
-                . '" data-music-stop-label="'
-                . e(t('music.stop'))
+                . ($model['editor']
+                    ? '" data-music-play-label="' . e(t('music.play'))
+                        . '" data-music-stop-label="' . e(t('music.stop'))
+                    : '')
                 . '" aria-label="'
                 . e(t('music.play'))
                 . '" title="'
@@ -693,9 +693,7 @@ function view_render_gallery_music_choice_rows(
             . '></td><th class="ui-table__row-heading" scope="row"><div class="music-track-line">';
         echo '<button type="button" class="music-icon"'
             . ' data-music-action="toggle" data-music-track-id="'
-            . e($trackId) . '" data-music-play-label="'
-            . e(t('music.play')) . '" data-music-stop-label="'
-            . e(t('music.stop')) . '" aria-label="'
+            . e($trackId) . '" aria-label="'
             . e(t('music.play')) . '" title="'
             . e(t('music.play')) . '" aria-pressed="false">'
             . '<span data-music-toggle-play>'

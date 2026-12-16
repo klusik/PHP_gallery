@@ -8898,5 +8898,8 @@
     "admin.components.owner": "Zuständiger Code",
     "admin.components.tokens": "Tokens",
     "admin.components.use": "Verwendung",
-    "admin.components.avoid": "Vermeiden"
+    "admin.components.avoid": "Vermeiden",
+    "language.selector_label": "Sprache",
+    "language.english": "Englisch",
+    "language.czech": "Tschechisch"
 }

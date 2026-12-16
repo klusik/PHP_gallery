@@ -47,6 +47,7 @@ use function Gallery\Core\flash_message;
 use function Gallery\Core\gallery_public_url;
 use function Gallery\Core\redirect_to;
 use function Gallery\Core\render_footer;
+use function Gallery\Core\register_public_browser_i18n_features;
 use function Gallery\Core\render_header;
 use function Gallery\Core\request_method;
 use function Gallery\Core\require_admin;
@@ -2051,6 +2052,7 @@ function cms_smart_gallery(): void
         : '';
     $download = null;
     if (!empty($presentation['download_enabled']) && $total > 0) {
+        register_public_browser_i18n_features('downloads');
         $download = [
             'id' => (int) $gallery['id'],
             'label' => t('smart_gallery.download', 'Download Smart Gallery'),
@@ -2129,6 +2131,9 @@ function cms_smart_gallery(): void
             !empty($presentation['music_enabled']),
         );
         $hasMusic = $musicModel['tracks'] !== [] && $musicModel['error'] === '';
+        if ($hasMusic) {
+            register_public_browser_i18n_features('music');
+        }
         $mediaHtml .= smart_gallery_capture_html(
             static function () use ($musicModel): void {
                 \Gallery\Views\view_render_gallery_music($musicModel);

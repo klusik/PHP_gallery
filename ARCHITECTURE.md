@@ -2222,13 +2222,29 @@ the chunks, avoiding a transient flat dictionary for every detected language.
 Metadata-only discovery releases otherwise unused language dictionaries; active
 and fallback lookups retain only their own requested packs in the cache.
 
-Server-side `t()` lookup order is active JSON/PHP pack, configured default
-English pack, provided inline English fallback, then the key itself. Browser
-modules receive the same semantics through `view_cms_browser_i18n_strings()`,
-which merges default English strings with the active pack before emitting the
-cacheable browser i18n asset. Placeholder interpolation uses stable `{name}`
-tokens, and translated values must preserve the same placeholder names as
-English.
+The bundled Czech, English, German and Swedish JSON files are the authored
+catalogs. `scripts/generate_translation_fallbacks.php` reproduces the older
+PHP arrays using their recorded key membership. The PHP files are shipped for
+installations that temporarily lack a JSON file and for older readers that
+include the PHP path directly. Custom PHP packs still use the translation
+service. Candidate preparation verifies the checked-in arrays before deriving
+the production inventory and integrity manifest.
+
+Server-side `t()` lookup order is the active JSON/PHP pack, the configured
+default pack, the supplied fallback, then the key itself. Browser catalogs
+overlay the active pack on the configured default. The existing mounted Admin
+JSON catalog uses English as its fallback. Placeholder interpolation uses
+stable `{name}` tokens, whose names must match across the maintained packs.
+
+Public controllers register browser message groups as they prepare controls.
+The shared footer emits a single catalog URL for that document. Public visitor
+groups cover Lightbox, maps, downloads, Viewer favourites, music and Visit
+Progress. Authenticated inline Admin tools on a public document receive their
+authorized browser message families through `admin_browser_i18n`. Standalone
+Admin documents and mounted panels use their existing authorized catalogs.
+During file updates, unscoped URLs still provide the previous message sets.
+Ordinary document labels, accessible names and native form actions remain in
+the server-rendered markup.
 
 The Theme > Language page intersects detected packs with
 `translation_supported_languages()` before building the `cms_language`,

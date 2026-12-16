@@ -792,7 +792,7 @@ function view_render_quick_photo_tag_popover(array $viewModel): void
  * @param array{visible?:bool,reorder_toolbar_html?:string,pagination_html?:string,
  *     grid_class?:string,photo_card_ratio?:string,gallery_id?:int,
  *     total_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,
- *     lightbox_enabled?:bool,lightbox_endpoint?:string,lightbox_total?:int,
+ *     lightbox_enabled?:bool,lightbox_open_image_id?:int,lightbox_endpoint?:string,lightbox_total?:int,
  *     description_overlay_defaults?:array<string,bool|int|string>,lightbox_gallery_url?:string,
  *     lightbox_browsing_mode?:string,lightbox_maps_enabled?:bool,
  *     gallery_map_url?:string,gallery_map_title?:string,cards_html?:string}
@@ -846,6 +846,9 @@ function view_render_public_gallery_image_section(array $viewModel): void
                 . e((string) ($viewModel['gallery_map_title'] ?? ''))
                 . '"'
                 . view_lightbox_context_data_attributes($viewModel);
+        if (($viewModel['lightbox_open_image_id'] ?? 0) > 0) {
+            echo ' data-lightbox-open-image-id="' . (int) $viewModel['lightbox_open_image_id'] . '"';
+        }
     }
     echo '>';
     echo (string) ($viewModel['cards_html'] ?? '');

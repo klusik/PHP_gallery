@@ -10,6 +10,8 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
+
+import {i18nForElement} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 let currentPlayer = null;
 let currentSignature = '';
 let currentSource = null;
@@ -217,14 +219,15 @@ export function createGalleryMusicPlayer(root, playlist, audio = new Audio()) {
                 button.querySelector('[data-music-volume-off]')?.toggleAttribute('hidden', !audio.muted);
             } else if (action === 'toggle' || action === 'pause-toggle') {
                 const label = active ? (action === 'pause-toggle'
-                    ? button.dataset.musicPauseLabel : button.dataset.musicStopLabel)
-                    : button.dataset.musicPlayLabel;
+                    ? (button.dataset.musicPauseLabel || i18nForElement(button, 'music.pause', 'Pause'))
+                    : (button.dataset.musicStopLabel || i18nForElement(button, 'music.stop', 'Stop')))
+                    : (button.dataset.musicPlayLabel || i18nForElement(button, 'music.play', 'Play'));
                 if (action === 'pause-toggle') button.disabled = own
                     ? total === 0 || loading || playlistStale
                     : button.dataset.musicUnavailable === '1';
                 button.setAttribute('aria-pressed', active ? 'true' : 'false');
-                button.setAttribute('aria-label', label || '');
-                button.title = label || '';
+                button.setAttribute('aria-label', label);
+                button.title = label;
                 button.querySelector('[data-music-toggle-play]')?.toggleAttribute('hidden', active);
                 button.querySelector('[data-music-toggle-stop], [data-music-toggle-pause]')?.toggleAttribute('hidden', !active);
             } else if (button.dataset.musicAction === 'play') {

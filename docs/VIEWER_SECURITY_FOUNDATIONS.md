@@ -2501,14 +2501,25 @@ playback and download metadata needed by its existing viewer. Removing presentat
 metadata is not an authorization check: mutation endpoints retain server-side role,
 object, feature and CSRF validation.
 
-The public browser translation route emits an explicit allowlist of dynamic visitor
-messages. The admin catalog is selected by the admin route and an authenticated
-admin role, never by a scope query parameter alone. Admin responses and unversioned
-public catalogs are private and non-storable. Versioned public catalogs remain
-cacheable; the version namespace changes at this boundary. Dynamic public HTML
-can carry session-specific state, so shared caching is disallowed while private
-browser revalidation remains available. Old immutable URLs already stored in clients
-cannot be remotely revoked; refreshed documents use the new version.
+The public browser translation route projects explicitly allowed message groups.
+Controllers choose the groups when they prepare the document. The asset URL
+carries a canonical group list, an explicit language and a translation revision.
+Versioned visitor groups shared across sessions have independent immutable URLs.
+The Viewer favourites projection checks for a Viewer session and uses a private,
+non-storable response. Unversioned public projections also disallow storage.
+
+`admin_browser_i18n` requires an authenticated Admin role and ordinary Admin
+audience. The public-page Admin projection retains inline tools' dynamic
+messages. The mounted editor's JSON catalog remains private and uses its own
+requested language. Older unscoped URLs retain the previous audiences and
+message sets during mixed-file updates. Dynamic public HTML still uses private
+browser revalidation because it can carry session-specific state.
+
+Visit Progress receives the access-filtered gallery graph as inert JSON. The
+graph carries authorized labels, links, hierarchy and watermarks used for
+branch-wide status, unseen actions and the new-content list. Its module uses
+the document catalog for messages and preserves the installation-scoped browser
+storage key. The graph shares the document's private cache policy.
 
 Regression coverage belongs to the existing public asset loading, public home
 creation UI and gallery music service tests. These check audience serialization and

@@ -37,7 +37,7 @@ import {openPublicModal, closePublicModal} from './public-modal-lifecycle.js?v=2
 import {galleryPresentationOptions, galleryPresentationRequested} from './gallery-presentation.js?v=20261024-short-presentation-v1';
 import {
     stopGalleryMusicViewer,
-} from './gallery-music-player.js?v=20261102-repeat-modes-v1';
+} from './gallery-music-player.js?v=20261216-p2c-localization-v1';
 
 /**
  * Delay between page load and asking the browser for an idle callback.
@@ -86,6 +86,7 @@ const deferredLightboxState = {
     modulePromise: null,
     module: null,
     active: false,
+    initialImageConsumed: false,
     presentationConsumed: false,
     presentationPending: false,
 };
@@ -373,6 +374,16 @@ export function setupGalleryLightbox() {
                 deferredLightboxState.module.startGalleryPresentation();
             }
         }).catch(() => hideDeferredLightboxLoader());
+    }
+
+    if (!deferredLightboxState.initialImageConsumed) {
+        const grid = document.querySelector('[data-lightbox-open-image-id]');
+        const imageId = grid?.dataset.lightboxOpenImageId;
+        if (imageId) {
+            deferredLightboxState.initialImageConsumed = true;
+            const identity = `[data-image-id="${CSS.escape(imageId)}"]`;
+            document.querySelector(`[data-lightbox-image]${identity}, [data-lightbox-source]${identity}`)?.click();
+        }
     }
 }
 

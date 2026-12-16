@@ -5447,11 +5447,19 @@ updater.
 
 The translation catalog consistency test requires English, Czech, German, and
 Swedish to remain key-for-key complete, verifies placeholder parity across all
-four maintained catalogs, statically checks that literal PHP/JavaScript
+four maintained catalogs, detects duplicate JSON keys, verifies the historical
+PHP fallback key membership and generated values, and checks that literal PHP/JavaScript
 translation calls exist in English, validates dormant future-language skeletons
 as safe subsets of English, confirms that only `en`, `cs`, `de`, and `sv` are
 selectable in `config.example.php`, and guards the Admin/Public selector
 filtering plus the English default/fallback contract.
+
+After changing a bundled JSON catalog, regenerate its compatibility output with
+`php scripts/generate_translation_fallbacks.php` and commit the changed files
+together. `php scripts/generate_translation_fallbacks.php --check` checks the
+exact bytes and is included in candidate preparation. The generated PHP files
+use LF in Git checkouts on every platform. The catalog chunk test
+exercises JSON precedence and PHP-only packs.
 
 The public thumbnail rendering model test covers progressive default/fallback
 normalization, supported setting persistence, invalid Admin input normalization,
@@ -12042,6 +12050,79 @@ That journey used no lightbox metadata request for these already visible cards
 and one gallery-map request when the map opened. These bounds describe the
 fixture. TTFB, LCP and time to decoded photo vary between runs and across cache
 cohorts.
+
+#### Localization and initialization sample (#522 P2-C)
+
+The baseline was `d04cf24b21491c54aea7ec61b6cc54a15e66c0f4`. Use
+`GalleryWorkflow\Fixture` from `tests/support/gallery_workflow_fixture.php` and
+the fixture's Seed gallery. Copy its second JPEG to reach 18 photos, rescan,
+and seed fixed GPS coordinates, five stored PDF attachments and one PCM WAV
+track using the sidecar formats exercised by `gallery_workflow_integration_test.php`.
+Keep those inputs and preferences identical on both revisions. The sample used
+PHP 8.4.27, MariaDB 10.11 and Chromium 156 on loopback.
+
+The installed catalog set kept ten JSON and four PHP files. The four maintained
+JSON catalogs have 8,903 keys each, up from 8,900. Total JSON bytes changed
+from 3,433,874 to 3,434,317. PHP fallback bytes changed from 919,049 to
+909,354 with the same fallback membership. The 9,164 definitions maintained
+in both formats became 9,167 generated entries after the three previously
+PHP-only Czech keys gained JSON equivalents in the maintained languages.
+
+For each locale and role, use a fresh cookie jar and the route probe described
+above. Fetch the catalog URL from the actual document `<script src>` on the
+first gallery request and again on the repeat in that jar. The first request
+is cold for the client cohort. The Admin jar has already logged in. The
+cohorts share server and operating-system caches. The HTTP response uses
+identity encoding. The table gives bytes in the first response pair.
+
+| Locale and viewer | HTML before → after | Catalog before → after | Both responses with HTTP headers before → after |
+| --- | ---: | ---: | ---: |
+| EN visitor | 83,852 → 83,458 | 3,648 → 3,701 | 89,062 → 88,721 |
+| CS visitor | 100,892 → 100,229 | 4,057 → 4,170 | 106,511 → 105,961 |
+| DE visitor | 100,098 → 99,627 | 4,127 → 4,183 | 105,787 → 105,372 |
+| SV visitor | 99,357 → 98,861 | 3,869 → 3,938 | 104,788 → 104,361 |
+| EN Admin | 264,777 → 264,767 | 744,648 → 223,472 | 1,010,777 → 489,591 |
+| CS Admin | 285,289 → 285,270 | 813,536 → 242,519 | 1,100,177 → 529,141 |
+| DE Admin | 284,829 → 284,813 | 843,113 → 252,053 | 1,129,294 → 538,218 |
+| SV Admin | 281,377 → 281,364 | 798,811 → 237,730 | 1,081,540 → 520,446 |
+
+Each fixture document requested one catalog. The visitor gallery used 64 → 65
+catalog keys because playback and history messages moved out of its HTML. A
+Home response with Visit Progress alone uses its ten keys. The inline Admin
+gallery used 8,902 → 2,641 keys. The warm English response pairs used
+89,978 → 89,637 bytes for the visitor and 1,010,777 → 489,591 bytes for Admin.
+The other warm pairs kept the same raw body sizes as their first samples.
+
+Both revisions executed 145 queries for the English visitor document and 129
+for each other visitor locale. English Admin executed 129 on the first request
+and 128 on the repeat. The other Admin documents executed 112. Catalogs
+executed 19 visitor queries or 20 Admin queries. Peak PHP document allocations
+matched at 26 MiB for visitors and 30 MiB for Admin. Catalog peaks matched by
+cohort and ranged from 18 to 26 MiB. Median first-request document TTFB across
+the four locales was 209 → 308 ms for visitors and 234 → 273 ms for Admin.
+Warm medians were 206 → 362 ms and 225 → 315 ms. These loopback timings include
+executor scheduling and represent one paired sample per locale and cohort.
+
+In the paired English desktop Chromium journeys, reload in the same profile
+for the warm sample. Observe same-origin Navigation and Resource Timing before
+opening the native direct photo URL. The journeys verified Visit Progress
+mounting for the visitor and a decoded photo after the direct-link launch in
+both roles. Read the transfer totals alongside request-entry counts, as image
+loads scheduled before the checkpoint can vary between profiles.
+
+| Viewer and cohort | Request entries before → after | Transfer bytes before → after | DOMContentLoaded before → after |
+| --- | ---: | ---: | ---: |
+| Visitor first | 49 → 47 | 662,464 → 660,006 | 2,068 → 1,786 ms |
+| Visitor repeat | 58 → 58 | 832,846 → 834,295 | 951 → 913 ms |
+| Admin first | 202 → 202 | 6,516,224 → 5,995,815 | 5,729 → 4,645 ms |
+| Admin repeat | 202 → 201 | 6,509,018 → 4,913,412 | 827 → 871 ms |
+
+The first English visitor sample recorded the Visit Progress module response
+ending at 1,182 → 937 ms. Its 263-byte JSON config preserved the access-scoped
+graph and storage identity. The catalog carries the removed browser messages.
+The public asset model, visit controller and browser owners, and the disposable
+visual-preview HTTP workflow check the corresponding contracts. The HTTP owner
+checks four locales, forged scopes, role isolation, logout and cache validators.
 
 ## Owned browser fixture reliability
 

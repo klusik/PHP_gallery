@@ -246,10 +246,17 @@ in `app/services/gallery_lookup.php`; SQL in `app/models/galleries.php` and
 `app/models/gallery_visit_content_migration.php`, exercised by
 `tests/gallery_visit_migration_upgrade_test.php`; readiness in
 `app/services/presentation_schema_policy.php`; bell in `app/views/layout.php`;
-inline identities in `app/views/public_gallery_cards.php`; browser policy in
+inline identities in `app/views/public_gallery_cards.php`; escaped JSON config
+and module tag in `app/views/layout.php`; browser policy in
 `public/assets/gallery-modules/gallery-visit-progress.js`; styles in
 `public/assets/styles/public-shared.css`. Actual Admin identity suppresses the
 feature independently of anonymous preview.
+
+`app/controllers/shared_layout.php` turns prepared browser message groups into
+one footer asset URL. `app/controllers/theme_assets.php` enforces audience and
+cache policy. `app/views/layout.php` owns the public and inline Admin message
+projections. The Lightbox entrypoint consumes a server-prepared direct photo
+identity from the existing grid configuration.
 
 | Task | Primary files | Secondary files |
 | --- | --- | --- |

@@ -609,30 +609,23 @@ function view_render_gallery_visit_notifications(): void
 }
 
 /**
- * Resolve the language used for browser-side translations.
+ * Serialize prepared visitor history state and load its revisioned browser module.
  *
- * @param ?string $language Requested language code.
- * @param string $activeLanguage Validated active language fallback.
- * @param list<string> $allowedLanguages Accepted browser language codes.
- * @return string Safe active language code.
+ * @param array{nodes:array<string,array{title:string,url:string,children:list<string>,watermark:array<string,int>}>,
+ *     opened:string,ready:bool,storageKey:string} $config Access-scoped history state and storage identity.
+ * @param string $assetUrl Mount-aware module URL with its revision.
+ * @return string Inert JSON followed by its browser module tag.
+ * @throws \JsonException If prepared history state cannot be serialized.
  */
-function view_browser_i18n_language(
-    ?string $language = null,
-    string $activeLanguage = 'en',
-    array $allowedLanguages = [],
-): string {
-    $candidate = strtolower(trim((string) ($language ?? '')));
-    $candidate = str_replace('_', '-', $candidate);
-    if (
-        $candidate !== ''
-        && (
-            $allowedLanguages === []
-            || in_array($candidate, $allowedLanguages, true)
-        )
-    ) {
-        return $candidate;
-    }
-    return $activeLanguage !== '' ? $activeLanguage : 'en';
+function view_gallery_visit_config_html(array $config, string $assetUrl): string
+{
+    $json = json_encode(
+        $config,
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+    );
+    return '<script type="application/json" data-gallery-visit-config>' . $json
+        . '</script><script type="module" src="' . e($assetUrl) . '"></script>';
 }
 
 /**
@@ -653,41 +646,23 @@ function view_browser_i18n_string(
 }
 
 /**
- * Return a cache key for the external browser translation asset.
- *
- * @param string $language Requested language code.
- * @param list<string> $paths Translation catalog paths used for cache invalidation.
- * @return string Stable cache key for the selected dictionaries.
- */
-function view_browser_i18n_cache_key(
-    string $language = 'en',
-    array $paths = [],
-): string {
-    $latest = 0;
-    foreach ($paths as $path) {
-        if (is_string($path) && is_file($path)) {
-            $latest = max($latest, (int) filemtime($path));
-        }
-    }
-    return substr(sha1($language . ':' . (string) $latest), 0, 12);
-}
-
-/**
  * Return JavaScript that installs the browser translation payload.
  *
  * @param string $language Requested browser language code.
  * @param array<string,string> $strings Browser translation strings.
- * @param bool $adminScope Whether the controller authorized the full admin catalog.
+ * @param bool $adminScope Whether the controller authorized the Admin catalog.
+ * @param list<string>|null $features Authorized groups for a public document or null for an unscoped request.
  * @return string JavaScript asset content.
  */
 function view_browser_i18n_javascript(
     string $language = 'en',
     array $strings = [],
     bool $adminScope = false,
+    ?array $features = null,
 ): string {
     $payload = [
         'language' => $language !== '' ? $language : 'en',
-        'strings' => view_cms_browser_i18n_strings($strings, $adminScope),
+        'strings' => (object) view_cms_browser_i18n_strings($strings, $adminScope, $features),
     ];
     $json = json_encode(
         $payload,
@@ -700,560 +675,543 @@ function view_browser_i18n_javascript(
 }
 
 /**
- * Return the external browser translation asset URL for the current page context.
+ * List the dynamic message keys used by each public browser feature.
  *
- * @param bool $isAdminPage Whether the current route renders an admin page.
- * @param string $language Requested browser language code.
- * @param string $version Cache-busting asset version.
- * @return string URL for the cacheable translation asset.
+ * @return array<string,list<string>> Explicit browser message allowlist by feature.
  */
-function view_browser_i18n_asset_url(
-    bool $isAdminPage,
-    string $language = 'en',
-    string $version = '',
-): string {
-    return url_for($isAdminPage ? 'admin_browser_i18n' : 'browser_i18n', [
-        'scope' => $isAdminPage ? 'admin' : 'public',
-        'lang' => $language !== '' ? $language : 'en',
-        'v' => $version,
-    ]);
+function view_browser_i18n_public_features(): array
+{
+    return [
+        'lightbox' => [
+            'lightbox.preparing_photo',
+            'lightbox.3d_carousel_label',
+            'lightbox.picture_strip_label',
+            'lightbox.quality_loading',
+            'lightbox.image_loading',
+            'lightbox.image_load_failed',
+            'lightbox.missing_image_source',
+            'lightbox.original_frame',
+            'lightbox.fit_content',
+            'lightbox.3d_carousel_open',
+            'lightbox.picture_strip_open',
+            'lightbox.initial_loader_count',
+        ],
+        'map' => [
+            'lightbox.map',
+            'lightbox.gallery_map',
+            'lightbox.photo_location',
+            'lightbox.reset',
+            'lightbox.reset_map_zoom',
+            'lightbox.zoom_in',
+            'lightbox.zoom_out',
+            'lightbox.keep_current_centered',
+            'lightbox.leaflet_failed',
+            'lightbox.map_attribution_note',
+            'lightbox.map_route_start',
+            'lightbox.map_route_end',
+            'lightbox.map_waypoint',
+            'lightbox.no_gps_title',
+            'lightbox.no_gps_detail',
+            'lightbox.map_point',
+            'lightbox.open_photo',
+            'lightbox.close',
+        ],
+        'downloads' => [
+            'gallery.download',
+            'download.progress.preparing',
+            'download.progress.downloading',
+            'download.progress.choosing',
+            'download.progress.ready',
+            'download.progress.unsupported',
+            'download.progress.finalizing',
+            'download.progress.saving',
+            'download.progress.handing_off',
+            'download.progress.failed',
+            'download.progress.authorization_expired',
+            'download.progress.current',
+            'download.progress.transfer',
+            'download.progress.committed',
+            'download.progress.handed_off',
+            'download.progress.more_files',
+            'download.progress.memory_warning',
+            'download.progress.memory_too_large',
+            'download.progress.empty',
+            'download.progress.cancelled',
+            'download.progress.invalid_manifest',
+            'download.progress.file_failed',
+        ],
+        'favourites' => [
+            'viewer.favourites.add',
+            'viewer.favourites.remove',
+            'viewer.favourites.unavailable',
+        ],
+        'music' => [
+            'music.play',
+            'music.stop',
+            'music.pause',
+        ],
+        'visit' => [
+            'gallery.visit.unseen',
+            'gallery.visit.partial',
+            'gallery.visit.seen',
+            'gallery.visit.new',
+            'gallery.visit.unavailable',
+            'gallery.visit.bell',
+            'gallery.visit.mark_unseen',
+            'gallery.visit.mark_all_seen',
+            'gallery.visit.mark_all_unseen',
+            'gallery.visit.local',
+        ],
+    ];
 }
 
 /**
- * Handle view cms browser i18n strings.
+ * List established browser aliases and fallbacks for language packs written
+ * before those keys were supplied in the default or active dictionary.
  *
- * Used by server-rendered view helpers.
- *
- * @param array<string,string> $strings Prepared browser translation catalog.
- * @param bool $adminScope Whether the controller authorized the full admin catalog.
- * @return array<string,string> Audience-specific browser messages with safe English fallbacks.
+ * @return array<string,array{string,string}> Browser key mapped to source key and fallback text.
  */
-function view_cms_browser_i18n_strings(array $strings = [], bool $adminScope = false): array
+function view_browser_i18n_aliases(): array
 {
-    $catalog = array_merge($strings, [
-        'admin.bulk.select_gallery_delete' => view_browser_i18n_string(
-            $strings,
+    return [
+        'admin.bulk.select_gallery_delete' => [
             'js.admin.bulk.select_gallery_delete',
             'Select at least one gallery to delete.',
-        ),
-        'admin.bulk.delete_galleries_title' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_galleries_title' => [
             'js.admin.bulk.delete_galleries_title',
             'Delete these gallery folders and all subgalleries?',
-        ),
-        'admin.bulk.delete_galleries_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_galleries_detail' => [
             'js.admin.bulk.delete_galleries_detail',
             'This removes the folders from disk and deletes their database records. This cannot be undone.',
-        ),
-        'admin.bulk.gallery_fallback' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.gallery_fallback' => [
             'js.admin.bulk.gallery_fallback',
             'Gallery {id}',
-        ),
-        'admin.bulk.image_fallback' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.image_fallback' => [
             'js.admin.bulk.image_fallback',
             'Image {id}',
-        ),
-        'admin.bulk.selected_photo_fallback' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.selected_photo_fallback' => [
             'js.admin.bulk.selected_photo_fallback',
             'Selected photo',
-        ),
-        'admin.bulk.photo_selected_one' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.photo_selected_one' => [
             'js.admin.bulk.photo_selected_one',
             '1 photo selected',
-        ),
-        'admin.bulk.photo_selected_many' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.photo_selected_many' => [
             'js.admin.bulk.photo_selected_many',
             '{count} photos selected',
-        ),
-        'admin.bulk.select_photos_first' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.select_photos_first' => [
             'js.admin.bulk.select_photos_first',
             'Select one or more photos first.',
-        ),
-        'admin.bulk.choose_move_action_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_move_action_summary' => [
             'js.admin.bulk.choose_move_action_summary',
             '{count} selected. Choose one of the move actions above.',
-        ),
-        'admin.bulk.choose_destination_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_destination_summary' => [
             'js.admin.bulk.choose_destination_summary',
             '{count} selected. Choose the destination gallery.',
-        ),
-        'admin.bulk.enter_new_gallery_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.enter_new_gallery_summary' => [
             'js.admin.bulk.enter_new_gallery_summary',
             '{count} selected. Enter the new gallery title.',
-        ),
-        'admin.bulk.existing_gallery' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.existing_gallery' => [
             'js.admin.bulk.existing_gallery',
             'existing gallery',
-        ),
-        'admin.bulk.new_gallery' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.new_gallery' => [
             'js.admin.bulk.new_gallery',
             'new gallery',
-        ),
-        'admin.bulk.move_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_summary' => [
             'js.admin.bulk.move_summary',
             '{count} selected. Move originals, thumbnails, and generated display files to the {target_type}: {target}.',
-        ),
-        'admin.bulk.choose_move_type' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_move_type' => [
             'js.admin.bulk.choose_move_type',
             'Choose whether to move to an existing gallery or a new gallery.',
-        ),
-        'admin.bulk.select_photo_move' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.select_photo_move' => [
             'js.admin.bulk.select_photo_move',
             'Select at least one photo to move.',
-        ),
-        'admin.bulk.select_photo_delete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.select_photo_delete' => [
             'js.admin.bulk.select_photo_delete',
             'Select at least one photo to delete.',
-        ),
-        'admin.bulk.choose_destination' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_destination' => [
             'js.admin.bulk.choose_destination',
             'Choose the destination gallery.',
-        ),
-        'admin.bulk.enter_new_gallery' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.enter_new_gallery' => [
             'js.admin.bulk.enter_new_gallery',
             'Enter the new gallery title.',
-        ),
-        'admin.bulk.move_photo_one' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_photo_one' => [
             'js.admin.bulk.move_photo_one',
             'Move this photo?',
-        ),
-        'admin.bulk.move_photo_many' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_photo_many' => [
             'js.admin.bulk.move_photo_many',
             'Move these photos?',
-        ),
-        'admin.bulk.move_photo_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_photo_detail' => [
             'js.admin.bulk.move_photo_detail',
             'This physically moves the original files, generated thumbnails, and display derivatives. The source gallery will no longer contain them.',
-        ),
-        'admin.bulk.delete_photo_one' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_photo_one' => [
             'js.admin.bulk.delete_photo_one',
             'Delete this photo from the gallery?',
-        ),
-        'admin.bulk.delete_photo_many' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_photo_many' => [
             'js.admin.bulk.delete_photo_many',
             'Delete these photos?',
-        ),
-        'admin.bulk.delete_photo_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_photo_detail' => [
             'js.admin.bulk.delete_photo_detail',
             'This removes the original file from disk, deletes its database record, and cleans generated thumbnails. This cannot be undone.',
-        ),
-        'admin.thumbnails.delete_not_configured' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_not_configured' => [
             'js.admin.thumbnails.delete_not_configured',
             'Thumbnail deletion is not configured correctly. No files were deleted.',
-        ),
-        'admin.thumbnails.delete_prompt_intro' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_intro' => [
             'js.admin.thumbnails.delete_prompt_intro',
             'This will delete all generated thumbnail files for every gallery.',
-        ),
-        'admin.thumbnails.delete_prompt_originals' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_originals' => [
             'js.admin.thumbnails.delete_prompt_originals',
             'Original photos and gallery records will not be deleted.',
-        ),
-        'admin.thumbnails.delete_prompt_regenerate' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_regenerate' => [
             'js.admin.thumbnails.delete_prompt_regenerate',
             'The next public/admin view can regenerate thumbnails when needed.',
-        ),
-        'admin.thumbnails.delete_prompt_confirm' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_confirm' => [
             'js.admin.thumbnails.delete_prompt_confirm',
             'Type {word} to confirm.',
-        ),
-        'admin.thumbnails.delete_cancelled' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_cancelled' => [
             'js.admin.thumbnails.delete_cancelled',
             'Thumbnail deletion cancelled. No thumbnail files were deleted.',
-        ),
-        'admin.operations.scanning' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.scanning' => [
             'js.admin.operations.scanning',
             'Scanning...',
-        ),
-        'admin.operations.scan_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.scan_detail' => [
             'js.admin.operations.scan_detail',
             'Scanning existing galleries and checking for new gallery folders...',
-        ),
-        'admin.operations.working' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.working' => [
             'js.admin.operations.working',
             'Working...',
-        ),
-        'admin.operations.upload_thumbnail_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.upload_thumbnail_failed' => [
             'js.admin.operations.upload_thumbnail_failed',
             'Upload finished, but {count} thumbnail or DNG display derivative(s) failed.',
-        ),
-        'admin.operations.upload_complete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.upload_complete' => [
             'js.admin.operations.upload_complete',
             'Upload and thumbnail job complete.',
-        ),
-        'admin.operations.uploaded_scanning_complete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.uploaded_scanning_complete' => [
             'js.admin.operations.uploaded_scanning_complete',
             'Uploaded {count} images. Scanning complete.',
-        ),
-        'admin.operations.upload_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.upload_failed' => [
             'js.admin.operations.upload_failed',
             'Upload failed.',
-        ),
-        'votes.liked' => view_browser_i18n_string(
-            $strings,
+        ],
+        'votes.liked' => [
             'js.votes.liked',
             'Liked',
-        ),
-        'votes.no_like' => view_browser_i18n_string(
-            $strings,
+        ],
+        'votes.no_like' => [
             'js.votes.no_like',
             'No like',
-        ),
-        'thumbnail_bounds.auto_min' => view_browser_i18n_string(
-            $strings,
+        ],
+        'thumbnail_bounds.auto_min' => [
             'thumbnail_bounds.auto_min',
             'Auto min',
-        ),
-        'thumbnail_bounds.auto_max' => view_browser_i18n_string(
-            $strings,
+        ],
+        'thumbnail_bounds.auto_max' => [
             'thumbnail_bounds.auto_max',
             'Auto max',
-        ),
-        'admin.date_picker.open' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.date_picker.open' => [
             'js.admin.date_picker.open',
             'Open calendar',
-        ),
-        'admin.date_picker.today' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.date_picker.today' => [
             'js.admin.date_picker.today',
             'Today',
-        ),
-        'admin.date_picker.delete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.date_picker.delete' => [
             'js.admin.date_picker.delete',
             'Delete',
-        ),
-        'admin.simbrief.js_missing_form' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_missing_form' => [
             'admin.simbrief.js_missing_form',
             'The gallery form could not be found.',
-        ),
-        'admin.simbrief.js_missing_textarea' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_missing_textarea' => [
             'admin.simbrief.js_missing_textarea',
             'The description field could not be found.',
-        ),
-        'admin.simbrief.js_missing_identifier' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_missing_identifier' => [
             'admin.simbrief.js_missing_identifier',
             'Enter a SimBrief Pilot ID or pilot name first.',
-        ),
-        'admin.simbrief.js_replace_confirm' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_replace_confirm' => [
             'admin.simbrief.js_replace_confirm',
             'Replace the current description text in the editor? This is not saved until you save the gallery.',
-        ),
-        'admin.simbrief.js_not_configured' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_not_configured' => [
             'admin.simbrief.js_not_configured',
             'SimBrief generation is not configured correctly on this page.',
-        ),
-        'admin.simbrief.js_generating' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_generating' => [
             'admin.simbrief.js_generating',
             'Fetching SimBrief data and generating draft...',
-        ),
-        'admin.simbrief.js_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_failed' => [
             'admin.simbrief.js_failed',
             'SimBrief generation failed.',
-        ),
-        'admin.simbrief.js_empty' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_empty' => [
             'admin.simbrief.js_empty',
             'SimBrief returned flight data, but no description could be generated.',
-        ),
-        'admin.simbrief.js_generated' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_generated' => [
             'admin.simbrief.js_generated',
             'Descriptions are ready in every supported language. Review them; nothing is saved until you save the gallery.',
-        ),
-        'admin.simbrief.js_invalid_json' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_invalid_json' => [
             'admin.simbrief.js_invalid_json',
             'The server returned an invalid SimBrief response.',
-        ),
-        'admin.simbrief.js_html_response' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_html_response' => [
             'admin.simbrief.js_html_response',
             'The server returned HTML instead of JSON. Check the admin logs or PHP error log.',
-        ),
-        'lightbox.no_gps_title' => view_browser_i18n_string(
-            $strings,
+        ],
+        'lightbox.no_gps_title' => [
             'lightbox.no_gps_title',
             'No GPS EXIF data',
-        ),
-        'lightbox.no_gps_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'lightbox.no_gps_detail' => [
             'lightbox.no_gps_detail',
             'This photo has no coordinates, so the fullscreen map is unavailable for this item.',
-        ),
-        'viewer.favourites.add' => view_browser_i18n_string(
-            $strings,
+        ],
+        'viewer.favourites.add' => [
             'viewer.favourites.add',
             'Add to favourites',
-        ),
-        'viewer.favourites.remove' => view_browser_i18n_string(
-            $strings,
+        ],
+        'viewer.favourites.remove' => [
             'viewer.favourites.remove',
             'Remove from favourites',
-        ),
-        'download.progress.preparing' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.preparing' => [
             'download.progress.preparing',
             'Preparing download...',
-        ),
-        'download.progress.downloading' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.downloading' => [
             'download.progress.downloading',
             'Downloading files',
-        ),
-        'download.progress.choosing' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.choosing' => [
             'download.progress.choosing',
             'Choose where to save the ZIP archive.',
-        ),
-        'download.progress.ready' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.ready' => [
             'download.progress.ready',
             'Ready to create the ZIP archive.',
-        ),
-        'download.progress.unsupported' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.unsupported' => [
             'download.progress.unsupported',
             'This browser cannot create this archive.',
-        ),
-        'download.progress.finalizing' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.finalizing' => [
             'download.progress.finalizing',
             'Finalizing archive',
-        ),
-        'download.progress.saving' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.saving' => [
             'download.progress.saving',
             'Saving',
-        ),
-        'download.progress.handing_off' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.handing_off' => [
             'download.progress.handing_off',
             'Handing the ZIP to the browser.',
-        ),
-        'download.progress.complete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.complete' => [
             'download.progress.complete',
             'Download complete',
-        ),
-        'download.progress.cancel' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.cancel' => [
             'download.progress.cancel',
             'Cancel',
-        ),
-        'download.progress.retry' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.retry' => [
             'download.progress.retry',
             'Retry',
-        ),
-        'download.progress.start' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.start' => [
             'download.progress.start',
             'Save ZIP and start',
-        ),
-        'download.progress.close' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.close' => [
             'download.progress.close',
             'Close',
-        ),
-        'download.progress.failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.failed' => [
             'download.progress.failed',
             'Download failed',
-        ),
-        'download.progress.authorization_expired' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.authorization_expired' => [
             'download.progress.authorization_expired',
             'Download authorization expired. Retry to restart the download safely.',
-        ),
-        'download.progress.files' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.files' => [
             'download.progress.files',
             '{count} files',
-        ),
-        'download.progress.file_count' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.file_count' => [
             'download.progress.file_count',
             '{done} / {total} files',
-        ),
-        'download.progress.current' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.current' => [
             'download.progress.current',
             'Current: {name}',
-        ),
-        'download.progress.transfer' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.transfer' => [
             'download.progress.transfer',
             '{percent}% · {done} / {total} files · {bytes} / {size}',
-        ),
-        'download.progress.committed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.committed' => [
             'download.progress.committed',
             '{name} saved · {count} files · {size} source data',
-        ),
-        'download.progress.handed_off' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.handed_off' => [
             'download.progress.handed_off',
             '{name} handed to the browser · {count} files · {size} source data',
-        ),
-        'download.progress.more_files' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.more_files' => [
             'download.progress.more_files',
             '{count} more files',
-        ),
-        'download.progress.memory_warning' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.memory_warning' => [
             'download.progress.memory_warning',
             'This browser cannot stream the ZIP directly to disk, so it must temporarily keep the archive in memory.',
-        ),
-        'download.progress.memory_too_large' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.memory_too_large' => [
             'download.progress.memory_too_large',
             'Your browser cannot efficiently create an archive this large. Use a Chromium-based browser with direct file saving support.',
-        ),
-        'download.progress.empty' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.empty' => [
             'download.progress.empty',
             'This gallery has no downloadable files.',
-        ),
-        'download.progress.cancelled' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.cancelled' => [
             'download.progress.cancelled',
             'Download cancelled.',
-        ),
-        'download.progress.invalid_manifest' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.invalid_manifest' => [
             'download.progress.invalid_manifest',
             'The server returned an invalid download manifest.',
-        ),
-        'download.progress.file_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.file_failed' => [
             'download.progress.file_failed',
             'Could not download {name}.',
-        ),
-        'viewer.favourites.unavailable' => view_browser_i18n_string(
-            $strings,
+        ],
+        'viewer.favourites.unavailable' => [
             'viewer.favourites.unavailable',
             'Favourites are temporarily unavailable.',
-        ),
-    ]);
-    if ($adminScope) {
-        return $catalog;
+        ],
+    ];
+}
+
+/**
+ * Identify browser message families used by inline Admin tools on public pages.
+ * Public gallery editors, uploads, diagnostics, tag tools and the drawer shell
+ * read this shared catalog before they mount independently localized panels.
+ *
+ * @param string $key Candidate translation key from the authorized catalog.
+ * @return bool Whether the key belongs to a browser consumer on a public Admin overlay.
+ */
+function view_browser_i18n_inline_admin_key(string $key): bool
+{
+    return preg_match(
+        '/^(?:admin\.(?:bulk|browser_thumbnail_rebuild|browser_upload|cooperative|date_picker|'
+        . 'duplicate_photos|features|galleries|gallery_dates|gallery_editor|gallery_list|gallery_migration|'
+        . 'gallery_report|icloud|image_order|legacy_ofp|metadata_organizer|openai|operation|operations|'
+        . 'quick_tags|side_panel|simbrief|tags|thumbnails|upload)\.|js\.admin\.|browser_upload\.|'
+        . 'gallery\.visibility\.|lightbox\.(?:description_|dev\.|dev_diagnostics_aria$)|pdf\.|'
+        . 'picture_manager\.|quick_photo_tags\.|smart_gallery\.(?:admin_title$|panel_)|tag_suggestions\.)/',
+        $key,
+    ) === 1;
+}
+
+/**
+ * Project the browser message keys for the authorized audience and features.
+ *
+ * @param array<string,string> $strings Prepared browser translation catalog.
+ * @param bool $adminScope Whether the controller authorized the Admin catalog.
+ * @param list<string>|null $features Authorized groups for a public document or null for an unscoped request.
+ * @return array<string,string> Audience-specific browser messages with safe English fallbacks.
+ */
+function view_cms_browser_i18n_strings(
+    array $strings = [],
+    bool $adminScope = false,
+    ?array $features = null,
+): array {
+    $catalog = $strings;
+    $allowed = null;
+    $aliases = view_browser_i18n_aliases();
+    if (!$adminScope || $features !== null) {
+        $groups = view_browser_i18n_public_features();
+        // Older rendered pages have no feature parameter and keep their
+        // previous dynamic message set during a rolling file update.
+        $keys = $features === null ? [
+            'votes.liked',
+            'votes.no_like',
+            'download.progress.complete',
+            'download.progress.cancel',
+            'download.progress.retry',
+            'download.progress.start',
+            'download.progress.close',
+            'download.progress.files',
+            'download.progress.file_count',
+        ] : [];
+        foreach ($features ?? ['lightbox', 'map', 'downloads', 'favourites'] as $feature) {
+            array_push($keys, ...($groups[$feature] ?? []));
+        }
+        $allowed = array_fill_keys($keys, true);
+        if ($adminScope) {
+            // The Admin asset route checks the role before allowing this
+            // projection. Standalone and mounted Admin pages take the full
+            // catalog through their existing JavaScript and JSON URLs.
+            foreach (array_keys($strings + $aliases) as $key) {
+                if (view_browser_i18n_inline_admin_key($key)) {
+                    $allowed[$key] = true;
+                }
+            }
+        }
+        $catalog = array_intersect_key($strings, $allowed);
     }
 
-    // Public dynamic consumers: lightbox, voting, favourites and downloads.
-    // New private dictionary keys must not become public by default.
-    return array_intersect_key($catalog, array_fill_keys([
-        'votes.liked',
-        'votes.no_like',
-        'viewer.favourites.add',
-        'viewer.favourites.remove',
-        'viewer.favourites.unavailable',
-        'gallery.download',
-        'download.progress.preparing',
-        'download.progress.downloading',
-        'download.progress.choosing',
-        'download.progress.ready',
-        'download.progress.unsupported',
-        'download.progress.finalizing',
-        'download.progress.saving',
-        'download.progress.handing_off',
-        'download.progress.complete',
-        'download.progress.cancel',
-        'download.progress.retry',
-        'download.progress.start',
-        'download.progress.close',
-        'download.progress.failed',
-        'download.progress.authorization_expired',
-        'download.progress.files',
-        'download.progress.file_count',
-        'download.progress.current',
-        'download.progress.transfer',
-        'download.progress.committed',
-        'download.progress.handed_off',
-        'download.progress.more_files',
-        'download.progress.memory_warning',
-        'download.progress.memory_too_large',
-        'download.progress.empty',
-        'download.progress.cancelled',
-        'download.progress.invalid_manifest',
-        'download.progress.file_failed',
-        'lightbox.preparing_photo',
-        'lightbox.3d_carousel_label',
-        'lightbox.picture_strip_label',
-        'lightbox.quality_loading',
-        'lightbox.image_loading',
-        'lightbox.image_load_failed',
-        'lightbox.missing_image_source',
-        'lightbox.original_frame',
-        'lightbox.fit_content',
-        'lightbox.3d_carousel_open',
-        'lightbox.picture_strip_open',
-        'lightbox.initial_loader_count',
-        'lightbox.map',
-        'lightbox.gallery_map',
-        'lightbox.photo_location',
-        'lightbox.reset',
-        'lightbox.reset_map_zoom',
-        'lightbox.zoom_in',
-        'lightbox.zoom_out',
-        'lightbox.keep_current_centered',
-        'lightbox.leaflet_failed',
-        'lightbox.close',
-        'lightbox.map_attribution_note',
-        'lightbox.map_route_start',
-        'lightbox.map_route_end',
-        'lightbox.map_waypoint',
-        'lightbox.no_gps_title',
-        'lightbox.no_gps_detail',
-        'lightbox.map_point',
-        'lightbox.open_photo',
-    ], true));
+    foreach ($aliases as $key => [$sourceKey, $fallback]) {
+        if ($allowed === null || isset($allowed[$key])) {
+            $catalog[$key] = view_browser_i18n_string($strings, $sourceKey, $fallback);
+        }
+    }
+    return $catalog;
 }
 
 /**

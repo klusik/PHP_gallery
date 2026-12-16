@@ -386,10 +386,24 @@ function visitIcon(state, label) {
 /**
  * Mount the public UI only when the controller supplied an authorized payload.
  * @param {{nodes:Record<string,VisitNode>,opened:string,ready:boolean,
- *     storageKey:string,strings:Record<string,string>}} config Prepared page state.
+ *     storageKey:string,strings?:Record<string,string>}} config Prepared page
+ *     state with optional messages from an older inline initializer.
  * @returns {void} Installs local lifecycle/storage handlers without network calls.
  */
 export function setupGalleryVisitProgress(config) {
+    const fallbacks = {
+        unseen: 'Unseen', partial: 'Partially seen', seen: 'Seen',
+        new: 'New content', unavailable: 'Visits are remembered only in this tab.',
+        bell: 'What is new', mark_unseen: 'Mark this gallery and its subgalleries as unvisited',
+        mark_all_seen: 'Mark all galleries as seen',
+        mark_all_unseen: 'Mark all galleries as unseen',
+        local: 'History is saved only in this browser.',
+    };
+    const catalog = window.PHP_GALLERY_I18N?.strings || {};
+    const strings = Object.fromEntries(Object.entries(fallbacks).map(([key, fallback]) => [
+        key, typeof catalog[`gallery.visit.${key}`] === 'string'
+            ? catalog[`gallery.visit.${key}`] : (config.strings?.[key] || fallback),
+    ]));
     const bell = document.querySelector('[data-visit-bell]');
     const panel = document.querySelector('[data-visit-panel]');
     if (!bell || !panel || bell.dataset.visitMounted) return;
@@ -475,18 +489,18 @@ export function setupGalleryVisitProgress(config) {
                 control.dataset.visitUnseenKey = key;
                 icons.prepend(control);
             }
-            const label = config.strings[state.progress]
-                + (state.progress !== 'unseen' ? ` · ${config.strings.mark_unseen}` : '');
+            const label = strings[state.progress]
+                + (state.progress !== 'unseen' ? ` · ${strings.mark_unseen}` : '');
             control.setAttribute('aria-label', label);
             control.title = label;
             control.disabled = state.progress === 'unseen';
-            const icon = visitIcon(state.progress, config.strings[state.progress]);
+            const icon = visitIcon(state.progress, strings[state.progress]);
             icon.removeAttribute('tabindex');
             icon.removeAttribute('role');
             icon.setAttribute('aria-hidden', 'true');
             control.replaceChildren(icon);
             icons.querySelector('.is-new')?.remove();
-            if (state.newContent) icons.append(visitIcon('new', config.strings.new));
+            if (state.newContent) icons.append(visitIcon('new', strings.new));
         }
         const fresh = Object.keys(states).filter(key => key !== 'r:0' && states[key].newContent);
         list.replaceChildren();
@@ -495,7 +509,7 @@ export function setupGalleryVisitProgress(config) {
             const link = document.createElement('a');
             link.href = config.nodes[key].url;
             link.textContent = config.nodes[key].title;
-            item.append(visitIcon('new', config.strings.new), link);
+            item.append(visitIcon('new', strings.new), link);
             list.append(item);
         }
         // Empty or unavailable news needs no public section, technical warning
@@ -509,12 +523,12 @@ export function setupGalleryVisitProgress(config) {
         const allSeen = keys.length > 0 && keys.every(key => history.g[key]?.o === true);
         visitToggle.disabled = !keys.length;
         visitToggle.querySelector('[data-visit-toggle-label]').textContent = allSeen
-            ? config.strings.mark_all_unseen : config.strings.mark_all_seen;
+            ? strings.mark_all_unseen : strings.mark_all_seen;
         visitToggle.querySelector('[data-visit-toggle-icon]').setAttribute('d', allSeen
             ? 'M3 10a9 9 0 1 1 2 8M3 4v6h6' : 'm3 12 4 4L17 6M11 16l3 3 8-10');
-        help.textContent = storageAvailable ? config.strings.local : config.strings.unavailable;
+        help.textContent = storageAvailable ? strings.local : strings.unavailable;
         bell.querySelector('[data-visit-bell-dot]').hidden = fresh.length === 0;
-        bell.setAttribute('aria-label', config.strings.bell
+        bell.setAttribute('aria-label', strings.bell
             + (fresh.length ? ` (${fresh.length})` : ''));
         bell.hidden = false;
         positionPanel();
@@ -631,4 +645,15 @@ export function setupGalleryVisitProgress(config) {
     }).observe(document.querySelector('.site-main') ?? document.body,
         {childList: true, subtree: true});
     activate();
+}
+
+if (typeof document !== 'undefined') {
+    const config = document.querySelector('script[data-gallery-visit-config]');
+    if (config) {
+        try {
+            setupGalleryVisitProgress(JSON.parse(config.textContent));
+        } catch {
+            console.warn('Gallery visit progress is unavailable.');
+        }
+    }
 }
