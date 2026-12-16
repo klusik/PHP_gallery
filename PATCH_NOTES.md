@@ -14,6 +14,8 @@
 - Multi-document PDF lists reuse the View and Download icons within the panel.
   Visitor pages skip Admin table styles and entrypoints without an active
   Lightbox or music playlist skip the eager music player download.
+- View Source shows the document, gallery cards, media controls, and structured
+  metadata on separate, indented lines.
 
 ## Version 1.12.11
 

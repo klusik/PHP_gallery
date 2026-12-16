@@ -70,7 +70,7 @@ use function Gallery\Services\t;
 function view_render_public_gallery_home(array $viewModel): void
 {
     render_header((string) ($viewModel['site_name'] ?? ''));
-    echo '<h1 class="visually-hidden">'
+    echo "\n            " . '<h1 class="visually-hidden">'
         . e((string) ($viewModel['site_name'] ?? '')) . '</h1>';
     $widgets = (array) ($viewModel['public_widgets'] ?? []);
     view_render_public_widget_region($widgets, 'content_top');
@@ -90,12 +90,14 @@ function view_render_public_gallery_home(array $viewModel): void
     $smartCount = (int) ($viewModel['smart_gallery_count'] ?? 0);
     $revision = (string) ($viewModel['physical_gallery_revision'] ?? '');
     $revisionAttribute = !empty($viewModel['mutation_metadata'])
-        ? ' data-public-root-gallery-revision="' . e($revision) . '"' : '';
+        ? "\n                        " . 'data-public-root-gallery-revision="' . e($revision) . '"' : '';
     $canonicalUrl = (string) ($viewModel['canonical_url'] ?? '');
     $creationAction = $viewModel['creation_action'] ?? null;
     if (is_array($creationAction)) {
         echo
-            '<div class="public-home-toolbar"><div class="hero-actions public-home-actions" aria-label="'
+            "\n            " . '<div class="public-home-toolbar">'
+                . "\n                " . '<div class="hero-actions public-home-actions"'
+                . "\n                        " . 'aria-label="'
                 . e(t('gallery.actions', 'Gallery actions'))
                 . '">';
         view_render_public_gallery_admin_add_child_link($creationAction);
@@ -109,20 +111,24 @@ function view_render_public_gallery_home(array $viewModel): void
     // Keep the root frame mounted while empty so the shared completion coordinator
     // can replace onboarding and verification metadata after the first creation.
     echo
-        '<div class="gallery-list-frame" data-back-to-top-scope><div class="gallery-list-content" data-back-to-top-list>';
+        "\n            " . '<div class="gallery-list-frame"'
+            . "\n                        " . 'data-back-to-top-scope>'
+            . "\n                " . '<div class="gallery-list-content"'
+            . "\n                        " . 'data-back-to-top-list>';
     echo
-        '<div data-public-gallery-index data-public-root-gallery-count="'
+        "\n                    " . '<div data-public-gallery-index data-public-root-gallery-count="'
             . $physicalCount
             . '"' . $revisionAttribute
-            . ' data-public-root-smart-gallery-count="'
+            . "\n                        " . 'data-public-root-smart-gallery-count="'
             . $smartCount . '"';
     if (is_array($creationAction) && $canonicalUrl !== '') {
-        echo ' data-admin-mutation-canonical-url="' . e($canonicalUrl) . '"';
+        echo "\n                        " . 'data-admin-mutation-canonical-url="' . e($canonicalUrl) . '"';
     }
     echo ' hidden></div>';
     if (is_array($creationAction) && !empty($viewModel['show_first_gallery'])) {
         echo
-            '<section class="public-home-empty" data-public-home-first-gallery><h2>'
+            "\n                    " . '<section class="public-home-empty"'
+                . "\n                        " . 'data-public-home-first-gallery><h2>'
                 . e(t('gallery.home.empty_title', 'No galleries yet'))
                 . '</h2><p class="muted">'
                 . e(t(
@@ -140,24 +146,29 @@ function view_render_public_gallery_home(array $viewModel): void
     if ((int) ($viewModel['gallery_count'] ?? 0) > 0) {
         echo (string) ($viewModel['pagination_html'] ?? '');
         echo
-            '<section class="grid public-home-gallery-grid'
+            "\n                    " . '<section class="grid public-home-gallery-grid'
                 . e((string) ($viewModel['grid_class'] ?? ''))
-                . '" data-public-gallery-index-grid data-public-root-gallery-count="'
+                . '"'
+                    . "\n                        " . 'data-public-gallery-index-grid data-public-root-gallery-count="'
                 . $physicalCount
                 . '"' . $revisionAttribute
-                . ' data-public-root-smart-gallery-count="'
+                . "\n                        " . 'data-public-root-smart-gallery-count="'
                 . $smartCount
-                . '" data-public-gallery-page="'
+                . '"'
+                    . "\n                        " . 'data-public-gallery-page="'
                 . (int) ($viewModel['current_page'] ?? 1)
-                . '" data-public-gallery-total-pages="'
+                . '"'
+                    . "\n                        " . 'data-public-gallery-total-pages="'
                 . (int) ($viewModel['total_pages'] ?? 1)
                 . '">';
         echo (string) ($viewModel['cards_html'] ?? '');
-        echo '</section>';
+        echo "\n                    </section>";
         echo (string) ($viewModel['pagination_html'] ?? '');
     }
     view_render_public_widget_region($widgets, 'home_after_grid');
-    echo '</div>' . (string) ($viewModel['back_to_top_html'] ?? '') . '</div>';
+    echo "\n                </div>"
+        . (string) ($viewModel['back_to_top_html'] ?? '')
+        . "\n            </div>";
     if ($hasRails) {
         echo '</div>';
         view_render_public_widget_region($widgets, 'left_rail');
@@ -196,19 +207,21 @@ function view_render_public_smart_gallery_attachment_group(array $viewModel): vo
         );
 
     echo
-        '<section class="public-smart-gallery-attachment-panel public-smart-gallery-attachment-'
+        "\n                    " . '<section class="public-smart-gallery-attachment-panel public-smart-gallery-attachment-'
             . e($placement)
-            . '" data-smart-gallery-attachment-group="'
+            . '"'
+                . "\n                        " . 'data-smart-gallery-attachment-group="'
             . e($placement)
-            . '" aria-label="'
+            . '"'
+                . "\n                        " . 'aria-label="'
             . e($label)
             . '">';
     echo
-        '<div class="grid'
+        "\n                        " . '<div class="grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
             . '">';
     echo $cardsHtml;
-    echo '</div></section>';
+    echo "\n                        </div>\n                    </section>";
 }
 
 /**
@@ -269,42 +282,51 @@ function view_render_public_smart_gallery_attachment_group(array $viewModel): vo
 function view_render_public_gallery_hero(array $viewModel): void
 {
     echo
-        '<section class="hero" data-public-gallery-id="'
+        "\n            " . '<section class="hero"'
+            . "\n                " . 'data-public-gallery-id="'
             . (int) ($viewModel['gallery_id'] ?? 0) . '"'
-            . ' data-public-image-count="'
+            . "\n                " . 'data-public-image-count="'
             . (int) ($viewModel['image_count'] ?? 0)
-            . '" data-public-subgallery-count="'
+            . '"'
+                . "\n                " . 'data-public-subgallery-count="'
             . (int) ($viewModel['subgallery_count'] ?? 0)
-            . '" data-public-smart-gallery-count="'
+            . '"'
+                . "\n                " . 'data-public-smart-gallery-count="'
             . (int) ($viewModel['smart_gallery_count'] ?? 0) . '"';
     if (!empty($viewModel['mutation_metadata'])) {
-        echo ' data-public-gallery-visibility="'
+        echo "\n                " . 'data-public-gallery-visibility="'
             . e((string) ($viewModel['visibility'] ?? ''))
-            . '" data-public-gallery-updated-at="'
+            . '"'
+                . "\n                " . 'data-public-gallery-updated-at="'
             . e((string) ($viewModel['updated_at'] ?? ''))
-            . '" data-public-cover-image-id="'
+            . '"'
+                . "\n                " . 'data-public-cover-image-id="'
             . max(0, (int) ($viewModel['cover_image_id'] ?? 0))
-            . '" data-public-cover-selection-revision="'
+            . '"'
+                . "\n                " . 'data-public-cover-selection-revision="'
             . e((string) ($viewModel['cover_selection_revision'] ?? ''))
-            . '" data-public-image-revision="'
+            . '"'
+                . "\n                " . 'data-public-image-revision="'
             . e((string) ($viewModel['image_revision'] ?? ''))
-            . '" data-public-subgallery-revision="'
+            . '"'
+                . "\n                " . 'data-public-subgallery-revision="'
             . e((string) ($viewModel['subgallery_revision'] ?? '')) . '"';
     }
     if (!empty($viewModel['admin_actions_html']) && !empty($viewModel['canonical_url'])) {
-        echo ' data-admin-mutation-canonical-url="'
+        echo "\n                " . 'data-admin-mutation-canonical-url="'
             . e((string) $viewModel['canonical_url']) . '"';
     }
     echo '>';
     // Title/date and header actions retain their existing columns. Only the
     // description/document row uses the full available width below them.
-    echo '<div class="hero-topbar">';
-    echo '<div class="hero-primary">';
+    echo "\n                " . '<div class="hero-topbar">';
+    echo "\n                    " . '<div class="hero-primary">';
     echo (string) ($viewModel['branding_header_html'] ?? '');
     echo '</div>';
-    echo '<div class="hero-meta">';
+    echo "\n                    " . '<div class="hero-meta">';
     echo
-        '<div class="hero-actions" aria-label="'
+        "\n                        " . '<div class="hero-actions"'
+            . "\n                " . 'aria-label="'
             . e(t('gallery.actions', 'Gallery actions'))
             . '">';
 
@@ -313,7 +335,7 @@ function view_render_public_gallery_hero(array $viewModel): void
         $pdfFileCount = max(0, (int) ($mediaCounts['pdf'] ?? 0));
         $musicFileCount = max(0, (int) ($mediaCounts['music'] ?? 0));
         if ($pdfFileCount > 0 || $musicFileCount > 0) {
-            echo '<div class="gallery-hero-media-counts">';
+            echo "\n                        " . '<div class="gallery-hero-media-counts">';
             view_render_gallery_media_count_badges($mediaCounts, true);
             echo '</div>';
         }
@@ -321,7 +343,8 @@ function view_render_public_gallery_hero(array $viewModel): void
         $badge = (array) ($viewModel['count_badge'] ?? []);
         if (!empty($badge['admin'])) {
             echo
-                '<div class="gallery-hero-count-badge gallery-count-badge-admin" aria-label="'
+                '<div class="gallery-hero-count-badge gallery-count-badge-admin"'
+                    . "\n                " . 'aria-label="'
                     . e(view_gallery_count_admin_label($badge))
                     . '" title="'
                     . e(t(
@@ -334,7 +357,8 @@ function view_render_public_gallery_hero(array $viewModel): void
         } else {
             // Retain the pre-existing access-filtered visitor badge exactly.
             echo
-                '<div class="gallery-hero-count-badge" aria-label="'
+                '<div class="gallery-hero-count-badge"'
+                    . "\n                " . 'aria-label="'
                     . e(t(
                         'gallery.hero.branch_image_count_aria',
                         'Image count for this gallery and its subgalleries: {count}',
@@ -347,7 +371,8 @@ function view_render_public_gallery_hero(array $viewModel): void
                     ))
                     . '">';
             echo
-                '<span class="subgallery-stack-icon" aria-hidden="true"><span></span><span></span><span></span></span>';
+                '<span class="subgallery-stack-icon"'
+                    . "\n                " . 'aria-hidden="true"><span></span><span></span><span></span></span>';
             echo '<span class="gallery-hero-count-value">' . $count . '</span>';
             echo '</div>';
         }
@@ -372,11 +397,14 @@ function view_render_public_gallery_hero(array $viewModel): void
                 . (int) ($viewModel['gallery_id'] ?? 0)
                 . '"><input type="hidden" name="capability" value="'
                 . e((string) ($viewModel['download_capability'] ?? ''))
-                . '"><button type="submit" class="button hero-icon-button hero-download-button" data-gallery-download data-gallery-download-start-url="'
+                . '"><button type="submit" class="button hero-icon-button hero-download-button"'
+                    . "\n                " . 'data-gallery-download data-gallery-download-start-url="'
                 . e((string) ($viewModel['download_start_url'] ?? ''))
-                . '" data-gallery-download-title="'
+                . '"'
+                    . "\n                " . 'data-gallery-download-title="'
                 . e((string) ($viewModel['title'] ?? ''))
-                . '" aria-label="'
+                . '"'
+                    . "\n                " . 'aria-label="'
                 . e($downloadLabel)
                 . '" title="'
                 . e($downloadLabel)
@@ -387,11 +415,14 @@ function view_render_public_gallery_hero(array $viewModel): void
     if (!empty($viewModel['map_available'])) {
         $mapLabel = t('gallery.show_map', 'Show gallery map');
         echo
-            '<button type="button" class="button secondary hero-icon-button map-button" data-gallery-map-url="'
+            '<button type="button" class="button secondary hero-icon-button map-button"'
+                . "\n                " . 'data-gallery-map-url="'
                 . e((string) ($viewModel['map_url'] ?? ''))
-                . '" data-gallery-map-title="'
+                . '"'
+                    . "\n                " . 'data-gallery-map-title="'
                 . e((string) ($viewModel['title'] ?? ''))
-                . '" aria-label="'
+                . '"'
+                    . "\n                " . 'aria-label="'
                 . e($mapLabel)
                 . '" title="'
                 . e($mapLabel)
@@ -404,7 +435,8 @@ function view_render_public_gallery_hero(array $viewModel): void
         echo
             '<a class="button secondary hero-icon-button hero-picture-game-button" href="'
                 . e((string) ($viewModel['picture_game_url'] ?? ''))
-                . '" aria-label="'
+                . '"'
+                    . "\n                " . 'aria-label="'
                 . e($pictureGameLabel)
                 . '" title="'
                 . e($pictureGameLabel)
@@ -412,7 +444,7 @@ function view_render_public_gallery_hero(array $viewModel): void
                 . e($pictureGameLabel)
                 . '</span></a>';
     }
-    echo '</div></div></div>';
+    echo "\n                        </div>\n                    </div>\n                </div>";
     echo (string) ($viewModel['description_documents_html'] ?? '');
     echo (string) ($viewModel['breadcrumbs_html'] ?? '');
 
@@ -424,7 +456,7 @@ function view_render_public_gallery_hero(array $viewModel): void
         'scrollbar_enabled' => !empty($viewModel['tag_scrollbar_enabled']),
         'scrollbar_rows' => (int) ($viewModel['tag_scrollbar_rows'] ?? 5),
     ]);
-    echo '</section>';
+    echo "\n            </section>";
 }
 
 /**
@@ -442,44 +474,50 @@ function view_render_public_subgallery_section(array $viewModel): void
     $revision = (string) ($viewModel['revision'] ?? '');
     $mutationMetadata = !empty($viewModel['mutation_metadata']);
     $revisionAttribute = $mutationMetadata
-        ? ' data-public-subgallery-revision="' . e($revision) . '"' : '';
+        ? "\n                        " . 'data-public-subgallery-revision="' . e($revision) . '"' : '';
     $currentPage = max(1, (int) ($viewModel['current_page'] ?? 1));
     $totalPages = max(1, (int) ($viewModel['total_pages'] ?? 1));
 
     echo
-        '<section class="public-subgallery-panel" data-public-subgallery-section data-public-context-gallery-id="'
+        "\n                    " . '<section class="public-subgallery-panel"'
+            . "\n                        " . 'data-public-subgallery-section data-public-context-gallery-id="'
             . $galleryId
-            . '" data-public-subgallery-total-count="'
+            . '"'
+                . "\n                        " . 'data-public-subgallery-total-count="'
             . $totalCount
             . '"' . $revisionAttribute
-            . ' data-public-gallery-page="'
+            . "\n                        " . 'data-public-gallery-page="'
             . $currentPage
-            . '" data-public-gallery-total-pages="'
+            . '"'
+                . "\n                        " . 'data-public-gallery-total-pages="'
             . $totalPages
-            . '" aria-label="'
+            . '"'
+                . "\n                        " . 'aria-label="'
             . e(t('public.subgalleries', 'Subgalleries'))
             . '">';
     echo (string) ($viewModel['sort_toolbar_html'] ?? '');
     echo (string) ($viewModel['reorder_toolbar_html'] ?? '');
     echo (string) ($viewModel['pagination_html'] ?? '');
     echo
-        '<div class="grid'
+        "\n                        " . '<div class="grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
-            . '"' . ($mutationMetadata ? ' data-public-reorder-list="gallery"' : '')
-            . ' data-public-subgallery-grid data-public-context-gallery-id="'
+            . '"' . ($mutationMetadata ? "\n                        " . 'data-public-reorder-list="gallery"' : '')
+            . "\n                        " . 'data-public-subgallery-grid data-public-context-gallery-id="'
             . $galleryId
-            . '" data-public-subgallery-total-count="'
+            . '"'
+                . "\n                        " . 'data-public-subgallery-total-count="'
             . $totalCount
             . '"' . $revisionAttribute
-            . ' data-public-gallery-page="'
+            . "\n                        " . 'data-public-gallery-page="'
             . $currentPage
-            . '" data-public-gallery-total-pages="'
+            . '"'
+                . "\n                        " . 'data-public-gallery-total-pages="'
             . $totalPages
             . '">';
     echo (string) ($viewModel['cards_html'] ?? '');
-    echo '</div>';
+    echo "\n                        </div>";
     echo (string) ($viewModel['pagination_html'] ?? '');
-    echo '</section>';
+    echo "\n                    </section>";
 }
 
 /**
@@ -491,7 +529,8 @@ function view_render_public_subgallery_section(array $viewModel): void
 function view_render_public_gallery_nsfw_image_card(array $viewModel): void
 {
     echo
-        '<article class="image-card nsfw-card" data-public-photo-order-item'
+        "\n                        " . '<article class="image-card nsfw-card"'
+            . "\n                            " . 'data-public-photo-order-item'
             . view_public_image_mutation_attributes($viewModel)
             . '><div class="image-stage nsfw-stage"><a class="nsfw-placeholder" href="'
             . e((string) ($viewModel['image_url'] ?? ''))
@@ -504,7 +543,7 @@ function view_render_public_gallery_nsfw_image_card(array $viewModel): void
             ))
             . '</span></a></div>';
     echo (string) ($viewModel['admin_controls_html'] ?? '');
-    echo '</article>';
+    echo "\n                        </article>";
 }
 
 /**
@@ -517,12 +556,15 @@ function view_public_image_mutation_attributes(array $viewModel): string
     if (empty($viewModel['mutation_metadata'])) {
         return '';
     }
-    return ' data-public-order-id="' . (int) ($viewModel['image_id'] ?? 0)
-        . '" data-public-image-visibility="'
+    return "\n                            " . 'data-public-order-id="' . (int) ($viewModel['image_id'] ?? 0)
+        . '"'
+            . "\n                            " . 'data-public-image-visibility="'
         . e((string) ($viewModel['visibility'] ?? ''))
-        . '" data-public-image-nsfw="'
+        . '"'
+            . "\n                            " . 'data-public-image-nsfw="'
         . (!empty($viewModel['nsfw']) ? '1' : '0')
-        . '" data-public-image-updated-at="'
+        . '"'
+            . "\n                            " . 'data-public-image-updated-at="'
         . e((string) ($viewModel['updated_at'] ?? '')) . '"';
 }
 
@@ -548,28 +590,33 @@ function view_public_image_mutation_attributes(array $viewModel): string
 function view_render_public_gallery_image_card(array $viewModel): void
 {
     echo
-        '<article class="'
+        "\n                        " . '<article class="'
             . e((string) ($viewModel['class'] ?? 'image-card'))
-            . '" data-public-photo-order-item'
+            . '"'
+                . "\n                            " . 'data-public-photo-order-item'
             . view_public_image_mutation_attributes($viewModel);
     if (!empty($viewModel['picture_manager_enabled'])) {
         echo
-            ' data-picture-manager-image data-picture-manager-image-id="'
+            "\n                            " . 'data-picture-manager-image data-picture-manager-image-id="'
                 . (int) ($viewModel['image_id'] ?? 0)
-                . '" data-picture-manager-index="'
+                . '"'
+                    . "\n                            " . 'data-picture-manager-index="'
                 . (int) ($viewModel['display_index'] ?? 0)
-                . '" data-picture-manager-share-url="'
+                . '"'
+                    . "\n                            " . 'data-picture-manager-share-url="'
                 . e((string) ($viewModel['preview_url'] ?? ''))
-                . '" data-picture-manager-share-filename="'
+                . '"'
+                    . "\n                            " . 'data-picture-manager-share-filename="'
                 . e((string) ($viewModel['share_filename'] ?? ''))
-                . '" data-picture-manager-share-title="'
+                . '"'
+                    . "\n                            " . 'data-picture-manager-share-title="'
                 . e((string) ($viewModel['display_title'] ?? ''))
                 . '"';
     }
     echo (string) ($viewModel['lightbox_attributes'] ?? '');
     if (!empty($viewModel['viewer_favourite_available'])) {
         echo
-            ' data-viewer-favourite="'
+            "\n                            " . 'data-viewer-favourite="'
                 . (!empty($viewModel['viewer_favourite']) ? '1' : '0')
                 . '"';
     }
@@ -580,13 +627,15 @@ function view_render_public_gallery_image_card(array $viewModel): void
             && (int) ($viewModel['image_id'] ?? 0) > 0);
     echo '>';
     if ($hasPhotoActions) {
-        echo '<div class="public-photo-action-row">';
+        echo "\n                            " . '<div class="public-photo-action-row">';
     }
 
     if (!empty($viewModel['picture_manager_enabled'])) {
         $selectLabel = t('picture_manager.select_photo', 'Select photo');
         echo
-            '<button type="button" class="picture-manager-select-button" data-picture-manager-select aria-pressed="false" aria-label="'
+            '<button type="button" class="picture-manager-select-button"'
+                . "\n                            " . 'data-picture-manager-select aria-pressed="false"'
+                . "\n                            " . 'aria-label="'
                 . e($selectLabel)
                 . '" title="'
                 . e($selectLabel)
@@ -596,7 +645,8 @@ function view_render_public_gallery_image_card(array $viewModel): void
     }
     if (!empty($viewModel['reorder_enabled'])) {
         echo
-            '<button type="button" class="public-reorder-handle public-photo-reorder-handle" data-public-reorder-handle aria-label="'
+            '<button type="button" class="public-reorder-handle public-photo-reorder-handle"'
+                . "\n                            " . 'data-public-reorder-handle aria-label="'
                 . e(t(
                     'public.reorder.drag_photo_label',
                     'Drag photo to reorder visible photos',
@@ -613,12 +663,12 @@ function view_render_public_gallery_image_card(array $viewModel): void
     echo (string) ($viewModel['admin_controls_html'] ?? '');
     view_render_quick_photo_tag_button($viewModel);
     if ($hasPhotoActions) {
-        echo '</div>';
+        echo "\n                            </div>";
     }
 
-    echo '<div class="image-stage">';
+    echo "\n                            " . '<div class="image-stage">';
     echo
-        '<a class="image-preview-link" href="'
+        "\n                                " . '<a class="image-preview-link" href="'
             . e((string) ($viewModel['image_url'] ?? ''))
             . '">'
             . (string) ($viewModel['thumbnail_html'] ?? '')
@@ -626,7 +676,8 @@ function view_render_public_gallery_image_card(array $viewModel): void
     if (!empty($viewModel['map_available'])) {
         $mapLabel = t('public.show_photo_location', 'Show photo location');
         echo
-            '<button type="button" class="photo-map-pin" data-photo-map aria-label="'
+            "\n                                " . '<button type="button" class="photo-map-pin"'
+                . "\n                            " . 'data-photo-map aria-label="'
                 . e($mapLabel)
                 . '" title="'
                 . e($mapLabel)
@@ -637,24 +688,24 @@ function view_render_public_gallery_image_card(array $viewModel): void
     echo (string) ($viewModel['vote_html'] ?? '');
 
     if (!empty($viewModel['has_public_meta'])) {
-        echo '<div class="image-meta image-meta-overlay">';
+        echo "\n                                " . '<div class="image-meta image-meta-overlay">';
         $displayTitle = (string) ($viewModel['display_title'] ?? '');
         if ($displayTitle !== '') {
-            echo '<h2>' . e($displayTitle) . '</h2>';
+            echo "\n                                    <h2>" . e($displayTitle) . '</h2>';
         }
         $description = trim((string) ($viewModel['description'] ?? ''));
         if ($description !== '') {
-            echo '<p>' . e($description) . '</p>';
+            echo "\n                                    <p>" . e($description) . '</p>';
         }
         if (trim((string) ($viewModel['tags_html'] ?? '')) !== '') {
-            echo '<div class="public-photo-tag-footer">'
+            echo "\n                                    " . '<div class="public-photo-tag-footer">'
                 . (string) $viewModel['tags_html']
                 . '</div>';
         }
-        echo '</div>';
+        echo "\n                                </div>";
     }
-    echo '</div>';
-    echo '</article>';
+    echo "\n                            </div>";
+    echo "\n                        </article>";
 }
 
 /**
@@ -808,51 +859,60 @@ function view_render_public_gallery_image_section(array $viewModel): void
 
     echo (string) ($viewModel['reorder_toolbar_html'] ?? '');
     echo (string) ($viewModel['pagination_html'] ?? '');
+    echo "\n\n                    <!-- Photo grid -->";
     echo
-        '<section class="grid gallery-image-grid'
+        "\n                    " . '<section class="grid gallery-image-grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
             . (!empty($viewModel['photo_card_ratio'])
                 ? ' has-photo-card-ratio" style="--photo-card-ratio: '
                     . e((string) $viewModel['photo_card_ratio'])
                 : '')
             . '"' . (!empty($viewModel['mutation_metadata'])
-                ? ' data-public-reorder-list="photo"' : '')
-            . ' data-gallery-image-list data-public-context-gallery-id="'
+                ? "\n                        " . 'data-public-reorder-list="photo"' : '')
+            . "\n                        " . 'data-gallery-image-list data-public-context-gallery-id="'
             . (int) ($viewModel['gallery_id'] ?? 0)
-            . '" data-public-image-total-count="'
+            . '"'
+                . "\n                        " . 'data-public-image-total-count="'
             . (int) ($viewModel['total_count'] ?? 0) . '"'
             . (!empty($viewModel['mutation_metadata'])
-                ? ' data-public-image-revision="'
+                ? "\n                        " . 'data-public-image-revision="'
                     . e((string) ($viewModel['revision'] ?? '')) . '"'
                 : '')
-            . ' data-public-image-page="'
+            . "\n                        " . 'data-public-image-page="'
             . max(1, (int) ($viewModel['current_page'] ?? 1))
-            . '" data-public-image-total-pages="'
+            . '"'
+                . "\n                        " . 'data-public-image-total-pages="'
             . max(1, (int) ($viewModel['total_pages'] ?? 1))
             . '"';
     if (!empty($viewModel['lightbox_enabled'])) {
         echo
-            ' data-lightbox-config data-lightbox-endpoint="'
+            "\n                        " . 'data-lightbox-config data-lightbox-endpoint="'
                 . e((string) ($viewModel['lightbox_endpoint'] ?? ''))
-                . '" data-lightbox-total="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-total="'
                 . max(0, (int) ($viewModel['lightbox_total'] ?? 0))
-                . '" data-lightbox-window-size="60" data-lightbox-browsing-mode="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-window-size="60"'
+                    . "\n                        " . 'data-lightbox-browsing-mode="'
                 . e((string) ($viewModel['lightbox_browsing_mode'] ?? ''))
-                . '" data-lightbox-maps-enabled="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-maps-enabled="'
                 . (!empty($viewModel['lightbox_maps_enabled']) ? '1' : '0')
-                . '" data-lightbox-gallery-map-url="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-gallery-map-url="'
                 . e((string) ($viewModel['gallery_map_url'] ?? ''))
-                . '" data-lightbox-gallery-map-title="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-gallery-map-title="'
                 . e((string) ($viewModel['gallery_map_title'] ?? ''))
                 . '"'
                 . view_lightbox_context_data_attributes($viewModel);
         if (($viewModel['lightbox_open_image_id'] ?? 0) > 0) {
-            echo ' data-lightbox-open-image-id="' . (int) $viewModel['lightbox_open_image_id'] . '"';
+            echo "\n                        " . 'data-lightbox-open-image-id="' . (int) $viewModel['lightbox_open_image_id'] . '"';
         }
     }
     echo '>';
     echo (string) ($viewModel['cards_html'] ?? '');
-    echo '</section>';
+    echo "\n                    </section>";
     echo (string) ($viewModel['pagination_html'] ?? '');
 }
 
@@ -874,7 +934,7 @@ function view_render_public_gallery_detail(array $viewModel): void
 
     $notice = (string) ($viewModel['notice'] ?? '');
     if ($notice !== '') {
-        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">' . e($notice) . '</div>';
+        echo "\n            " . '<div class="ui-feedback ui-feedback--notice" data-ui-state="info">' . e($notice) . '</div>';
     }
 
     view_render_public_widget_region($widgets, 'content_top');
@@ -889,6 +949,7 @@ function view_render_public_gallery_detail(array $viewModel): void
                 . $railMode
                 . '"><div class="public-widget-primary">';
     }
+    echo "\n\n            <!-- Gallery -->";
     view_render_public_gallery_hero((array) ($viewModel['hero'] ?? []));
     echo (string) ($viewModel['branding_separator_html'] ?? '');
     echo (string) ($viewModel['preview_toolbar_html'] ?? '');
@@ -896,8 +957,8 @@ function view_render_public_gallery_detail(array $viewModel): void
     echo (string) ($viewModel['picture_manager_toolbar_html'] ?? '');
 
     if (!empty($viewModel['has_list_content'])) {
-        echo '<div class="gallery-list-frame" data-back-to-top-scope>';
-        echo '<div class="gallery-list-content" data-back-to-top-list>';
+        echo "\n            " . '<div class="gallery-list-frame" data-back-to-top-scope>';
+        echo "\n                " . '<div class="gallery-list-content" data-back-to-top-list>';
     }
     echo (string) ($viewModel['top_smart_group_html'] ?? '');
     view_render_public_subgallery_section(
@@ -909,9 +970,9 @@ function view_render_public_gallery_detail(array $viewModel): void
     view_render_quick_photo_tag_popover($viewModel);
     echo (string) ($viewModel['bottom_smart_group_html'] ?? '');
     if (!empty($viewModel['has_list_content'])) {
-        echo '</div>';
+        echo "\n                </div>";
         echo (string) ($viewModel['back_to_top_html'] ?? '');
-        echo '</div>';
+        echo "\n            </div>";
     }
 
     if ($hasRails) {
@@ -947,83 +1008,83 @@ function view_render_gallery_download_dialog(): void
     $formatLabel = t('admin.diagnostics.format', 'Format');
     $contentsLabel = t('download.progress.contents', 'Show files');
     echo
-        '<dialog class="ui-dialog gallery-download-dialog" data-gallery-download-dialog hidden'
+        "\n            " . '<dialog class="ui-dialog gallery-download-dialog" data-gallery-download-dialog hidden'
             . ' aria-labelledby="gallery-download-title"'
             . ' aria-describedby="gallery-download-status">'
-            . '<section class="ui-dialog__body gallery-download-panel">'
-                . '<header class="ui-dialog__header gallery-download-header">'
-                    . '<h2 class="ui-dialog__title" id="gallery-download-title"></h2>'
-                    . '<p class="gallery-presentation-caption ui-dialog__description"'
+            . "\n                " . '<section class="ui-dialog__body gallery-download-panel">'
+                . "\n                    " . '<header class="ui-dialog__header gallery-download-header">'
+                    . "\n                        " . '<h2 class="ui-dialog__title" id="gallery-download-title"></h2>'
+                    . "\n                        " . '<p class="gallery-presentation-caption ui-dialog__description"'
                         . ' data-download-filename-caption hidden>'
                         . '<strong data-download-filename></strong>'
                     . '</p>'
-                . '</header>'
-                . '<dl class="gallery-media-summary" data-download-summary'
+                . "\n                    </header>"
+                . "\n                    " . '<dl class="gallery-media-summary" data-download-summary'
                     . ' data-download-facts hidden>'
-                    . '<div><dt class="ui-dialog__description">' . e($filesLabel) . '</dt>'
+                    . "\n                        " . '<div><dt class="ui-dialog__description">' . e($filesLabel) . '</dt>'
                         . '<dd data-download-file-count></dd></div>'
-                    . '<div><dt class="ui-dialog__description">' . e($sourceSizeLabel) . '</dt>'
+                    . "\n                        " . '<div><dt class="ui-dialog__description">' . e($sourceSizeLabel) . '</dt>'
                         . '<dd data-download-source-size></dd></div>'
-                    . '<div><dt class="ui-dialog__description">' . e($formatLabel) . '</dt><dd>ZIP</dd></div>'
-                . '</dl>'
-                . '<p class="ui-feedback gallery-download-warning" data-ui-state="warning"'
+                    . "\n                        " . '<div><dt class="ui-dialog__description">' . e($formatLabel) . '</dt><dd>ZIP</dd></div>'
+                . "\n                    </dl>"
+                . "\n                    " . '<p class="ui-feedback gallery-download-warning" data-ui-state="warning"'
                     . ' data-download-warning hidden></p>'
-                . '<div class="gallery-download-progress-wrap ui-progress"'
+                . "\n                    " . '<div class="gallery-download-progress-wrap ui-progress"'
                     . ' data-ui-state="preparing" data-download-progress-wrap hidden>'
-                    . '<progress class="ui-progress__bar"'
+                    . "\n                        " . '<progress class="ui-progress__bar"'
                         . ' data-download-progress aria-label="'
                         . e(t('gallery.download', 'Download gallery'))
                         . '"></progress>'
-                    . '<p class="ui-progress__value gallery-download-progress-text"'
+                    . "\n                        " . '<p class="ui-progress__value gallery-download-progress-text"'
                         . ' data-download-progress-text></p>'
-                    . '<p class="ui-progress__label gallery-download-current"'
+                    . "\n                        " . '<p class="ui-progress__label gallery-download-current"'
                         . ' data-download-current></p>'
                 . '</div>'
-                . '<p class="ui-feedback gallery-download-status" data-ui-state="info" id="gallery-download-status"'
+                . "\n                    " . '<p class="ui-feedback gallery-download-status" data-ui-state="info" id="gallery-download-status"'
                     . ' data-download-status role="status"'
                     . ' aria-atomic="true" tabindex="-1"></p>'
-                . '<footer class="gallery-download-footer">'
-                    . '<details class="gallery-media-widget gallery-download-contents"'
+                . "\n                    " . '<footer class="gallery-download-footer">'
+                    . "\n                        " . '<details class="gallery-media-widget gallery-download-contents"'
                         . ' data-download-contents hidden>'
-                        . '<summary aria-controls="gallery-download-files-panel">'
+                        . "\n                            " . '<summary aria-controls="gallery-download-files-panel">'
                             . view_music_control_icon('document')
                             . '<span>' . e($contentsLabel) . '</span>'
                         . '</summary>'
-                        . '<div class="gallery-media-body"'
+                        . "\n                            " . '<div class="gallery-media-body"'
                             . ' id="gallery-download-files-panel" role="region"'
                             . ' aria-label="' . e($filesLabel) . '">'
-                            . '<ul class="gallery-download-files" role="list"'
+                            . "\n                                " . '<ul class="gallery-download-files" role="list"'
                                 . ' data-download-files></ul>'
-                            . '<p class="gallery-download-files-more"'
+                            . "\n                                " . '<p class="gallery-download-files-more"'
                                 . ' data-download-files-more hidden></p>'
                         . '</div>'
-                    . '</details>'
-                    . '<div class="ui-dialog__actions gallery-download-actions">'
-                    . '<button type="button" class="ui-button gallery-download-action"'
+                    . "\n                        </details>"
+                    . "\n                        " . '<div class="ui-dialog__actions gallery-download-actions">'
+                    . "\n                            " . '<button type="button" class="ui-button gallery-download-action"'
                         . ' data-download-start hidden aria-label="'
                         . e($startLabel) . '" title="' . e($startLabel) . '">'
                         . view_admin_menu_icon('save')
                         . '<span>' . e($startVisibleLabel) . '</span></button>'
-                    . '<button type="button"'
+                    . "\n                            " . '<button type="button"'
                         . ' class="ui-button gallery-download-action"'
                         . ' data-download-retry hidden aria-label="'
                         . e($retryLabel) . '" title="' . e($retryLabel) . '">'
                         . view_admin_menu_icon('update')
                         . '<span>' . e($retryLabel) . '</span></button>'
-                    . '<button type="button"'
+                    . "\n                            " . '<button type="button"'
                         . ' class="ui-button ui-button--quiet gallery-download-action"'
                         . ' data-download-cancel hidden aria-label="'
                         . e($cancelLabel) . '" title="' . e($cancelLabel) . '">'
                         . view_admin_menu_icon('stop')
                         . '<span>' . e($cancelLabel) . '</span></button>'
-                    . '<button type="button"'
+                    . "\n                            " . '<button type="button"'
                         . ' class="ui-button ui-button--quiet gallery-download-action"'
                         . ' data-download-close hidden aria-label="'
                         . e($closeLabel) . '" title="' . e($closeLabel) . '">'
                         . view_admin_menu_icon('close')
                         . '<span>' . e($closeLabel) . '</span></button>'
                     . '</div>'
-                . '</footer>'
-            . '</section>'
-        . '</dialog>';
+                . "\n                    </footer>"
+            . "\n                </section>"
+        . "\n            </dialog>";
 }

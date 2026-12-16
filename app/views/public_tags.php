@@ -73,15 +73,18 @@ function view_render_public_tag_page(array $viewModel): void
 {
     view_render_breadcrumbs((array) ($viewModel['breadcrumbs'] ?? []));
     echo
-        '<section class="hero" data-public-tag-page data-tag-id="'
+        "\n            " . '<section class="hero"'
+            . "\n                " . 'data-public-tag-page data-tag-id="'
             . (int) ($viewModel['tag_id'] ?? 0)
-            . '" data-public-tag-gallery-count="'
+            . '"'
+                . "\n                " . 'data-public-tag-gallery-count="'
             . (int) ($viewModel['gallery_count'] ?? 0) . '"';
     if (!empty($viewModel['admin_actions']['enabled']) && !empty($viewModel['canonical_url'])) {
-        echo ' data-admin-mutation-canonical-url="'
+        echo "\n                " . 'data-admin-mutation-canonical-url="'
             . e((string) $viewModel['canonical_url']) . '"';
     }
-    echo '><div class="hero-title-row"><div><h1>'
+    echo '>'
+        . "\n                " . '<div class="hero-title-row"><div><h1>'
             . e((string) ($viewModel['title'] ?? ''))
             . '</h1></div>';
     view_render_public_tag_admin_actions(
@@ -92,26 +95,28 @@ function view_render_public_tag_page(array $viewModel): void
         !empty($viewModel['description_enabled'])
         && trim((string) ($viewModel['description'] ?? '')) !== ''
     ) {
-        echo '<p>' . nl2br(e((string) $viewModel['description'])) . '</p>';
+        echo "\n                <p>" . nl2br(e((string) $viewModel['description'])) . '</p>';
     }
     echo
-        '<p class="muted">'
+        "\n                " . '<p class="muted">'
             . e((string) ($viewModel['gallery_count_label'] ?? ''))
-            . '</p></section>';
+            . "</p>\n            </section>";
 
     if (empty($viewModel['has_galleries'])) {
         return;
     }
 
-    echo '<div class="gallery-list-frame" data-back-to-top-scope>';
-    echo '<div class="gallery-list-content" data-back-to-top-list>';
+    echo "\n            " . '<div class="gallery-list-frame"'
+        . "\n                " . 'data-back-to-top-scope>';
+    echo "\n                " . '<div class="gallery-list-content"'
+        . "\n                " . 'data-back-to-top-list>';
     echo (string) ($viewModel['pagination_top_html'] ?? '');
     echo
-        '<section class="grid public-tag-gallery-grid'
+        "\n                    " . '<section class="grid public-tag-gallery-grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
             . '">';
     echo (string) ($viewModel['gallery_cards_html'] ?? '');
-    echo '</section>';
+    echo "\n            </section>";
     echo (string) ($viewModel['pagination_bottom_html'] ?? '');
     echo '</div>';
     echo (string) ($viewModel['back_to_top_html'] ?? '');

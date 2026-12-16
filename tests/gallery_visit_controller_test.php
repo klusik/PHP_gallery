@@ -89,6 +89,9 @@ namespace {
             if (!preg_match('/data-gallery-visit-config>(.*?)<\/script>/s', $footer, $matches)) {
                 throw new RuntimeException('Production payload was not emitted.');
             }
+            if (!str_starts_with($matches[1], "\n{\n")) {
+                throw new RuntimeException('Visit Progress must emit readable JSON.');
+            }
             $payload = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
             $expected = 'php-gallery.visit-progress.v1:' . ($expectedMount ?: '/');
             if ($payload['storageKey'] !== $expected) {

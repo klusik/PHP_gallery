@@ -39,12 +39,12 @@ function view_render_breadcrumbs(array $viewModel): void
     $ariaLabel = (string) ($viewModel['aria_label'] ?? '');
     $styleClass = (string) ($viewModel['style_class'] ?? '');
     echo
-        '<nav class="breadcrumbs '
+        "\n                " . '<nav class="breadcrumbs '
             . e($styleClass)
             . '" aria-label="'
             . e($ariaLabel)
             . '">';
-    echo '<ol class="breadcrumbs__list">';
+    echo "\n                    " . '<ol class="breadcrumbs__list">';
 
     foreach ((array) ($viewModel['items'] ?? []) as $item) {
         if (!is_array($item)) {
@@ -58,7 +58,7 @@ function view_render_breadcrumbs(array $viewModel): void
 
         $url = isset($item['url']) ? (string) $item['url'] : null;
         $current = !empty($item['current']);
-        echo '<li class="breadcrumbs__item">';
+        echo "\n                        " . '<li class="breadcrumbs__item">';
         if ($current) {
             echo
                 '<span class="breadcrumbs__current" aria-current="page">'
@@ -77,8 +77,8 @@ function view_render_breadcrumbs(array $viewModel): void
         echo '</li>';
     }
 
-    echo '</ol>';
-    echo '</nav>';
+    echo "\n                    </ol>";
+    echo "\n                </nav>";
 }
 
 /**

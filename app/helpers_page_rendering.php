@@ -323,7 +323,7 @@ function register_public_browser_i18n_features(string ...$features): void
 /**
  * Return buffered footer scripts and clear them after rendering.
  *
- * @return string Script tags and queued footer markup, then clear both buffers.
+ * @return string Script tags and queued footer blocks in order, then clear both buffers.
  */
 function cms_footer_scripts_html(): string
 {
@@ -333,13 +333,13 @@ function cms_footer_scripts_html(): string
     // $html stores an intermediate value used by the surrounding gallery workflow.
     $html = '';
     foreach ($scripts as $script) {
-        $html .= '<script>' . $script . '</script>';
+        $html .= "\n        <script>" . $script . '</script>';
     }
     // $footerHtml stores raw footer HTML snippets prepared by trusted server-side code.
     $footerHtml = (array) ($GLOBALS['cms_footer_html'] ?? []);
     $GLOBALS['cms_footer_html'] = [];
     foreach ($footerHtml as $snippet) {
-        $html .= (string) $snippet;
+        $html .= "\n        " . (string) $snippet;
     }
     return $html;
 }

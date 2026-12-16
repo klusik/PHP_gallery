@@ -12190,6 +12190,56 @@ Theme URL changes with the saved selector preset and preserves installed
 Custom CSS precedence. The real browser workflow checks that anonymous Home
 loads the deferred viewer without the music player or Admin table stylesheet.
 
+#### Generated HTML source (#522 P2-E)
+
+Use the disposable gallery fixture and the route probe described above. The
+baseline is `e8cbf103880d877333a1989a7bf39ca4c1515fcf`. Expand Seed to 14
+photos with copies of its synthetic JPEG, rescan, and use four pagination rows
+so all photos render. Attach one PDF with a Unicode title through the existing
+upload fixture and create a Smart Gallery over Seed. Use the same database,
+origins and warmed thumbnail variants at both revisions. Sample the physical
+gallery in EN, CS, DE and SV, Home, Smart Gallery, direct photo, password gate,
+and authorized Admin views and panel fragments.
+
+The paired sample used PHP 8.4.27, MariaDB 10.11.20 and Chromium 156.
+Loopback served the response with identity encoding. The gzip column gives
+the size of each response compressed locally at level six. Line lengths count
+Unicode characters. For the structural width, omit indivisible attribute and
+JSON string values longer than 120 characters from the count. The width
+measurements are advisory.
+
+| Warm HTTP metric | EN Seed before | EN Seed after |
+| --- | ---: | ---: |
+| Raw HTML bytes | 66,513 | 89,771 |
+| Gzip bytes | 10,694 | 11,993 |
+| Source lines | 25 | 976 |
+| Longest line, characters | 62,398 | 654 |
+| Longest structural line, characters | 57,268 | 654 |
+| Median PHP request wall time, ms | 82.29 | 75.57 |
+| Peak PHP allocation, MiB | 4 | 6 |
+| Database queries | 116 | 116 |
+
+Wall time summarizes ten requests at each revision in two alternating passes.
+Peak allocation reports the allocator's measured peak for the paired
+responses. The formatting added 1,299 bytes to the locally compressed Seed
+response. Home reached 179 lines and the Smart Gallery reached 787 lines.
+The authorized Admin overlay on Seed went from a 185,143-character longest
+line to 5,518 characters. Dedicated Admin editors retain their own view
+renderers inside the shared document shell.
+
+Compare parsed elements, ordered attributes and retained text nodes. Permit
+the generated indentation between structural siblings and account for
+fixture session tokens, generated form identities and asset revisions.
+Compare decoded JSON and JSON-LD, and preserve inline text, script and style
+payloads, and native links. At matched browser viewports check gallery and
+Admin geometry, native photo links with scripting disabled, PDF disclosure,
+and decoded Lightbox navigation. The existing HTTP workflow checks source
+boundaries alongside authorized image selection and configuration in all four
+locales. The thumbnail and Visit Progress owners check their emitted markup
+and data.
+
+No TeX manual impact. This change concerns View Source and developer checks.
+
 ## Owned browser fixture reliability
 
 All repository headless Chromium owners share

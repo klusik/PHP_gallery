@@ -912,15 +912,18 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
 function view_render_smart_gallery_image_cards(array $viewModel): void
 {
     echo
-        '<section class="grid gallery-image-grid'
+        "\n                        " . '<section class="grid gallery-image-grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
-            . '" data-gallery-image-list>';
+            . '"'
+                . "\n                                " . 'data-gallery-image-list>';
     foreach ((array) ($viewModel['cards'] ?? []) as $card) {
         echo
-            '<article class="image-card"'
+            "\n                            " . '<article class="image-card"'
                 . (string) ($card['attributes_html'] ?? '')
                 . (string) ($card['favourite_attribute_html'] ?? '')
-                . '><div class="image-stage"><a class="image-preview-link" href="'
+                . '>'
+                    . "\n                                " . '<div class="image-stage">'
+                    . "\n                                    " . '<a class="image-preview-link" href="'
                 . e((string) ($card['url'] ?? ''))
                 . '">'
                 . (string) ($card['thumbnail_html'] ?? '')
@@ -950,26 +953,28 @@ function view_render_smart_gallery_image_cards(array $viewModel): void
                 ['title' => $sourceGalleryFullPath],
             );
             echo
-                '<a class="smart-gallery-source-badge" href="'
+                "\n                                    " . '<a class="smart-gallery-source-badge" href="'
                     . e((string) $sourceGallery['url'])
-                    . '" data-smart-gallery-source-link aria-label="'
+                    . '"'
+                        . "\n                                " . 'data-smart-gallery-source-link aria-label="'
                     . e($sourceGalleryLabel)
                     . '" title="'
                     . e($sourceGalleryFullPath)
-                    . '"><span class="smart-gallery-source-badge-icon" aria-hidden="true">&#128193;</span><span class="smart-gallery-source-badge-path">'
+                    . '"><span class="smart-gallery-source-badge-icon"'
+                        . "\n                                " . 'aria-hidden="true">&#128193;</span><span class="smart-gallery-source-badge-path">'
                     . e($sourceGalleryPath)
                     . '</span></a>';
         }
         if (!empty($card['metadata_visible'])) {
-            echo '<div class="image-meta image-meta-overlay">';
+            echo "\n                                    " . '<div class="image-meta image-meta-overlay">';
             if ((string) ($card['title'] ?? '') !== '') {
-                echo '<h2>' . e((string) $card['title']) . '</h2>';
+                echo "\n                                        <h2>" . e((string) $card['title']) . '</h2>';
             }
             if ((string) ($card['description'] ?? '') !== '') {
-                echo '<p>' . e((string) $card['description']) . '</p>';
+                echo "\n                                        <p>" . e((string) $card['description']) . '</p>';
             }
             if (trim((string) ($card['tags_html'] ?? '')) !== '') {
-                echo '<div class="public-photo-tag-footer">'
+                echo "\n                                        " . '<div class="public-photo-tag-footer">'
                     . (string) $card['tags_html']
                     . '</div>';
             }
@@ -980,13 +985,13 @@ function view_render_smart_gallery_image_cards(array $viewModel): void
             !empty($card['quick_tag_enabled'])
             && (int) ($card['image_id'] ?? 0) > 0
         ) {
-            echo '<div class="public-photo-action-row">';
+            echo "\n                                " . '<div class="public-photo-action-row">';
             view_render_quick_photo_tag_button($card);
             echo '</div>';
         }
-        echo '</article>';
+        echo "\n                            </article>";
     }
-    echo '</section>';
+    echo "\n                        </section>";
 }
 
 /**
@@ -1167,17 +1172,20 @@ function view_render_public_smart_gallery(array $viewModel): void
     render_header((string) ($viewModel['title'] ?? ''));
     view_render_breadcrumbs((array) ($viewModel['breadcrumbs'] ?? []));
     echo
-        '<section class="hero"><div class="hero-topbar">'
-            . '<div class="hero-primary"><div><p class="admin-kicker">'
+        "\n            " . '<section class="hero">'
+            . "\n                " . '<div class="hero-topbar">'
+            . "\n                    " . '<div class="hero-primary"><div><p class="admin-kicker">'
             . e(t('smart_gallery.public_kicker', 'Smart Gallery'))
-            . '</p><h1>'
+            . "</p>\n                        <h1>"
             . e((string) ($viewModel['title'] ?? ''))
-            . '</h1><p class="muted">'
+            . '</h1>'
+                . "\n                        " . '<p class="muted">'
             . e(t('smart_gallery.dynamic_count', '{count} matching images', [
                 'count' => (int) ($viewModel['total'] ?? 0),
             ]))
             . '</p></div></div>'
-            . '<div class="hero-meta"><div class="hero-actions" aria-label="'
+            . "\n                    " . '<div class="hero-meta"><div class="hero-actions"'
+            . "\n                            " . 'aria-label="'
             . e(t('gallery.actions', 'Gallery actions'))
             . '">';
     $mediaCounts = (array) ($viewModel['media_counts'] ?? []);
@@ -1185,24 +1193,27 @@ function view_render_public_smart_gallery(array $viewModel): void
         (int) ($mediaCounts['pdf'] ?? 0) > 0
         || (int) ($mediaCounts['music'] ?? 0) > 0
     ) {
-        echo '<div class="gallery-hero-media-counts">';
+        echo "\n                            " . '<div class="gallery-hero-media-counts">';
         view_render_gallery_media_count_badges($mediaCounts, true);
         echo '</div>';
     }
     $download = $viewModel['download'] ?? null;
     if (is_array($download)) {
         echo
-            '<form class="public-download-legacy-form" method="post" action="'
+            "\n                            " . '<form class="public-download-legacy-form" method="post" action="'
                 . e((string) ($download['action_url'] ?? ''))
                 . '"><input type="hidden" name="id" value="'
                 . (int) ($download['id'] ?? 0)
                 . '"><input type="hidden" name="capability" value="'
                 . e((string) ($download['capability'] ?? ''))
-                . '"><button type="submit" class="button hero-icon-button hero-download-button" data-gallery-download data-gallery-download-start-url="'
+                . '"><button type="submit" class="button hero-icon-button hero-download-button"'
+                    . "\n                        " . 'data-gallery-download data-gallery-download-start-url="'
                 . e((string) ($download['start_url'] ?? ''))
-                . '" data-gallery-download-title="'
+                . '"'
+                    . "\n                        " . 'data-gallery-download-title="'
                 . e((string) ($viewModel['title'] ?? ''))
-                . '" aria-label="'
+                . '"'
+                    . "\n                        " . 'aria-label="'
                 . e((string) ($download['label'] ?? ''))
                 . '" title="'
                 . e((string) ($download['label'] ?? ''))
@@ -1216,11 +1227,14 @@ function view_render_public_smart_gallery(array $viewModel): void
     ) {
         $mapLabel = t('smart_gallery.show_map', 'Show Smart Gallery map');
         echo
-            '<button type="button" class="button secondary hero-icon-button smart-gallery-map-button" data-gallery-map-url="'
+            '<button type="button" class="button secondary hero-icon-button smart-gallery-map-button"'
+                . "\n                        " . 'data-gallery-map-url="'
                 . e((string) $viewModel['map_url'])
-                . '" data-gallery-map-title="'
+                . '"'
+                    . "\n                        " . 'data-gallery-map-title="'
                 . e((string) ($viewModel['title'] ?? ''))
-                . '" aria-label="'
+                . '"'
+                    . "\n                        " . 'aria-label="'
                 . e($mapLabel)
                 . '" title="'
                 . e($mapLabel)
@@ -1241,12 +1255,13 @@ function view_render_public_smart_gallery(array $viewModel): void
         'presentation_music' => !empty($viewModel['presentation_music']),
         'presentation_csrf' => (string) ($viewModel['presentation_csrf'] ?? ''),
     ]);
-    echo '</section>';
+    echo "\n            </section>";
 
     $smartGalleryId = (int) ($viewModel['smart_gallery_id'] ?? 0);
-    echo '<div data-smart-gallery-query data-smart-gallery-id="'
+    echo "\n            " . '<div data-smart-gallery-query data-smart-gallery-id="'
         . $smartGalleryId
-        . '"><div data-smart-gallery-results data-smart-gallery-id="'
+        . '">'
+            . "\n                " . '<div data-smart-gallery-results data-smart-gallery-id="'
         . $smartGalleryId
         . '">';
     view_render_smart_gallery_source_summary(
@@ -1255,17 +1270,23 @@ function view_render_public_smart_gallery(array $viewModel): void
     echo (string) ($viewModel['pagination_html'] ?? '');
     if (!empty($viewModel['lightbox_enabled'])) {
         echo
-            '<div data-lightbox-config data-lightbox-endpoint="'
+            "\n                    " . '<div data-lightbox-config data-lightbox-endpoint="'
                 . e((string) ($viewModel['lightbox_endpoint'] ?? ''))
-                . '" data-lightbox-total="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-total="'
                 . (int) ($viewModel['total'] ?? 0)
-                . '" data-lightbox-window-size="60" data-lightbox-browsing-mode="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-window-size="60"'
+                    . "\n                        " . 'data-lightbox-browsing-mode="'
                 . e((string) ($viewModel['lightbox_browsing_mode'] ?? ''))
-                . '" data-lightbox-maps-enabled="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-maps-enabled="'
                 . (!empty($viewModel['map_available']) ? '1' : '0')
-                . '" data-lightbox-gallery-map-url="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-gallery-map-url="'
                 . e((string) ($viewModel['map_url'] ?? ''))
-                . '" data-lightbox-gallery-map-title="'
+                . '"'
+                    . "\n                        " . 'data-lightbox-gallery-map-title="'
                 . e((string) ($viewModel['title'] ?? ''))
                 . '"'
                 . view_lightbox_context_data_attributes($viewModel)

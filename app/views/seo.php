@@ -52,7 +52,7 @@ function view_render_meta_tag(
     string $content,
 ): void {
     echo
-        '<meta '
+        '        <meta '
             . $attributeName
             . '="'
             . e($attributeValue)
@@ -73,7 +73,8 @@ function view_render_meta_tag(
  */
 function view_render_link_tag(string $rel, string $href): void
 {
-    echo '<link rel="' . e($rel) . '" href="' . e($href) . '">' . "\n";
+    echo '        <link rel="' . e($rel) . '" href="' . e($href) . '">'
+        . "\n";
 }
 
 /**
@@ -197,7 +198,7 @@ function view_render_public_seo_tags(array $model): void
  * Emit the prepared gallery JSON-LD script when it can be encoded.
  *
  * @param array<string,mixed> $jsonLd Prepared JSON-LD object fields.
- * @return void Writes a script element when the payload is non-empty and encodable.
+ * @return void Writes a script with indented JSON when the payload is encodable.
  */
 function view_render_gallery_json_ld(array $jsonLd): void
 {
@@ -206,15 +207,16 @@ function view_render_gallery_json_ld(array $jsonLd): void
     }
     $json = json_encode(
         $jsonLd,
-        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT,
     );
     if ($json === false) {
         return;
     }
     echo
-        '<script type="application/ld+json">'
+        "        " . '<script type="application/ld+json">'
+            . "\n"
             . str_replace('</', '<\/', $json)
-            . '</script>';
+            . "\n        </script>\n";
 }
 
 /**

@@ -288,9 +288,12 @@ const aggregateFromExisting = browserFns.emptyBrowserAggregate(null, 100, 1);
 browserFns.mergeBrowserResult(aggregateFromExisting, {created_gallery: true});
 assert.equal(aggregateFromExisting.created_gallery, true, 'A batch response can promote the aggregate to created_gallery.');
 
+const galleryHeroView = publicGalleryPagesViewSource
+    .slice(publicGalleryPagesViewSource.indexOf('function view_render_public_gallery_hero('))
+    .split('\n}\n', 1)[0];
 assert.match(
-    publicGalleryPagesViewSource,
-    /<section class="hero" data-public-gallery-id="'\s*\.\s*\(int\)\s*\(\$viewModel\['gallery_id'\]\s*\?\?\s*0\)/,
+    galleryHeroView,
+    /data-public-gallery-id="'\s*\.\s*\(int\)\s*\(\$viewModel\['gallery_id'\]\s*\?\?\s*0\)/,
     'Public gallery hero view must expose the controller-prepared gallery id for pagination-safe refresh ownership.'
 );
 assert.match(

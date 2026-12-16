@@ -1803,7 +1803,7 @@ try {
             (int) $seed['root_id'],
         );
         $protectedCardPattern =
-            '~<article class="[^"]*\\bis-protected-gallery\\b[^"]*" data-gallery-id="'
+            '~<article class="[^"]*\\bis-protected-gallery\\b[^"]*"\\s+data-gallery-id="'
             . (int) $seed['protected_id']
             . '"[^>]*>(.*?)</article>~s';
         $protectedCardMatch = [];
@@ -1966,7 +1966,7 @@ try {
         (int) $seed['root_id'],
     );
     $protectedFollowedChildCardPattern =
-        '~<article class="[^"]*\\bis-protected-gallery\\b[^"]*" data-gallery-id="'
+        '~<article class="[^"]*\\bis-protected-gallery\\b[^"]*"\\s+data-gallery-id="'
         . (int) $seed['protected_id']
         . '"[^>]*>(.*?)</article>~s';
     $protectedFollowedChildCardMatch = [];

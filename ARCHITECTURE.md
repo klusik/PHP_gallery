@@ -5848,6 +5848,30 @@ failure prefix plus the validated receipt code to PHP's configured error log
 only when Admin-log persistence fails. This preserves an operator-visible
 signal without changing the mutation response or exposing request secrets.
 
+## Generated HTML
+
+The shared document layout, page views and component renderers emit readable
+UTF-8 HTML with LF line breaks. Use four-space indentation for nested blocks
+and blank lines between major sections. Shared fragments keep the indentation
+of their own view. Put complex opening tags on multiple lines at attribute
+boundaries. Aim for 100 columns where markup divides naturally and treat 120
+columns as guidance. Keep URLs, srcset values, tokens, SVG paths and other
+indivisible values intact. Reserve short English section comments for major
+regions that benefit from an anchor in View Source.
+
+Add line breaks at the PHP emitter, where the view knows which whitespace is
+structural. Keep text and inline element boundaries together, including
+Markdown fragments and the contents of preformatted elements, SVG text, styles
+and executable scripts. Format standalone JSON and JSON-LD with their existing
+script-safe escaping. Keep decoded configuration, attributes and ordered
+assets consistent between full documents and refreshed fragments.
+
+The registered workflow and rendering tests check document structure, native
+photo markup and decoded configuration. The authored-source advisory policy
+in [Code readability](docs/CODE_READABILITY.md) covers PHP source. See the
+[generated HTML fixture comparison](TESTING.md#generated-html-source-522-p2-e)
+for the response checks.
+
 ## Public Assets
 
 The layout controller prepares the ordered visitor and Admin stylesheet plans.

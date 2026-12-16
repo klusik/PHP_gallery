@@ -67,7 +67,7 @@ function view_render_public_language_selector(array $model = []): void
     $style = trim((string) ($model['style'] ?? ''));
 
     echo
-        '<div class="'
+        "\n                " . '<div class="'
             . e($classes)
             . '" data-public-language-switcher role="group" aria-label="'
             . e($label)
@@ -83,17 +83,22 @@ function view_render_public_language_selector(array $model = []): void
         $flagAsset = trim((string) ($item['flag_asset'] ?? ''));
         $isActive = !empty($item['active']);
         echo
-            '<a class="public-language-button'
+            "\n                    " . '<a class="public-language-button'
                 . ($isActive ? ' is-active' : '')
-                . '" href="'
+                . '"'
+                    . "\n                        " . 'href="'
                 . e((string) ($item['url'] ?? '#'))
-                . '" hreflang="'
+                . '"'
+                    . "\n                        " . 'hreflang="'
                 . e($language)
-                . '" lang="'
+                . '"'
+                    . "\n                        " . 'lang="'
                 . e($language)
-                . '" aria-label="'
+                . '"'
+                    . "\n                        " . 'aria-label="'
                 . e($languageName)
-                . '" title="'
+                . '"'
+                    . "\n                        " . 'title="'
                 . e($languageName)
                 . '"'
                 . ($isActive ? ' aria-current="true"' : '')
@@ -118,7 +123,7 @@ function view_render_public_language_selector(array $model = []): void
         }
         echo '</a>';
     }
-    echo '</div>';
+    echo "\n                </div>";
 }
 
 /**
@@ -155,7 +160,7 @@ function view_favorite_gallery_nav_html(array $items): string
             continue;
         }
         $html .=
-            '<a class="nav-favorite-gallery" href="'
+            "\n                " . '<a class="nav-favorite-gallery" href="'
             . e($url)
             . '">'
             . e($title)
@@ -215,46 +220,60 @@ function view_render_header(
     $activeLanguage = trim((string) ($model['active_language'] ?? 'en'))
     ?: 'en';
     echo
-        '<!doctype html><html lang="'
+        '<!doctype html>'
+            . "\n" . '<html lang="'
             . e($activeLanguage)
-            . '" translate="no"><head><meta charset="utf-8">';
-    echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+            . '" translate="no">'
+                . "\n"
+            . "    <head>\n"
+            . "        <!-- Document metadata -->\n"
+            . "        " . '<meta charset="utf-8">'
+                . "\n";
+    echo '        <meta name="viewport" '
+        . 'content="width=device-width, initial-scale=1">'
+            . "\n";
     echo
-        '<title>'
+        '        <title>'
             . e($title === $siteName ? $siteName : $title . ' - ' . $siteName)
-            . '</title>';
+            . "</title>\n";
     $faviconUrl = trim((string) ($model['favicon_url'] ?? ''));
     if ($faviconUrl !== '') {
         $faviconVersion = (string) ($model['favicon_version'] ?? '1');
         echo
-            '<link rel="icon" type="image/png" sizes="32x32" href="'
+            '        <link rel="icon" type="image/png" sizes="32x32" href="'
                 . e($faviconUrl)
                 . '&s=32&v='
                 . e($faviconVersion)
-                . '">';
+                . '">'
+                    . "\n";
         echo
-            '<link rel="icon" type="image/png" sizes="48x48" href="'
+            '        <link rel="icon" type="image/png" sizes="48x48" href="'
                 . e($faviconUrl)
                 . '&s=48&v='
                 . e($faviconVersion)
-                . '">';
+                . '">'
+                    . "\n";
         echo
-            '<link rel="apple-touch-icon" sizes="180x180" href="'
+            '        <link rel="apple-touch-icon" sizes="180x180" href="'
                 . e($faviconUrl)
                 . '&s=180&v='
                 . e($faviconVersion)
-                . '">';
+                . '">'
+                    . "\n";
     }
     if ($bodyClass === 'admin-page') {
-        echo '<meta name="robots" content="noindex,nofollow">';
+        echo "        " . '<meta name="robots" content="noindex,nofollow">'
+            . "\n";
     }
     foreach ($model['stylesheet_urls'] ?? [] as $stylesheetUrl) {
         echo
-            '<link rel="stylesheet" href="' . e((string) $stylesheetUrl) . '">';
+            '        <link rel="stylesheet" href="' . e((string) $stylesheetUrl) . '">'
+                . "\n";
     }
     $canonicalUrl = trim((string) ($model['canonical_url'] ?? ''));
     if ($canonicalUrl !== '') {
-        echo '<link rel="canonical" href="' . e($canonicalUrl) . '">' . "\n";
+        echo '        <link rel="canonical" href="' . e($canonicalUrl) . '">'
+            . "\n";
     }
     echo (string) ($model['head_extras'] ?? '');
     if (
@@ -262,48 +281,50 @@ function view_render_header(
         && !empty($model['custom_css_overrides_url'])
     ) {
         echo
-            '<link rel="stylesheet" href="'
+            "\n        " . '<link rel="stylesheet" href="'
                 . e((string) $model['custom_css_overrides_url'])
                 . '">';
     }
     echo
-        '</head><body class="'
+        "\n    " . '</head>'
+            . "\n    " . '<body class="'
             . e($bodyClass . $pageWidthClass)
             . '"'
             . (!empty($model['dev_mode_active']) ? ' data-dev-mode="1"' : '')
-            . '>';
+            . ">\n"
+            . "        <!-- Page layout -->";
     if ($bodyClass === 'public-page') {
-        echo '<div class="theme-background-shell" aria-hidden="true">';
-        echo '<div class="theme-background-base"></div>';
+        echo "\n        " . '<div class="theme-background-shell" aria-hidden="true">';
+        echo "\n            " . '<div class="theme-background-base"></div>';
         $visualBackground = is_array($model['visual_background'] ?? null)
             ? $model['visual_background']
             : null;
         if ($visualBackground !== null) {
             echo
-                '<div class="theme-background-image"'
-                    . ' data-theme-background-visual-editor-target="'
+                "\n            " . '<div class="theme-background-image"'
+                    . "\n                " . 'data-theme-background-visual-editor-target="'
                     . e((string) $visualBackground['target'])
                     . '"'
-                    . ' data-theme-background-visible-owner="'
+                    . "\n                " . 'data-theme-background-visible-owner="'
                     . e((string) $visualBackground['owner'])
                     . '"'
-                    . ' data-theme-background-visible-mode="'
+                    . "\n                " . 'data-theme-background-visible-mode="'
                     . e((string) $visualBackground['mode'])
                     . '"'
-                    . ' data-theme-background-visible-url="'
+                    . "\n                " . 'data-theme-background-visible-url="'
                     . e((string) $visualBackground['url'])
                     . '"></div>';
         } else {
-            echo '<div class="theme-background-image"></div>';
+            echo "\n            " . '<div class="theme-background-image"></div>';
         }
-        echo '</div>';
+        echo "\n        </div>";
     }
     $headerBranding = view_public_header_branding_model(
         is_array($model['branding'] ?? null) ? $model['branding'] : [],
     );
-    echo '<header class="site-header">';
+    echo "\n        " . '<header class="site-header">';
     echo
-        '<a class="brand'
+        "\n            " . '<a class="brand'
             . ($headerBranding['banner_url'] !== '' ? ' brand-with-banner' : '')
             . '" href="'
             . e(url_for('home'))
@@ -324,7 +345,8 @@ function view_render_header(
     } else {
         echo e($siteName);
     }
-    echo '</a><nav class="nav">';
+    echo '</a>'
+        . "\n            " . '<nav class="nav">';
     if ($bodyClass === 'public-page') {
         view_render_public_language_selector(
             is_array($model['language_selector'] ?? null)
@@ -371,7 +393,7 @@ function view_render_header(
         $previewHelp = $anonymousPreview
             ? t('public.preview.active_title', 'Anonymous preview active.')
             : t('public.preview.help', 'Review this gallery without inline admin controls, admin navigation, hidden photos, or admin-only visibility.');
-        echo '<a class="public-header-action public-header-preview'
+        echo "\n                " . '<a class="public-header-action public-header-preview'
             . ($anonymousPreview ? ' is-preview-active' : '')
             . '" data-public-anonymous-preview title="' . e($previewLabel)
             . '" aria-description="' . e($previewHelp)
@@ -391,7 +413,7 @@ function view_render_header(
                 'Updates',
             );
             echo
-                '<a class="public-header-action" title="'
+                "\n                " . '<a class="public-header-action" title="'
                     . e(t('nav.admin', 'Admin'))
                     . '" href="'
                     . e(url_for('admin'))
@@ -404,7 +426,7 @@ function view_render_header(
             if (!empty($model['admin_test_runs_enabled'])) {
                 if (!empty($model['admin_test_run_active'])) {
                     echo
-                        '<span class="button secondary is-disabled public-header-action" title="'
+                        "\n                " . '<span class="button secondary is-disabled public-header-action" title="'
                             . e(t(
                                 'admin.test_run.running_button',
                                 'Test run running',
@@ -419,23 +441,23 @@ function view_render_header(
                             . '</span></span>';
                 } else {
                     echo
-                        '<form method="post" action="'
+                        "\n                " . '<form method="post" action="'
                             . e(url_for('admin_test_run_start'))
                             . '" class="nav-inline-form">';
                     echo
-                        '<input type="hidden" name="csrf_token" value="'
+                        "\n                    " . '<input type="hidden" name="csrf_token" value="'
                             . e(csrf_token())
                             . '">';
                     echo
-                        '<input type="hidden" name="target" value="'
+                        "\n                    " . '<input type="hidden" name="target" value="'
                             . e($requestUri !== '' ? $requestUri : '/')
                             . '">';
                     echo
-                        '<input type="hidden" name="target_page" value="'
+                        "\n                    " . '<input type="hidden" name="target_page" value="'
                             . e($page)
                             . '">';
                     echo
-                        '<button type="submit" class="button secondary public-header-action" title="'
+                        "\n                    " . '<button type="submit" class="button secondary public-header-action" title="'
                             . e(t('admin.test_run.button', 'Test run'))
                             . '"><span class="public-header-action-icon">'
                             . view_admin_menu_icon('telemetry')
@@ -446,7 +468,7 @@ function view_render_header(
                 }
             }
             echo
-                '<a class="public-header-action'
+                "\n                " . '<a class="public-header-action'
                     . ($updatePending ? ' is-update-pending' : '')
                     . '" title="'
                     . e($updateLabel)
@@ -462,7 +484,7 @@ function view_render_header(
         if ($bodyClass === 'public-page') {
             $logoutLabel = t('nav.logout', 'Logout');
             echo
-                '<a class="public-header-action" title="'
+                "\n                " . '<a class="public-header-action" title="'
                     . e($logoutLabel)
                     . '" href="'
                     . e(url_for('admin_logout'))
@@ -473,7 +495,7 @@ function view_render_header(
                     . '</span></a>';
         } else {
             echo
-                '<a class="ui-button ui-button--secondary" href="'
+                "\n                " . '<a class="ui-button ui-button--secondary" href="'
                     . e(url_for('admin_logout'))
                     . '">'
                     . e(t('nav.logout', 'Logout'))
@@ -487,9 +509,12 @@ function view_render_header(
         $adminLoginLabel = t('nav.admin_login', 'Admin login');
         if ($bodyClass === 'public-page') {
             echo
-                '<a class="public-header-action" data-public-login-return title="'
+                "\n                " . '<a class="public-header-action"'
+                    . "\n                    data-public-login-return"
+                    . "\n                    " . 'title="'
                     . e($adminLoginLabel)
-                    . '" href="'
+                    . '"'
+                        . "\n                    " . 'href="'
                     . e(url_for('admin_login', $adminLoginParams))
                     . '"><span class="public-header-action-icon">'
                     . view_admin_menu_icon('overview')
@@ -498,7 +523,7 @@ function view_render_header(
                     . '</span></a>';
         } else {
             echo
-                '<a class="ui-button ui-button--secondary" href="'
+                "\n                " . '<a class="ui-button ui-button--secondary" href="'
                     . e(url_for('admin_login', $adminLoginParams))
                     . '">'
                     . e($adminLoginLabel)
@@ -508,22 +533,22 @@ function view_render_header(
     if (!empty($model['visit_progress'])) {
         view_render_gallery_visit_notifications();
     }
-    echo '</nav></header>';
+    echo "\n            </nav>\n        </header>";
     if ($headerBranding['separator_url'] !== '') {
         echo
-            '<div class="site-branding-separator" aria-hidden="true"><img src="'
+            "\n        " . '<div class="site-branding-separator" aria-hidden="true"><img src="'
                 . e($headerBranding['separator_url'])
                 . '" alt="" decoding="async"></div>';
     }
     if ($bodyClass === 'admin-page' && $user) {
-        echo '<div class="admin-shell">';
+        echo "\n\n        " . '<div class="admin-shell">';
         view_render_admin_sidebar(
             $page,
             is_array($model['admin_chrome'] ?? null)
                 ? $model['admin_chrome']
                 : [],
         );
-        echo '<main class="site-main admin-content">';
+        echo "\n            " . '<main class="site-main admin-content">';
         if (!empty($user['support_access'])) {
             echo '<div class="notice" role="status" '
                 . 'data-admin-support-banner="1">';
@@ -544,7 +569,7 @@ function view_render_header(
             );
         }
     } else {
-        echo '<main class="site-main">';
+        echo "\n\n        " . '<main class="site-main">';
         if (!$anonymousPreview) {
             view_render_missing_admin_email_notice(
                 $user, $page, (string) ($model['admin_account_url'] ?? ''),
@@ -561,7 +586,8 @@ function view_render_header(
 function view_render_gallery_visit_notifications(): void
 {
     $label = t('gallery.visit.bell', 'What is new');
-    echo '<button type="button" class="public-header-action gallery-visit-bell" '
+    echo "\n                " . '<button type="button" '
+        . 'class="public-header-action gallery-visit-bell" '
         . 'data-visit-bell hidden aria-haspopup="dialog" aria-expanded="false" '
         . 'aria-controls="gallery-visit-panel" title="' . e($label)
         . '" aria-label="' . e($label) . '">'
@@ -572,9 +598,11 @@ function view_render_gallery_visit_notifications(): void
         . 'c0-2-3-2-3-9M10 21h4M12 2V1"/></svg></span>'
         . '<span class="gallery-visit-bell-dot" data-visit-bell-dot hidden '
         . 'aria-hidden="true"></span></button>'
-        . '<section id="gallery-visit-panel" class="gallery-visit-panel" hidden '
+        . "\n                " . '<section id="gallery-visit-panel" '
+        . 'class="gallery-visit-panel" hidden '
         . 'data-visit-panel role="dialog" aria-labelledby="gallery-visit-heading">'
-        . '<div class="gallery-visit-panel-heading"><svg viewBox="0 0 24 24" '
+        . "\n                    " . '<div class="gallery-visit-panel-heading">'
+        . '<svg viewBox="0 0 24 24" '
         . 'fill="none" stroke="currentColor" stroke-width="1.7" '
         . 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         . '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18'
@@ -586,7 +614,8 @@ function view_render_gallery_visit_notifications(): void
         . 'fill="none" stroke="currentColor" stroke-width="1.7" '
         . 'stroke-linecap="round" aria-hidden="true">'
         . '<path d="m6 6 12 12M18 6 6 18"/></svg></button></div>'
-        . '<div class="gallery-visit-news-actions" data-visit-news-actions hidden>'
+        . "\n                    " . '<div class="gallery-visit-news-actions" '
+        . 'data-visit-news-actions hidden>'
         . '<button type="button" '
         . 'class="gallery-visit-action" data-visit-read-all>'
         . '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
@@ -594,8 +623,10 @@ function view_render_gallery_visit_notifications(): void
         . 'aria-hidden="true"><path d="m3 12 4 4L17 6M11 16l3 3 8-10"/></svg>'
         . e(t('gallery.visit.read_all', 'Mark all new content as read'))
         . '</button></div>'
-        . '<ul class="gallery-visit-notifications" data-visit-list></ul>'
-        . '<div class="gallery-visit-actions"><button type="button" '
+        . "\n                    " . '<ul class="gallery-visit-notifications" '
+        . 'data-visit-list></ul>'
+        . "\n                    " . '<div class="gallery-visit-actions">'
+        . '<button type="button" '
         . 'class="gallery-visit-action" data-visit-toggle>'
         . '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
         . 'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" '
@@ -603,9 +634,10 @@ function view_render_gallery_visit_notifications(): void
         . 'd="m3 12 4 4L17 6M11 16l3 3 8-10"/></svg>'
         . '<span id="gallery-visit-toggle-label" data-visit-toggle-label>'
         . e(t('gallery.visit.mark_all_seen', 'Mark all galleries as seen'))
-        . '</span></button></div><p class="gallery-visit-help" data-visit-help>'
+        . '</span></button></div>'
+        . "\n                    " . '<p class="gallery-visit-help" data-visit-help>'
         . e(t('gallery.visit.local', 'History is saved only in this browser.'))
-        . '</p></section>';
+        . "</p>\n                </section>";
 }
 
 /**
@@ -614,7 +646,7 @@ function view_render_gallery_visit_notifications(): void
  * @param array{nodes:array<string,array{title:string,url:string,children:list<string>,watermark:array<string,int>}>,
  *     opened:string,ready:bool,storageKey:string} $config Access-scoped history state and storage identity.
  * @param string $assetUrl Mount-aware module URL with its revision.
- * @return string Inert JSON followed by its browser module tag.
+ * @return string Indented inert JSON followed by its browser module tag.
  * @throws \JsonException If prepared history state cannot be serialized.
  */
 function view_gallery_visit_config_html(array $config, string $assetUrl): string
@@ -622,10 +654,13 @@ function view_gallery_visit_config_html(array $config, string $assetUrl): string
     $json = json_encode(
         $config,
         JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
-            | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+            | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT
+            | JSON_THROW_ON_ERROR,
     );
-    return '<script type="application/json" data-gallery-visit-config>' . $json
-        . '</script><script type="module" src="' . e($assetUrl) . '"></script>';
+    return '<script type="application/json" data-gallery-visit-config>'
+        . "\n"
+        . $json . "\n        </script>\n"
+        . '        <script type="module" src="' . e($assetUrl) . '"></script>';
 }
 
 /**
@@ -1227,7 +1262,7 @@ function view_render_browser_i18n_script(string $assetUrl): void
     if ($assetUrl === '') {
         return;
     }
-    echo '<script src="' . e($assetUrl) . '"></script>';
+    echo "\n        " . '<script src="' . e($assetUrl) . '"></script>';
 }
 
 /**
@@ -1258,10 +1293,10 @@ function view_render_footer(string $page = 'home', array $model = []): void
     if (!$hasAdminShell) {
         view_render_admin_test_run_panel($adminTestRunPanel);
     }
-    echo
-        '</main>'
-            . ($hasAdminShell ? '</div>' : '')
-            . '<footer class="site-footer muted">';
+    echo $hasAdminShell
+        ? "\n            </main>\n        </div>"
+        : "\n        </main>";
+    echo "\n\n        " . '<footer class="site-footer muted">';
     if (in_array($page, ['home', 'gallery'], true)) {
         echo (string) ($model['public_widget_footer_html'] ?? '');
     }
@@ -1427,11 +1462,12 @@ function view_render_footer(string $page = 'home', array $model = []): void
                 . '/public/assets/gallery-modules/zip-stream-writer.js',
         ];
     $resolvedScriptVersion = asset_dependency_revision($scriptVersionPaths);
+    echo "\n\n        <!-- Initialization -->";
     view_render_browser_i18n_script(
         (string) ($model['browser_i18n_asset_url'] ?? ''),
     );
     echo
-        '<script type="module" data-gallery-asset-revision="'
+        "\n        " . '<script type="module" data-gallery-asset-revision="'
             . e((string) $resolvedScriptVersion)
             . '" src="'
             . e(asset_url($scriptAsset))
@@ -1439,5 +1475,5 @@ function view_render_footer(string $page = 'home', array $model = []): void
             . $resolvedScriptVersion
             . '"></script>';
     echo cms_footer_scripts_html();
-    echo '</body></html>';
+    echo "\n    </body>\n</html>\n";
 }

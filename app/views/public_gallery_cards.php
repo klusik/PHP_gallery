@@ -97,7 +97,7 @@ function view_render_public_gallery_card(array $viewModel): void
 {
     $galleryId = (int) ($viewModel['gallery_id'] ?? 0);
     $visitAttribute = !empty($viewModel['visit_key'])
-        ? ' data-visit-key="' . e((string) $viewModel['visit_key']) . '"' : '';
+        ? "\n                            " . 'data-visit-key="' . e((string) $viewModel['visit_key']) . '"' : '';
     $title = (string) ($viewModel['title'] ?? '');
     $url = (string) ($viewModel['url'] ?? '');
     $visibility = (string) ($viewModel['visibility'] ?? 'unpublished');
@@ -144,26 +144,31 @@ function view_render_public_gallery_card(array $viewModel): void
         . ($showUnpublishedMarker ? ' is-admin-unpublished-gallery' : '');
 
     echo
-        '<article class="'
+        "\n                        " . '<article class="'
             . e($galleryCardClass)
-            . '" data-gallery-id="'
+            . '"'
+                . "\n                            " . 'data-gallery-id="'
             . $galleryId
             . '"' . $visitAttribute
             . (
                 $pictureManagerEnabled
-                    ? ' data-picture-manager-gallery data-picture-manager-gallery-id="'
+                    ? "\n                            " . 'data-picture-manager-gallery data-picture-manager-gallery-id="'
                     . $galleryId
-                    . '" aria-selected="false"'
+                    . '"'
+                        . "\n                            " . 'aria-selected="false"'
                     : ''
             );
     if (!empty($viewModel['mutation_metadata'])) {
-        echo ' data-gallery-visibility="'
+        echo "\n                            " . 'data-gallery-visibility="'
             . e($visibility)
-            . '" data-gallery-updated-at="'
+            . '"'
+                . "\n                            " . 'data-gallery-updated-at="'
             . e((string) ($viewModel['updated_at'] ?? ''))
-            . '" data-public-cover-selection-revision="'
+            . '"'
+                . "\n                            " . 'data-public-cover-selection-revision="'
             . e((string) ($viewModel['cover_selection_revision'] ?? ''))
-            . '" data-public-gallery-order-item data-public-order-id="'
+            . '"'
+                . "\n                            " . 'data-public-gallery-order-item data-public-order-id="'
             . $galleryId . '"';
     }
     echo '>';
@@ -187,7 +192,9 @@ function view_render_public_gallery_card(array $viewModel): void
         if ($pictureManagerEnabled) {
             $selectLabel = t('picture_manager.select_gallery', 'Select gallery');
             echo
-                '<button type="button" class="picture-manager-select-button picture-manager-gallery-select-button" data-picture-manager-select aria-pressed="false" aria-label="'
+                '<button type="button" class="picture-manager-select-button picture-manager-gallery-select-button"'
+                    . "\n                            " . 'data-picture-manager-select aria-pressed="false"'
+                    . "\n                            " . 'aria-label="'
                     . e($selectLabel)
                     . '" title="'
                     . e($selectLabel)
@@ -198,7 +205,8 @@ function view_render_public_gallery_card(array $viewModel): void
         if ($showReorderHandle) {
             $moveLabel = t('gallery.reorder.move_gallery', 'Move gallery');
             echo
-                '<button type="button" class="public-reorder-handle public-gallery-reorder-handle public-gallery-card-reorder-handle" data-public-reorder-handle aria-label="'
+                '<button type="button" class="public-reorder-handle public-gallery-reorder-handle public-gallery-card-reorder-handle"'
+                    . "\n                            " . 'data-public-reorder-handle aria-label="'
                     . e(t(
                         'gallery.reorder.drag_subgallery_aria',
                         'Drag subgallery to reorder visible subgalleries',
@@ -220,7 +228,8 @@ function view_render_public_gallery_card(array $viewModel): void
     echo
         '<a class="gallery-card-media" href="'
             . e($url)
-            . '" aria-label="'
+            . '"'
+                . "\n                            " . 'aria-label="'
             . e(t('gallery.card.open_gallery', 'Open gallery {title}', [
                 'title' => $title,
             ]))
@@ -231,7 +240,8 @@ function view_render_public_gallery_card(array $viewModel): void
             $badge = (array) ($viewModel['count_badge'] ?? []);
             if (!empty($badge['admin'])) {
                 echo
-                    '<span class="subgallery-stack-badge gallery-count-badge-admin" aria-label="'
+                    '<span class="subgallery-stack-badge gallery-count-badge-admin"'
+                        . "\n                            " . 'aria-label="'
                         . e(view_gallery_count_admin_label($badge))
                         . '">';
                 view_gallery_count_admin_values($badge);
@@ -239,13 +249,15 @@ function view_render_public_gallery_card(array $viewModel): void
             } else {
                 // Preserve the existing single public photo-count badge.
                 echo
-                    '<span class="subgallery-stack-badge" aria-label="'
+                    '<span class="subgallery-stack-badge"'
+                        . "\n                            " . 'aria-label="'
                         . e(t(
                             'gallery.card.subgallery_image_count',
                             'Subgallery containing {count} images',
                             ['count' => $branchImageCount],
                         ))
-                        . '"><span class="subgallery-stack-icon" aria-hidden="true"><span></span><span></span><span></span></span><span class="subgallery-stack-count">'
+                        . '"><span class="subgallery-stack-icon"'
+                            . "\n                            " . 'aria-hidden="true"><span></span><span></span><span></span></span><span class="subgallery-stack-count">'
                         . $branchImageCount
                         . '</span></span>';
             }
@@ -257,7 +269,8 @@ function view_render_public_gallery_card(array $viewModel): void
     }
     if ($isProtected) {
         echo
-            '<span class="gallery-collage gallery-locked-preview" aria-hidden="true">'
+            '<span class="gallery-collage gallery-locked-preview"'
+                . "\n                            " . 'aria-hidden="true">'
                 . e(t('gallery.card.protected', 'Protected'))
                 . '</span>';
     } elseif ($coverAsset !== '') {
@@ -330,7 +343,7 @@ function view_render_public_gallery_card(array $viewModel): void
         }
     }
     echo '</div>';
-    echo '</article>';
+    echo "\n                        </article>";
 }
 
 /**
@@ -395,28 +408,29 @@ function view_render_public_smart_gallery_card(array $viewModel): void
 {
     $smartGalleryId = (int) ($viewModel['gallery_id'] ?? 0);
     $visitAttribute = !empty($viewModel['visit_key'])
-        ? ' data-visit-key="' . e((string) $viewModel['visit_key']) . '"' : '';
+        ? "\n                            " . 'data-visit-key="' . e((string) $viewModel['visit_key']) . '"' : '';
     $url = (string) ($viewModel['url'] ?? '');
     $title = (string) ($viewModel['title'] ?? '');
     $count = max(0, (int) ($viewModel['count'] ?? 0));
     $placementAttributes = '';
     if (!empty($viewModel['has_placement'])) {
         $placementAttributes =
-            ' data-smart-gallery-placement="'
+            "\n                            " . 'data-smart-gallery-placement="'
             . e((string) ($viewModel['placement'] ?? ''))
             . '"';
         $placementAttributes .=
-            ' data-smart-gallery-placement-order="'
+            "\n                            " . 'data-smart-gallery-placement-order="'
             . max(0, (int) ($viewModel['placement_order'] ?? 0))
             . '"';
     }
 
     echo
-        '<article class="gallery-card smart-gallery-card is-gallery-description-'
+        "\n                        " . '<article class="gallery-card smart-gallery-card is-gallery-description-'
             . view_public_gallery_description_layout_hook(
                 (string) ($viewModel['card_layout'] ?? 'vertical'),
             )
-            . '" data-smart-gallery-id="'
+            . '"'
+                . "\n                            " . 'data-smart-gallery-id="'
             . $smartGalleryId
             . '"'
             . $visitAttribute
@@ -425,20 +439,23 @@ function view_render_public_smart_gallery_card(array $viewModel): void
     echo
         '<a class="gallery-card-media" href="'
             . e($url)
-            . '" aria-label="'
+            . '"'
+                . "\n                            " . 'aria-label="'
             . e(t('smart_gallery.open_named', 'Open Smart Gallery {title}', [
                 'title' => $title,
             ]))
             . '">';
     echo '<span class="gallery-card-media-count-stack">';
     echo
-        '<span class="subgallery-stack-badge" aria-label="'
+        '<span class="subgallery-stack-badge"'
+            . "\n                            " . 'aria-label="'
             . e(t(
                 'gallery.card.subgallery_image_count',
                 'Subgallery containing {count} images',
                 ['count' => $count],
             ))
-            . '"><span class="subgallery-stack-icon" aria-hidden="true"><span></span><span></span><span></span></span><span class="subgallery-stack-count">'
+            . '"><span class="subgallery-stack-icon"'
+                . "\n                            " . 'aria-hidden="true"><span></span><span></span><span></span></span><span class="subgallery-stack-count">'
             . $count
             . '</span></span>';
     view_render_gallery_media_count_badges(
@@ -450,7 +467,8 @@ function view_render_public_smart_gallery_card(array $viewModel): void
         echo $coverPictureHtml;
     } else {
         echo
-            '<span class="gallery-collage gallery-empty-preview" aria-hidden="true">'
+            '<span class="gallery-collage gallery-empty-preview"'
+                . "\n                            " . 'aria-hidden="true">'
                 . e(t('smart_gallery.empty_card', 'Smart Gallery'))
                 . '</span>';
     }
@@ -469,7 +487,7 @@ function view_render_public_smart_gallery_card(array $viewModel): void
     echo
         '<p class="muted gallery-card-count">'
             . e(t('gallery.image_count', '{count} images', ['count' => $count]))
-            . '</p></div></article>';
+            . "</p></div>\n                        </article>";
 }
 
 /**

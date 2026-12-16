@@ -775,6 +775,30 @@ try {
             check($response['status'] === 200 && @$payloadDom->loadHTML($response['body']),
                 'Localized compact gallery must render an HTML document.');
             $payloadXPath = new DOMXPath($payloadDom);
+            $source = $response['body'];
+            check(
+                preg_match('/\A<!doctype html>\n<html[^\n]*>\n {4}<head>\n/', $source) === 1
+                    && str_contains($source, "\n    </head>\n    <body ")
+                    && str_contains($source, "\n        <header class=\"site-header\">")
+                    && str_contains($source, "\n        <main class=\"site-main\">")
+                    && preg_match('/^ +<article class="image-card/m', $source) === 1
+                    && preg_match('/^ +data-full-src="/m', $source) === 1
+                    && str_ends_with($source, "\n    </body>\n</html>\n"),
+                'Shared document structure and photo card attributes need their own source lines.',
+            );
+            $structuredData = $payloadXPath
+                ->query('//head/script[@type="application/ld+json"]')->item(0);
+            check(
+                $structuredData instanceof DOMElement
+                    && str_contains($structuredData->textContent, "\n    \"@context\": "),
+                'Gallery structured metadata must be readable in View Source.',
+            );
+            $jsonLd = json_decode($structuredData->textContent, true, flags: JSON_THROW_ON_ERROR);
+            check(
+                ($jsonLd['@type'] ?? null) === 'ImageGallery'
+                    && !empty($jsonLd['image']),
+                'Readable structured metadata must retain the gallery and its images.',
+            );
             $config = $payloadXPath->query('//*[@data-description-overlay-defaults]');
             $override = $payloadXPath->query('//*[@data-description-overlay-override]');
             check(
