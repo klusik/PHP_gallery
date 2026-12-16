@@ -1,26 +1,89 @@
 # Patch notes
 
-## Unreleased
+## Version 1.13.0
 
-- Author bundled translations in JSON. The existing PHP fallback files are
-  generated from the same translations and retain their historical key coverage.
-- Public pages request browser messages for their rendered features. The Admin
-  overlay on public pages uses a smaller, private catalog.
-- Visit Progress and direct photo links use data prepared by the server and
-  initialized by their existing browser modules. Public music tracks share
-  playback labels through the document catalog.
-- Public pages reuse their cached Theme stylesheet for the saved language
-  design. Gallery tags share one stylesheet calculation for their row limit.
-- Multi-document PDF lists reuse the View and Download icons within the panel.
-  Visitor pages skip Admin table styles and entrypoints without an active
-  Lightbox or music playlist skip the eager music player download.
-- View Source shows the document, gallery cards, media controls, and structured
-  metadata on separate, indented lines.
-- Section comments mark photo grids, media and setup scripts in View Source.
-  Counts describe the items rendered on the current page.
-- Search and sharing metadata use readable descriptions from authored text.
-  Social previews use the actual media URL, and structured image metadata
-  reports the dimensions of the selected rendition when available.
+PHP Gallery improved the source of public pages and the metadata used by search
+engines and link previews. Public pages also load browser messages and assets
+according to the features they render. [#522](https://github.com/klusik/PHP_gallery/issues/522)
+
+### Highlights
+
+#### Public pages and media panels
+
+- Limited browser messages to the features on each page. Visit Progress,
+  direct photo links and music playback use data prepared for that page.
+  [PR #531](https://github.com/klusik/PHP_gallery/pull/531)
+- Removed Admin table styles and the eager music player from visitor pages
+  that need neither. Multi-document PDF panels share the View and Download
+  icon definitions while retaining each document's controls.
+  [PR #532](https://github.com/klusik/PHP_gallery/pull/532)
+- Formatted the generated document, photo cards, media controls and structured
+  data with line breaks and indentation. Section comments identify rendered
+  photo grids, media and setup scripts, with counts for the current page.
+  [PR #533](https://github.com/klusik/PHP_gallery/pull/533)
+  [PR #534](https://github.com/klusik/PHP_gallery/pull/534)
+
+#### Search and sharing
+
+- Used localized plain text from gallery descriptions and photo captions in
+  search metadata and shared link previews. Preview image tags point to the
+  rendition served by the site. Structured image metadata distinguishes the
+  photo page, image and thumbnail and gives the selected image's dimensions
+  when available. [PR #534](https://github.com/klusik/PHP_gallery/pull/534)
+
+### Technical Details
+
+#### Localization and assets
+
+- Made the bundled JSON catalogs the authoring source for Czech, English,
+  German and Swedish. The release preparation tooling generates the
+  standalone PHP fallbacks while preserving their historical key coverage.
+  PHP-only custom packs and installs missing a bundled JSON file continue
+  through the existing translation loader.
+  [#425](https://github.com/klusik/PHP_gallery/issues/425)
+  [PR #531](https://github.com/klusik/PHP_gallery/pull/531)
+- Served saved language selector styling through the cached Theme stylesheet
+  and moved the gallery tag scrollbar calculation into the shared stylesheet.
+  Installed Custom CSS and the Live Visual CSS preview retain their precedence.
+  [#519](https://github.com/klusik/PHP_gallery/issues/519)
+  [#184](https://github.com/klusik/PHP_gallery/issues/184)
+  [PR #532](https://github.com/klusik/PHP_gallery/pull/532)
+
+#### Markup, metadata and verification
+
+- Formatted structural HTML in the renderers, including media panels loaded in
+  fragments. Kept script-safe escaping in the readable JSON-LD and Visit
+  Progress data. [PR #533](https://github.com/klusik/PHP_gallery/pull/533)
+- Consolidated social image tags around the actual Open Graph image URL and
+  retained the existing public media access checks. Legacy renditions can
+  supply a media URL when their dimensions are unavailable.
+  [PR #534](https://github.com/klusik/PHP_gallery/pull/534)
+- Extended rendering and browser coverage for photo links, PDF controls,
+  gallery sections and crawler metadata. The paired section-comment and SEO
+  fixture used 130 queries in both samples. Its gzip-compressed visitor
+  response grew from 15,221 to 15,700 bytes.
+  [PR #533](https://github.com/klusik/PHP_gallery/pull/533)
+  [PR #534](https://github.com/klusik/PHP_gallery/pull/534)
+
+### User Impact
+
+#### For visitors and gallery owners
+
+- Shared gallery and photo links can display readable, localized text and a
+  preview of the intended image. Mobile and desktop visitors use the existing
+  photo, PDF and music controls with feature-specific resources.
+  [PR #531](https://github.com/klusik/PHP_gallery/pull/531)
+  [PR #532](https://github.com/klusik/PHP_gallery/pull/532)
+  [PR #534](https://github.com/klusik/PHP_gallery/pull/534)
+
+#### For administrators and maintainers
+
+- Administrators can keep using custom translation packs and Theme overrides.
+  When troubleshooting a public page, maintainers can locate its media,
+  configuration and search metadata directly in View Source.
+  [PR #531](https://github.com/klusik/PHP_gallery/pull/531)
+  [PR #532](https://github.com/klusik/PHP_gallery/pull/532)
+  [PR #533](https://github.com/klusik/PHP_gallery/pull/533)
 
 ## Version 1.12.11
 
