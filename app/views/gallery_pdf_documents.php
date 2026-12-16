@@ -131,13 +131,27 @@ function view_render_gallery_pdf_documents(array $model): void
                 . '">…</dd></div></dl>';
     }
     $surface = $model['editor'] ? 'editor' : 'public';
+    $panelId = 'gallery-pdf-list-' . $model['gallery_id'] . '-' . $surface;
+    $sharedIcons = count($model['documents']) > 1;
     view_media_panel_start(
-        'gallery-pdf-list-' . $model['gallery_id'] . '-' . $surface,
+        $panelId,
         t('pdf.documents', 'Documents / PDFs'),
         count($model['documents']),
         view_music_control_icon('document'),
         $model['editor'],
     );
+    if ($sharedIcons) {
+        // Keep the definitions beside the panel so replacing an editor fragment
+        // also replaces its symbols. Single-row panels can draw both icons inline.
+        echo '<svg class="visually-hidden" width="0" height="0"'
+            . ' aria-hidden="true" focusable="false"><defs>';
+        foreach (['view', 'download'] as $icon) {
+            echo '<symbol id="' . e($panelId . '-' . $icon)
+                . '" viewBox="0 0 24 24">' . view_gallery_pdf_icon_geometry($icon)
+                . '</symbol>';
+        }
+        echo '</defs></svg>';
+    }
     echo
         '<table class="gallery-pdf-table'
             . ($model['admin'] ? ' is-admin' : '')
@@ -230,7 +244,10 @@ function view_render_gallery_pdf_documents(array $model): void
                 . '" title="'
                 . e(t('pdf.view', 'View PDF'))
                 . '">'
-                . view_gallery_pdf_icon('view')
+                . view_gallery_pdf_icon(
+                    'view',
+                    $sharedIcons ? $panelId . '-view' : null,
+                )
                 . '</a>';
         echo
             '<a class="gallery-pdf-icon' . $iconClass . '" href="'
@@ -242,7 +259,10 @@ function view_render_gallery_pdf_documents(array $model): void
                 . '" title="'
                 . e(t('pdf.download', 'Download original PDF'))
                 . '">'
-                . view_gallery_pdf_icon('download')
+                . view_gallery_pdf_icon(
+                    'download',
+                    $sharedIcons ? $panelId . '-download' : null,
+                )
                 . '</a>';
         if ($model['editor'] && $model['admin']) {
             $archiveAllowed = !empty($document['archive_in_zip']);
@@ -273,6 +293,7 @@ function view_render_gallery_pdf_documents(array $model): void
                 . '" aria-pressed="' . ($archiveAllowed ? 'true' : 'false')
                 . '">' . view_gallery_pdf_icon(
                     $archiveAllowed ? 'download' : 'locked',
+                    $archiveAllowed && $sharedIcons ? $panelId . '-download' : null,
                 )
                 . '</button></form>';
         }
@@ -492,11 +513,27 @@ function view_render_gallery_pdf_documents(array $model): void
  * Return a decorative text-sized SVG for one gallery PDF action.
  * @param string $action View, download, convert, upload, replace, cancel,
  *     delete, locked, show, hide or rename action identifier.
- * @return string Static SVG markup; accessible names belong to the enclosing control.
+ * @param ?string $symbolId Local definition ID when the panel reuses this
+ *     action's geometry. Defaults to drawing the geometry directly.
+ * @return string SVG markup; accessible names belong to the enclosing control.
  */
-function view_gallery_pdf_icon(string $action): string
+function view_gallery_pdf_icon(string $action, ?string $symbolId = null): string
 {
-    $path = match ($action) {
+    $geometry = $symbolId === null
+        ? view_gallery_pdf_icon_geometry($action)
+        : '<use href="#' . e($symbolId) . '"></use>';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        . $geometry . '</svg>';
+}
+
+/**
+ * Return the canonical geometry for one gallery PDF action.
+ * @param string $action PDF action identifier, with the eye glyph as the default.
+ * @return string Static SVG paths and shapes.
+ */
+function view_gallery_pdf_icon_geometry(string $action): string
+{
+    return match ($action) {
         'rename' => '<path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14v6Z"/>',
         'upload' => '<path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/>',
         'replace'
@@ -513,11 +550,4 @@ function view_gallery_pdf_icon(string $action): string
             => '<path d="m3 3 18 18M10 5h2c6 0 10 7 10 7s-1 3-4 5M6 6C3 8 2 12 2 12s4 7 10 7h2M9 9a4 4 0 0 0 6 6"/>',
         default => '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
     };
-    return (
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
-            . ' stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"'
-            . ' aria-hidden="true" focusable="false">'
-            . $path
-            . '</svg>'
-    );
 }

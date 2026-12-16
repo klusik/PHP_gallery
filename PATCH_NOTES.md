@@ -9,6 +9,11 @@
 - Visit Progress and direct photo links use data prepared by the server and
   initialized by their existing browser modules. Public music tracks share
   playback labels through the document catalog.
+- Public pages reuse their cached Theme stylesheet for the saved language
+  design. Gallery tags share one stylesheet calculation for their row limit.
+- Multi-document PDF lists reuse the View and Download icons within the panel.
+  Visitor pages skip Admin table styles and entrypoints without an active
+  Lightbox or music playlist skip the eager music player download.
 
 ## Version 1.12.11
 

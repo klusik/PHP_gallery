@@ -810,6 +810,93 @@ try {
                 && array_diff_key($coordinates, array_flip(['lat', 'lng', 'title', 'thumb'])) === [],
                 'The photo card map location must reuse the card identity and route.');
         }
+        $languageSelectorQuery = '//*[@data-public-language-switcher]';
+        $themeLinkQuery = '//link[@rel="stylesheet" and contains(@href, "page=theme_css")]';
+        $selectorKey = 'public_language_selector_design';
+        $readSelector = $pdo->prepare('SELECT setting_value FROM app_settings WHERE setting_key = ?');
+        $readSelector->execute([$selectorKey]);
+        $priorSelector = $readSelector->fetchColumn();
+        $writeSelector = $pdo->prepare(
+            'INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES (?, ?, NOW()) '
+            . 'ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+        );
+        $assetDirectory = $directory . '/public/assets';
+        $fixtureCss = $assetDirectory . '/custom.css';
+        $savedStyles = [];
+        $wroteFixtureCss = false;
+        try {
+            // The browser owner can save visual CSS before this HTTP test runs
+            // in the same fixture. Preserve it while testing the plain cascade.
+            foreach (['custom.css', 'custom-overrides.css'] as $name) {
+                $path = $assetDirectory . '/' . $name;
+                check(!is_link($path), 'Fixture stylesheets must be regular files.');
+                if (!file_exists($path)) {
+                    continue;
+                }
+                $backup = $directory . '/p2d-saved-' . $name;
+                check(
+                    is_file($path) && !file_exists($backup) && !is_link($backup)
+                        && rename($path, $backup),
+                    'Could not temporarily set aside a fixture stylesheet.',
+                );
+                $savedStyles[$path] = $backup;
+            }
+            $plainThemeResponse = $payloadVisitor->request($payloadRoute . '&lang=en');
+            $plainThemeDom = new DOMDocument();
+            check(@$plainThemeDom->loadHTML($plainThemeResponse['body']), 'The gallery must render without Custom CSS.');
+            $plainThemeXPath = new DOMXPath($plainThemeDom);
+            $themeUrl = $plainThemeXPath->query($themeLinkQuery)
+                ->item(0)?->getAttribute('href');
+            check(
+                is_string($themeUrl)
+                    && $plainThemeXPath->query($languageSelectorQuery)->length === 1
+                    && $plainThemeXPath->query($languageSelectorQuery . '[@style]')->length === 0
+                    && str_contains($payloadVisitor->request($themeUrl)['body'], '--language-selector-gap:'),
+                'The public selector must use its generated Theme stylesheet.',
+            );
+            $writeSelector->execute([$selectorKey, json_encode([
+                'preset' => 'classic',
+                'presets' => ['classic' => ['gap' => 13]],
+            ], JSON_THROW_ON_ERROR)]);
+            $changedThemeDom = new DOMDocument();
+            $changedThemeResponse = $payloadVisitor->request($payloadRoute . '&lang=en');
+            check(@$changedThemeDom->loadHTML($changedThemeResponse['body']), 'The styled gallery must render.');
+            $changedThemeXPath = new DOMXPath($changedThemeDom);
+            $changedThemeUrl = $changedThemeXPath->query($themeLinkQuery)
+                ->item(0)?->getAttribute('href');
+            check(
+                is_string($changedThemeUrl) && $changedThemeUrl !== $themeUrl
+                    && str_contains(
+                        $payloadVisitor->request($changedThemeUrl)['body'],
+                        '--language-selector-gap:13px',
+                    ),
+                'Changing the selector design must revise the immutable Theme CSS URL.',
+            );
+            $wroteFixtureCss = true;
+            check(file_put_contents(
+                $fixtureCss,
+                '.site-header .nav .public-language-switcher { --language-selector-gap: 1px }',
+            ) !== false, 'Could not create the fixture Custom CSS.');
+            $customSelectorDom = new DOMDocument();
+            $customResponse = $payloadVisitor->request($payloadRoute . '&lang=en');
+            check(@$customSelectorDom->loadHTML($customResponse['body']), 'The Custom CSS gallery must render.');
+            $customSelector = (new DOMXPath($customSelectorDom))->query($languageSelectorQuery)->item(0);
+            check(
+                str_contains((string) $customSelector?->getAttribute('style'), '--language-selector-gap:13px'),
+                'Installed Custom CSS must retain the earlier inline Theme precedence.',
+            );
+        } finally {
+            $stylesRestored = !$wroteFixtureCss || !is_file($fixtureCss) || unlink($fixtureCss);
+            foreach ($savedStyles as $path => $backup) {
+                $stylesRestored = rename($backup, $path) && $stylesRestored;
+            }
+            if ($priorSelector === false) {
+                $pdo->prepare('DELETE FROM app_settings WHERE setting_key = ?')->execute([$selectorKey]);
+            } else {
+                $writeSelector->execute([$selectorKey, $priorSelector]);
+            }
+            check($stylesRestored, 'Could not restore a saved fixture stylesheet.');
+        }
         $windowRoute = '/index.php?page=gallery_lightbox_data&id=' . $payloadGalleryId;
         $window = $payloadVisitor->request($windowRoute);
         $items = array_column($window['json']['items'] ?? [], null, 'id');

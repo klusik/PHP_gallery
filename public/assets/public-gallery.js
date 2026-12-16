@@ -30,7 +30,7 @@
  *   2026-09-05
  */
 
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261216-p2c-localization-v1';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261216-p2d-assets-v1';
 
 const optionalPublicModules = {
     quickPhotoTags: './gallery-modules/quick-photo-tags.js?v=20261214-stage5b-qualification-r3',

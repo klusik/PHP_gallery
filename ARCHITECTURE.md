@@ -5850,6 +5850,34 @@ signal without changing the mutation response or exposing request secrets.
 
 ## Public Assets
 
+The layout controller prepares the ordered visitor and Admin stylesheet plans.
+Both authorized Admin documents and public pages with Admin overlays include
+the table and list primitives from `ui-table.css`. Visitor PDF and music lists
+use their existing feature styles in `lightbox.css`. Anonymous preview uses
+the visitor plan. Feature styles that also support injected Admin fragments
+stay available when the Admin shell can mount those fragments.
+
+The generated Theme stylesheet applies the saved language selector preset
+within the public header. The normalized declarations contribute to its
+immutable URL so a saved design change invalidates that CSS. Installed Custom
+CSS and Live Visual CSS preview contexts retain the same inline precedence as
+before. The Admin language designer keeps its local, unsaved preview values.
+The shared tag styles own the scrollbar height formula. Each scrollable tag
+list supplies its normalized row count to CSS and its existing JS data hook.
+
+PDF actions use `currentColor` and the presentation rules in `lightbox.css`.
+Multi-document panels render the View and Download geometries once as SVG
+symbols scoped to the gallery and panel surface. Their references resolve
+within the document, including when a panel arrives in an AJAX fragment. The
+external description-link brand sheet stays under its existing asset owner.
+
+The visitor entrypoint selects optional modules by prepared feature markup.
+The deferred Lightbox bootstrap can load without the music player. Its
+failure cleanup uses the same revisioned player as the playlist when one is
+present. Full Lightbox activation keeps its music dependency for synchronous
+playback and presentation controls. Visit Progress, map, PDF and thumbnail
+initialization retain their existing entrypoints and revision contracts.
+
 | File | Purpose |
 | --- | --- |
 | `public/assets/styles.css` | Main public and admin styling. |

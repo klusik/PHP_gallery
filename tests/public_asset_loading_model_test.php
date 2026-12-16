@@ -184,7 +184,6 @@ $sharedUiStyles = [
     'assets/styles/ui-dialog.css',
     'assets/styles/ui-chip.css',
     'assets/styles/ui-tabs.css',
-    'assets/styles/ui-table.css',
 ];
 foreach ([$anonymousPublicStyles, shared_layout_admin_stylesheet_files()] as $styles) {
     assert_public_asset_same(
@@ -236,6 +235,11 @@ assert_public_asset_contains(
     'logged-in public styles keep admin CSS',
 );
 assert_public_asset_contains(
+    'assets/styles/ui-table.css',
+    $loggedInPublicStyles,
+    'authorized public overlays keep the table styles for injected editors',
+);
+assert_public_asset_contains(
     'assets/styles/side-panel.css',
     $loggedInPublicStyles,
     'logged-in public styles keep side panel CSS',
@@ -261,6 +265,11 @@ $adminStyles = shared_layout_stylesheet_files_for_context(
     'admin-page',
     $loggedInUser,
     false,
+);
+assert_public_asset_contains(
+    'assets/styles/ui-table.css',
+    $adminStyles,
+    'admin pages keep the shared table and list styles',
 );
 assert_public_asset_contains(
     'assets/styles/admin.css',

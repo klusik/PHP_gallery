@@ -33,6 +33,25 @@ namespace Gallery\Services {
     {
         return '';
     }
+
+    /**
+     * Supply the empty selector design for Theme fixtures without a language selector.
+     * @return array<string,never> Empty fixture settings.
+     */
+    function translation_public_language_selector_design(): array
+    {
+        return [];
+    }
+
+    /**
+     * Leave unrelated selector values out of the isolated appearance fixture.
+     * @param array<string,never> $design Empty fixture settings.
+     * @return string Empty CSS declarations. The HTTP fixture exercises real presets.
+     */
+    function translation_public_language_selector_design_style(array $design): string
+    {
+        return '';
+    }
 }
 
 namespace Gallery\Controllers {

@@ -324,18 +324,6 @@ function view_render_public_hero_tags(array $viewModel): void
     $displayAll = !empty($viewModel['display_all']);
     $scrollbarEnabled = !empty($viewModel['scrollbar_enabled']);
     $scrollbarRows = max(1, min(12, (int) ($viewModel['scrollbar_rows'] ?? 5)));
-    $rowHeight = [];
-    for ($row = 0; $row < $scrollbarRows; $row++) {
-        $rowHeight[] = '(1.35em + .2rem + 2px)';
-        if ($row < ($scrollbarRows - 1)) {
-            $rowHeight[] = '.28rem';
-        }
-    }
-    $scrollbarStyle = $scrollbarEnabled
-        ? ' style="--hero-tag-scrollbar-height: calc('
-        . implode(' + ', $rowHeight)
-        . ')"'
-        : '';
     echo
         '<div class="hero-tags" aria-label="'
             . e(t('gallery.tags', 'Gallery tags'))
@@ -348,7 +336,9 @@ function view_render_public_hero_tags(array $viewModel): void
             . '" data-hero-tag-scrollbar-rows="'
             . $scrollbarRows
             . '"'
-            . $scrollbarStyle
+            . ($scrollbarEnabled
+                ? ' style="--hero-tag-scrollbar-rows:' . $scrollbarRows . '"'
+                : '')
             . '>';
     echo
         '<div class="hero-tags-content" data-hero-tags-content><div class="tag-list">';
@@ -407,18 +397,6 @@ function view_render_gallery_card_tags(array $viewModel): void
     $visibleItems = $displayAll
         ? $items
         : array_slice($items, 0, $visibleLimit);
-    $rowHeight = [];
-    for ($row = 0; $row < $scrollbarRows; $row++) {
-        $rowHeight[] = '(1.35em + .2rem + 2px)';
-        if ($row < ($scrollbarRows - 1)) {
-            $rowHeight[] = '.28rem';
-        }
-    }
-    $scrollbarStyle = $scrollbarEnabled
-        ? ' style="--hero-tag-scrollbar-height: calc('
-        . implode(' + ', $rowHeight)
-        . ')"'
-        : '';
     echo
         '<div class="gallery-card-tags'
             . ($scrollbarEnabled ? ' has-tag-scrollbar' : '')
@@ -433,7 +411,9 @@ function view_render_gallery_card_tags(array $viewModel): void
             . '" data-hero-tag-scrollbar-rows="'
             . $scrollbarRows
             . '"'
-            . $scrollbarStyle
+            . ($scrollbarEnabled
+                ? ' style="--hero-tag-scrollbar-rows:' . $scrollbarRows . '"'
+                : '')
             . '>';
     echo
         '<div class="gallery-card-tags-content" data-hero-tags-content><div class="tag-list gallery-card-tag-preview">';

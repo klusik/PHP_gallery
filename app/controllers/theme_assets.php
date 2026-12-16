@@ -61,6 +61,8 @@ use function Gallery\Services\theme_gps_pin_size_value;
 use function Gallery\Services\theme_gallery_info_motion_ms_value;
 use function Gallery\Services\theme_page_width_custom_value;
 use function Gallery\Services\theme_settings;
+use function Gallery\Services\translation_public_language_selector_design;
+use function Gallery\Services\translation_public_language_selector_design_style;
 
 /**
  * Stream browser-side translations as a cacheable JavaScript asset.
@@ -370,6 +372,11 @@ function cms_theme_css(): void
         'body,.admin-page{color:var(--ink);background:var(--paper);font-family:var(--font-family);font-size:var(--type-body-size);line-height:var(--type-body-line-height);text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;}';
     echo
         '.public-page{color:var(--ink);background:var(--paper);font-family:var(--font-family);font-size:var(--type-body-size);line-height:var(--type-body-line-height);position:relative;}';
+    echo '.public-page [data-public-language-switcher]{'
+        . translation_public_language_selector_design_style(
+            translation_public_language_selector_design(),
+        )
+        . '}';
     // These layout rules are emitted by the generated theme stylesheet because it is loaded after
     // built-in skins and uploaded custom CSS. Keeping the final page-width decision here makes the
     // admin select effective even when a preset stylesheet defines its own .site-main width.

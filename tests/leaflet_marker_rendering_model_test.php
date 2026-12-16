@@ -381,12 +381,12 @@ leaflet_marker_assert_contains(
 );
 leaflet_marker_assert_contains(
     $galleryEntrypoint,
-    './gallery-modules/lightbox-deferred.js?v=20261216-p2c-localization-v1',
+    './gallery-modules/lightbox-deferred.js?v=20261216-p2d-assets-v1',
     'authenticated entrypoint cache revision',
 );
 leaflet_marker_assert_contains(
     $publicEntrypoint,
-    './gallery-modules/lightbox-deferred.js?v=20261216-p2c-localization-v1',
+    './gallery-modules/lightbox-deferred.js?v=20261216-p2d-assets-v1',
     'public entrypoint cache revision',
 );
 leaflet_marker_assert_not_contains(

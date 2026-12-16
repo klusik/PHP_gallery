@@ -12124,6 +12124,72 @@ The public asset model, visit controller and browser owners, and the disposable
 visual-preview HTTP workflow check the corresponding contracts. The HTTP owner
 checks four locales, forged scopes, role isolation, logout and cache validators.
 
+#### Public frontend assets (#522 P2-D)
+
+Use the same migrated synthetic fixture at baseline
+`978caf33cb7d989b78a5268da7efe14775caa70c` and the candidate. Keep 18 photos,
+five PDFs, one WAV, representative tags and GPS points in Seed. Include a
+Smart Gallery over Seed, a password-protected child, a direct photo link and
+the authorized Admin overlay. The sample used PHP 8.4.27, MariaDB 10.11.20
+and Chromium 156 on loopback.
+
+Collect the document and same-origin resource entries from a fresh browser
+profile. Reload in the same profile for the warm observation. Count stylesheet
+links and record the actual module requests separately. The table gives raw
+and gzip-level-six bytes for the CSS and JavaScript resources observed on
+anonymous Home. The JavaScript column covers static module files. The browser
+localization response is included in total transfer. The CLI server sent
+identity encoding. The gzip columns compare compression of the observed
+bodies separately.
+
+| Anonymous Home | Before | After |
+| --- | ---: | ---: |
+| CSS files | 23 | 22 |
+| CSS raw / gzip bytes | 415,658 / 86,480 | 413,481 / 85,601 |
+| JavaScript files | 10 | 9 |
+| JavaScript raw / gzip bytes | 195,002 / 52,375 | 156,360 / 42,236 |
+| Cold request entries / transfer bytes | 41 / 647,431 | 39 / 603,912 |
+| Warm request entries / transfer bytes | 40 / 631,460 | 38 / 587,967 |
+
+Home, tag results and the password prompt skipped the eager player module in
+the browser sample. Physical and Smart Galleries with a playlist kept it.
+The anonymous stylesheet plan also dropped one stylesheet on direct photo,
+search and mounted documents. An authorized Admin gallery kept 61 stylesheet
+links and its editable media tables. The ordinary language selector markup
+removed 929 bytes of inline properties from each sampled document. Those
+properties are served by the already linked Theme stylesheet.
+
+| HTTP document | Raw before → after | Gzip before → after | Queries at both revisions |
+| --- | ---: | ---: | ---: |
+| Anonymous Home | 15,118 → 14,019 | 3,466 → 3,183 | 65 |
+| Anonymous Seed | 87,440 → 85,585 | 12,975 → 12,737 | 146 |
+| Authorized Admin Seed | 284,722 → 280,460 | 23,161 → 22,992 | 115 |
+
+Peak PHP allocation for these three requests matched by cohort at 22, 26
+and 30 MiB. In the Home cold pair, TTFB was 166 → 172 ms and LCP was
+456 → 532 ms. The decoded first image in the paired desktop Seed interaction
+took 344 → 263 ms. These timings describe one loopback sample and vary with
+image scheduling and executor load.
+
+Five visitor PDF rows had five View drawings and five Download drawings
+before the change. The two panel symbols now supply the same shapes to those
+ten controls without another request. The parsed panel serialized to
+10,480 → 9,644 raw bytes and 1,185 → 1,252 gzip bytes. Its stylesheet grew
+by 220 raw bytes and 66 gzip bytes and is shared across documents. This
+preserves a raw transfer saving on the identity fixture. The isolated panel
+costs 67 additional gzip bytes, while the combined public document and
+stylesheet plan uses fewer compressed bytes.
+
+At matched viewports compare computed selector spacing, tag scroll height
+and SVG bounds, fill and stroke. The desktop gallery screenshot matched
+pixel for pixel before opening the media panel. The paired open-panel view
+preserved the PDF glyphs and differed in the asynchronous music row label.
+Existing appearance, music, HDR and drawer fixtures cover narrow layouts,
+Theme variations, playback and refresh. The real HTTP fixture checks the
+Theme URL changes with the saved selector preset and preserves installed
+Custom CSS precedence. The real browser workflow checks that anonymous Home
+loads the deferred viewer without the music player or Admin table stylesheet.
+
 ## Owned browser fixture reliability
 
 All repository headless Chromium owners share

@@ -69,7 +69,7 @@ function view_render_public_language_selector(array $model = []): void
     echo
         '<div class="'
             . e($classes)
-            . '" role="group" aria-label="'
+            . '" data-public-language-switcher role="group" aria-label="'
             . e($label)
             . '"'
             . ($style !== '' ? ' style="' . e($style) . '"' : '')

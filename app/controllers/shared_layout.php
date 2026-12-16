@@ -158,7 +158,10 @@ function shared_layout_admin_stylesheet_files(): array
 }
 
 /**
- * Return the public visitor stylesheet set in its established cascade order.
+ * Return the visitor stylesheet set in its established cascade order.
+ *
+ * PDF and music visitors use the feature table styles in lightbox.css.
+ * The shared table/list primitives are used by Admin editors and workspaces.
  * @return list<string> Ordered public-root-relative stylesheet paths.
  */
 function shared_layout_public_stylesheet_files(): array
@@ -175,7 +178,6 @@ function shared_layout_public_stylesheet_files(): array
         'assets/styles/ui-dialog.css',
         'assets/styles/ui-chip.css',
         'assets/styles/ui-tabs.css',
-        'assets/styles/ui-table.css',
         'assets/styles/public.css',
         'assets/styles/ui-button.css',
         'assets/styles/lightbox.css',
@@ -380,11 +382,13 @@ function shared_layout_branding_model(
  *
  * @param string $requestUri Current request URI.
  * @param string $scriptName Current front-controller script name.
- * @return array{enabled:bool,items?:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool} Prepared language-selector state, including enabled selector choices when available.
+ * @param array{preset?:string,orientation?:string,density?:string,alignment?:string,active_style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool} $design Normalized selector design also used by the Theme stylesheet.
+ * @return array{enabled:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>,classes?:string,show_codes?:bool,show_names?:bool,show_flags?:bool} Prepared language-selector state, including enabled selector choices when available.
  */
 function shared_layout_language_selector_model(
     string $requestUri,
     string $scriptName,
+    array $design,
 ): array {
     if (!translation_public_language_selector_enabled()) {
         return ['enabled' => false, 'items' => []];
@@ -392,7 +396,6 @@ function shared_layout_language_selector_model(
 
     $activeLanguage = translation_active_language();
     $presentations = translation_language_presentation();
-    $design = translation_public_language_selector_design();
     $preset = (string) ($design['preset'] ?? 'default');
     $items = [];
     foreach (translation_public_language_selector_languages() as $language) {
@@ -428,7 +431,6 @@ function shared_layout_language_selector_model(
                 . (string) ($design['alignment'] ?? 'end')
                 . ' language-active-'
                 . (string) ($design['active_style'] ?? 'filled'),
-        'style' => translation_public_language_selector_design_style($design),
         'show_codes' => !empty($design['show_codes']),
         'show_names' => !empty($design['show_names']),
         'show_flags' => !empty($design['show_flags']),
@@ -565,12 +567,27 @@ function shared_layout_header_model(
             $anonymousPreview,
         );
     }
+    $selectorDesign = translation_public_language_selector_design();
+    $selectorStyle = translation_public_language_selector_design_style(
+        $selectorDesign,
+    );
+    $languageSelector = $bodyClass === 'public-page'
+        ? shared_layout_language_selector_model(
+            $requestUri,
+            $scriptName,
+            $selectorDesign,
+        )
+        : ['enabled' => false, 'items' => []];
+    if ($customCssUrl || $overrideCssUrl !== '' || $visualPreview) {
+        // Keep the installed cascade when custom rules target these variables.
+        $languageSelector['style'] = $selectorStyle;
+    }
     $stylesheetUrls = shared_layout_stylesheet_urls(
         $bodyClass,
         is_array($user) ? $user : null,
         $anonymousPreview,
         $visualPreview,
-        $theme,
+        $theme + ['language_selector_style' => $selectorStyle],
         (string) ($customCssUrl ?: ''),
         $customCssVersion,
     );
@@ -625,9 +642,7 @@ function shared_layout_header_model(
             $bodyClass,
         ),
         'visual_background' => $visualBackgroundContext,
-        'language_selector' => $bodyClass === 'public-page'
-            ? shared_layout_language_selector_model($requestUri, $scriptName)
-            : ['enabled' => false, 'items' => []],
+        'language_selector' => $languageSelector,
         'favorite_gallery_items' =>
             theme_favorite_gallery_navigation_items($favoritePublicOnly),
         'viewer_accounts_enabled' => $viewerAccounts,
