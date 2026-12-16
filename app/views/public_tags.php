@@ -49,7 +49,8 @@ use function Gallery\Services\t;
  */
 function view_render_public_tag_canonical_link(string $canonicalUrl): void
 {
-    echo '<link rel="canonical" href="' . e($canonicalUrl) . '">' . "\n";
+    echo "\n        <!-- Canonical URL -->\n"
+        . '        <link rel="canonical" href="' . e($canonicalUrl) . '">' . "\n";
 }
 
 /**

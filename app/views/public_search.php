@@ -66,7 +66,8 @@ function view_render_public_search_bar(array $viewModel): void
     $placeholder = (string) ($viewModel['placeholder'] ?? '');
 
     echo
-        "\n            " . '<section class="public-home-search"'
+        "\n\n            <!-- Gallery search -->\n"
+            . '            <section class="public-home-search"'
             . "\n                " . 'data-public-home-search data-search-url="'
             . e((string) ($viewModel['search_url'] ?? ''))
             . '"'

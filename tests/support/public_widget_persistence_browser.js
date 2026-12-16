@@ -466,7 +466,7 @@ async () => {
             const currentDocument = applicationFrame.contentDocument;
             const currentUrl = new URL(applicationFrame.contentWindow.location.href);
             const editor = currentDocument?.querySelector('[data-public-widget-editor]');
-            return currentDocument !== previousDraftDocument && currentDocument?.documentElement.lang === 'de'
+            return currentDocument !== previousDraftDocument && currentDocument?.documentElement?.lang === 'de'
                 && currentUrl.searchParams.get('id') === createdWidgetId
                 && editor?.dataset.widgetEnhanced === '1' ? currentDocument : null;
         });

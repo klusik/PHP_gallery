@@ -2817,6 +2817,33 @@ remains the qualification authority. Keep the empty-identity guard scoped to
 the initial-loading shell so ordinary active-photo reconciliation remains
 unchanged.
 
+## Public crawler metadata
+
+Public canonical links, Open Graph URLs and Schema.org URLs serve different
+consumers. `ImageObject.url` is the photo's landing page, `contentUrl` is the
+image representation and `thumbnailUrl` identifies its preview. A site with
+one usable rendition can resolve the last two fields to the same URL.
+Retain the explicit X title, description, image and alt properties and the
+existing image compatibility tags for legacy consumers.
+
+The Open Graph specification defines `og:image:url` as an alias and
+`og:image:secure_url` as an alternate HTTPS URL. The application supplies
+one real `og:image` using the configured public origin and the supported
+trusted proxy policy. An HTTPS origin therefore produces an HTTPS image
+directly. The legacy `itemprop="image"` in the document head had no owning
+Microdata item. Image discovery remains available through Open Graph,
+JSON-LD and the existing sitemap.
+[Open Graph](https://ogp.me/#structured) ·
+[HTML Microdata](https://html.spec.whatwg.org/multipage/microdata.html#attr-itemprop) ·
+[ImageObject](https://schema.org/ImageObject)
+
+The existing access gate, sitemap selection and original and thumbnail
+routes own publication and media access. Public previews can use a generated
+WebP or a permitted legacy JPEG. The thumbnail metadata owner supplies
+recorded dimensions. Legacy derivatives without recorded geometry can still
+appear in JSON-LD with their media URLs. Request handling continues to serve
+already available files and the existing authorized original fallback.
+
 ## Visitor-started automatic stable-update continuation
 
 Owners: request maintenance, lightweight updater job lookup, deferred updater

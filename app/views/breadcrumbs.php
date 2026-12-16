@@ -32,14 +32,15 @@ use function Gallery\Core\e;
  * Render breadcrumb navigation using a controller-prepared view model.
  *
  * @param array{items?:list<array{label:string,url:?string,current:bool}>,aria_label?:string,style_class?:string} $viewModel Prepared breadcrumb items, accessible label, and registry style class.
- * @return void
+ * @return void Emits the navigation and its prepared items.
  */
 function view_render_breadcrumbs(array $viewModel): void
 {
     $ariaLabel = (string) ($viewModel['aria_label'] ?? '');
     $styleClass = (string) ($viewModel['style_class'] ?? '');
     echo
-        "\n                " . '<nav class="breadcrumbs '
+        "\n\n                <!-- Breadcrumb navigation -->\n"
+            . '                <nav class="breadcrumbs '
             . e($styleClass)
             . '" aria-label="'
             . e($ariaLabel)

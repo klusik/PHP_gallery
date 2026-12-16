@@ -777,14 +777,31 @@ try {
             $payloadXPath = new DOMXPath($payloadDom);
             $source = $response['body'];
             check(
-                preg_match('/\A<!doctype html>\n<html[^\n]*>\n {4}<head>\n/', $source) === 1
+                preg_match('/\A<!doctype html>\n<html[^\n]*>\n\n {4}<!-- DOCUMENT HEAD -->\n {4}<head>\n/', $source) === 1
                     && str_contains($source, "\n    </head>\n    <body ")
-                    && str_contains($source, "\n        <header class=\"site-header\">")
-                    && str_contains($source, "\n        <main class=\"site-main\">")
+                    && str_contains($source, "\n\n        <!-- PAGE HEADER -->\n        <header")
+                    && str_contains($source, "\n\n        <!-- MAIN CONTENT -->\n        <main")
+                    && str_contains($source, "\n\n        <!-- PAGE FOOTER -->\n        <footer")
+                    && str_contains($source, "\n\n        <!-- INITIALIZATION -->")
                     && preg_match('/^ +<article class="image-card/m', $source) === 1
                     && preg_match('/^ +data-full-src="/m', $source) === 1
                     && str_ends_with($source, "\n    </body>\n</html>\n"),
                 'Shared document structure and photo card attributes need their own source lines.',
+            );
+            $gridComments = $payloadXPath->query(
+                '//comment()[starts-with(normalize-space(.), "PHOTO GRID")]',
+            );
+            $visibleCards = $payloadXPath->query(
+                '//*[@data-gallery-image-list]/article',
+            )->length;
+            check(
+                $gridComments->length === 1
+                    && trim($gridComments->item(0)->nodeValue)
+                        === 'PHOTO GRID: ' . $visibleCards
+                            . ($visibleCards === 1 ? ' photo card' : ' photo cards')
+                    && $payloadXPath->query('//*[@data-gallery-image-list]//comment()')->length === 0
+                    && preg_match('/\n\n {20}<!-- PHOTO GRID:[^\n]+ -->\n {20}<section/', $source) === 1,
+                'One source comment must report exactly the photo cards rendered in the grid.',
             );
             $structuredData = $payloadXPath
                 ->query('//head/script[@type="application/ld+json"]')->item(0);
@@ -796,7 +813,13 @@ try {
             $jsonLd = json_decode($structuredData->textContent, true, flags: JSON_THROW_ON_ERROR);
             check(
                 ($jsonLd['@type'] ?? null) === 'ImageGallery'
-                    && !empty($jsonLd['image']),
+                    && !empty($jsonLd['image'])
+                    && $payloadXPath->query(
+                        '//head/comment()[normalize-space(.)="Structured data: ImageGallery, '
+                            . count($jsonLd['image'])
+                            . (count($jsonLd['image']) === 1 ? ' image' : ' images')
+                            . '"]',
+                    )->length === 1,
                 'Readable structured metadata must retain the gallery and its images.',
             );
             $config = $payloadXPath->query('//*[@data-description-overlay-defaults]');
@@ -1863,6 +1886,7 @@ try {
                 'csrf_token' => $csrf,
                 'action' => 'save',
                 'title' => 'Smart music workflow',
+                'description' => 'A **curated** set with [notes](https://example.test/notes).',
                 'slug' => 'smart-music-workflow',
                 'enabled' => '1',
                 'visibility' => 'public',
@@ -2283,6 +2307,20 @@ try {
             'Smart PDF hero did not render through the production runtime.',
         );
         $smartPdfXpath = new DOMXPath($smartPdfDom);
+        $pdfCount = $smartPdfXpath->query(
+            '//*[@data-gallery-pdf-documents]//a[@data-pdf-title-link]',
+        )->length;
+        $pdfComment = 'PDF documents: ' . $pdfCount
+            . ($pdfCount === 1 ? ' document' : ' documents');
+        check(
+            $smartPdfXpath->query(
+                '//*[@data-gallery-attachment-applets]/comment()[normalize-space(.)="'
+                    . $pdfComment . '"]',
+            )->length === 1
+                && $smartPdfXpath->query('//head/meta[@name="description"]')
+                    ->item(0)?->getAttribute('content') === 'A curated set with notes.',
+            'Smart PDF counts and the landing-page description must reflect the authorized response.',
+        );
         check(
             $smartPdfXpath->query(
                 '//section[contains(@class,"hero")]//div[@data-gallery-attachment-applets]'
@@ -3354,6 +3392,28 @@ try {
         $pdo,
         'SELECT * FROM images WHERE gallery_id = ? LIMIT 1',
         [$seed['protected_id']],
+    );
+    $protectedGallery = row(
+        $pdo,
+        'SELECT folder_path FROM galleries WHERE id = ?',
+        [$seed['protected_id']],
+    );
+    $gate = (new Http($origin))->request(
+        '/index.php?page=gallery&gallery_path=' . rawurlencode($protectedGallery['folder_path']),
+    );
+    $gateDocument = new DOMDocument();
+    check(
+        $gate['status'] === 200 && @$gateDocument->loadHTML($gate['body']),
+        'A password-protected gallery must still render the access gate.',
+    );
+    $gateXPath = new DOMXPath($gateDocument);
+    check(
+        $gateXPath->query('//head/meta[@name="description" or @property="og:image"]'
+            . '|//head/script[@type="application/ld+json"]')->length === 0
+            && $gateXPath->query(
+                '//comment()[starts-with(normalize-space(.), "PHOTO GRID")]',
+            )->length === 0,
+        'The password gate must never publish hidden descriptions, media metadata or card counts.',
     );
     foreach (['media', 'thumb'] as $route) {
         $denied = $anonymous->request(

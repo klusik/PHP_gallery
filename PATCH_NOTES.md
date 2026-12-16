@@ -16,6 +16,11 @@
   Lightbox or music playlist skip the eager music player download.
 - View Source shows the document, gallery cards, media controls, and structured
   metadata on separate, indented lines.
+- Section comments mark photo grids, media and setup scripts in View Source.
+  Counts describe the items rendered on the current page.
+- Search and sharing metadata use readable descriptions from authored text.
+  Social previews use the actual media URL, and structured image metadata
+  reports the dimensions of the selected rendition when available.
 
 ## Version 1.12.11
 

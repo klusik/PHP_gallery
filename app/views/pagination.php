@@ -42,7 +42,7 @@ use function Gallery\Services\t;
 /**
  * Render accessible public pagination controls for one listing.
  *
- * @param array{pagination_needed:bool,previous_url:string,next_url:string,page_urls:list<array{page:int,url:string,current:bool}>} $pagination Prepared page window and its navigation URLs.
+ * @param array{pagination_needed:bool,current_page:int,total_pages:int,previous_url:string,next_url:string,page_urls:list<array{page:int,url:string,current:bool}>} $pagination Prepared page window and its navigation URLs.
  * @param string $label Optional translated navigation label.
  * @return void Emits the navigation when pagination is needed.
  */
@@ -55,7 +55,10 @@ function view_render_pagination_controls(
     }
 
     $navLabel = $label !== '' ? $label : t('pagination.label', 'Pagination');
-    echo "\n                    " . '<nav class="pagination" aria-label="' . e($navLabel) . '">';
+    echo "\n\n                    <!-- Pagination: page "
+        . (int) $pagination['current_page'] . ' of ' . (int) $pagination['total_pages']
+        . " -->\n"
+        . '                    <nav class="pagination" aria-label="' . e($navLabel) . '">';
     if ((string) $pagination['previous_url'] !== '') {
         echo
             "\n                        " . '<a class="pagination-link" href="'

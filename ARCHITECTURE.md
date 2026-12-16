@@ -5856,8 +5856,17 @@ and blank lines between major sections. Shared fragments keep the indentation
 of their own view. Put complex opening tags on multiple lines at attribute
 boundaries. Aim for 100 columns where markup divides naturally and treat 120
 columns as guidance. Keep URLs, srcset values, tokens, SVG paths and other
-indivisible values intact. Reserve short English section comments for major
-regions that benefit from an anchor in View Source.
+indivisible values intact. Use short uppercase English comments for major
+regions and sentence case for the component groups inside them. Give each
+anchor one preceding blank line and align it with the block it describes.
+Emit an anchor only for a block present in the response.
+
+Counts describe the rendered group, such as the number of photo cards on
+the current page. Take them from the already authorized render collection
+or stylesheet plan. Language hints use the fixed built-in language codes.
+Leave authored text, private identifiers and unreleased content out of
+comments. AJAX media panels use the same comments as their full-page
+counterparts.
 
 Add line breaks at the PHP emitter, where the view knows which whitespace is
 structural. Keep text and inline element boundaries together, including
@@ -5871,6 +5880,24 @@ photo markup and decoded configuration. The authored-source advisory policy
 in [Code readability](docs/CODE_READABILITY.md) covers PHP source. See the
 [generated HTML fixture comparison](TESTING.md#generated-html-source-522-p2-e)
 for the response checks.
+
+### Crawler metadata
+
+The public controllers normalize authorized descriptions with the shared
+description owner's plain-text projection. Location, language and access
+remain the responsibility of the existing request and media URL owners. A
+direct photo can use its visible caption for the document description while
+its native link opens the gallery on that photo. The gallery document keeps
+its canonical URL. Smart Gallery and tag landing pages offer their authored
+descriptions to search engines. Home uses the site title and canonical URL.
+
+Open Graph and X receive their own social text and image properties. Each
+Open Graph image describes the reachable rendition and its recorded size,
+MIME type and alt text. JSON-LD reports the gallery and authorized photo page
+URLs as well as the media URLs. It obtains content dimensions from the same
+source or thumbnail metadata used to select the rendition. When the legacy
+path has only a URL, omit the dimensions. See the [SEO compatibility
+contract](docs/COMPATIBILITY_LIFECYCLE.md#public-crawler-metadata).
 
 ## Public Assets
 

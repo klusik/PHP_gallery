@@ -911,12 +911,16 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
  */
 function view_render_smart_gallery_image_cards(array $viewModel): void
 {
+    $cards = (array) ($viewModel['cards'] ?? []);
+    $cardCount = count($cards);
     echo
-        "\n                        " . '<section class="grid gallery-image-grid'
+        "\n\n                        <!-- PHOTO GRID: " . $cardCount
+            . ($cardCount === 1 ? ' photo card' : ' photo cards') . " -->\n"
+            . '                        <section class="grid gallery-image-grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
             . '"'
                 . "\n                                " . 'data-gallery-image-list>';
-    foreach ((array) ($viewModel['cards'] ?? []) as $card) {
+    foreach ($cards as $card) {
         echo
             "\n                            " . '<article class="image-card"'
                 . (string) ($card['attributes_html'] ?? '')
@@ -1172,7 +1176,8 @@ function view_render_public_smart_gallery(array $viewModel): void
     render_header((string) ($viewModel['title'] ?? ''));
     view_render_breadcrumbs((array) ($viewModel['breadcrumbs'] ?? []));
     echo
-        "\n            " . '<section class="hero">'
+        "\n\n            <!-- HERO BAR -->\n"
+            . '            <section class="hero">'
             . "\n                " . '<div class="hero-topbar">'
             . "\n                    " . '<div class="hero-primary"><div><p class="admin-kicker">'
             . e(t('smart_gallery.public_kicker', 'Smart Gallery'))

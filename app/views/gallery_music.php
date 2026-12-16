@@ -99,8 +99,13 @@ function view_render_gallery_music(array $model): void
     ) {
         return;
     }
+    $trackCount = count($model['tracks']);
+    $label = $model['editor']
+        ? 'Music playlist editor'
+        : 'Music playlist: ' . $trackCount . ($trackCount === 1 ? ' track' : ' tracks');
     echo
-        '<section class="gallery-music'
+        "\n\n                        <!-- " . $label . " -->\n"
+            . '                        <section class="gallery-music'
             . ($model['editor'] ? ' ui-surface ui-surface--translucent' : '')
             . '" data-gallery-music data-music-editor="'
             . ($model['editor'] ? '1' : '0')
@@ -149,7 +154,7 @@ function view_render_gallery_music(array $model): void
                 . '<div><dt>'
                 . e(t('media_summary.tracks'))
                 . '</dt><dd>'
-                . count($model['tracks'])
+                . $trackCount
                 . '</dd></div><div><dt>'
                 . e(t('media_summary.duration'))
                 . '</dt><dd data-music-duration-total title="'
@@ -179,7 +184,7 @@ function view_render_gallery_music(array $model): void
     view_media_panel_start(
         'gallery-music-list-' . $model['gallery_id'] . '-' . $surface,
         t('music.title'),
-        count($model['tracks']),
+        $trackCount,
         view_music_control_icon('music'),
         $model['editor'],
         $headerControls,
@@ -542,7 +547,7 @@ function view_render_gallery_music(array $model): void
             echo view_music_player_controls(false);
         }
     }
-    echo '</section>';
+    echo "\n                        </section>";
 }
 
 /**

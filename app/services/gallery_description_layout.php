@@ -354,7 +354,8 @@ function gallery_description_plain_text(string $markdown): string
         ?? $text;
     $text = preg_replace('/\[(url|link)\]([^\[]*)\[\/\1\]/iu', '$2', $text)
         ?? $text;
-    $text = preg_replace('/!?\[([^\]\n]+)\]\([^\)\n]+\)/u', '$1', $text)
+    // Keep a link's label when its destination contains balanced parentheses.
+    $text = preg_replace('/!?\[([^\]\n]+)\](\((?:[^()\n]++|(?2))*\))/u', '$1', $text)
         ?? $text;
     $tokens = [];
     // Protect code and literal URLs before emphasis processing. The control
@@ -377,4 +378,16 @@ function gallery_description_plain_text(string $markdown): string
     $html = str_replace(['</p>', '<br>'], ' ', $html);
     $plain = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
     return trim(strtr($plain, $tokens));
+}
+
+/**
+ * Project an authored description into one natural line for crawler metadata.
+ *
+ * @param string $description Gallery or photo description with optional markup.
+ * @return string Plain Unicode text, or an empty string when no text remains.
+ */
+function gallery_description_metadata_text(string $description): string
+{
+    $text = gallery_description_plain_text($description);
+    return trim(preg_replace('/[\p{Z}\s]+/u', ' ', $text) ?? $text);
 }

@@ -12240,6 +12240,138 @@ and data.
 
 No TeX manual impact. This change concerns View Source and developer checks.
 
+#### HTML section comments and SEO qualification (#522 P2-E through P2-G)
+
+The paired source baseline is protected develop
+`5506aedabc1e23303f18e5b427977f9e04cb7085` (PR #533). Use the disposable
+`GalleryWorkflow\Fixture` and the existing route probe. Recreate the 18-photo
+sample from Seed. Keep the two original fixture photos, add one 1440 × 960
+JPEG, and copy the second original for the other 15 cards. Rescan, assign
+GPS, warm the supported thumbnail sizes, and use three columns and six rows
+with pagination enabled. Reuse the PDF and PCM fixtures for five public
+documents and one track. Give Seed a rich Unicode description with a link.
+Reconcile the PDF and music summaries before taking either sample.
+Make the same Smart Gallery over Seed on both checkouts. Include the
+password gate, an empty gallery, a one-photo gallery and page two of a
+72-photo gallery. Use the same data and settings on both revisions.
+
+Check localized descriptions, the native direct-photo URL and canonical
+link, and decoded JSON-LD with the existing content-language HTTP owner.
+Fetch the crawler image and compare its observed MIME and dimensions with
+the metadata. Repeat with WebP-only and legacy thumbnail policy. Exercise
+the mounted front controller and the supported trusted HTTPS forwarding
+policy. Treat the fixture's HTTP origin and its synthetic hosts as separate
+from the public installation.
+
+Compare comment counts with the DOM elements in their rendered groups. The
+physical and Smart Gallery owners use the current photo page and the media
+owner uses the authorized document list. Parse machine-readable fields and
+functional markup structurally. Keep whitespace and indentation assertions in
+the View Source checks. The browser widget fixture waits for the destination
+iframe document element before reading its locale during a reload.
+
+Use long values as indivisible width exceptions and count UTF-8 characters.
+Compare raw body bytes, HTTP body transfer bytes, and local level-six gzip
+separately. Compute comment overhead by measuring the same payload with
+standalone source comments and their adjacent spacing removed. Gzip deltas
+for different removals are separate observations because compression uses
+the whole document as context. For request timing, use ten alternating warm
+requests per revision and viewer after the other suites finish. Measure the
+visitor journey on cold and repeat Chromium loads at matched desktop and
+narrow viewports. Count same-origin navigation and resource entries and
+measure Lightbox readiness after the selected image decodes.
+
+The local pair used PHP 8.5.13 and MariaDB 10.11.20. Both viewers had one
+first document request and ten alternating repeat requests per revision.
+The Admin cookie jar had completed login. Both arms share operating-system
+and database caches. Byte and structure counts below use a representative
+repeat response. HTTP body bytes exclude response headers.
+
+| Metric | Visitor baseline → candidate | Admin baseline → candidate |
+| --- | ---: | ---: |
+| HTML and HTTP identity body, B | 145,394 → 147,732 | 337,043 → 339,505 |
+| Local gzip level six, B | 15,246 → 15,718 | 25,041 → 25,492 |
+| Actual loopback HTTP gzip body, B | 15,221 → 15,700 | 24,768 → 25,224 |
+| Lines | 1,388 → 1,446 | 1,797 → 1,853 |
+| Longest line, characters | 2,141 → 2,149 | 5,529 → 5,529 |
+| Longest structural line, characters | 2,141 → 2,149 | 5,529 → 5,529 |
+| Line length p95, characters | 363 → 371 | 475 → 464 |
+| Blank / 1–80 / 81–120 / 121+ character lines | 7 / 815 / 216 / 350 → 36 / 818 / 245 / 347 | 7 / 967 / 351 / 472 → 35 / 968 / 381 / 469 |
+| Section comments | 7 → 35 | 7 → 34 |
+| Standalone comments with spacing, B | 253 → 1,626 | 253 → 1,570 |
+| Comment and spacing cost in local gzip, B | 95 → 591 | 94 → 588 |
+| Elements / attributes | 707 / 2,333 → 704 / 2,327 | 2,239 / 7,205 → 2,236 / 7,199 |
+| Stylesheet links | 22 → 22 | 61 → 61 |
+| SQL queries, first / repeat | 130 / 130 → 130 / 130 | 114 / 113 → 114 / 113 |
+| Peak PHP allocation, first / repeat, MiB | 6 / 4 → 6 / 4 | 6 / 6 → 6 / 6 |
+| PHP wall time, first, ms | 201.79 → 183.54 | 131.96 → 129.24 |
+| PHP wall time, repeat median, ms | 155.26 → 139.12 | 122.47 → 142.17 |
+| HTTP TTFB, first / repeat median, ms | 199.77 / 151.50 → 181.18 / 147.48 | 128.10 / 116.68 → 127.58 / 138.38 |
+
+For the warm visitor HTML, the comments contribute 1,373 additional bytes
+including their spacing. The three removed meta elements occupied 388
+bytes in the baseline. Their isolated removal there saves 22 bytes with
+local gzip. The three missing DOM elements account for the difference in
+element count. The other changes include indentation and different text in
+the retained description fields. The PHP wall time samples range from
+121–350 to 134–302 ms for visitors and from 94–159 to 113–245 ms for Admin.
+These bounded loopback timings vary with scheduling.
+
+The candidate visitor sample yielded 22,609 B on Home, 139,567 B on the
+18-card Smart Gallery, and 147,901 B on the direct photo URL. The empty
+and password-gated pages had zero rendered photo cards. The smaller
+fixture had one card and the second page of the larger one had 18. The
+CS, EN, DE and SV physical pages each rendered 18 cards.
+
+The 1440 × 960 fixture original selected a 1280 × 853 rendition. The
+HTTP media checks read 1280 × 853 from the JPEG preview in legacy mode
+and from the WebP preview in modern mode. The structured WebP
+`contentUrl` served the same dimensions recorded in JSON-LD.
+
+The installation matrix exercised an HTTP root, an HTTPS subdomain and
+an HTTPS subdirectory through a configured loopback reverse proxy. The
+gallery used a 217-character public path and a long Unicode title. Each
+canonical and Open Graph URL kept the expected installation prefix.
+Each advertised image route returned readable media through the fixture.
+
+Chromium 156 exercised the anonymous gallery with fresh and reused
+profiles at 1280 × 900 and 390 × 844. Geometry matched for the header,
+hero, PDF panel, grid and first card. The narrow screenshot matched pixel
+for pixel. The desktop captures sampled different moments in the
+asynchronous soundtrack duration display. Both revisions opened and
+decoded the requested Lightbox photo and its next neighbor.
+With JavaScript disabled, Chromium followed the candidate's native photo
+link to a new document with the selected photo and a closed Lightbox.
+
+| Viewport and profile | Document request entries / transfer B before → after | TTFB / LCP ms before → after | First / next decoded photo ms before → after |
+| --- | ---: | ---: | ---: |
+| Desktop, first | 64 / 1,016,765 → 61 / 982,237 | 379 / 1,020 → 255 / 664 | 417 / 43 → 525 / 49 |
+| Desktop, repeat | 68 / 2,347,295 → 68 / 2,349,633 | 197 / 664 → 188 / 680 | 214 / 48 → 268 / 35 |
+| Narrow, first | 60 / 1,014,491 → 60 / 1,017,064 | 524 / 1,064 → 259 / 584 | 456 / 39 → 669 / 176 |
+| Narrow, repeat | 67 / 2,347,295 → 67 / 2,349,633 | 261 / 1,148 → 312 / 1,304 | 158 / 44 → 270 / 27 |
+
+Through the second photo, cold desktop transfer was 4,123,577 → 4,125,979 B
+over 85 → 86 same-origin entries. Cold narrow transfer was
+4,121,876 → 5,205,025 B over 83 → 88 entries. The repeated journeys used
+about 4.08 MB at both revisions. The checkpoints include work scheduled
+before the click or decode completes. The browser rows describe individual
+loopback journeys. The authenticated pair above covers HTTP and PHP.
+
+On 2026-12-16 the public showcase gallery returned HTTP/2 200 and 284,751
+body bytes for `Accept-Encoding: identity`. A separate request returned
+HTTP/2 200, `Content-Encoding: gzip` and 34,623 body bytes. The gzip body
+decoded to 284,751 bytes. Both responses advertised `Vary: Accept-Encoding`.
+This is a live hosting observation for the deployed public gallery.
+[Public showcase gallery](https://galerie.klusik.cz/gallery/game-screens/flight-simulators/)
+
+The older production snapshot, the 18-photo P2-B payload comparison, the
+P2-C catalog comparison, the P2-D Home transfer sample and P2-E's 14-photo
+source fixture have different comparison revisions or inputs. Compare
+within each published pair.
+
+No TeX manual impact. The changes concern generated source, crawler
+metadata and maintainer qualification.
+
 ## Owned browser fixture reliability
 
 All repository headless Chromium owners share

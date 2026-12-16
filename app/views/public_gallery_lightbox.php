@@ -382,7 +382,8 @@ function view_render_lightbox(array $viewModel): void
     $slideshowSpeedHtml = '';
     if ($slideshowAllowed) {
         $slideshowSpeedHtml =
-            "\n                " . '<div class="lightbox-slideshow-speeds lightbox-hud" data-lightbox-slideshow-speeds hidden>'
+            "\n\n                <!-- Slideshow settings -->\n"
+            . '                <div class="lightbox-slideshow-speeds lightbox-hud" data-lightbox-slideshow-speeds hidden>'
             . '<span class="visually-hidden" id="lightbox-slideshow-speed-help">'
             . e(t(
                 'lightbox.slideshow_speed_help',
@@ -483,7 +484,7 @@ function view_render_lightbox(array $viewModel): void
         );
 
     echo
-        "\n\n            <!-- Photo viewer -->\n"
+        "\n\n            <!-- PHOTO VIEWER -->\n"
             . "            " . '<div class="lightbox"'
                 . "\n"
             . "                " . 'role="dialog"'
@@ -511,7 +512,8 @@ function view_render_lightbox(array $viewModel): void
                 . "\n                " . 'hidden>';
     // Activation needs an explicit action even when the link hides its HUD.
     echo
-        "\n                " . '<section class="presentation-consent" data-presentation-consent data-modal-focus-scope'
+        "\n\n                <!-- Presentation activation -->\n"
+            . '                <section class="presentation-consent" data-presentation-consent data-modal-focus-scope'
             . ' role="group" aria-labelledby="presentation-consent-title" hidden>'
             . "\n                    " . '<h2 id="presentation-consent-title">'
             . e(t('presentation.confirm_start', 'Start presentation'))
@@ -536,7 +538,8 @@ function view_render_lightbox(array $viewModel): void
             . '">×</button>'
             . "</div>\n                </section>";
     echo
-        "\n                " . '<button class="lightbox-close lightbox-hud" type="button" data-lightbox-action="close">'
+        "\n\n                <!-- Lightbox navigation -->\n"
+            . '                <button class="lightbox-close lightbox-hud" type="button" data-lightbox-action="close">'
             . e(t('lightbox.close', 'Close'))
             . '</button>';
     echo
@@ -546,7 +549,8 @@ function view_render_lightbox(array $viewModel): void
             . e(t('lightbox.previous_image', 'Previous image'))
             . '">&lt;</button>';
     echo
-        "\n                <figure>"
+        "\n\n                <!-- Image stage and progressive loading -->\n"
+            . '                <figure>'
             . "\n                    " . '<button type="button"'
             . "\n                        " . 'class="lightbox-stage-link"'
             . "\n                        data-lightbox-stage"
@@ -653,7 +657,8 @@ function view_render_lightbox(array $viewModel): void
     echo $descriptionEditHudHtml;
     echo $slideshowHudHtml;
     if (!empty($viewModel['description_edit_enabled'])) {
-        echo "\n                " . '<dialog class="ui-dialog ui-dialog--anchored lightbox-help-panel lightbox-description-dialog"'
+        echo "\n\n                <!-- Photo description editor -->\n"
+            . '                <dialog class="ui-dialog ui-dialog--anchored lightbox-help-panel lightbox-description-dialog"'
             . ' data-lightbox-description-dialog'
             . ' data-description-edit-csrf="'
             . e((string) ($viewModel['description_edit_csrf'] ?? ''))
@@ -686,7 +691,8 @@ function view_render_lightbox(array $viewModel): void
     }
     echo $quickTagHudHtml;
     echo $slideshowSpeedHtml;
-    echo "\n                " . '<div class="lightbox-hud-panel-stack">';
+    echo "\n\n                <!-- Transition and music controls -->\n"
+        . '                <div class="lightbox-hud-panel-stack">';
     echo $manualTransitionHtml;
     echo view_music_player_controls(true);
     echo '</div>';
@@ -959,17 +965,17 @@ function view_media_panel_start(
 ): void {
     if ($inline) {
         echo
-            "\n                    " . '<div class="gallery-media-inline">'
+            "\n                            " . '<div class="gallery-media-inline">'
                 . '<header><h3>' . e($title) . '</h3>'
                 . '<span class="gallery-media-count">' . $count
                 . '</span>' . $toolbarHtml
                 . '</header>'
-                    . "\n                            " . '<div class="gallery-media-body">';
+                    . "\n                                " . '<div class="gallery-media-body">';
         return;
     }
     echo
-        "\n                    " . '<details class="gallery-media-widget" data-gallery-media-widget>'
-            . "\n                        " . '<summary aria-controls="'
+        "\n                            " . '<details class="gallery-media-widget" data-gallery-media-widget>'
+            . "\n                                " . '<summary aria-controls="'
             . e($id)
             . '">'
             . $icon
@@ -981,7 +987,7 @@ function view_media_panel_start(
             . '</span>'
             . '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
             . '<path d="m9 5 7 7-7 7"/></svg></summary>'
-            . "\n                        " . '<div class="gallery-media-panel" id="'
+            . "\n                                " . '<div class="gallery-media-panel" id="'
             . e($id)
             . '"'
             . ' data-gallery-media-panel role="region" aria-labelledby="'
@@ -999,7 +1005,7 @@ function view_media_panel_start(
             . e(t('lightbox.close'))
             . '">'
             . '<span aria-hidden="true">&#215;</span></button></header>'
-            . "\n                            " . '<div class="gallery-media-body">';
+            . "\n                                    " . '<div class="gallery-media-body">';
 }
 
 /**
@@ -1009,12 +1015,12 @@ function view_media_panel_start(
  */
 function view_media_panel_end(bool $inline = false): void
 {
-    echo "\n                            </div>";
     if ($inline) {
-        echo "\n                            </div>";
+        echo "\n                                </div>\n                            </div>";
         return;
     }
-    echo "\n                        </div>\n                    </details>";
+    echo "\n                                    </div>"
+        . "\n                                </div>\n                            </details>";
 }
 
 /**
@@ -1050,7 +1056,7 @@ function view_render_gallery_media_hero(array $model): void
     }
     if ($mediaHtml !== '') {
         echo
-            "\n                    <!-- Media attachments -->\n"
+            "\n\n                    <!-- MEDIA ATTACHMENTS -->\n"
                 . '                    <div class="gallery-attachment-applets"'
                 . ' data-gallery-attachment-applets>'
                 . $mediaHtml
@@ -1074,16 +1080,17 @@ function view_public_gallery_presentation(
 ): string
 {
     return (
-        "\n                " . '<div class="gallery-presentation" data-gallery-presentation>'
-            . "\n                    " . '<p class="gallery-presentation-caption">'
+        "\n\n                        <!-- Presentation and sharing controls -->\n"
+            . '                        <div class="gallery-presentation" data-gallery-presentation>'
+            . "\n                            " . '<p class="gallery-presentation-caption">'
             . e(t(
                 $hasMusic
                     ? 'presentation.description'
                     : 'presentation.description_silent',
             ))
             . '</p>'
-            . "\n                    " . '<div class="gallery-presentation-actions">'
-            . "\n                        " . '<a class="button secondary" href="'
+            . "\n                            " . '<div class="gallery-presentation-actions">'
+            . "\n                                " . '<a class="button secondary" href="'
             . e($url)
             . '"'
             . ' data-gallery-presentation-start>'
@@ -1092,6 +1099,6 @@ function view_public_gallery_presentation(
             . e(t('presentation.start'))
             . '</a>'
             . view_presentation_share($url, 'public-' . sha1($url), $csrf)
-            . "\n                    </div>\n                </div>"
+            . "\n                            </div>\n                        </div>"
     );
 }

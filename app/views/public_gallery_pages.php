@@ -146,7 +146,8 @@ function view_render_public_gallery_home(array $viewModel): void
     if ((int) ($viewModel['gallery_count'] ?? 0) > 0) {
         echo (string) ($viewModel['pagination_html'] ?? '');
         echo
-            "\n                    " . '<section class="grid public-home-gallery-grid'
+            "\n\n                    <!-- GALLERY GRID -->\n"
+                . '                    <section class="grid public-home-gallery-grid'
                 . e((string) ($viewModel['grid_class'] ?? ''))
                 . '"'
                     . "\n                        " . 'data-public-gallery-index-grid data-public-root-gallery-count="'
@@ -207,7 +208,8 @@ function view_render_public_smart_gallery_attachment_group(array $viewModel): vo
         );
 
     echo
-        "\n                    " . '<section class="public-smart-gallery-attachment-panel public-smart-gallery-attachment-'
+        "\n\n                    <!-- SMART GALLERY ATTACHMENTS -->\n"
+            . '                    <section class="public-smart-gallery-attachment-panel public-smart-gallery-attachment-'
             . e($placement)
             . '"'
                 . "\n                        " . 'data-smart-gallery-attachment-group="'
@@ -282,7 +284,8 @@ function view_render_public_smart_gallery_attachment_group(array $viewModel): vo
 function view_render_public_gallery_hero(array $viewModel): void
 {
     echo
-        "\n            " . '<section class="hero"'
+        "\n\n            <!-- HERO BAR -->\n"
+            . '            <section class="hero"'
             . "\n                " . 'data-public-gallery-id="'
             . (int) ($viewModel['gallery_id'] ?? 0) . '"'
             . "\n                " . 'data-public-image-count="'
@@ -320,13 +323,15 @@ function view_render_public_gallery_hero(array $viewModel): void
     // Title/date and header actions retain their existing columns. Only the
     // description/document row uses the full available width below them.
     echo "\n                " . '<div class="hero-topbar">';
-    echo "\n                    " . '<div class="hero-primary">';
+    echo "\n\n                    <!-- Gallery title and date -->\n"
+        . '                    <div class="hero-primary">';
     echo (string) ($viewModel['branding_header_html'] ?? '');
     echo '</div>';
-    echo "\n                    " . '<div class="hero-meta">';
+    echo "\n\n                    <!-- Gallery statistics and actions -->\n"
+        . '                    <div class="hero-meta">';
     echo
         "\n                        " . '<div class="hero-actions"'
-            . "\n                " . 'aria-label="'
+            . "\n                            " . 'aria-label="'
             . e(t('gallery.actions', 'Gallery actions'))
             . '">';
 
@@ -461,7 +466,7 @@ function view_render_public_gallery_hero(array $viewModel): void
 
 /**
  * Render the transparent child-gallery listing from controller-prepared state.
- * @param array{visible?:bool,gallery_id?:int,total_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,sort_toolbar_html?:string,reorder_toolbar_html?:string,pagination_html?:string,grid_class?:string,cards_html?:string} $viewModel Prepared visibility, gallery identity and revision, pagination metadata, toolbar markup, grid class, and rendered child cards.
+ * @param array{visible?:bool,gallery_id?:int,total_count?:int,rendered_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,sort_toolbar_html?:string,reorder_toolbar_html?:string,pagination_html?:string,grid_class?:string,cards_html?:string} $viewModel Prepared visibility, gallery identity and revision, pagination metadata, toolbar markup, grid class, and rendered child cards.
  * @return void Emit the listing and its controls, or no markup when the section is hidden.
  */
 function view_render_public_subgallery_section(array $viewModel): void
@@ -479,7 +484,8 @@ function view_render_public_subgallery_section(array $viewModel): void
     $totalPages = max(1, (int) ($viewModel['total_pages'] ?? 1));
 
     echo
-        "\n                    " . '<section class="public-subgallery-panel"'
+        "\n\n                    <!-- SUBGALLERIES -->\n"
+            . '                    <section class="public-subgallery-panel"'
             . "\n                        " . 'data-public-subgallery-section data-public-context-gallery-id="'
             . $galleryId
             . '"'
@@ -498,6 +504,10 @@ function view_render_public_subgallery_section(array $viewModel): void
     echo (string) ($viewModel['sort_toolbar_html'] ?? '');
     echo (string) ($viewModel['reorder_toolbar_html'] ?? '');
     echo (string) ($viewModel['pagination_html'] ?? '');
+    if (isset($viewModel['rendered_count'])) {
+        echo "\n\n                        <!-- Subgallery cards: "
+            . (int) $viewModel['rendered_count'] . ' -->';
+    }
     echo
         "\n                        " . '<div class="grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
@@ -842,7 +852,7 @@ function view_render_quick_photo_tag_popover(array $viewModel): void
  *
  * @param array{visible?:bool,reorder_toolbar_html?:string,pagination_html?:string,
  *     grid_class?:string,photo_card_ratio?:string,gallery_id?:int,
- *     total_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,
+ *     total_count?:int,rendered_count?:int,revision?:string,mutation_metadata?:bool,current_page?:int,total_pages?:int,
  *     lightbox_enabled?:bool,lightbox_open_image_id?:int,lightbox_endpoint?:string,lightbox_total?:int,
  *     description_overlay_defaults?:array<string,bool|int|string>,lightbox_gallery_url?:string,
  *     lightbox_browsing_mode?:string,lightbox_maps_enabled?:bool,
@@ -859,7 +869,12 @@ function view_render_public_gallery_image_section(array $viewModel): void
 
     echo (string) ($viewModel['reorder_toolbar_html'] ?? '');
     echo (string) ($viewModel['pagination_html'] ?? '');
-    echo "\n\n                    <!-- Photo grid -->";
+    echo "\n\n                    <!-- PHOTO GRID";
+    if (isset($viewModel['rendered_count'])) {
+        $cardCount = (int) $viewModel['rendered_count'];
+        echo ': ' . $cardCount . ($cardCount === 1 ? ' photo card' : ' photo cards');
+    }
+    echo ' -->';
     echo
         "\n                    " . '<section class="grid gallery-image-grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
@@ -949,7 +964,6 @@ function view_render_public_gallery_detail(array $viewModel): void
                 . $railMode
                 . '"><div class="public-widget-primary">';
     }
-    echo "\n\n            <!-- Gallery -->";
     view_render_public_gallery_hero((array) ($viewModel['hero'] ?? []));
     echo (string) ($viewModel['branding_separator_html'] ?? '');
     echo (string) ($viewModel['preview_toolbar_html'] ?? '');
@@ -1008,7 +1022,8 @@ function view_render_gallery_download_dialog(): void
     $formatLabel = t('admin.diagnostics.format', 'Format');
     $contentsLabel = t('download.progress.contents', 'Show files');
     echo
-        "\n            " . '<dialog class="ui-dialog gallery-download-dialog" data-gallery-download-dialog hidden'
+        "\n\n            <!-- Gallery download dialog -->\n"
+            . '            <dialog class="ui-dialog gallery-download-dialog" data-gallery-download-dialog hidden'
             . ' aria-labelledby="gallery-download-title"'
             . ' aria-describedby="gallery-download-status">'
             . "\n                " . '<section class="ui-dialog__body gallery-download-panel">'

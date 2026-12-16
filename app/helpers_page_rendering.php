@@ -339,7 +339,7 @@ function cms_footer_scripts_html(): string
     $footerHtml = (array) ($GLOBALS['cms_footer_html'] ?? []);
     $GLOBALS['cms_footer_html'] = [];
     foreach ($footerHtml as $snippet) {
-        $html .= "\n        " . (string) $snippet;
+        $html .= "\n\n        " . (string) $snippet;
     }
     return $html;
 }

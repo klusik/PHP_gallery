@@ -37,6 +37,7 @@ use function Gallery\Core\admin_mutation_public_gallery_context;
 use function Gallery\Core\admin_mutation_success_envelope;
 use function Gallery\Core\admin_wants_json;
 use function Gallery\Core\admin_anonymous_preview_active;
+use function Gallery\Core\append_cms_head_extras;
 use function Gallery\Core\admin_auth_remember_cookie_value;
 use function Gallery\Core\cms_request_trace_mark;
 use function Gallery\Core\csrf_field;
@@ -57,6 +58,7 @@ use function Gallery\Core\image_alt_text;
 use function Gallery\Core\image_public_media_url;
 use function Gallery\Core\image_public_url;
 use function Gallery\Services\find_gallery;
+use function Gallery\Services\gallery_description_metadata_text;
 use function Gallery\Services\feature_capability_effective_enabled;
 use function Gallery\Services\gallery_picker_source_rows;
 use function Gallery\Services\download_capability_issue;
@@ -64,6 +66,7 @@ use function Gallery\Services\pagination_current_page;
 use function Gallery\Services\pagination_grid_columns_class;
 use function Gallery\Services\pagination_model;
 use function Gallery\Views\view_render_pagination_controls;
+use function Gallery\Views\view_public_seo_description_html;
 use function Gallery\Services\smart_galleries_all;
 use function Gallery\Services\smart_galleries_for_placement;
 use function Gallery\Services\smart_gallery_count_images;
@@ -2187,6 +2190,10 @@ function cms_smart_gallery(): void
             $sourceContextCardCount++;
     }
 
+    $description = (string) $gallery['description'];
+    append_cms_head_extras(view_public_seo_description_html(
+        gallery_description_metadata_text($description),
+    ));
     public_gallery_visit_progress('s:' . (int) $gallery['id']);
     \Gallery\Views\view_render_public_smart_gallery([
         'smart_gallery_id' => (int) $gallery['id'],
@@ -2202,7 +2209,7 @@ function cms_smart_gallery(): void
             (string) $presentation['breadcrumb_style'],
             t('public.breadcrumbs', 'Breadcrumbs'),
         ),
-        'description' => (string) $gallery['description'],
+        'description' => $description,
         'total' => $total,
         'media_counts' => (array) ($smartMediaCounts[(int) $gallery['id']] ?? []),
         'download' => $download,

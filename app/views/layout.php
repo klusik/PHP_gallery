@@ -49,6 +49,22 @@ use function Gallery\Core\url_for;
 use function Gallery\Services\t;
 
 /**
+ * Prepare a standalone description beside the shared layout's canonical link.
+ *
+ * @param string $description Prepared plain description, empty if none is authored.
+ * @return string An escaped meta element and its source label, or an empty string.
+ */
+function view_public_seo_description_html(string $description): string
+{
+    if ($description === '') {
+        return '';
+    }
+
+    return "\n        <!-- Search description -->\n"
+        . '        <meta name="description" content="' . e($description) . '">' . "\n";
+}
+
+/**
  * Render the public visitor language selector in the shared header.
  *
  * The compact links work without JavaScript. Each language keeps the current
@@ -65,16 +81,31 @@ function view_render_public_language_selector(array $model = []): void
     $label = t('public.language.selector_label', 'Language');
     $classes = trim((string) ($model['classes'] ?? 'public-language-switcher'));
     $style = trim((string) ($model['style'] ?? ''));
+    $items = (array) ($model['items'] ?? []);
+    $languageCount = 0;
+    $activeLanguage = '';
+    foreach ($items as $item) {
+        $code = trim((string) ($item['code'] ?? ''));
+        if ($code !== '') {
+            $languageCount++;
+        }
+        if (!empty($item['active']) && in_array($code, ['cs', 'en', 'de', 'sv'], true)) {
+            $activeLanguage = ', active: ' . $code;
+        }
+    }
 
     echo
-        "\n                " . '<div class="'
+        "\n\n                <!-- Language selector: " . $languageCount
+            . ($languageCount === 1 ? ' language' : ' languages')
+            . $activeLanguage . " -->\n"
+            . '                <div class="'
             . e($classes)
             . '" data-public-language-switcher role="group" aria-label="'
             . e($label)
             . '"'
             . ($style !== '' ? ' style="' . e($style) . '"' : '')
             . '>';
-    foreach ((array) ($model['items'] ?? []) as $item) {
+    foreach ($items as $item) {
         $language = trim((string) ($item['code'] ?? ''));
         if ($language === '') {
             continue;
@@ -224,9 +255,8 @@ function view_render_header(
             . "\n" . '<html lang="'
             . e($activeLanguage)
             . '" translate="no">'
-                . "\n"
+                . "\n\n    <!-- DOCUMENT HEAD -->\n"
             . "    <head>\n"
-            . "        <!-- Document metadata -->\n"
             . "        " . '<meta charset="utf-8">'
                 . "\n";
     echo '        <meta name="viewport" '
@@ -265,14 +295,18 @@ function view_render_header(
         echo "        " . '<meta name="robots" content="noindex,nofollow">'
             . "\n";
     }
-    foreach ($model['stylesheet_urls'] ?? [] as $stylesheetUrl) {
-        echo
-            '        <link rel="stylesheet" href="' . e((string) $stylesheetUrl) . '">'
-                . "\n";
+    $stylesheets = $model['stylesheet_urls'] ?? [];
+    if ($stylesheets !== []) {
+        echo "\n        <!-- Stylesheets: " . count($stylesheets) . " -->\n";
+        foreach ($stylesheets as $stylesheetUrl) {
+            echo '        <link rel="stylesheet" href="'
+                . e((string) $stylesheetUrl) . '">' . "\n";
+        }
     }
     $canonicalUrl = trim((string) ($model['canonical_url'] ?? ''));
     if ($canonicalUrl !== '') {
-        echo '        <link rel="canonical" href="' . e($canonicalUrl) . '">'
+        echo "\n        <!-- Canonical URL -->\n"
+            . '        <link rel="canonical" href="' . e($canonicalUrl) . '">'
             . "\n";
     }
     echo (string) ($model['head_extras'] ?? '');
@@ -291,10 +325,10 @@ function view_render_header(
             . e($bodyClass . $pageWidthClass)
             . '"'
             . (!empty($model['dev_mode_active']) ? ' data-dev-mode="1"' : '')
-            . ">\n"
-            . "        <!-- Page layout -->";
+            . '>';
     if ($bodyClass === 'public-page') {
-        echo "\n        " . '<div class="theme-background-shell" aria-hidden="true">';
+        echo "\n\n        <!-- Theme background -->\n"
+            . '        <div class="theme-background-shell" aria-hidden="true">';
         echo "\n            " . '<div class="theme-background-base"></div>';
         $visualBackground = is_array($model['visual_background'] ?? null)
             ? $model['visual_background']
@@ -322,7 +356,8 @@ function view_render_header(
     $headerBranding = view_public_header_branding_model(
         is_array($model['branding'] ?? null) ? $model['branding'] : [],
     );
-    echo "\n        " . '<header class="site-header">';
+    echo "\n\n        <!-- PAGE HEADER -->\n"
+        . '        <header class="site-header">';
     echo
         "\n            " . '<a class="brand'
             . ($headerBranding['banner_url'] !== '' ? ' brand-with-banner' : '')
@@ -548,7 +583,8 @@ function view_render_header(
                 ? $model['admin_chrome']
                 : [],
         );
-        echo "\n            " . '<main class="site-main admin-content">';
+        echo "\n\n            <!-- MAIN CONTENT -->\n"
+            . '            <main class="site-main admin-content">';
         if (!empty($user['support_access'])) {
             echo '<div class="notice" role="status" '
                 . 'data-admin-support-banner="1">';
@@ -569,7 +605,8 @@ function view_render_header(
             );
         }
     } else {
-        echo "\n\n        " . '<main class="site-main">';
+        echo "\n\n        <!-- MAIN CONTENT -->\n"
+            . '        <main class="site-main">';
         if (!$anonymousPreview) {
             view_render_missing_admin_email_notice(
                 $user, $page, (string) ($model['admin_account_url'] ?? ''),
@@ -586,7 +623,8 @@ function view_render_header(
 function view_render_gallery_visit_notifications(): void
 {
     $label = t('gallery.visit.bell', 'What is new');
-    echo "\n                " . '<button type="button" '
+    echo "\n\n                <!-- Visit Progress notification panel -->\n"
+        . '                <button type="button" '
         . 'class="public-header-action gallery-visit-bell" '
         . 'data-visit-bell hidden aria-haspopup="dialog" aria-expanded="false" '
         . 'aria-controls="gallery-visit-panel" title="' . e($label)
@@ -657,7 +695,8 @@ function view_gallery_visit_config_html(array $config, string $assetUrl): string
             | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT
             | JSON_THROW_ON_ERROR,
     );
-    return '<script type="application/json" data-gallery-visit-config>'
+    return "<!-- Visit Progress configuration -->\n"
+        . '        <script type="application/json" data-gallery-visit-config>'
         . "\n"
         . $json . "\n        </script>\n"
         . '        <script type="module" src="' . e($assetUrl) . '"></script>';
@@ -1262,7 +1301,8 @@ function view_render_browser_i18n_script(string $assetUrl): void
     if ($assetUrl === '') {
         return;
     }
-    echo "\n        " . '<script src="' . e($assetUrl) . '"></script>';
+    echo "\n\n        <!-- Browser localization -->\n"
+        . '        <script src="' . e($assetUrl) . '"></script>';
 }
 
 /**
@@ -1296,7 +1336,8 @@ function view_render_footer(string $page = 'home', array $model = []): void
     echo $hasAdminShell
         ? "\n            </main>\n        </div>"
         : "\n        </main>";
-    echo "\n\n        " . '<footer class="site-footer muted">';
+    echo "\n\n        <!-- PAGE FOOTER -->\n"
+        . '        <footer class="site-footer muted">';
     if (in_array($page, ['home', 'gallery'], true)) {
         echo (string) ($model['public_widget_footer_html'] ?? '');
     }
@@ -1462,12 +1503,14 @@ function view_render_footer(string $page = 'home', array $model = []): void
                 . '/public/assets/gallery-modules/zip-stream-writer.js',
         ];
     $resolvedScriptVersion = asset_dependency_revision($scriptVersionPaths);
-    echo "\n\n        <!-- Initialization -->";
+    echo "\n\n        <!-- INITIALIZATION -->";
     view_render_browser_i18n_script(
         (string) ($model['browser_i18n_asset_url'] ?? ''),
     );
     echo
-        "\n        " . '<script type="module" data-gallery-asset-revision="'
+        (!empty($model['browser_i18n_asset_url']) ? "\n\n" : "\n")
+            . '        <!-- Gallery module entry point -->' . "\n"
+            . '        <script type="module" data-gallery-asset-revision="'
             . e((string) $resolvedScriptVersion)
             . '" src="'
             . e(asset_url($scriptAsset))
