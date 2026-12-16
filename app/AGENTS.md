@@ -180,12 +180,15 @@ Review persistence as one transition: schema readiness, old fields that take
 precedence, atomic updates and failure/reconciliation. A newly saved mode must
 not remain silently overridden by an old value.
 
-`scripts/check_mvc_boundaries.php` is a mandatory audit suite. Existing
-violations are migration debt captured in `scripts/mvc_boundary_baseline.json`.
-Never add a new baseline entry to make a change pass. A migrated file should
-remove its resolved debt with
-`php scripts/check_mvc_boundaries.php --refresh-baseline`, which is designed to
-fail if new violations exist.
+`scripts/check_mvc_boundaries.php` requires zero strict violations across its
+scope and an empty, read-only `scripts/mvc_boundary_baseline.json`. Repair any
+strict finding in its owning layer. The separate runtime inventory supports
+review of domain boundaries and broader architecture signals.
+
+For public renderer changes, use the existing audience, serialization and
+generated markup contracts and their HTTP and locale qualification owners.
+[Generated HTML](../ARCHITECTURE.md#generated-html) ·
+[Public response checks](../TESTING.md#html-section-comments-and-seo-qualification-522-p2-e-through-p2-g).
 
 ## Capability Policy Guidelines
 

@@ -130,8 +130,8 @@ types, headers, policies and narrow exceptions.
 - Name numeric policies in code/config, including tooling and fixtures. State the
   value, purpose, `Type:` or `@var`/`@type`, `Units:`, `Scope:`, `Consumers:` and
   `Rationale:` at the owner. Explain structural literals locally.
-- Maintain zero reliable findings across the entire admitted tree. Repair violations
-  at source and preserve fail-closed coverage, classifier checks and frozen evidence.
+- Keep zero reliable findings across the admitted tree and zero MVC signatures.
+  Fix violations at source. Preserve fail-closed checks and frozen evidence.
 - Changed fallbacks need reason, protected behavior/environment, owner and
   retirement proof/permanent-support rationale. Record high-impact regression/
   usage evidence (or unknown) in lifecycle docs; retain support until safe
@@ -139,18 +139,15 @@ types, headers, policies and narrow exceptions.
 
 ## Mandatory Agent Verification Contract
 
-After each meaningful edit batch, run `php scripts/audit.php --profile=authoring`
-in the agent workspace. Repair findings before committing. Run affected
-functional and isolated integration owners before pushing. Match staged source
-to tested bytes or check a clean checkout of the intended commit. Delegated
-workers report checks and the coordinator verifies the combined candidate.
+Run focused tests, affected local integration suites and authoring preflight.
+Fix findings and match staged bytes to tested bytes. Use the smallest team
+that covers the work and verify the combined candidate.
+[Local testing and preflight](TESTING.md#agent-execution-rule).
 
-See [TESTING.md](TESTING.md#agent-execution-rule) for setup, bases and results.
-Hosted preparation owns modules, inventory and complete-file manifest hashes.
-Check hosted BASIC on the pushed SHA. Integration requires exact BASIC and FULL.
-Follow the [protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
-and [release lifecycle](docs/RELEASE_LIFECYCLE.md) for separate authorization,
-candidate preparation, seals, leases and publication.
+Hosted preparation owns generated metadata. Check BASIC on the pushed SHA.
+Integration requires BASIC and FULL on the exact prepared SHA. Follow the
+[protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
+and [release lifecycle](docs/RELEASE_LIFECYCLE.md) for authorization and publication.
 
 ## Regression and capacity workload policy
 
@@ -165,8 +162,8 @@ owner request. Explain any material impact and identify the relevant workload.
 - Review the whole diff, including tools and fixtures. Stage new and deleted paths.
 - Update permanent docs and all affected TeX editions. For internal changes,
   record `No TeX manual impact` with the reason. Follow the [docs rules](docs/AGENTS.md).
-- Use focused imperative commits. Report behavior, schema/filesystem impact,
-  exact-SHA checks, [persisted metadata](app/AGENTS.md) and gaps. GitHub titles,
-  bodies and comments use English. Chat may be Czech.
+- Make focused imperative commits. Report behavior, schema/filesystem impact,
+  [persisted metadata](app/AGENTS.md), exact-SHA checks and gaps. Update issues.
+  Use English on GitHub and in technical docs. [Issue traceability](docs/AGENT_AUTHORING.md#github-issue-traceability).
 
 Keep root at 6-10 kB. Keep lessons topical and measure prevention.

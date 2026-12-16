@@ -8,19 +8,25 @@
  * Responsibilities:
  *   - Protect stable identities, unchanged legacy handling and unknown Git coverage.
  *   - Exercise typed contracts and unsupported syntax without staging or committing.
+ *   - Verify whole-tree enforcement for a reliable finding outside the change list.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/scripts/check_source_documentation.php';
+require_once dirname(__DIR__) . '/scripts/check_policy_constants.php';
+require_once dirname(__DIR__) . '/scripts/source_contracts/debt_ratchet.php';
 
 use function PhpGallery\SourceContracts\changed_documentation_report;
 use function PhpGallery\SourceContracts\changed_header_report;
 use function PhpGallery\SourceContracts\changed_source_contracts;
 use function PhpGallery\SourceContracts\declaration_issues;
+use function PhpGallery\SourceContracts\documentation_report;
 use function PhpGallery\SourceContracts\php_declarations;
 use function PhpGallery\SourceContracts\javascript_declarations;
+use function PhpGallery\SourceContracts\policy_report;
+use function PhpGallery\SourceDebt\evaluate;
 
 /**
  * Stop fixture verification on a violated changed-source contract.
@@ -740,6 +746,66 @@ try {
     foreach ($paths as $path) {
         unlink($root . '/' . $path);
     }
+    rmdir($root);
+}
+
+mkdir($root);
+$unchangedPath = $root . '/unchanged.php';
+try {
+    file_put_contents($unchangedPath, <<<'PHP'
+    <?php
+    /**
+     * Project: PHP Gallery
+     * Repository: https://github.com/klusik/PHP_gallery
+     * File: unchanged.php
+     * Module Type: Fixture
+     * Purpose: Exercise a violation outside the candidate change list.
+     * Responsibilities: Supply one missing return contract.
+     * Author: Rudolf Klusal
+     * License: MIT License.
+     */
+    /** Keep the supplied record count. @param int $count Record count. */
+    function unchanged_count(int $count): int { return $count; }
+    PHP);
+    /**
+     * Supply an immutable tree with the PHP file already tracked and no source changes.
+     * @param list<string> $arguments Read-only Git request.
+     * @param string $directory Disposable Git root.
+     * @return array{status:int,stdout:string} Tracking and comparison evidence.
+     */
+    $unchangedGit = static function (array $arguments, string $directory): array {
+        $stdout = match ($arguments[0]) {
+            'rev-parse' => $directory . "\n",
+            'ls-tree' => '100644 blob ' . str_repeat('a', 40) . "\tunchanged.php\0",
+            'diff' => '',
+            default => throw new RuntimeException('Unexpected unchanged-source Git request.'),
+        };
+        return ['status' => 0, 'stdout' => $stdout];
+    };
+    $changed = changed_documentation_report($root, [], $unchangedGit);
+    source_changes_assert(
+        $changed['status'] === 'PASS' && $changed['summary']['changed_files'] === 0,
+        'The changed gate must leave a tracked source outside the diff alone.',
+    );
+
+    $baseline = json_decode(
+        (string) file_get_contents(dirname(__DIR__) . '/scripts/source_contract_debt_baseline.json'),
+        true,
+        flags: JSON_THROW_ON_ERROR,
+    );
+    $wholeTree = evaluate($baseline, [
+        'documentation' => documentation_report($root),
+        'policy' => policy_report($root),
+    ]);
+    $sites = $wholeTree['violations']['documentation|other|php|callable|return.missing']['sites'] ?? [];
+    source_changes_assert(
+        $wholeTree['status'] === 'FAIL' && count($wholeTree['violations']) === 1
+            && count($sites) === 1 && $sites[0]['path'] === 'unchanged.php'
+            && $sites[0]['name'] === 'unchanged_count' && $sites[0]['rule'] === 'return.missing',
+        'The whole-tree gate must fail at the exact reliable site even when it is outside the diff.',
+    );
+} finally {
+    unlink($unchangedPath);
     rmdir($root);
 }
 echo

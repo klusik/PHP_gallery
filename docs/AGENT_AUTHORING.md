@@ -12,6 +12,8 @@ changed declarations and policy sites before verification. Repair repeated
 omissions throughout the batch, then rerun the appropriate central profile once.
 Keep the whole-tree source and MVC gates at zero. Repair each reliable violation
 in the owning source and preserve truthful contracts and the checked scope.
+Use the documented owners and regression fixtures to assess coverage and
+semantic exceptions. [Source contracts](../TESTING.md#whole-tree-source-contracts).
 
 ## Declaration contracts
 
@@ -101,6 +103,12 @@ needs the safe-relative-path policy as well as its storage entry point. Read the
 real child exit code, stderr and serialized persisted evidence; the parent
 process's loaded functions do not establish the child's include contract. Keep
 the parent’s exact success marker synchronized with changed child coverage text.
+
+When a change affects generated distribution bytes, verify deterministic
+preparation before pushing. Keep the output encoding and line endings stable
+across LF and CRLF checkouts and compare bytes on equivalent inputs. Use the
+existing generator and its read-only freshness check. The four locale fallbacks
+already pin LF in [.gitattributes](../.gitattributes).
 
 For resumable work, identify the owner of every counter before initializing it.
 A newly created manual identity starts its own observation round, an existing
@@ -378,13 +386,15 @@ consumers.
 | Runtime dependency | Exact trusted-base/candidate graph diff, route ownership, resource evidence, and structural changes requiring review. |
 | Catalog/policy | All four JSON key/placeholder sets and comments attached to owning policy sites. |
 
-Run the [authoring preflight](../TESTING.md#agent-execution-rule) after each
-meaningful batch and before pushing the current source state. The central audit
-uses the feature BASIC merge-base with fetched `origin/main`, checking branch
-changes together with current filesystem edits. Review staged content and
-verify a clean checkout of the intended commit if its bytes differ from the
-checked state. Use the whole-tree inventories and focused functional owners to
-verify affected callers outside the diff.
+Run focused checks during implementation, then the relevant local integration
+owners and the authoring preflight before pushing. Use your own execution
+environment, including Codex Cloud, containers and isolated database fixtures
+when needed. The preflight uses the feature BASIC merge-base with fetched
+`origin/main` and checks branch changes together with current filesystem edits.
+Review staged content and verify a clean checkout of the intended commit if its
+bytes differ from the checked state. Use the whole-tree inventories and focused
+functional owners to verify affected callers outside the diff.
+[Agent execution rule](../TESTING.md#agent-execution-rule).
 
 Read the compact result and `source-failures.md`, then linked evidence for
 findings or coverage gaps. Repair the whole batch and rerun affected checks
@@ -399,6 +409,28 @@ protected publication. Read the [CI instructions](../.github/AGENTS.md) and
 [coverage contract](CI_COVERAGE_REUSE_CONTRACT.md) for seals, leases and the
 squash checkpoint. Handoff identifies the workflow URL, checked branch and
 SHA, immutable base, mandatory job results and missing or manual coverage.
+
+## Delegation
+
+Use the fewest agents required. Delegate substantial, independent work with an
+explicit owner, scope, relevant instructions and expected evidence. Share the
+files and history needed for that work. Assign each inventory, audit and test
+run once and reuse the result when its inputs and coverage still apply. Use
+economical models for suitable implementation work when available and honor
+the maintainer's explicit model configuration. Each worker reports its checks.
+The coordinator owns integration review, safety, exact-candidate qualification
+and the complete handoff.
+
+## GitHub issue traceability
+
+Identify the primary and relevant GitHub issues. Describe the relationship to
+each one as `Implements`, `Partially addresses`, `Impacts` or `Related/reviewed`.
+Update the primary issue and its acceptance checklist in English. Post evidence
+to a related issue when the change materially affects that issue's scope.
+Include the PR, exact published SHA, relevant verification links and any
+coverage limitations. Check only criteria supported by that evidence. Close
+an issue when all of its own conditions are met and keep broader issues open
+until they meet their own acceptance criteria.
 
 ## Measuring prevention
 

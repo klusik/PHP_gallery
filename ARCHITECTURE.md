@@ -1408,8 +1408,9 @@ preserved.
    localization, and result shaping. Controller files under `app/controllers/`
    read requests, validate permissions, prepare view models, and own HTTP
    responses. View files under `app/views/` own HTML presentation. The strict
-   MVC migration reached a zero-occurrence boundary baseline on 2026-09-14, so
-   new cross-layer leakage is rejected rather than recorded as migration debt.
+   MVC migration reached a zero-occurrence boundary baseline on 2026-09-14.
+   The checker requires that baseline to stay empty and rejects every strict
+   finding, including in unchanged source.
 
 4. **Database migrations are append-only and prevalidated**
    Schema changes are stored as sequential PHP migration files in
@@ -6281,12 +6282,15 @@ folder or ZIP, never an FTP deployment.
 Root `AGENTS.md` owns the authoring contract; `docs/AGENT_AUTHORING.md` provides
 examples checked directly by the registered regression. Coding agents write
 named declarations and their complete documentation/types/shapes together,
-independently explaining runtime policy sites. The existing `release-preflight`
-profile is source-only feedback for ordinary authoring as well as release
-preparation. It runs syntax and the whole-tree source checks ahead of complete
-candidate qualification. The inventory validates both analyzers against the same
-admitted file set and rejects every reliable finding across that set. Historical
-measurements remain traceable through the pinned classifier and provenance.
+independently explaining runtime policy sites. The `authoring` profile checks
+the agent's local source before hosted qualification. The inventory validates
+both analyzers against the same admitted file set and rejects every reliable
+finding across that set. The zero-only policy keeps historical measurements
+as provenance and applies to unchanged source. Its three semantic advisory
+families support review at the owning declaration or policy. Authored-source
+readability advice and generated public response contracts have their own
+owners. [Source contracts](TESTING.md#whole-tree-source-contracts) ·
+[Generated HTML](#generated-html).
 `scripts/audit_source_evidence.php` resolves the requested comparison base once,
 records source HEAD/dirty state, and renders all failed source findings from
 existing analyzer reports without rescanning source. Hosted candidate flows

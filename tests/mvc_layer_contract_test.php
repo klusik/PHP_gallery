@@ -30,7 +30,7 @@ require_once dirname(__DIR__) . '/scripts/check_mvc_boundaries.php';
 use function PhpGallery\MvcBoundary\architecture_review_candidates;
 use function PhpGallery\MvcBoundary\architecture_accepted_boundaries;
 use function PhpGallery\MvcBoundary\architecture_role_for_path;
-use function PhpGallery\MvcBoundary\compare_with_baseline;
+use function PhpGallery\MvcBoundary\main;
 use function PhpGallery\MvcBoundary\read_baseline;
 use function PhpGallery\MvcBoundary\scan_architecture_source;
 use function PhpGallery\MvcBoundary\scan_project;
@@ -685,30 +685,64 @@ mvc_layer_contract_assert(
 );
 
 $root = dirname(__DIR__);
-$current = scan_project($root);
-$baseline = read_baseline($root . '/scripts/mvc_boundary_baseline.json');
-$comparison = compare_with_baseline($current, $baseline);
+$baselinePath = $root . '/scripts/mvc_boundary_baseline.json';
 mvc_layer_contract_assert(
-    $comparison['new'] === [],
-    'Repository contains MVC violations not present in the reviewed baseline.',
-);
-mvc_layer_contract_assert(
-    $comparison['resolved'] === [],
-    'Resolved MVC baseline entries must be removed with --refresh-baseline.',
+    read_baseline($baselinePath) === [] && scan_project($root) === [],
+    'The repository and its MVC baseline must contain zero strict violations.',
 );
 
-$syntheticNew = $current;
-$syntheticNew[] = [
-    'signature' => hash('sha256', 'synthetic-new-mvc-violation'),
-    'path' => 'app/controllers/synthetic.php',
-    'rule' => 'controllers.direct_db',
-    'line' => 1,
-    'snippet' => 'db()->prepare(...)',
-];
-$syntheticComparison = compare_with_baseline($syntheticNew, $baseline);
-mvc_layer_contract_assert(
-    count($syntheticComparison['new']) === 1,
-    'Baseline comparison must reject newly introduced violation signatures.',
-);
+$fixtureRoot = sys_get_temp_dir() . '/gallery-mvc-zero-' . bin2hex(random_bytes(8));
+$controller = $fixtureRoot . '/app/controllers/fixture.php';
+$fixtureBaseline = $fixtureRoot . '/baseline.json';
+mkdir(dirname($controller), 0777, true);
+try {
+    copy($baselinePath, $fixtureBaseline);
+    $args = ['check_mvc_boundaries.php', '--root=' . $fixtureRoot];
+    $check = [...$args, '--baseline=baseline.json', '--quiet'];
+    file_put_contents($controller, '<?php \Gallery\Core\db();');
+    $findings = scan_project($fixtureRoot);
+    mvc_layer_contract_assert(
+        array_column($findings, 'rule') === ['controllers.direct_db'] && main($check) === 1,
+        'The MVC CLI must reject one strict finding with the zero baseline.',
+    );
+
+    $zeroBaseline = (string) file_get_contents($fixtureBaseline);
+    $baseline = json_decode($zeroBaseline, true, flags: JSON_THROW_ON_ERROR);
+    $baseline['violation_count'] = count($findings);
+    $baseline['violations'] = $findings;
+    file_put_contents($fixtureBaseline, json_encode($baseline, JSON_THROW_ON_ERROR));
+    mvc_layer_contract_assert(
+        main($check) === 2,
+        'The MVC CLI must reject a baseline containing the exact detected signature.',
+    );
+    $baseline['violation_count'] = 0;
+    file_put_contents($fixtureBaseline, json_encode($baseline, JSON_THROW_ON_ERROR));
+    mvc_layer_contract_assert(
+        main($check) === 2,
+        'A zero count must not hide a nonempty MVC signature list.',
+    );
+
+    file_put_contents($fixtureBaseline, $zeroBaseline);
+    mvc_layer_contract_assert(
+        main([...$args, '--baseline=created.json', '--create-baseline']) === 2
+            && !file_exists($fixtureRoot . '/created.json'),
+        'The retired create operation must leave the baseline path absent.',
+    );
+    file_put_contents($controller, '<?php // Clean controller fixture.');
+    mvc_layer_contract_assert(
+        main([...$check, '--refresh-baseline']) === 2
+            && file_get_contents($fixtureBaseline) === $zeroBaseline
+            && main($check) === 0,
+        'The zero-only checker must accept clean source and refuse refresh without writing.',
+    );
+} finally {
+    foreach (glob($fixtureRoot . '/*.json') ?: [] as $path) {
+        unlink($path);
+    }
+    unlink($controller);
+    rmdir(dirname($controller));
+    rmdir($fixtureRoot . '/app');
+    rmdir($fixtureRoot);
+}
 
 fwrite(STDOUT, "MVC layer contract checks passed.\n");

@@ -57,15 +57,16 @@ Document a declaration immediately above its modifiers/attributes. State what it
 does and what a caller can observe; generic “Handles ... logic for the gallery
 application” sentences do not explain behavior.
 
-Every new or materially changed function, constructor, private method and named
-or lifecycle-significant callback needs typed/named parameter documentation and
-an explicit return contract, including void or never. Names must match the
+Every new or materially changed named function or method, including constructors
+and private methods, needs typed and named parameter documentation and an
+explicit return contract, including void or never. Names must match the
 signature. PHP uses @param TYPE $name Description and @return TYPE Description;
 JavaScript uses @param {TYPE} name Description and @return {TYPE} Description
 (@returns is accepted). Explain reference mutation, failure modes, side effects,
 authorization preconditions and cleanup ownership where they matter. Python uses
 native docstrings; shell and PowerShell use native comment-help conventions.
-Discovery does not imply those language semantics are automated.
+Anonymous callables follow the native typing rules of their language. Named
+declarations nested inside them still require declaration documentation.
 
 A dense, fixed-length JavaScript array destructure may document its aggregate
 input by parameter position, for example @param {[string, string]} selectors for
@@ -166,8 +167,8 @@ constants; that does not justify duplicating application policy.
 [source_header_author_test.php](../tests/source_header_author_test.php) enforces
 all seven standard native header fields: project, repository, exact file
 identity,
-module type, purpose, responsibilities and exact author. Missing content cannot
-borrow the following field. There is no first-party debt baseline or exemption.
+module type, purpose, responsibilities and exact author. Each field needs its
+own content. The whole-tree zero gate rejects reliable attribution findings.
 The new guides' Markdown metadata is checked by the disposable-fixture suite.
 [function_documentation_test.php](../tests/function_documentation_test.php)
 remains
@@ -181,26 +182,22 @@ broader headers, classes, callbacks, properties, parameters, returns and loose
 shapes. [check_policy_constants.php](../scripts/check_policy_constants.php)
 reports
 definitions, lexical consumers, assignment/timer candidates, CSS durations and
-script assignments. Both accept --json, --strict, --root=PATH and repeated
---path=RELATIVE. Default exit zero means inventory succeeded, not compliance.
-Strict mode exits one for any finding; bad options, unreadable source, or
-excluded/missing selections exit two.
+script assignments. Both accept `--json`, `--strict`, `--root=PATH` and repeated
+`--path=RELATIVE`. Default exit zero records successful inventory generation.
+Strict mode exits one for any finding, including advisory findings from the
+policy CLI. Bad options, unreadable source or excluded/missing selections exit
+two. Use the central audit for the required distinction between reliable
+findings, advisory review and incomplete evidence.
 
-The central PHP regression runner auto-discovers
-[source_contract_inventory_test.php](../tests/source_contract_inventory_test.php),
-and
-[source_contract_changes_test.php](../tests/source_contract_changes_test.php)
-use disposable fixtures only. Parent has registered both whole-tree inventory
-CLIs in every audit profile, retaining complete JSON and advisory counts. The
-source-documentation-changed task is also registered in every profile, retaining
-source-documentation-changed.json and strict PASS/FAIL/BLOCKED status. Do not
-interpret an inventory report exit as full
-compliance. Strict checks can target remediated exact paths while whole-tree
-debt
-remains visible. No baseline or allowlist is introduced; whole-tree strict mode
-currently fails. The existing MVC suite also enforces the narrow core-helper and
-security SQL/PDO rule after the three persistence-owner migrations; HTTP/session
-compatibility behavior is deliberately not reclassified as a strict violation.
+The central PHP regression runner discovers the disposable inventory,
+changed-source and zero-policy fixtures. The required shared source owner
+retains both whole-tree inventories and requires integer-zero caps and zero
+reliable findings. Changed-source checks retain scoped status and reports for
+the profiles that register them. [Whole-tree source contracts](../TESTING.md#whole-tree-source-contracts).
+
+The strict MVC suite also enforces the narrow core-helper and security SQL/PDO
+rule after the three persistence-owner migrations. Existing HTTP and session
+compatibility boundaries retain their documented ownership.
 The converted discovery, Google OAuth, duplicate-detector and viewer
 anti-automation
 services take caller-owned state maps; the report-job service part takes a
@@ -236,19 +233,17 @@ pass.
 
 PHP, JS modules and inline HTML scripts are scanned, including nested template
 expression callbacks. Ordinary markup and CSS/YAML/SVG/TeX use the separate
-native-header gate. Changed Python/shell/PowerShell contracts, unknown HTML
-script
-languages, private/computed JS syntax, ambiguous regex and semantic aliases
-remain
-disclosed limitations, not baseline exemptions.
+native-header gate. Python declarations use AST coverage. Shell, PowerShell and
+batch declarations have bounded changed-source coverage. Unknown script
+languages, unsupported lexical forms and semantic aliases follow the documented
+coverage rules. [Declaration coverage](../TESTING.md#documentation-and-declaration-types-across-php-javascript-and-python).
 
 ## Changed runtime policy enforcement
 
-The separate command is
-`php scripts/check_policy_constants.php --changed --json`. Parent registered it
-as source-policy-changed in every central profile through the shared
-changed-source
-audit adapter. This does not replace the existing whole-tree policy inventory.
+The separate command is `php scripts/check_policy_constants.php --changed --json`.
+The central audit uses the shared changed-source adapter for the
+`source-policy-changed` task. The whole-tree policy inventory checks its own
+admitted scope.
 
 The bounded scope is PHP/JS/MJS/CJS under app/, public/ and root index.php.
 Recognized sites are uppercase PHP const/static-name define and JavaScript
@@ -288,11 +283,11 @@ pass.
 
 PASS applies only to these implemented change rules. Configuration-map/object
 entries, dynamic names, embedded scripts, unsupported native formats and
-out-of-scope tooling/tests have explicit coverage-review records. These are not
-strict findings or exemptions. Numeric syntax outside recognized arithmetic,
-shadowed/imported timer ownership, resolved duplicate ownership and semantic
-truthfulness still require review. Whole-tree legacy policy remains in the
-separate advisory inventory; configurable defaults are not relabeled immutable.
+out-of-scope tooling/tests have explicit coverage-review records. Numeric
+syntax outside recognized arithmetic, shadowed or imported timer ownership,
+resolved duplicate ownership and semantic truthfulness still require review.
+The whole-tree gate enforces its reliable policy rules across runtime, tests
+and tooling. Configurable defaults remain owned by their settings contract.
 
 [policy_constants_changes_test.php](../tests/policy_constants_changes_test.php)
 uses disposable sources and synthetic read-only Git responses. It covers

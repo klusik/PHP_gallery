@@ -2888,8 +2888,13 @@ not execute this final cleanup step.
 Read the [root verification and branch rules](AGENTS.md#mandatory-agent-verification-contract)
 and the applicable scoped instructions. Verify the branch and its remote before
 writes. Refresh `origin/main` and `origin/develop` before choosing the branch
-and comparison base. Use a checkout with complete history. Run this command
-from the repository root after each meaningful batch and before the first push.
+and comparison base. Use a checkout with complete history. Start with focused
+checks, run the affected local integration owners, then run this command from
+your repository root after each meaningful batch and before the first push.
+Use the agent's own workspace, including Codex Cloud or containers with
+disposable fixtures. Reproduce ordinary failures with the smallest applicable
+local owner before starting another hosted run. Reserve hosted runs for
+exact-candidate qualification and required platform or infrastructure evidence.
 
 ```bash
 php scripts/audit.php --profile=authoring
@@ -2979,17 +2984,15 @@ BASIC and FULL. Its shared owners and required checks remain the authority for
 protected publication. Report the workflow URL, branch, prepared SHA, immutable
 comparison base, mandatory job outcomes and material or manual gaps.
 
-The MVC boundary suite is a zero-baseline contract.
-`scripts/mvc_boundary_baseline.json` contains no reviewed legacy occurrences;
-therefore every strict scanner finding is new and must fail the audit. Do not
-add exemptions or repopulate the baseline to make a change pass. Refactor the
-ownership violation instead. The same suite now writes
+The MVC boundary checker requires `scripts/mvc_boundary_baseline.json` to record
+zero strict violations and an empty signature list. It rejects creation and
+refresh modes. Every strict finding fails the audit. Fix the responsibility
+boundary in the owning source. The suite writes
 `<run-directory>/mvc-architecture.json`, a machine-readable whole-runtime
 inventory produced with `token_get_all()` without including or executing the
-inspected PHP files. Its `runtime_inventory.review_candidates` section is
-advisory historical debt, not a pass/fail baseline; the compact audit summary
-reports the candidate count so it can be driven toward zero and later promoted
-into hard rules.
+inspected PHP files. Its `runtime_inventory.review_candidates` and
+`accepted_boundaries` explain ownership signals for semantic review. The strict
+gate evaluates its own findings independently of those classifications.
 
 
 #### Profile reference
@@ -3001,7 +3004,7 @@ boundaries, the whole-tree Python import policy, strict changed-source
 documentation/policy checks, fast Node fixtures, mutation/version contracts,
 clean-child runtime performance probes, and changed PHP/JavaScript syntax
 checks. It excludes the complete PHP regression tree, whole-tree source
-inventory and debt budgets, WinApp tests, slow Node work, and Chromium. If Git
+inventory, WinApp tests, slow Node work, and Chromium. If Git
 metadata is unavailable, changed-file linting safely falls back to the full
 source tree. A quick PASS does not replace full handoff verification.
 
@@ -3010,8 +3013,8 @@ documentation. With `--changed`, it requires and records an immutable
 comparison base. Evaluator or configuration edits expand syntax checks to the
 admitted tree. Hosted BASIC runs the whole-tree Python import policy separately.
 
-`full` retains the complete PHP regression tree, whole-tree source inventory and
-debt budgets, WinApp tests, all deterministic source checks, the slow ZIP64
+`full` retains the complete PHP regression tree, whole-tree zero enforcement,
+WinApp tests, all deterministic source checks, the slow ZIP64
 boundary fixture, full PHP/JavaScript syntax validation, and available Chromium
 fixtures. It also records runtime performance probes. `release` retains all full
 coverage and adds release consistency, source-fingerprint binding,
@@ -8807,6 +8810,15 @@ coverage errors and altered policy evidence block verification. The compatibilit
 command `php scripts/generate_source_debt_baseline.php --check` performs a
 read-only audit. It rejects initialization and refresh options.
 
+| Mechanism | Owner and verification |
+| --- | --- |
+| Reliable source findings | The documentation and policy analyzers check native attribution, supported declarations and types, and identifiable policy sites. `debt_ratchet.php` requires complete, matching evidence and fails every reliable finding at its path, line and symbol. The debt-ratchet fixture covers positive caps, count offsets, unknown categories and damaged or incomplete reports. |
+| Changed-source checks | The central audit runs immutable-base declaration, header and runtime-policy checks where its profile registers them. The scoped CLI selections and unchanged-declaration matching support diagnosis and early feedback. The required shared FULL owner still checks unchanged files. The changed-source fixture exercises both paths. |
+| Discovery and provenance | `source_contracts/inventory.php` owns the native-format inventory, pruned private, generated and vendored trees, installation-local overrides and exact upstream SVG provenance. Other formats are counted by extension. The inventory fixture verifies these boundaries and first-party admission. Keep first-party source in the admitted tree. |
+| Declaration semantics and false positives | The scanners allow genuine language forms such as anonymous callbacks without declaration docstrings and lexically unused opaque PHP inputs with documented rationale. Native typing, class documentation and other required fields still apply. The inventory, changed-source and PHP declaration fixtures pair legitimate cases with nearby violations. |
+| Parser limits | Whole-tree declaration parsing covers PHP, JavaScript, Python and inline HTML scripts. Bash, PowerShell and batch declaration checks have a narrower changed-source scope. CSS, SQL, YAML, SVG, TeX and Apache configuration receive native attribution coverage. Policy scanning has separate PHP/JS, CSS and native-script coverage. Review unsupported semantics and disclosed gaps at the owner. Missing required parser, history or report evidence blocks qualification. |
+| Independent contracts | The MVC checker enforces strict ownership at zero. Its wider PHP runtime inventory records reviewed adapter boundaries and advisory signals. The Python import-policy owner rejects forbidden imports across the admitted Python tree. Runtime and resource tests own functional limits and performance budgets, including the registered request-memory ceilings. |
+
 The existing analyzers retain three advisory families. Review each new site in
 its owning source and record its disposition with the implementation evidence.
 
@@ -8826,13 +8838,18 @@ can be resolved mechanically, update the existing analyzer with both a valid
 example and a failing regression. Preserve the documented language and parser
 limits for rules that still need judgment.
 
+Keep authored-source readability suggestions advisory (#237). Required
+source contracts enforce objective rules (#467). Public response suites check
+the emitted security, structure and behavior contracts (#522).
+[Readability guide](docs/CODE_READABILITY.md) ·
+[Generated HTML qualification](#html-section-comments-and-seo-qualification-522-p2-e-through-p2-g).
+
 Both changed gates honor `--base=REF` or `PHP_GALLERY_SOURCE_BASE`, defaulting
 to
 `HEAD` for local compatibility. Use the event-appropriate immutable comparison
 base for CI or multi-commit reviews. Missing or unreadable history remains
-blocked. Budget PASS does not establish semantic truth: review parameter/return
-shapes, side effects, ownership, security, lifecycle, and compatibility
-invariants.
+blocked. Review parameter and return shapes, side effects, ownership, security,
+lifecycle and compatibility invariants alongside mechanical checks.
 Preserve useful documentation when moving code; do not mass-generate comments.
 
 ### Documentation and declaration types across PHP, JavaScript and Python
@@ -8849,9 +8866,9 @@ have no docstring contract, including callbacks assigned to variables or object
 members. Variables, constants, and class properties also need no declaration
 docstring. Named functions or classes nested inside callbacks remain checked.
 File headers, native typing, operational-policy comments, and parser coverage
-are separate contracts. The full inventory reports historical debt and enforces
-reliable category caps while it is repaired; a passing task does not mean every
-old function complies. Do not add fabricated descriptions or inflate budgets.
+are separate contracts. The complete inventory permanently requires zero
+reliable findings, including in unchanged source. Historic measurements serve
+as provenance. Keep descriptions grounded in the declaration and its consumers.
 
 The changed-source gate also recognizes ordinary brace-bodied Bash and
 PowerShell
