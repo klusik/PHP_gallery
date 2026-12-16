@@ -222,6 +222,12 @@ separate captured output and a timeout from its own start; reporting order stays
 deterministic. The bounded pool defaults to four, allows
 `PHP_GALLERY_AUDIT_WORKERS=1` through `8`, and blocks invalid values.
 
+Own a private database/workspace and browser profile where a fixture mutates
+state. Restore temporarily changed settings and files in fixture cleanup,
+including after assertion failures. Assert rendered structure and decoded
+values for HTML behavior. Keep indentation and line-ending assertions in
+fixtures that check source formatting. [Generated HTML qualification](../TESTING.md#html-section-comments-and-seo-qualification-522-p2-e-through-p2-g).
+
 Hosted PHP shards must form a complete disjoint partition on the same candidate.
 Keep every shard's barriers and private DB/HTTP/workspace resources. Independent
 GitHub runner jobs differ from processes sharing one runner. Matrix/evidence

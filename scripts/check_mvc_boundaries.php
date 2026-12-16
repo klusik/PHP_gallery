@@ -8,17 +8,14 @@
  * Module Type: Architecture Contract CLI
  *
  * Purpose:
- *   Enforces the repository MVC dependency and responsibility boundaries while
- *   the legacy codebase is migrated incrementally toward strict MVC.
+ *   Enforce the repository MVC dependency and responsibility boundaries.
  *
  * Responsibilities:
  *   - Tokenize application PHP files without treating comments/docblocks as code
  *   - Detect forbidden cross-layer dependencies and responsibility leakage
- *   - Compare current violations with a reviewed, explicit legacy baseline
- *   - Reject every new violation and require resolved baseline entries to be removed
+ *   - Validate the permanent zero-only baseline and reject every strict violation
  *   - Inventory the complete first-party PHP runtime for historical architecture hotspots
  *   - Emit a bounded machine-readable JSON report for follow-up remediation
- *   - Provide controlled baseline creation and reduction workflows
  *
  * Author:
  *   Rudolf Klusal
@@ -31,8 +28,7 @@
  *
  * Notes:
  *   - Keep comments and docstrings intact when modifying this file.
- *   - The baseline is migration debt, not an allowlist for new code.
- *   - --refresh-baseline may only remove resolved entries. It refuses new violations.
+ *   - The empty baseline records the completed migration to strict MVC.
  *
  * Last Updated:
  *   2026-09-19
@@ -48,11 +44,11 @@ require_once __DIR__ . '/cli_guard.php';
 \gallery_guard_cli_entrypoint(__FILE__);
 
 /**
- * Select the committed baseline used for comparison-only MVC boundary checks.
+ * Select the committed zero-only baseline validated by the MVC boundary check.
  * Type: string. Units: repository-relative JSON path.
  * Scope: check_mvc_boundaries.php default baseline selection.
- * Consumers: baseline loading and --refresh-baseline destination resolution.
- * Rationale: keep the canonical MVC debt record stable without changing its entries.
+ * Consumers: read_baseline() through the default CLI path or an explicit source root.
+ * Rationale: require the canonical record of the completed migration on every check.
  */
 const DEFAULT_BASELINE = 'scripts/mvc_boundary_baseline.json';
 
@@ -2858,16 +2854,12 @@ function scan_runtime_architecture(string $root): array
  * @param string $path Destination path.
  * @param string $root Project root.
  * @param array<int,array<string,mixed>> $current Current strict violations.
- * @param array<int,array<string,mixed>> $baseline Reviewed strict baseline.
- * @param array{new:array<int,array<string,mixed>>,resolved:array<int,array<string,mixed>>} $comparison Strict comparison.
  * @return void Write the machine-readable MVC architecture report to the requested path.
  */
 function write_architecture_report(
     string $path,
     string $root,
     array $current,
-    array $baseline,
-    array $comparison,
 ): void {
     $runtime = scan_runtime_architecture($root);
     $hotspots = array_values(array_filter(
@@ -2883,12 +2875,12 @@ function write_architecture_report(
         'strict_mvc' => [
             'scanned_files' => count(mvc_php_files($root)),
             'current_violation_count' => count($current),
-            'baseline_violation_count' => count($baseline),
-            'new_violation_count' => count($comparison['new']),
-            'resolved_baseline_count' => count($comparison['resolved']),
+            'baseline_violation_count' => 0,
+            'new_violation_count' => count($current),
+            'resolved_baseline_count' => 0,
             'violations' => array_values($current),
-            'new' => array_values($comparison['new']),
-            'resolved' => array_values($comparison['resolved']),
+            'new' => array_values($current),
+            'resolved' => [],
         ],
         'runtime_inventory' => [
             'scanned_files' => count($runtime['files']),
@@ -2960,115 +2952,27 @@ function scan_project(string $root): array
 }
 
 /**
- * Collapse violations into signature counts.
- *
- * @param array<int, array<string, mixed>> $violations Violation list.
- * @return array<string, int> Signature counts.
- */
-function violation_counts(array $violations): array
-{
-    $counts = [];
-    foreach ($violations as $violation) {
-        $signature = (string) ($violation['signature'] ?? '');
-        if ($signature === '') {
-            continue;
-        }
-        $counts[$signature] = ($counts[$signature] ?? 0) + 1;
-    }
-    ksort($counts, SORT_STRING);
-    return $counts;
-}
-
-/**
- * Read and validate the reviewed MVC baseline.
+ * Read and validate the completed MVC migration's zero-only baseline.
  *
  * @param string $path Baseline path.
- * @return array<int, array<string, mixed>> Baseline entries.
+ * @return array{} Validated empty violation list.
  */
 function read_baseline(string $path): array
 {
     if (!is_file($path)) {
         throw new RuntimeException('MVC baseline is missing: ' . $path);
     }
-    $decoded = json_decode((string) file_get_contents($path), true);
-    if (!is_array($decoded) || !is_array($decoded['violations'] ?? null)) {
-        throw new RuntimeException('MVC baseline has invalid JSON structure: '
+    $decoded = json_decode((string) file_get_contents($path));
+    if (
+        !is_object($decoded)
+        || ($decoded->format ?? null) !== 1
+        || ($decoded->violation_count ?? null) !== 0
+        || ($decoded->violations ?? null) !== []
+    ) {
+        throw new RuntimeException('MVC baseline must use format 1 with zero violations: '
             . $path);
     }
-    return $decoded['violations'];
-}
-
-/**
- * Write a stable, human-reviewable MVC baseline.
- *
- * @param string $path Baseline path.
- * @param array<int, array<string, mixed>> $violations Current violations.
- * @return void Write the stable baseline JSON or throw when persistence fails.
- */
-function write_baseline(string $path, array $violations): void
-{
-    $payload = [
-        'format' => 1,
-        'generated_at' => '2026-09-13',
-        'policy' => 'Migration debt only. New signatures are forbidden. Refresh may only remove resolved signatures.',
-        'violation_count' => count($violations),
-        'violations' => array_values($violations),
-    ];
-    $json = json_encode(
-        $payload,
-        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
-    );
-    if ($json === false || file_put_contents($path, $json . "\n") === false) {
-        throw new RuntimeException('Unable to write MVC baseline: ' . $path);
-    }
-}
-
-/**
- * Compare current violations with baseline counts.
- *
- * @param array<int, array<string, mixed>> $current Current violations.
- * @param array<int, array<string, mixed>> $baseline Baseline violations.
- * @return array{new: array<int, array<string, mixed>>, resolved: array<int, array<string, mixed>>} Current violations absent from baseline and baseline violations no longer present, grouped by signature.
- */
-function compare_with_baseline(array $current, array $baseline): array
-{
-    $currentCounts = violation_counts($current);
-    $baselineCounts = violation_counts($baseline);
-    $new = [];
-    $resolved = [];
-
-    $currentBySignature = [];
-    foreach ($current as $violation) {
-        $currentBySignature[(string) $violation['signature']][] = $violation;
-    }
-    $baselineBySignature = [];
-    foreach ($baseline as $violation) {
-        $baselineBySignature[(string) $violation['signature']][] = $violation;
-    }
-
-    foreach ($currentCounts as $signature => $count) {
-        $baselineCount = $baselineCounts[$signature] ?? 0;
-        if ($count > $baselineCount) {
-            $items = $currentBySignature[$signature] ?? [];
-            array_push($new, ...array_slice(
-                $items,
-                $baselineCount,
-                $count - $baselineCount,
-            ));
-        }
-    }
-    foreach ($baselineCounts as $signature => $count) {
-        $currentCount = $currentCounts[$signature] ?? 0;
-        if ($count > $currentCount) {
-            $items = $baselineBySignature[$signature] ?? [];
-            array_push($resolved, ...array_slice(
-                $items,
-                $currentCount,
-                $count - $currentCount,
-            ));
-        }
-    }
-    return ['new' => $new, 'resolved' => $resolved];
+    return [];
 }
 
 /**
@@ -3118,17 +3022,14 @@ function main(array $argv): int
     $root = realpath(__DIR__ . '/..') ?: dirname(__DIR__);
     $baselinePath = $root . '/' . DEFAULT_BASELINE;
     $quiet = false;
-    $createBaseline = false;
-    $refreshBaseline = false;
     $reportJsonPath = null;
 
     foreach (array_slice($argv, 1) as $argument) {
         if ($argument === '--quiet') {
             $quiet = true;
-        } elseif ($argument === '--create-baseline') {
-            $createBaseline = true;
-        } elseif ($argument === '--refresh-baseline') {
-            $refreshBaseline = true;
+        } elseif (in_array($argument, ['--create-baseline', '--refresh-baseline'], true)) {
+            fwrite(STDERR, "The MVC baseline is read-only and requires zero violations.\n");
+            return 2;
         } elseif (str_starts_with($argument, '--root=')) {
             $rootArgument = substr($argument, strlen('--root='));
             $root = realpath($rootArgument) ?: $rootArgument;
@@ -3151,7 +3052,7 @@ function main(array $argv): int
         } elseif ($argument === '--help' || $argument === '-h') {
             fwrite(
                 STDOUT,
-                "Usage: php scripts/check_mvc_boundaries.php [--quiet] [--create-baseline|--refresh-baseline] [--root=PATH] [--baseline=PATH] [--report-json=PATH]\n",
+                "Usage: php scripts/check_mvc_boundaries.php [--quiet] [--root=PATH] [--baseline=PATH] [--report-json=PATH]\n",
             );
             return 0;
         } else {
@@ -3160,65 +3061,11 @@ function main(array $argv): int
         }
     }
 
-    if ($createBaseline && $refreshBaseline) {
-        fwrite(STDERR, "Choose only one baseline operation.\n");
-        return 2;
-    }
-
     try {
+        read_baseline($baselinePath);
         $current = scan_project($root);
-        if ($createBaseline) {
-            if (is_file($baselinePath)) {
-                fwrite(
-                    STDERR,
-                    "MVC baseline already exists. Refusing to replace it with --create-baseline.\n",
-                );
-                return 2;
-            }
-            write_baseline($baselinePath, $current);
-            fwrite(
-                STDOUT,
-                'MVC baseline created with '
-                    . count($current)
-                    . " reviewed migration-debt occurrences.\n",
-            );
-            return 0;
-        }
-
-        $baseline = read_baseline($baselinePath);
-        $comparison = compare_with_baseline($current, $baseline);
         if ($reportJsonPath !== null) {
-            write_architecture_report(
-                $reportJsonPath,
-                $root,
-                $current,
-                $baseline,
-                $comparison,
-            );
-        }
-
-        if ($refreshBaseline) {
-            if ($comparison['new'] !== []) {
-                print_violations(
-                    'New MVC violations block baseline refresh',
-                    $comparison['new'],
-                );
-                fwrite(
-                    STDERR,
-                    "Refusing to refresh baseline while new MVC violations exist.\n",
-                );
-                return 1;
-            }
-            write_baseline($baselinePath, $current);
-            fwrite(
-                STDOUT,
-                'MVC baseline reduced from '
-                    . count($baseline)
-                    . ' to '
-                    . count($current)
-                    . " occurrences.\n",
-            );
-            return 0;
+            write_architecture_report($reportJsonPath, $root, $current);
         }
 
         if (!$quiet) {
@@ -3226,35 +3073,19 @@ function main(array $argv): int
                 STDOUT,
                 'PHP Gallery MVC boundaries | Current: '
                     . count($current)
-                    . ' | Baseline: '
-                    . count($baseline)
-                    . "\n",
+                    . " | Baseline: 0\n",
             );
         }
-        print_violations('New MVC violations', $comparison['new']);
-        print_violations(
-            'Resolved baseline entries requiring refresh',
-            $comparison['resolved'],
-        );
-
-        if ($comparison['new'] !== [] || $comparison['resolved'] !== []) {
+        if ($current !== []) {
+            print_violations('Strict MVC violations', $current);
             fwrite(
                 STDOUT,
-                'Result: FAIL | new '
-                    . count($comparison['new'])
-                    . ' | resolved-but-not-refreshed '
-                    . count($comparison['resolved'])
-                    . "\n",
+                'Result: FAIL | ' . count($current) . " strict MVC violations.\n",
             );
             return 1;
         }
 
-        fwrite(
-            STDOUT,
-            'Result: PASS | '
-                . count($current)
-                . " legacy occurrences are contained by the reviewed baseline.\n",
-        );
+        fwrite(STDOUT, "Result: PASS | 0 strict MVC violations.\n");
         return 0;
     } catch (RuntimeException $exception) {
         fwrite(

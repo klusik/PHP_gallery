@@ -11,9 +11,9 @@ Author: Rudolf Klusal
 
 # First-party source contract inventory
 
-This records bounded inventory/enforcement work for retained priorities 12–15.
-It is not an assertion that all documentation, constants or MVC debt is
-resolved.
+This historical record preserves the September 2026 inventory and enforcement
+work for retained priorities 12–15. Use the current owner map and zero-only
+qualification rules for present-day checks. [Whole-tree source contracts](../TESTING.md#whole-tree-source-contracts).
 Scans inspect source without executing application files, opening live
 configuration, querying a database or mutating gallery data.
 

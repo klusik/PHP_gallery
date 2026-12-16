@@ -100,8 +100,9 @@ export test. Run it only on an explicit owner request.
    force.
    Keep assembly-bound status/proof distinct from new functional FULL.
 
-Before retrying, consolidate failed-owner results, deduplicating repeated
-shards.
+Before another hosted run, consolidate failed-owner results across shards and
+reproduce the failure with the affected local owner where its environment is
+available.
 Record cause (source/test/contract/infrastructure), evidence, repair, equivalent
 consumers and remaining uncertainty in the working summary; repair the complete
 related class. Justify changed expectations against production behavior and

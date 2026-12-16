@@ -91,6 +91,9 @@ instead of inventing configuration for structural arithmetic. Review every new
 numeric policy in the batch, including its test bridge and delegated children.
 Whole-tree policy inventory covers tooling as well as runtime source. Repair
 every reliable finding and retain the zero-only policy and frozen provenance.
+Use the read-only compatibility checker for baseline diagnostics. Preserve the
+MVC checker's empty signature list and reject recovery paths that could create
+allowances. [Source-contract owners](../TESTING.md#whole-tree-source-contracts).
 
 BASIC checks syntax and changed declaration docs. The whole-tree source gate
 owns native attribution headers and zero reliable findings. Adding a
