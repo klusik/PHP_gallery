@@ -45,6 +45,7 @@ use function Gallery\Core\render_header;
 use function Gallery\Core\url_for;
 use function Gallery\Services\feature_capability_effective_enabled;
 use function Gallery\Services\find_tag_by_slug;
+use function Gallery\Services\gallery_description_metadata_text;
 use function Gallery\Services\pagination_current_page;
 use function Gallery\Services\pagination_grid_columns_class;
 use function Gallery\Services\pagination_model;
@@ -52,6 +53,7 @@ use function Gallery\Services\pagination_slice_items;
 use function Gallery\Services\public_galleries_for_tag;
 use function Gallery\Views\view_render_pagination_controls;
 use function Gallery\Views\view_render_public_tag_canonical_link;
+use function Gallery\Views\view_public_seo_description_html;
 use function Gallery\Services\t;
 use function Gallery\Services\tag_description_schema_ready;
 use function Gallery\Services\tag_page_gallery_description_layout;
@@ -135,8 +137,15 @@ function cms_tag(): void
             . 'tag_gallery_page='
             . (int) $tagPagination['current_page'];
     }
+    $descriptionEnabled = tag_description_schema_ready();
+    $description = (string) ($tag['description'] ?? '');
     ob_start();
     view_render_public_tag_canonical_link($canonicalUrl);
+    if ($descriptionEnabled) {
+        echo view_public_seo_description_html(
+            gallery_description_metadata_text($description),
+        );
+    }
     append_cms_head_extras((string) ob_get_clean());
 
     ob_start();
@@ -173,8 +182,8 @@ function cms_tag(): void
         'gallery_count' => count($galleries),
         'canonical_url' => !empty($adminActions['enabled']) ? $canonicalUrl : '',
         'admin_actions' => $adminActions,
-        'description_enabled' => tag_description_schema_ready(),
-        'description' => (string) ($tag['description'] ?? ''),
+        'description_enabled' => $descriptionEnabled,
+        'description' => $description,
         'gallery_count_label' => t(
             'public.tag.gallery_count',
             '{count} galleries',

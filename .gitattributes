@@ -1,0 +1,5 @@
+# The generated fallbacks share one byte format across checkout platforms.
+/app/lang/cs.php text eol=lf
+/app/lang/de.php text eol=lf
+/app/lang/en.php text eol=lf
+/app/lang/sv.php text eol=lf

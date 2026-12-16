@@ -49,7 +49,8 @@ use function Gallery\Services\t;
  */
 function view_render_public_tag_canonical_link(string $canonicalUrl): void
 {
-    echo '<link rel="canonical" href="' . e($canonicalUrl) . '">' . "\n";
+    echo "\n        <!-- Canonical URL -->\n"
+        . '        <link rel="canonical" href="' . e($canonicalUrl) . '">' . "\n";
 }
 
 /**
@@ -73,15 +74,18 @@ function view_render_public_tag_page(array $viewModel): void
 {
     view_render_breadcrumbs((array) ($viewModel['breadcrumbs'] ?? []));
     echo
-        '<section class="hero" data-public-tag-page data-tag-id="'
+        "\n            " . '<section class="hero"'
+            . "\n                " . 'data-public-tag-page data-tag-id="'
             . (int) ($viewModel['tag_id'] ?? 0)
-            . '" data-public-tag-gallery-count="'
+            . '"'
+                . "\n                " . 'data-public-tag-gallery-count="'
             . (int) ($viewModel['gallery_count'] ?? 0) . '"';
     if (!empty($viewModel['admin_actions']['enabled']) && !empty($viewModel['canonical_url'])) {
-        echo ' data-admin-mutation-canonical-url="'
+        echo "\n                " . 'data-admin-mutation-canonical-url="'
             . e((string) $viewModel['canonical_url']) . '"';
     }
-    echo '><div class="hero-title-row"><div><h1>'
+    echo '>'
+        . "\n                " . '<div class="hero-title-row"><div><h1>'
             . e((string) ($viewModel['title'] ?? ''))
             . '</h1></div>';
     view_render_public_tag_admin_actions(
@@ -92,26 +96,28 @@ function view_render_public_tag_page(array $viewModel): void
         !empty($viewModel['description_enabled'])
         && trim((string) ($viewModel['description'] ?? '')) !== ''
     ) {
-        echo '<p>' . nl2br(e((string) $viewModel['description'])) . '</p>';
+        echo "\n                <p>" . nl2br(e((string) $viewModel['description'])) . '</p>';
     }
     echo
-        '<p class="muted">'
+        "\n                " . '<p class="muted">'
             . e((string) ($viewModel['gallery_count_label'] ?? ''))
-            . '</p></section>';
+            . "</p>\n            </section>";
 
     if (empty($viewModel['has_galleries'])) {
         return;
     }
 
-    echo '<div class="gallery-list-frame" data-back-to-top-scope>';
-    echo '<div class="gallery-list-content" data-back-to-top-list>';
+    echo "\n            " . '<div class="gallery-list-frame"'
+        . "\n                " . 'data-back-to-top-scope>';
+    echo "\n                " . '<div class="gallery-list-content"'
+        . "\n                " . 'data-back-to-top-list>';
     echo (string) ($viewModel['pagination_top_html'] ?? '');
     echo
-        '<section class="grid public-tag-gallery-grid'
+        "\n                    " . '<section class="grid public-tag-gallery-grid'
             . e((string) ($viewModel['grid_class'] ?? ''))
             . '">';
     echo (string) ($viewModel['gallery_cards_html'] ?? '');
-    echo '</section>';
+    echo "\n            </section>";
     echo (string) ($viewModel['pagination_bottom_html'] ?? '');
     echo '</div>';
     echo (string) ($viewModel['back_to_top_html'] ?? '');
@@ -324,18 +330,6 @@ function view_render_public_hero_tags(array $viewModel): void
     $displayAll = !empty($viewModel['display_all']);
     $scrollbarEnabled = !empty($viewModel['scrollbar_enabled']);
     $scrollbarRows = max(1, min(12, (int) ($viewModel['scrollbar_rows'] ?? 5)));
-    $rowHeight = [];
-    for ($row = 0; $row < $scrollbarRows; $row++) {
-        $rowHeight[] = '(1.35em + .2rem + 2px)';
-        if ($row < ($scrollbarRows - 1)) {
-            $rowHeight[] = '.28rem';
-        }
-    }
-    $scrollbarStyle = $scrollbarEnabled
-        ? ' style="--hero-tag-scrollbar-height: calc('
-        . implode(' + ', $rowHeight)
-        . ')"'
-        : '';
     echo
         '<div class="hero-tags" aria-label="'
             . e(t('gallery.tags', 'Gallery tags'))
@@ -348,7 +342,9 @@ function view_render_public_hero_tags(array $viewModel): void
             . '" data-hero-tag-scrollbar-rows="'
             . $scrollbarRows
             . '"'
-            . $scrollbarStyle
+            . ($scrollbarEnabled
+                ? ' style="--hero-tag-scrollbar-rows:' . $scrollbarRows . '"'
+                : '')
             . '>';
     echo
         '<div class="hero-tags-content" data-hero-tags-content><div class="tag-list">';
@@ -407,18 +403,6 @@ function view_render_gallery_card_tags(array $viewModel): void
     $visibleItems = $displayAll
         ? $items
         : array_slice($items, 0, $visibleLimit);
-    $rowHeight = [];
-    for ($row = 0; $row < $scrollbarRows; $row++) {
-        $rowHeight[] = '(1.35em + .2rem + 2px)';
-        if ($row < ($scrollbarRows - 1)) {
-            $rowHeight[] = '.28rem';
-        }
-    }
-    $scrollbarStyle = $scrollbarEnabled
-        ? ' style="--hero-tag-scrollbar-height: calc('
-        . implode(' + ', $rowHeight)
-        . ')"'
-        : '';
     echo
         '<div class="gallery-card-tags'
             . ($scrollbarEnabled ? ' has-tag-scrollbar' : '')
@@ -433,7 +417,9 @@ function view_render_gallery_card_tags(array $viewModel): void
             . '" data-hero-tag-scrollbar-rows="'
             . $scrollbarRows
             . '"'
-            . $scrollbarStyle
+            . ($scrollbarEnabled
+                ? ' style="--hero-tag-scrollbar-rows:' . $scrollbarRows . '"'
+                : '')
             . '>';
     echo
         '<div class="gallery-card-tags-content" data-hero-tags-content><div class="tag-list gallery-card-tag-preview">';

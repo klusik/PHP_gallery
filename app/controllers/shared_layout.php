@@ -88,6 +88,7 @@ use function Gallery\Services\translation_public_language_selector_enabled;
 use function Gallery\Services\translation_public_language_selector_languages;
 use function Gallery\Services\viewer_accounts_enabled;
 use function Gallery\Services\viewer_http_open_registration_available;
+use function Gallery\Views\view_browser_i18n_public_features;
 
 /**
  * Return the complete stylesheet set used by authenticated and Admin screens.
@@ -157,7 +158,10 @@ function shared_layout_admin_stylesheet_files(): array
 }
 
 /**
- * Return the public visitor stylesheet set in its established cascade order.
+ * Return the visitor stylesheet set in its established cascade order.
+ *
+ * PDF and music visitors use the feature table styles in lightbox.css.
+ * The shared table/list primitives are used by Admin editors and workspaces.
  * @return list<string> Ordered public-root-relative stylesheet paths.
  */
 function shared_layout_public_stylesheet_files(): array
@@ -174,7 +178,6 @@ function shared_layout_public_stylesheet_files(): array
         'assets/styles/ui-dialog.css',
         'assets/styles/ui-chip.css',
         'assets/styles/ui-tabs.css',
-        'assets/styles/ui-table.css',
         'assets/styles/public.css',
         'assets/styles/ui-button.css',
         'assets/styles/lightbox.css',
@@ -379,11 +382,13 @@ function shared_layout_branding_model(
  *
  * @param string $requestUri Current request URI.
  * @param string $scriptName Current front-controller script name.
- * @return array{enabled:bool,items?:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool} Prepared language-selector state, including enabled selector choices when available.
+ * @param array{preset?:string,orientation?:string,density?:string,alignment?:string,active_style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool} $design Normalized selector design also used by the Theme stylesheet.
+ * @return array{enabled:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>,classes?:string,show_codes?:bool,show_names?:bool,show_flags?:bool} Prepared language-selector state, including enabled selector choices when available.
  */
 function shared_layout_language_selector_model(
     string $requestUri,
     string $scriptName,
+    array $design,
 ): array {
     if (!translation_public_language_selector_enabled()) {
         return ['enabled' => false, 'items' => []];
@@ -391,7 +396,6 @@ function shared_layout_language_selector_model(
 
     $activeLanguage = translation_active_language();
     $presentations = translation_language_presentation();
-    $design = translation_public_language_selector_design();
     $preset = (string) ($design['preset'] ?? 'default');
     $items = [];
     foreach (translation_public_language_selector_languages() as $language) {
@@ -427,7 +431,6 @@ function shared_layout_language_selector_model(
                 . (string) ($design['alignment'] ?? 'end')
                 . ' language-active-'
                 . (string) ($design['active_style'] ?? 'filled'),
-        'style' => translation_public_language_selector_design_style($design),
         'show_codes' => !empty($design['show_codes']),
         'show_names' => !empty($design['show_names']),
         'show_flags' => !empty($design['show_flags']),
@@ -564,12 +567,27 @@ function shared_layout_header_model(
             $anonymousPreview,
         );
     }
+    $selectorDesign = translation_public_language_selector_design();
+    $selectorStyle = translation_public_language_selector_design_style(
+        $selectorDesign,
+    );
+    $languageSelector = $bodyClass === 'public-page'
+        ? shared_layout_language_selector_model(
+            $requestUri,
+            $scriptName,
+            $selectorDesign,
+        )
+        : ['enabled' => false, 'items' => []];
+    if ($customCssUrl || $overrideCssUrl !== '' || $visualPreview) {
+        // Keep the installed cascade when custom rules target these variables.
+        $languageSelector['style'] = $selectorStyle;
+    }
     $stylesheetUrls = shared_layout_stylesheet_urls(
         $bodyClass,
         is_array($user) ? $user : null,
         $anonymousPreview,
         $visualPreview,
-        $theme,
+        $theme + ['language_selector_style' => $selectorStyle],
         (string) ($customCssUrl ?: ''),
         $customCssVersion,
     );
@@ -624,9 +642,7 @@ function shared_layout_header_model(
             $bodyClass,
         ),
         'visual_background' => $visualBackgroundContext,
-        'language_selector' => $bodyClass === 'public-page'
-            ? shared_layout_language_selector_model($requestUri, $scriptName)
-            : ['enabled' => false, 'items' => []],
+        'language_selector' => $languageSelector,
         'favorite_gallery_items' =>
             theme_favorite_gallery_navigation_items($favoritePublicOnly),
         'viewer_accounts_enabled' => $viewerAccounts,
@@ -702,6 +718,20 @@ function shared_layout_browser_i18n_model(
 }
 
 /**
+ * Resolve the recognized browser feature names in stable asset-URL order.
+ *
+ * @param list<string> $features Requested public feature names.
+ * @return list<string> Unique names from the public message allowlist.
+ */
+function shared_layout_browser_i18n_features(array $features): array
+{
+    return array_keys(array_intersect_key(
+        view_browser_i18n_public_features(),
+        array_fill_keys($features, true),
+    ));
+}
+
+/**
  * Return a cache key for the external browser translation asset.
  *
  * @param ?string $language Requested language code.
@@ -715,20 +745,17 @@ function shared_layout_browser_i18n_cache_key(?string $language = null): string
     foreach (array_unique([$defaultLanguage, $resolvedLanguage]) as $code) {
         foreach (['json', 'php'] as $extension) {
             $path = translation_language_dir() . '/' . $code . '.' . $extension;
-            if (is_file($path)) {
-                $paths[] = $path;
-            }
+            $paths[] = $path;
         }
     }
 
-    $latest = 0;
+    $revisions = ['features-v1', $resolvedLanguage, $defaultLanguage];
     foreach ($paths as $path) {
         if (is_file($path)) {
-            $latest = max($latest, (int) filemtime($path));
+            $revisions[] = basename($path) . ':' . filemtime($path) . ':' . filesize($path);
         }
     }
-    // Retire cached catalogs from before public/admin audience separation.
-    return substr(sha1('audience-v1:' . $resolvedLanguage . ':' . $defaultLanguage . ':' . (string) $latest), 0, 12);
+    return substr(sha1(implode(':', $revisions)), 0, 12);
 }
 
 /**
@@ -736,27 +763,34 @@ function shared_layout_browser_i18n_cache_key(?string $language = null): string
  *
  * @param bool $isAdminPage Whether the current audience is authorized for the admin catalog.
  * @param ?string $language Requested language code.
+ * @param list<string>|null $publicFeatures Groups prepared for a public document, or null for an unscoped URL.
  * @return string Route URL for the browser translation asset.
  */
 function shared_layout_browser_i18n_asset_url(
     bool $isAdminPage,
     ?string $language = null,
+    ?array $publicFeatures = null,
 ): string {
     $resolvedLanguage = shared_layout_browser_i18n_language($language);
-    return url_for($isAdminPage ? 'admin_browser_i18n' : 'browser_i18n', [
+    $params = [
         'scope' => $isAdminPage ? 'admin' : 'public',
         'lang' => $resolvedLanguage,
         'v' => shared_layout_browser_i18n_cache_key($resolvedLanguage),
-    ]);
+    ];
+    if ($publicFeatures !== null) {
+        $params['features'] = implode(',', shared_layout_browser_i18n_features($publicFeatures));
+    }
+    return url_for($isAdminPage ? 'admin_browser_i18n' : 'browser_i18n', $params);
 }
 
 /**
  * Prepare shared footer state before the View renders it.
  *
  * @param string $page Current route/page identifier.
+ * @param list<string> $publicFeatures Prepared public features usable on this document.
  * @return array{has_admin_shell:bool,github_project_url:string,is_admin_page:bool,user:?array<string,mixed>,anonymous_preview:bool,browser_i18n_asset_url:string,admin_test_run_panel:array<string,mixed>} Prepared shared footer state for the current route.
  */
-function shared_layout_footer_model(string $page): array
+function shared_layout_footer_model(string $page, array $publicFeatures = []): array
 {
     $isAdminPage = str_starts_with($page, 'admin') || $page === 'setup';
     $user = current_user();
@@ -768,10 +802,13 @@ function shared_layout_footer_model(string $page): array
         'is_admin_page' => $isAdminPage,
         'user' => is_array($user) ? $user : null,
         'anonymous_preview' => $anonymousPreview,
-        'browser_i18n_asset_url' => shared_layout_browser_i18n_asset_url(
-            $adminCatalog,
-            translation_active_language(),
-        ),
+        'browser_i18n_asset_url' => $adminCatalog || $publicFeatures !== []
+            ? shared_layout_browser_i18n_asset_url(
+                $adminCatalog,
+                translation_active_language(),
+                $isAdminPage && $adminCatalog ? null : $publicFeatures,
+            )
+            : '',
         'admin_test_run_panel' => admin_test_run_panel_model(),
     ];
 }

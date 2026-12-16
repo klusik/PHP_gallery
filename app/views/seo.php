@@ -52,7 +52,7 @@ function view_render_meta_tag(
     string $content,
 ): void {
     echo
-        '<meta '
+        '        <meta '
             . $attributeName
             . '="'
             . e($attributeValue)
@@ -73,13 +73,14 @@ function view_render_meta_tag(
  */
 function view_render_link_tag(string $rel, string $href): void
 {
-    echo '<link rel="' . e($rel) . '" href="' . e($href) . '">' . "\n";
+    echo '        <link rel="' . e($rel) . '" href="' . e($href) . '">'
+        . "\n";
 }
 
 /**
  * Emit SEO and social-sharing tags from a prepared public page model.
  *
- * @param array{title?:string,description?:string,canonical?:string,preview_image?:array{url?:string,secure_url?:string,type?:string,width?:int|string,height?:int|string,alt?:string}|null,site_name?:string,og_locale?:string} $model Prepared title, description, canonical URL, preview image, site name, and locale.
+ * @param array{title?:string,description?:string,canonical?:string,preview_image?:array{url?:string,type?:string,width?:int|string,height?:int|string,alt?:string}|null,site_name?:string,og_locale?:string} $model Prepared title, description, canonical URL, preview image, site name, and locale.
  * @return void Writes meta and canonical link elements.
  */
 function view_render_public_seo_tags(array $model): void
@@ -92,10 +93,12 @@ function view_render_public_seo_tags(array $model): void
         : null;
     $ogImage = (string) ($previewImage['url'] ?? '');
 
+    echo "\n        <!-- Canonical URL and SEO metadata -->\n";
     if ($canonical !== '') {
         view_render_link_tag('canonical', $canonical);
     }
     view_render_meta_tag('name', 'description', $description);
+    echo "\n        <!-- Open Graph metadata -->\n";
     view_render_meta_tag('property', 'og:type', 'website');
     view_render_meta_tag('property', 'og:title', $title);
     view_render_meta_tag('property', 'og:description', $description);
@@ -118,21 +121,6 @@ function view_render_public_seo_tags(array $model): void
             'og:image',
             (string) ($previewImage['url'] ?? ''),
         );
-        view_render_meta_tag(
-            'property',
-            'og:image:url',
-            (string) ($previewImage['url'] ?? ''),
-        );
-        if (str_starts_with(
-            (string) ($previewImage['secure_url'] ?? ''),
-            'https://',
-        )) {
-            view_render_meta_tag(
-                'property',
-                'og:image:secure_url',
-                (string) $previewImage['secure_url'],
-            );
-        }
         view_render_meta_tag(
             'property',
             'og:image:type',
@@ -158,12 +146,8 @@ function view_render_public_seo_tags(array $model): void
             'image',
             (string) ($previewImage['url'] ?? ''),
         );
-        view_render_meta_tag(
-            'itemprop',
-            'image',
-            (string) ($previewImage['url'] ?? ''),
-        );
     }
+    echo "\n        <!-- Twitter Card metadata -->\n";
     view_render_meta_tag(
         'name',
         'twitter:card',
@@ -197,7 +181,7 @@ function view_render_public_seo_tags(array $model): void
  * Emit the prepared gallery JSON-LD script when it can be encoded.
  *
  * @param array<string,mixed> $jsonLd Prepared JSON-LD object fields.
- * @return void Writes a script element when the payload is non-empty and encodable.
+ * @return void Writes a script with indented JSON when the payload is encodable.
  */
 function view_render_gallery_json_ld(array $jsonLd): void
 {
@@ -206,15 +190,22 @@ function view_render_gallery_json_ld(array $jsonLd): void
     }
     $json = json_encode(
         $jsonLd,
-        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT,
     );
     if ($json === false) {
         return;
     }
+    echo "\n        <!-- Structured data";
+    if (($jsonLd['@type'] ?? null) === 'ImageGallery' && is_array($jsonLd['image'] ?? null)) {
+        $imageCount = count($jsonLd['image']);
+        echo ': ImageGallery, ' . $imageCount . ($imageCount === 1 ? ' image' : ' images');
+    }
+    echo " -->\n";
     echo
-        '<script type="application/ld+json">'
+        "        " . '<script type="application/ld+json">'
+            . "\n"
             . str_replace('</', '<\/', $json)
-            . '</script>';
+            . "\n        </script>\n";
 }
 
 /**

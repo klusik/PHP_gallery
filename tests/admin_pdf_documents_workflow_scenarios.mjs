@@ -600,10 +600,12 @@ assert.match(pdfViewSource,
 assert.match(pdfViewSource,
     /\$adminEditor\s*=\s*\$model\['editor'\]\s*&&\s*\$model\['admin'\];[\s\S]*?\$iconClass\s*=\s*\$adminEditor\s*\?\s*' ui-button ui-button--quiet ui-button--icon'\s*:\s*'';/,
     'Only the authenticated inline PDF editor adds the shared compact icon classes.');
-assert.match(pdfViewSource,
+// The renderer can emit attribute separators as dedicated PHP string fragments.
+const pdfLinkSource = pdfViewSource.replace(/'\s*\.\s*"\\n +"\s*\.\s*'/g, ' ');
+assert.match(pdfLinkSource,
     /'<a class="gallery-pdf-icon'\s*\.\s*\$iconClass\s*\.\s*'" href="'\s*\.\s*e\(\$document\['view_url'\]\)\s*\.\s*'" data-simbrief-ofp-open data-ofp-url="'/,
     'Both PDF view branches retain a native authorized link and the viewer hook.');
-assert.match(pdfViewSource,
+assert.match(pdfLinkSource,
     /'<a class="gallery-pdf-icon'\s*\.\s*\$iconClass\s*\.\s*'" href="'\s*\.\s*e\(\$document\['download_url'\]\)\s*\.\s*'" download="'\s*\.\s*e\(\$document\['filename'\]\)/,
     'Both PDF download branches retain a native link and the original filename.');
 assert.doesNotMatch(adminMediaStyles,

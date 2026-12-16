@@ -6,6 +6,7 @@
  * Module Type: Development Preparation CLI
  * Purpose: Prepare or read-only validate generated artifacts for a source candidate.
  * Responsibilities:
+ *   - Verify the checked-in translation fallbacks before generating artifacts
  *   - Compile the reviewed runtime module dependency plan first
  *   - Refresh Git-index-based production membership after authored file changes
  *   - Hash the complete final checkout only after all other generators finish
@@ -61,6 +62,7 @@ if ($args !== [] && $args !== ['--check']) {
 
 $check = $args === ['--check'];
 $steps = [
+    'generate_translation_fallbacks.php' => 'Checked-in PHP translation fallbacks',
     'generate_runtime_modules.php' => 'Reviewed runtime module dependencies and routes',
     'generate_production_files.php' => 'Git-index production and source-review inventory',
     'generate_manifest.php' => 'Final complete-byte integrity manifest',
@@ -72,8 +74,11 @@ echo
         . " (no Git commits, merges, or release publication)\n";
 foreach ($steps as $script => $label) {
     echo '[STEP] ' . $label . "\n";
+    // The fallback mirrors belong to the source commit. The protected
+    // publisher can replace only the generated runtime and integrity files.
+    $translationFallbacks = $script === 'generate_translation_fallbacks.php';
     try {
-        $status = candidate_run_generator($script, $check);
+        $status = candidate_run_generator($script, $check || $translationFallbacks);
     } catch (Throwable $exception) {
         fwrite(
             STDERR,
@@ -82,6 +87,9 @@ foreach ($steps as $script => $label) {
         exit(1);
     }
     if ($status !== 0) {
+        if ($translationFallbacks) {
+            exit($status);
+        }
         fwrite(
             STDERR,
             '[FAIL] '

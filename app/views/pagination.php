@@ -42,7 +42,7 @@ use function Gallery\Services\t;
 /**
  * Render accessible public pagination controls for one listing.
  *
- * @param array{pagination_needed:bool,previous_url:string,next_url:string,page_urls:list<array{page:int,url:string,current:bool}>} $pagination Prepared page window and its navigation URLs.
+ * @param array{pagination_needed:bool,current_page:int,total_pages:int,previous_url:string,next_url:string,page_urls:list<array{page:int,url:string,current:bool}>} $pagination Prepared page window and its navigation URLs.
  * @param string $label Optional translated navigation label.
  * @return void Emits the navigation when pagination is needed.
  */
@@ -55,17 +55,20 @@ function view_render_pagination_controls(
     }
 
     $navLabel = $label !== '' ? $label : t('pagination.label', 'Pagination');
-    echo '<nav class="pagination" aria-label="' . e($navLabel) . '">';
+    echo "\n\n                    <!-- Pagination: page "
+        . (int) $pagination['current_page'] . ' of ' . (int) $pagination['total_pages']
+        . " -->\n"
+        . '                    <nav class="pagination" aria-label="' . e($navLabel) . '">';
     if ((string) $pagination['previous_url'] !== '') {
         echo
-            '<a class="pagination-link" href="'
+            "\n                        " . '<a class="pagination-link" href="'
                 . e((string) $pagination['previous_url'])
                 . '">'
                 . e(t('pagination.previous', 'Previous'))
                 . '</a>';
     } else {
         echo
-            '<span class="pagination-link is-disabled" aria-disabled="true">'
+            "\n                        " . '<span class="pagination-link is-disabled" aria-disabled="true">'
                 . e(t('pagination.previous', 'Previous'))
                 . '</span>';
     }
@@ -76,16 +79,16 @@ function view_render_pagination_controls(
         // $pageNumber stores the visible page number for this link.
         $pageNumber = (int) $pageLink['page'];
         if ($previousPage > 0 && $pageNumber > ($previousPage + 1)) {
-            echo '<span class="pagination-gap" aria-hidden="true">...</span>';
+            echo "\n                        " . '<span class="pagination-gap" aria-hidden="true">...</span>';
         }
         if (!empty($pageLink['current'])) {
             echo
-                '<span class="pagination-link is-current" aria-current="page">'
+                "\n                        " . '<span class="pagination-link is-current" aria-current="page">'
                     . $pageNumber
                     . '</span>';
         } else {
             echo
-                '<a class="pagination-link" href="'
+                "\n                        " . '<a class="pagination-link" href="'
                     . e((string) $pageLink['url'])
                     . '">'
                     . $pageNumber
@@ -96,23 +99,23 @@ function view_render_pagination_controls(
 
     if ((string) $pagination['next_url'] !== '') {
         echo
-            '<a class="pagination-link" href="'
+            "\n                        " . '<a class="pagination-link" href="'
                 . e((string) $pagination['next_url'])
                 . '">'
                 . e(t('pagination.next', 'Next'))
                 . '</a>';
     } else {
         echo
-            '<span class="pagination-link is-disabled" aria-disabled="true">'
+            "\n                        " . '<span class="pagination-link is-disabled" aria-disabled="true">'
                 . e(t('pagination.next', 'Next'))
                 . '</span>';
     }
     echo
-        '<span class="pagination-status">'
+        "\n                        " . '<span class="pagination-status">'
             . e(t('pagination.status', 'Page {current} of {total}', [
                 'current' => (string) $pagination['current_page'],
                 'total' => (string) $pagination['total_pages'],
             ]))
             . '</span>';
-    echo '</nav>';
+    echo "\n                    </nav>";
 }

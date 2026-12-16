@@ -145,18 +145,28 @@ test('presentation links launch once and require an authorized viewer', async ()
     );
     assert.ok(setup, 'Deferred setup owner must remain available.');
     const launches = [];
+    const photoSelections = [];
     let eligible = true;
+    let linkedPhotoId = '';
     const state = {
         setupToken: 0, presentationConsumed: false,
         module: {startGalleryPresentation: () => launches.push('start')},
     };
     const context = vm.createContext({
-        AbortController, URLSearchParams,
+        AbortController, URLSearchParams, CSS: {escape: value => value},
         deferredLightboxState: state,
         location: {search: '?lang=cs&presentation=1'}, window: {},
         document: {
-            querySelector: selector => selector === '[data-lightbox]'
-                ? (eligible ? {} : null) : {},
+            querySelector: selector => {
+                if (selector === '[data-lightbox]') return eligible ? {} : null;
+                if (selector === '[data-lightbox-open-image-id]') {
+                    return linkedPhotoId ? {dataset: {lightboxOpenImageId: linkedPhotoId}} : null;
+                }
+                if (selector.includes('[data-image-id=')) {
+                    return {click: () => photoSelections.push(selector)};
+                }
+                return {};
+            },
             addEventListener: () => {},
         },
         teardownGalleryLightbox: () => {},
@@ -176,6 +186,12 @@ test('presentation links launch once and require an authorized viewer', async ()
     context.setupGalleryLightbox();
     await Promise.resolve();
     assert.equal(launches.length, 2, 'Missing authorized viewer must not launch.');
+    linkedPhotoId = '42';
+    context.setupGalleryLightbox();
+    context.setupGalleryLightbox();
+    assert.deepEqual(photoSelections, [
+        '[data-lightbox-image][data-image-id="42"], [data-lightbox-source][data-image-id="42"]',
+    ], 'A prepared direct photo link selects one authorized source once.');
 });
 
 test('link snapshots override saved defaults with a closed playback vocabulary', () => {
@@ -685,7 +701,8 @@ test('markup and keyboard routing expose exactly two localized native ranges', (
     const view = readFileSync(new URL('../app/views/public_gallery_lightbox.php', import.meta.url), 'utf8');
     assert.match(view, /\[\s*'value'\s*=>\s*'interval',\s*'label'\s*=>/);
     assert.match(view, /\[\s*'value'\s*=>\s*'transition',\s*'label'\s*=>/);
-    assert.match(view, /type="range" min="0" max="2" step="1" value="1"/);
+    const markup = view.replaceAll('\\"', '"').replaceAll('\\n', '\n');
+    assert.match(markup, /type="range"\s+min="0"\s+max="2"\s+step="1"\s+value="1"/);
     assert.match(view, /aria-valuetext=/);
     const css = readFileSync(new URL('../public/assets/styles/lightbox.css', import.meta.url), 'utf8');
     assert.match(css, /\.lightbox\.is-fullscreen \.lightbox-hud,[^}]*\.gallery-dev-overlay\s*\{\s*opacity: 0;\s*visibility: hidden;[^}]*pointer-events: none;/);

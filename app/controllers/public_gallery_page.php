@@ -40,7 +40,6 @@ use RuntimeException;
 use Throwable;
 use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\anonymous_preview_url;
-use function Gallery\Core\append_cms_footer_script;
 use function Gallery\Core\append_cms_head_extras;
 use function Gallery\Core\csrf_field;
 use function Gallery\Core\csrf_token;
@@ -56,6 +55,7 @@ use function Gallery\Core\image_public_url;
 use function Gallery\Core\public_visual_preview_url;
 use function Gallery\Core\redirect_to;
 use function Gallery\Core\render_footer;
+use function Gallery\Core\register_public_browser_i18n_features;
 use function Gallery\Core\render_header;
 use function Gallery\Core\request_method;
 use function Gallery\Core\slugify;
@@ -134,6 +134,7 @@ use function Gallery\Services\picture_game_available;
 use function Gallery\Services\public_gallery_media_manifest;
 use function Gallery\Services\public_gallery_listing_sql_fragment;
 use function Gallery\Services\public_gallery_metadata;
+use function Gallery\Services\gallery_description_metadata_text;
 use function Gallery\Services\public_image_display_title;
 use function Gallery\Services\public_responsive_thumbnail_loading_attributes;
 use function Gallery\Services\public_thumbnail_render_picture_html;
@@ -637,15 +638,30 @@ function cms_gallery(): void
     $seo = public_render_profile_span('seo_metadata_lookup', static fn(): array => public_gallery_metadata(
         $gallery,
     ));
+    $crawlerMetadata = public_seo_gallery_metadata($seo);
+    $seoTags = public_seo_tags_view_model($gallery, $allImages, $crawlerMetadata);
+    if ($requestedImage !== null) {
+        // A direct photo opens the existing gallery document on that image.
+        // Publish its localized caption only when the rendered photo is public.
+        $photo = $publicMediaManifest[(int) $requestedImage['id']]['image'] ?? null;
+        if (
+            $photo !== null
+            && ($photo['visibility'] ?? '') === 'public'
+            && !image_nsfw_restricted($photo, $gallery)
+        ) {
+            $caption = gallery_description_metadata_text((string) ($photo['description'] ?? ''));
+            if ($caption !== '') {
+                $seoTags['description'] = $caption;
+            }
+        }
+    }
     ob_start();
-    view_render_public_seo_tags(public_seo_tags_view_model(
-        $gallery,
-        $allImages,
-    ));
+    view_render_public_seo_tags($seoTags);
     view_render_gallery_json_ld(public_gallery_json_ld_view_model(
         $gallery,
         $images,
         $publicMediaManifest,
+        $crawlerMetadata,
     ));
     append_cms_head_extras((string) ob_get_clean());
     if ($backgroundAssetUrl !== '') {
@@ -752,6 +768,9 @@ function cms_gallery(): void
     ];
 
     $downloadsEnabled = feature_capability_effective_enabled('downloads');
+    if ($downloadsEnabled) {
+        register_public_browser_i18n_features('downloads');
+    }
     $legacyDownloadCapability = $downloadsEnabled
         ? download_capability_issue(
             DOWNLOAD_CAPABILITY_RESOURCE_GALLERY,
@@ -905,6 +924,7 @@ function cms_gallery(): void
             'visible' => true,
             'gallery_id' => (int) $gallery['id'],
             'total_count' => count($allChildren),
+            'rendered_count' => count($children),
             'revision' => $subgalleryStateRevision,
             'mutation_metadata' => $mutationMetadata,
             'current_page' => (int) ($childPagination['current_page'] ?? 1),
@@ -1258,6 +1278,7 @@ function cms_gallery(): void
         'grid_class' => pagination_grid_columns_class($paginationSettings),
         'gallery_id' => (int) $gallery['id'],
         'total_count' => $imageTotalCount,
+        'rendered_count' => count($images),
         'revision' => $imageStateRevision,
         'mutation_metadata' => $mutationMetadata,
         'current_page' => (int) (
@@ -1265,6 +1286,7 @@ function cms_gallery(): void
         ),
         'total_pages' => (int) ($photoPagination['total_pages'] ?? 1),
         'lightbox_enabled' => $lightboxFeatureEnabled,
+        'lightbox_open_image_id' => $requestedImage ? (int) $requestedImage['id'] : 0,
         'lightbox_endpoint' => $lightboxEndpoint,
         'description_overlay_defaults' => $overlayDefaults,
         'lightbox_gallery_url' => $lightboxFeatureEnabled ? gallery_public_url($gallery) : '',
@@ -1295,15 +1317,6 @@ function cms_gallery(): void
             $quickTagCsrf,
         );
         $lightboxHtml = (string) ob_get_clean();
-    }
-    if ($requestedImage && $lightboxFeatureEnabled) {
-        append_cms_footer_script(
-            'document.addEventListener("DOMContentLoaded",function(){var selector="[data-lightbox-image][data-image-id=\\"'
-                . (int) $requestedImage['id']
-                . '\\"], [data-lightbox-source][data-image-id=\\"'
-                . (int) $requestedImage['id']
-                . '\\"]";var card=document.querySelector(selector);if(card){card.click();}});',
-        );
     }
     // Visual preview requests skip the diagnostic panel because an active Admin test run can persist its render snapshot.
     $renderProfileHtml = '';

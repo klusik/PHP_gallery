@@ -59,6 +59,7 @@ use function Gallery\Services\gallery_nsfw_requirement;
 use function Gallery\Services\heic_conversion_supported;
 use function Gallery\Services\image_nsfw_restricted;
 use function Gallery\Services\public_gallery_metadata;
+use function Gallery\Services\gallery_description_metadata_text;
 use function Gallery\Services\public_gallery_sitemap_entries;
 use function Gallery\Services\public_render_profile_count;
 use function Gallery\Services\public_render_profile_with_thumbnail_purpose;
@@ -470,13 +471,14 @@ function gallery_seo_title(array $gallery): string
  * Return the best public description for one gallery page.
  *
  * @param array{folder_path?:string,title?:string,description?:string,_content_localization?:array{title?:string,description?:string}} $gallery Gallery metadata fields used for the localized public description.
- * @return string Best public gallery description with the resolved title as its final fallback.
+ * @return string Plain-text public gallery description with the resolved title as its final fallback.
  */
 function gallery_seo_description(array $gallery): string
 {
     // $metadata stores an intermediate value used by the surrounding gallery workflow.
     $metadata = public_gallery_metadata($gallery);
-    return $metadata['description'];
+    $description = gallery_description_metadata_text($metadata['description']);
+    return $description !== '' ? $description : $metadata['title'];
 }
 
 /**
@@ -520,7 +522,7 @@ function image_alt_text(array $image, array $gallery, int $index = 1): string
  *
  * @param array{id?:int|string|null,parent_id?:int|string|null,nsfw_enabled?:int|string|null,title?:string|null} $gallery Gallery identity, inherited NSFW state, and title used for candidate selection and alt text.
  * @param array<int,array{id?:int|string|null,gallery_id?:int|string|null,nsfw_enabled?:int|string|null,url_slug?:string|null,filename?:string|null,description?:string|null,title?:string|null,relative_path?:string|null,visibility?:string|null,checksum_sha256?:string|null,modified_at?:string|null,file_size?:int|string|null,relative_path_hash?:string|null,thumbnail_derivative_version?:int|string|null}> $images Ordered image rows considered before cover-image fallbacks.
- * @return array{url:string,secure_url:string,type:string,width:int,height:int,alt:string}|null Structured result data for the caller.
+ * @return array{url:string,type:string,width:int,height:int,alt:string}|null Structured result data for the caller.
  */
 function gallery_social_preview_image(
     array $gallery,
@@ -540,6 +542,7 @@ function gallery_social_preview_image(
         if (
             $imageId <= 0
             || isset($seenIds[$imageId])
+            || ($image['visibility'] ?? 'public') !== 'public'
             || (int) ($image['nsfw_enabled'] ?? 0) === 1
         ) {
             continue;
@@ -605,7 +608,7 @@ function gallery_social_preview_image(
  * @param array<string,mixed> $image Candidate photo already selected by public listing policy.
  * @param array<string,mixed> $currentGallery Prepared gallery row used for caption fallback.
  * @param int $preferredSize Preferred crawler thumbnail width in pixels.
- * @return array{url:string,secure_url:string,type:string,width:int,height:int,alt:string}|null Safe thumbnail metadata, or null for an unavailable or restricted candidate.
+ * @return array{url:string,type:string,width:int,height:int,alt:string}|null Safe thumbnail metadata, or null for an unavailable or restricted candidate.
  */
 function social_preview_image_from_thumbnail(
     array $image,
@@ -703,7 +706,12 @@ function social_preview_image_from_thumbnail(
         'image',
         $image,
     );
-    $alt = image_alt_text($localizedImage, $currentGallery);
+    $alt = gallery_description_metadata_text(
+        image_alt_text($localizedImage, $currentGallery),
+    );
+    if ($alt === '') {
+        $alt = image_alt_text(['description' => ''] + $localizedImage, $currentGallery);
+    }
 
     // $previewUrl stores the crawler URL exactly as generated, without adding
     // query parameters. Public thumbnail URLs must remain clean.
@@ -711,8 +719,6 @@ function social_preview_image_from_thumbnail(
 
     return [
         'url' => $previewUrl,
-        'secure_url' => preg_replace('#^http://#i', 'https://', $previewUrl)
-            ?: $previewUrl,
         'type' => $format === 'webp' ? 'image/webp' : 'image/jpeg',
         'width' => (int) $selected['width'],
         'height' => (int) $selected['height'],

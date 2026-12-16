@@ -35,9 +35,6 @@
 import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 import {openPublicModal, closePublicModal} from './public-modal-lifecycle.js?v=20261030-smart-paint-v5';
 import {galleryPresentationOptions, galleryPresentationRequested} from './gallery-presentation.js?v=20261024-short-presentation-v1';
-import {
-    stopGalleryMusicViewer,
-} from './gallery-music-player.js?v=20261102-repeat-modes-v1';
 
 /**
  * Delay between page load and asking the browser for an idle callback.
@@ -86,6 +83,7 @@ const deferredLightboxState = {
     modulePromise: null,
     module: null,
     active: false,
+    initialImageConsumed: false,
     presentationConsumed: false,
     presentationPending: false,
 };
@@ -351,9 +349,14 @@ export function setupGalleryLightbox() {
             }
         }
         showDeferredLightboxLoader(target);
-        activateFullLightbox(setupToken, target).catch(() => {
+        activateFullLightbox(setupToken, target).catch(async () => {
             hideDeferredLightboxLoader();
-            stopGalleryMusicViewer();
+            // A playlist can be playing before the Lightbox opens.
+            if (document.querySelector('[data-gallery-music-playlist]')) {
+                await import('./gallery-music-player.js?v=20261216-p2c-localization-v1')
+                    .then(({stopGalleryMusicViewer}) => stopGalleryMusicViewer())
+                    .catch(() => {});
+            }
         }).finally(() => {
             deferredLightboxState.presentationPending = false;
         });
@@ -373,6 +376,16 @@ export function setupGalleryLightbox() {
                 deferredLightboxState.module.startGalleryPresentation();
             }
         }).catch(() => hideDeferredLightboxLoader());
+    }
+
+    if (!deferredLightboxState.initialImageConsumed) {
+        const grid = document.querySelector('[data-lightbox-open-image-id]');
+        const imageId = grid?.dataset.lightboxOpenImageId;
+        if (imageId) {
+            deferredLightboxState.initialImageConsumed = true;
+            const identity = `[data-image-id="${CSS.escape(imageId)}"]`;
+            document.querySelector(`[data-lightbox-image]${identity}, [data-lightbox-source]${identity}`)?.click();
+        }
     }
 }
 

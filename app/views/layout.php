@@ -49,6 +49,22 @@ use function Gallery\Core\url_for;
 use function Gallery\Services\t;
 
 /**
+ * Prepare a standalone description beside the shared layout's canonical link.
+ *
+ * @param string $description Prepared plain description, empty if none is authored.
+ * @return string An escaped meta element and its source label, or an empty string.
+ */
+function view_public_seo_description_html(string $description): string
+{
+    if ($description === '') {
+        return '';
+    }
+
+    return "\n        <!-- Search description -->\n"
+        . '        <meta name="description" content="' . e($description) . '">' . "\n";
+}
+
+/**
  * Render the public visitor language selector in the shared header.
  *
  * The compact links work without JavaScript. Each language keeps the current
@@ -65,16 +81,31 @@ function view_render_public_language_selector(array $model = []): void
     $label = t('public.language.selector_label', 'Language');
     $classes = trim((string) ($model['classes'] ?? 'public-language-switcher'));
     $style = trim((string) ($model['style'] ?? ''));
+    $items = (array) ($model['items'] ?? []);
+    $languageCount = 0;
+    $activeLanguage = '';
+    foreach ($items as $item) {
+        $code = trim((string) ($item['code'] ?? ''));
+        if ($code !== '') {
+            $languageCount++;
+        }
+        if (!empty($item['active']) && in_array($code, ['cs', 'en', 'de', 'sv'], true)) {
+            $activeLanguage = ', active: ' . $code;
+        }
+    }
 
     echo
-        '<div class="'
+        "\n\n                <!-- Language selector: " . $languageCount
+            . ($languageCount === 1 ? ' language' : ' languages')
+            . $activeLanguage . " -->\n"
+            . '                <div class="'
             . e($classes)
-            . '" role="group" aria-label="'
+            . '" data-public-language-switcher role="group" aria-label="'
             . e($label)
             . '"'
             . ($style !== '' ? ' style="' . e($style) . '"' : '')
             . '>';
-    foreach ((array) ($model['items'] ?? []) as $item) {
+    foreach ($items as $item) {
         $language = trim((string) ($item['code'] ?? ''));
         if ($language === '') {
             continue;
@@ -83,17 +114,22 @@ function view_render_public_language_selector(array $model = []): void
         $flagAsset = trim((string) ($item['flag_asset'] ?? ''));
         $isActive = !empty($item['active']);
         echo
-            '<a class="public-language-button'
+            "\n                    " . '<a class="public-language-button'
                 . ($isActive ? ' is-active' : '')
-                . '" href="'
+                . '"'
+                    . "\n                        " . 'href="'
                 . e((string) ($item['url'] ?? '#'))
-                . '" hreflang="'
+                . '"'
+                    . "\n                        " . 'hreflang="'
                 . e($language)
-                . '" lang="'
+                . '"'
+                    . "\n                        " . 'lang="'
                 . e($language)
-                . '" aria-label="'
+                . '"'
+                    . "\n                        " . 'aria-label="'
                 . e($languageName)
-                . '" title="'
+                . '"'
+                    . "\n                        " . 'title="'
                 . e($languageName)
                 . '"'
                 . ($isActive ? ' aria-current="true"' : '')
@@ -118,7 +154,7 @@ function view_render_public_language_selector(array $model = []): void
         }
         echo '</a>';
     }
-    echo '</div>';
+    echo "\n                </div>";
 }
 
 /**
@@ -155,7 +191,7 @@ function view_favorite_gallery_nav_html(array $items): string
             continue;
         }
         $html .=
-            '<a class="nav-favorite-gallery" href="'
+            "\n                " . '<a class="nav-favorite-gallery" href="'
             . e($url)
             . '">'
             . e($title)
@@ -215,46 +251,63 @@ function view_render_header(
     $activeLanguage = trim((string) ($model['active_language'] ?? 'en'))
     ?: 'en';
     echo
-        '<!doctype html><html lang="'
+        '<!doctype html>'
+            . "\n" . '<html lang="'
             . e($activeLanguage)
-            . '" translate="no"><head><meta charset="utf-8">';
-    echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+            . '" translate="no">'
+                . "\n\n    <!-- DOCUMENT HEAD -->\n"
+            . "    <head>\n"
+            . "        " . '<meta charset="utf-8">'
+                . "\n";
+    echo '        <meta name="viewport" '
+        . 'content="width=device-width, initial-scale=1">'
+            . "\n";
     echo
-        '<title>'
+        '        <title>'
             . e($title === $siteName ? $siteName : $title . ' - ' . $siteName)
-            . '</title>';
+            . "</title>\n";
     $faviconUrl = trim((string) ($model['favicon_url'] ?? ''));
     if ($faviconUrl !== '') {
         $faviconVersion = (string) ($model['favicon_version'] ?? '1');
         echo
-            '<link rel="icon" type="image/png" sizes="32x32" href="'
+            '        <link rel="icon" type="image/png" sizes="32x32" href="'
                 . e($faviconUrl)
                 . '&s=32&v='
                 . e($faviconVersion)
-                . '">';
+                . '">'
+                    . "\n";
         echo
-            '<link rel="icon" type="image/png" sizes="48x48" href="'
+            '        <link rel="icon" type="image/png" sizes="48x48" href="'
                 . e($faviconUrl)
                 . '&s=48&v='
                 . e($faviconVersion)
-                . '">';
+                . '">'
+                    . "\n";
         echo
-            '<link rel="apple-touch-icon" sizes="180x180" href="'
+            '        <link rel="apple-touch-icon" sizes="180x180" href="'
                 . e($faviconUrl)
                 . '&s=180&v='
                 . e($faviconVersion)
-                . '">';
+                . '">'
+                    . "\n";
     }
     if ($bodyClass === 'admin-page') {
-        echo '<meta name="robots" content="noindex,nofollow">';
+        echo "        " . '<meta name="robots" content="noindex,nofollow">'
+            . "\n";
     }
-    foreach ($model['stylesheet_urls'] ?? [] as $stylesheetUrl) {
-        echo
-            '<link rel="stylesheet" href="' . e((string) $stylesheetUrl) . '">';
+    $stylesheets = $model['stylesheet_urls'] ?? [];
+    if ($stylesheets !== []) {
+        echo "\n        <!-- Stylesheets: " . count($stylesheets) . " -->\n";
+        foreach ($stylesheets as $stylesheetUrl) {
+            echo '        <link rel="stylesheet" href="'
+                . e((string) $stylesheetUrl) . '">' . "\n";
+        }
     }
     $canonicalUrl = trim((string) ($model['canonical_url'] ?? ''));
     if ($canonicalUrl !== '') {
-        echo '<link rel="canonical" href="' . e($canonicalUrl) . '">' . "\n";
+        echo "\n        <!-- Canonical URL -->\n"
+            . '        <link rel="canonical" href="' . e($canonicalUrl) . '">'
+            . "\n";
     }
     echo (string) ($model['head_extras'] ?? '');
     if (
@@ -262,48 +315,51 @@ function view_render_header(
         && !empty($model['custom_css_overrides_url'])
     ) {
         echo
-            '<link rel="stylesheet" href="'
+            "\n        " . '<link rel="stylesheet" href="'
                 . e((string) $model['custom_css_overrides_url'])
                 . '">';
     }
     echo
-        '</head><body class="'
+        "\n    " . '</head>'
+            . "\n    " . '<body class="'
             . e($bodyClass . $pageWidthClass)
             . '"'
             . (!empty($model['dev_mode_active']) ? ' data-dev-mode="1"' : '')
             . '>';
     if ($bodyClass === 'public-page') {
-        echo '<div class="theme-background-shell" aria-hidden="true">';
-        echo '<div class="theme-background-base"></div>';
+        echo "\n\n        <!-- Theme background -->\n"
+            . '        <div class="theme-background-shell" aria-hidden="true">';
+        echo "\n            " . '<div class="theme-background-base"></div>';
         $visualBackground = is_array($model['visual_background'] ?? null)
             ? $model['visual_background']
             : null;
         if ($visualBackground !== null) {
             echo
-                '<div class="theme-background-image"'
-                    . ' data-theme-background-visual-editor-target="'
+                "\n            " . '<div class="theme-background-image"'
+                    . "\n                " . 'data-theme-background-visual-editor-target="'
                     . e((string) $visualBackground['target'])
                     . '"'
-                    . ' data-theme-background-visible-owner="'
+                    . "\n                " . 'data-theme-background-visible-owner="'
                     . e((string) $visualBackground['owner'])
                     . '"'
-                    . ' data-theme-background-visible-mode="'
+                    . "\n                " . 'data-theme-background-visible-mode="'
                     . e((string) $visualBackground['mode'])
                     . '"'
-                    . ' data-theme-background-visible-url="'
+                    . "\n                " . 'data-theme-background-visible-url="'
                     . e((string) $visualBackground['url'])
                     . '"></div>';
         } else {
-            echo '<div class="theme-background-image"></div>';
+            echo "\n            " . '<div class="theme-background-image"></div>';
         }
-        echo '</div>';
+        echo "\n        </div>";
     }
     $headerBranding = view_public_header_branding_model(
         is_array($model['branding'] ?? null) ? $model['branding'] : [],
     );
-    echo '<header class="site-header">';
+    echo "\n\n        <!-- PAGE HEADER -->\n"
+        . '        <header class="site-header">';
     echo
-        '<a class="brand'
+        "\n            " . '<a class="brand'
             . ($headerBranding['banner_url'] !== '' ? ' brand-with-banner' : '')
             . '" href="'
             . e(url_for('home'))
@@ -324,7 +380,8 @@ function view_render_header(
     } else {
         echo e($siteName);
     }
-    echo '</a><nav class="nav">';
+    echo '</a>'
+        . "\n            " . '<nav class="nav">';
     if ($bodyClass === 'public-page') {
         view_render_public_language_selector(
             is_array($model['language_selector'] ?? null)
@@ -371,7 +428,7 @@ function view_render_header(
         $previewHelp = $anonymousPreview
             ? t('public.preview.active_title', 'Anonymous preview active.')
             : t('public.preview.help', 'Review this gallery without inline admin controls, admin navigation, hidden photos, or admin-only visibility.');
-        echo '<a class="public-header-action public-header-preview'
+        echo "\n                " . '<a class="public-header-action public-header-preview'
             . ($anonymousPreview ? ' is-preview-active' : '')
             . '" data-public-anonymous-preview title="' . e($previewLabel)
             . '" aria-description="' . e($previewHelp)
@@ -391,7 +448,7 @@ function view_render_header(
                 'Updates',
             );
             echo
-                '<a class="public-header-action" title="'
+                "\n                " . '<a class="public-header-action" title="'
                     . e(t('nav.admin', 'Admin'))
                     . '" href="'
                     . e(url_for('admin'))
@@ -404,7 +461,7 @@ function view_render_header(
             if (!empty($model['admin_test_runs_enabled'])) {
                 if (!empty($model['admin_test_run_active'])) {
                     echo
-                        '<span class="button secondary is-disabled public-header-action" title="'
+                        "\n                " . '<span class="button secondary is-disabled public-header-action" title="'
                             . e(t(
                                 'admin.test_run.running_button',
                                 'Test run running',
@@ -419,23 +476,23 @@ function view_render_header(
                             . '</span></span>';
                 } else {
                     echo
-                        '<form method="post" action="'
+                        "\n                " . '<form method="post" action="'
                             . e(url_for('admin_test_run_start'))
                             . '" class="nav-inline-form">';
                     echo
-                        '<input type="hidden" name="csrf_token" value="'
+                        "\n                    " . '<input type="hidden" name="csrf_token" value="'
                             . e(csrf_token())
                             . '">';
                     echo
-                        '<input type="hidden" name="target" value="'
+                        "\n                    " . '<input type="hidden" name="target" value="'
                             . e($requestUri !== '' ? $requestUri : '/')
                             . '">';
                     echo
-                        '<input type="hidden" name="target_page" value="'
+                        "\n                    " . '<input type="hidden" name="target_page" value="'
                             . e($page)
                             . '">';
                     echo
-                        '<button type="submit" class="button secondary public-header-action" title="'
+                        "\n                    " . '<button type="submit" class="button secondary public-header-action" title="'
                             . e(t('admin.test_run.button', 'Test run'))
                             . '"><span class="public-header-action-icon">'
                             . view_admin_menu_icon('telemetry')
@@ -446,7 +503,7 @@ function view_render_header(
                 }
             }
             echo
-                '<a class="public-header-action'
+                "\n                " . '<a class="public-header-action'
                     . ($updatePending ? ' is-update-pending' : '')
                     . '" title="'
                     . e($updateLabel)
@@ -462,7 +519,7 @@ function view_render_header(
         if ($bodyClass === 'public-page') {
             $logoutLabel = t('nav.logout', 'Logout');
             echo
-                '<a class="public-header-action" title="'
+                "\n                " . '<a class="public-header-action" title="'
                     . e($logoutLabel)
                     . '" href="'
                     . e(url_for('admin_logout'))
@@ -473,7 +530,7 @@ function view_render_header(
                     . '</span></a>';
         } else {
             echo
-                '<a class="ui-button ui-button--secondary" href="'
+                "\n                " . '<a class="ui-button ui-button--secondary" href="'
                     . e(url_for('admin_logout'))
                     . '">'
                     . e(t('nav.logout', 'Logout'))
@@ -487,9 +544,12 @@ function view_render_header(
         $adminLoginLabel = t('nav.admin_login', 'Admin login');
         if ($bodyClass === 'public-page') {
             echo
-                '<a class="public-header-action" data-public-login-return title="'
+                "\n                " . '<a class="public-header-action"'
+                    . "\n                    data-public-login-return"
+                    . "\n                    " . 'title="'
                     . e($adminLoginLabel)
-                    . '" href="'
+                    . '"'
+                        . "\n                    " . 'href="'
                     . e(url_for('admin_login', $adminLoginParams))
                     . '"><span class="public-header-action-icon">'
                     . view_admin_menu_icon('overview')
@@ -498,7 +558,7 @@ function view_render_header(
                     . '</span></a>';
         } else {
             echo
-                '<a class="ui-button ui-button--secondary" href="'
+                "\n                " . '<a class="ui-button ui-button--secondary" href="'
                     . e(url_for('admin_login', $adminLoginParams))
                     . '">'
                     . e($adminLoginLabel)
@@ -508,22 +568,23 @@ function view_render_header(
     if (!empty($model['visit_progress'])) {
         view_render_gallery_visit_notifications();
     }
-    echo '</nav></header>';
+    echo "\n            </nav>\n        </header>";
     if ($headerBranding['separator_url'] !== '') {
         echo
-            '<div class="site-branding-separator" aria-hidden="true"><img src="'
+            "\n        " . '<div class="site-branding-separator" aria-hidden="true"><img src="'
                 . e($headerBranding['separator_url'])
                 . '" alt="" decoding="async"></div>';
     }
     if ($bodyClass === 'admin-page' && $user) {
-        echo '<div class="admin-shell">';
+        echo "\n\n        " . '<div class="admin-shell">';
         view_render_admin_sidebar(
             $page,
             is_array($model['admin_chrome'] ?? null)
                 ? $model['admin_chrome']
                 : [],
         );
-        echo '<main class="site-main admin-content">';
+        echo "\n\n            <!-- MAIN CONTENT -->\n"
+            . '            <main class="site-main admin-content">';
         if (!empty($user['support_access'])) {
             echo '<div class="notice" role="status" '
                 . 'data-admin-support-banner="1">';
@@ -544,7 +605,8 @@ function view_render_header(
             );
         }
     } else {
-        echo '<main class="site-main">';
+        echo "\n\n        <!-- MAIN CONTENT -->\n"
+            . '        <main class="site-main">';
         if (!$anonymousPreview) {
             view_render_missing_admin_email_notice(
                 $user, $page, (string) ($model['admin_account_url'] ?? ''),
@@ -561,7 +623,9 @@ function view_render_header(
 function view_render_gallery_visit_notifications(): void
 {
     $label = t('gallery.visit.bell', 'What is new');
-    echo '<button type="button" class="public-header-action gallery-visit-bell" '
+    echo "\n\n                <!-- Visit Progress notification panel -->\n"
+        . '                <button type="button" '
+        . 'class="public-header-action gallery-visit-bell" '
         . 'data-visit-bell hidden aria-haspopup="dialog" aria-expanded="false" '
         . 'aria-controls="gallery-visit-panel" title="' . e($label)
         . '" aria-label="' . e($label) . '">'
@@ -572,9 +636,11 @@ function view_render_gallery_visit_notifications(): void
         . 'c0-2-3-2-3-9M10 21h4M12 2V1"/></svg></span>'
         . '<span class="gallery-visit-bell-dot" data-visit-bell-dot hidden '
         . 'aria-hidden="true"></span></button>'
-        . '<section id="gallery-visit-panel" class="gallery-visit-panel" hidden '
+        . "\n                " . '<section id="gallery-visit-panel" '
+        . 'class="gallery-visit-panel" hidden '
         . 'data-visit-panel role="dialog" aria-labelledby="gallery-visit-heading">'
-        . '<div class="gallery-visit-panel-heading"><svg viewBox="0 0 24 24" '
+        . "\n                    " . '<div class="gallery-visit-panel-heading">'
+        . '<svg viewBox="0 0 24 24" '
         . 'fill="none" stroke="currentColor" stroke-width="1.7" '
         . 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
         . '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18'
@@ -586,7 +652,8 @@ function view_render_gallery_visit_notifications(): void
         . 'fill="none" stroke="currentColor" stroke-width="1.7" '
         . 'stroke-linecap="round" aria-hidden="true">'
         . '<path d="m6 6 12 12M18 6 6 18"/></svg></button></div>'
-        . '<div class="gallery-visit-news-actions" data-visit-news-actions hidden>'
+        . "\n                    " . '<div class="gallery-visit-news-actions" '
+        . 'data-visit-news-actions hidden>'
         . '<button type="button" '
         . 'class="gallery-visit-action" data-visit-read-all>'
         . '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
@@ -594,8 +661,10 @@ function view_render_gallery_visit_notifications(): void
         . 'aria-hidden="true"><path d="m3 12 4 4L17 6M11 16l3 3 8-10"/></svg>'
         . e(t('gallery.visit.read_all', 'Mark all new content as read'))
         . '</button></div>'
-        . '<ul class="gallery-visit-notifications" data-visit-list></ul>'
-        . '<div class="gallery-visit-actions"><button type="button" '
+        . "\n                    " . '<ul class="gallery-visit-notifications" '
+        . 'data-visit-list></ul>'
+        . "\n                    " . '<div class="gallery-visit-actions">'
+        . '<button type="button" '
         . 'class="gallery-visit-action" data-visit-toggle>'
         . '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
         . 'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" '
@@ -603,36 +672,34 @@ function view_render_gallery_visit_notifications(): void
         . 'd="m3 12 4 4L17 6M11 16l3 3 8-10"/></svg>'
         . '<span id="gallery-visit-toggle-label" data-visit-toggle-label>'
         . e(t('gallery.visit.mark_all_seen', 'Mark all galleries as seen'))
-        . '</span></button></div><p class="gallery-visit-help" data-visit-help>'
+        . '</span></button></div>'
+        . "\n                    " . '<p class="gallery-visit-help" data-visit-help>'
         . e(t('gallery.visit.local', 'History is saved only in this browser.'))
-        . '</p></section>';
+        . "</p>\n                </section>";
 }
 
 /**
- * Resolve the language used for browser-side translations.
+ * Serialize prepared visitor history state and load its revisioned browser module.
  *
- * @param ?string $language Requested language code.
- * @param string $activeLanguage Validated active language fallback.
- * @param list<string> $allowedLanguages Accepted browser language codes.
- * @return string Safe active language code.
+ * @param array{nodes:array<string,array{title:string,url:string,children:list<string>,watermark:array<string,int>}>,
+ *     opened:string,ready:bool,storageKey:string} $config Access-scoped history state and storage identity.
+ * @param string $assetUrl Mount-aware module URL with its revision.
+ * @return string Indented inert JSON followed by its browser module tag.
+ * @throws \JsonException If prepared history state cannot be serialized.
  */
-function view_browser_i18n_language(
-    ?string $language = null,
-    string $activeLanguage = 'en',
-    array $allowedLanguages = [],
-): string {
-    $candidate = strtolower(trim((string) ($language ?? '')));
-    $candidate = str_replace('_', '-', $candidate);
-    if (
-        $candidate !== ''
-        && (
-            $allowedLanguages === []
-            || in_array($candidate, $allowedLanguages, true)
-        )
-    ) {
-        return $candidate;
-    }
-    return $activeLanguage !== '' ? $activeLanguage : 'en';
+function view_gallery_visit_config_html(array $config, string $assetUrl): string
+{
+    $json = json_encode(
+        $config,
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+            | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT
+            | JSON_THROW_ON_ERROR,
+    );
+    return "<!-- Visit Progress configuration -->\n"
+        . '        <script type="application/json" data-gallery-visit-config>'
+        . "\n"
+        . $json . "\n        </script>\n"
+        . '        <script type="module" src="' . e($assetUrl) . '"></script>';
 }
 
 /**
@@ -653,41 +720,23 @@ function view_browser_i18n_string(
 }
 
 /**
- * Return a cache key for the external browser translation asset.
- *
- * @param string $language Requested language code.
- * @param list<string> $paths Translation catalog paths used for cache invalidation.
- * @return string Stable cache key for the selected dictionaries.
- */
-function view_browser_i18n_cache_key(
-    string $language = 'en',
-    array $paths = [],
-): string {
-    $latest = 0;
-    foreach ($paths as $path) {
-        if (is_string($path) && is_file($path)) {
-            $latest = max($latest, (int) filemtime($path));
-        }
-    }
-    return substr(sha1($language . ':' . (string) $latest), 0, 12);
-}
-
-/**
  * Return JavaScript that installs the browser translation payload.
  *
  * @param string $language Requested browser language code.
  * @param array<string,string> $strings Browser translation strings.
- * @param bool $adminScope Whether the controller authorized the full admin catalog.
+ * @param bool $adminScope Whether the controller authorized the Admin catalog.
+ * @param list<string>|null $features Authorized groups for a public document or null for an unscoped request.
  * @return string JavaScript asset content.
  */
 function view_browser_i18n_javascript(
     string $language = 'en',
     array $strings = [],
     bool $adminScope = false,
+    ?array $features = null,
 ): string {
     $payload = [
         'language' => $language !== '' ? $language : 'en',
-        'strings' => view_cms_browser_i18n_strings($strings, $adminScope),
+        'strings' => (object) view_cms_browser_i18n_strings($strings, $adminScope, $features),
     ];
     $json = json_encode(
         $payload,
@@ -700,560 +749,543 @@ function view_browser_i18n_javascript(
 }
 
 /**
- * Return the external browser translation asset URL for the current page context.
+ * List the dynamic message keys used by each public browser feature.
  *
- * @param bool $isAdminPage Whether the current route renders an admin page.
- * @param string $language Requested browser language code.
- * @param string $version Cache-busting asset version.
- * @return string URL for the cacheable translation asset.
+ * @return array<string,list<string>> Explicit browser message allowlist by feature.
  */
-function view_browser_i18n_asset_url(
-    bool $isAdminPage,
-    string $language = 'en',
-    string $version = '',
-): string {
-    return url_for($isAdminPage ? 'admin_browser_i18n' : 'browser_i18n', [
-        'scope' => $isAdminPage ? 'admin' : 'public',
-        'lang' => $language !== '' ? $language : 'en',
-        'v' => $version,
-    ]);
+function view_browser_i18n_public_features(): array
+{
+    return [
+        'lightbox' => [
+            'lightbox.preparing_photo',
+            'lightbox.3d_carousel_label',
+            'lightbox.picture_strip_label',
+            'lightbox.quality_loading',
+            'lightbox.image_loading',
+            'lightbox.image_load_failed',
+            'lightbox.missing_image_source',
+            'lightbox.original_frame',
+            'lightbox.fit_content',
+            'lightbox.3d_carousel_open',
+            'lightbox.picture_strip_open',
+            'lightbox.initial_loader_count',
+        ],
+        'map' => [
+            'lightbox.map',
+            'lightbox.gallery_map',
+            'lightbox.photo_location',
+            'lightbox.reset',
+            'lightbox.reset_map_zoom',
+            'lightbox.zoom_in',
+            'lightbox.zoom_out',
+            'lightbox.keep_current_centered',
+            'lightbox.leaflet_failed',
+            'lightbox.map_attribution_note',
+            'lightbox.map_route_start',
+            'lightbox.map_route_end',
+            'lightbox.map_waypoint',
+            'lightbox.no_gps_title',
+            'lightbox.no_gps_detail',
+            'lightbox.map_point',
+            'lightbox.open_photo',
+            'lightbox.close',
+        ],
+        'downloads' => [
+            'gallery.download',
+            'download.progress.preparing',
+            'download.progress.downloading',
+            'download.progress.choosing',
+            'download.progress.ready',
+            'download.progress.unsupported',
+            'download.progress.finalizing',
+            'download.progress.saving',
+            'download.progress.handing_off',
+            'download.progress.failed',
+            'download.progress.authorization_expired',
+            'download.progress.current',
+            'download.progress.transfer',
+            'download.progress.committed',
+            'download.progress.handed_off',
+            'download.progress.more_files',
+            'download.progress.memory_warning',
+            'download.progress.memory_too_large',
+            'download.progress.empty',
+            'download.progress.cancelled',
+            'download.progress.invalid_manifest',
+            'download.progress.file_failed',
+        ],
+        'favourites' => [
+            'viewer.favourites.add',
+            'viewer.favourites.remove',
+            'viewer.favourites.unavailable',
+        ],
+        'music' => [
+            'music.play',
+            'music.stop',
+            'music.pause',
+        ],
+        'visit' => [
+            'gallery.visit.unseen',
+            'gallery.visit.partial',
+            'gallery.visit.seen',
+            'gallery.visit.new',
+            'gallery.visit.unavailable',
+            'gallery.visit.bell',
+            'gallery.visit.mark_unseen',
+            'gallery.visit.mark_all_seen',
+            'gallery.visit.mark_all_unseen',
+            'gallery.visit.local',
+        ],
+    ];
 }
 
 /**
- * Handle view cms browser i18n strings.
+ * List established browser aliases and fallbacks for language packs written
+ * before those keys were supplied in the default or active dictionary.
  *
- * Used by server-rendered view helpers.
- *
- * @param array<string,string> $strings Prepared browser translation catalog.
- * @param bool $adminScope Whether the controller authorized the full admin catalog.
- * @return array<string,string> Audience-specific browser messages with safe English fallbacks.
+ * @return array<string,array{string,string}> Browser key mapped to source key and fallback text.
  */
-function view_cms_browser_i18n_strings(array $strings = [], bool $adminScope = false): array
+function view_browser_i18n_aliases(): array
 {
-    $catalog = array_merge($strings, [
-        'admin.bulk.select_gallery_delete' => view_browser_i18n_string(
-            $strings,
+    return [
+        'admin.bulk.select_gallery_delete' => [
             'js.admin.bulk.select_gallery_delete',
             'Select at least one gallery to delete.',
-        ),
-        'admin.bulk.delete_galleries_title' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_galleries_title' => [
             'js.admin.bulk.delete_galleries_title',
             'Delete these gallery folders and all subgalleries?',
-        ),
-        'admin.bulk.delete_galleries_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_galleries_detail' => [
             'js.admin.bulk.delete_galleries_detail',
             'This removes the folders from disk and deletes their database records. This cannot be undone.',
-        ),
-        'admin.bulk.gallery_fallback' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.gallery_fallback' => [
             'js.admin.bulk.gallery_fallback',
             'Gallery {id}',
-        ),
-        'admin.bulk.image_fallback' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.image_fallback' => [
             'js.admin.bulk.image_fallback',
             'Image {id}',
-        ),
-        'admin.bulk.selected_photo_fallback' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.selected_photo_fallback' => [
             'js.admin.bulk.selected_photo_fallback',
             'Selected photo',
-        ),
-        'admin.bulk.photo_selected_one' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.photo_selected_one' => [
             'js.admin.bulk.photo_selected_one',
             '1 photo selected',
-        ),
-        'admin.bulk.photo_selected_many' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.photo_selected_many' => [
             'js.admin.bulk.photo_selected_many',
             '{count} photos selected',
-        ),
-        'admin.bulk.select_photos_first' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.select_photos_first' => [
             'js.admin.bulk.select_photos_first',
             'Select one or more photos first.',
-        ),
-        'admin.bulk.choose_move_action_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_move_action_summary' => [
             'js.admin.bulk.choose_move_action_summary',
             '{count} selected. Choose one of the move actions above.',
-        ),
-        'admin.bulk.choose_destination_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_destination_summary' => [
             'js.admin.bulk.choose_destination_summary',
             '{count} selected. Choose the destination gallery.',
-        ),
-        'admin.bulk.enter_new_gallery_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.enter_new_gallery_summary' => [
             'js.admin.bulk.enter_new_gallery_summary',
             '{count} selected. Enter the new gallery title.',
-        ),
-        'admin.bulk.existing_gallery' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.existing_gallery' => [
             'js.admin.bulk.existing_gallery',
             'existing gallery',
-        ),
-        'admin.bulk.new_gallery' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.new_gallery' => [
             'js.admin.bulk.new_gallery',
             'new gallery',
-        ),
-        'admin.bulk.move_summary' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_summary' => [
             'js.admin.bulk.move_summary',
             '{count} selected. Move originals, thumbnails, and generated display files to the {target_type}: {target}.',
-        ),
-        'admin.bulk.choose_move_type' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_move_type' => [
             'js.admin.bulk.choose_move_type',
             'Choose whether to move to an existing gallery or a new gallery.',
-        ),
-        'admin.bulk.select_photo_move' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.select_photo_move' => [
             'js.admin.bulk.select_photo_move',
             'Select at least one photo to move.',
-        ),
-        'admin.bulk.select_photo_delete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.select_photo_delete' => [
             'js.admin.bulk.select_photo_delete',
             'Select at least one photo to delete.',
-        ),
-        'admin.bulk.choose_destination' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.choose_destination' => [
             'js.admin.bulk.choose_destination',
             'Choose the destination gallery.',
-        ),
-        'admin.bulk.enter_new_gallery' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.enter_new_gallery' => [
             'js.admin.bulk.enter_new_gallery',
             'Enter the new gallery title.',
-        ),
-        'admin.bulk.move_photo_one' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_photo_one' => [
             'js.admin.bulk.move_photo_one',
             'Move this photo?',
-        ),
-        'admin.bulk.move_photo_many' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_photo_many' => [
             'js.admin.bulk.move_photo_many',
             'Move these photos?',
-        ),
-        'admin.bulk.move_photo_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.move_photo_detail' => [
             'js.admin.bulk.move_photo_detail',
             'This physically moves the original files, generated thumbnails, and display derivatives. The source gallery will no longer contain them.',
-        ),
-        'admin.bulk.delete_photo_one' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_photo_one' => [
             'js.admin.bulk.delete_photo_one',
             'Delete this photo from the gallery?',
-        ),
-        'admin.bulk.delete_photo_many' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_photo_many' => [
             'js.admin.bulk.delete_photo_many',
             'Delete these photos?',
-        ),
-        'admin.bulk.delete_photo_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.bulk.delete_photo_detail' => [
             'js.admin.bulk.delete_photo_detail',
             'This removes the original file from disk, deletes its database record, and cleans generated thumbnails. This cannot be undone.',
-        ),
-        'admin.thumbnails.delete_not_configured' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_not_configured' => [
             'js.admin.thumbnails.delete_not_configured',
             'Thumbnail deletion is not configured correctly. No files were deleted.',
-        ),
-        'admin.thumbnails.delete_prompt_intro' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_intro' => [
             'js.admin.thumbnails.delete_prompt_intro',
             'This will delete all generated thumbnail files for every gallery.',
-        ),
-        'admin.thumbnails.delete_prompt_originals' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_originals' => [
             'js.admin.thumbnails.delete_prompt_originals',
             'Original photos and gallery records will not be deleted.',
-        ),
-        'admin.thumbnails.delete_prompt_regenerate' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_regenerate' => [
             'js.admin.thumbnails.delete_prompt_regenerate',
             'The next public/admin view can regenerate thumbnails when needed.',
-        ),
-        'admin.thumbnails.delete_prompt_confirm' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_prompt_confirm' => [
             'js.admin.thumbnails.delete_prompt_confirm',
             'Type {word} to confirm.',
-        ),
-        'admin.thumbnails.delete_cancelled' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.thumbnails.delete_cancelled' => [
             'js.admin.thumbnails.delete_cancelled',
             'Thumbnail deletion cancelled. No thumbnail files were deleted.',
-        ),
-        'admin.operations.scanning' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.scanning' => [
             'js.admin.operations.scanning',
             'Scanning...',
-        ),
-        'admin.operations.scan_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.scan_detail' => [
             'js.admin.operations.scan_detail',
             'Scanning existing galleries and checking for new gallery folders...',
-        ),
-        'admin.operations.working' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.working' => [
             'js.admin.operations.working',
             'Working...',
-        ),
-        'admin.operations.upload_thumbnail_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.upload_thumbnail_failed' => [
             'js.admin.operations.upload_thumbnail_failed',
             'Upload finished, but {count} thumbnail or DNG display derivative(s) failed.',
-        ),
-        'admin.operations.upload_complete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.upload_complete' => [
             'js.admin.operations.upload_complete',
             'Upload and thumbnail job complete.',
-        ),
-        'admin.operations.uploaded_scanning_complete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.uploaded_scanning_complete' => [
             'js.admin.operations.uploaded_scanning_complete',
             'Uploaded {count} images. Scanning complete.',
-        ),
-        'admin.operations.upload_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.operations.upload_failed' => [
             'js.admin.operations.upload_failed',
             'Upload failed.',
-        ),
-        'votes.liked' => view_browser_i18n_string(
-            $strings,
+        ],
+        'votes.liked' => [
             'js.votes.liked',
             'Liked',
-        ),
-        'votes.no_like' => view_browser_i18n_string(
-            $strings,
+        ],
+        'votes.no_like' => [
             'js.votes.no_like',
             'No like',
-        ),
-        'thumbnail_bounds.auto_min' => view_browser_i18n_string(
-            $strings,
+        ],
+        'thumbnail_bounds.auto_min' => [
             'thumbnail_bounds.auto_min',
             'Auto min',
-        ),
-        'thumbnail_bounds.auto_max' => view_browser_i18n_string(
-            $strings,
+        ],
+        'thumbnail_bounds.auto_max' => [
             'thumbnail_bounds.auto_max',
             'Auto max',
-        ),
-        'admin.date_picker.open' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.date_picker.open' => [
             'js.admin.date_picker.open',
             'Open calendar',
-        ),
-        'admin.date_picker.today' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.date_picker.today' => [
             'js.admin.date_picker.today',
             'Today',
-        ),
-        'admin.date_picker.delete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.date_picker.delete' => [
             'js.admin.date_picker.delete',
             'Delete',
-        ),
-        'admin.simbrief.js_missing_form' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_missing_form' => [
             'admin.simbrief.js_missing_form',
             'The gallery form could not be found.',
-        ),
-        'admin.simbrief.js_missing_textarea' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_missing_textarea' => [
             'admin.simbrief.js_missing_textarea',
             'The description field could not be found.',
-        ),
-        'admin.simbrief.js_missing_identifier' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_missing_identifier' => [
             'admin.simbrief.js_missing_identifier',
             'Enter a SimBrief Pilot ID or pilot name first.',
-        ),
-        'admin.simbrief.js_replace_confirm' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_replace_confirm' => [
             'admin.simbrief.js_replace_confirm',
             'Replace the current description text in the editor? This is not saved until you save the gallery.',
-        ),
-        'admin.simbrief.js_not_configured' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_not_configured' => [
             'admin.simbrief.js_not_configured',
             'SimBrief generation is not configured correctly on this page.',
-        ),
-        'admin.simbrief.js_generating' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_generating' => [
             'admin.simbrief.js_generating',
             'Fetching SimBrief data and generating draft...',
-        ),
-        'admin.simbrief.js_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_failed' => [
             'admin.simbrief.js_failed',
             'SimBrief generation failed.',
-        ),
-        'admin.simbrief.js_empty' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_empty' => [
             'admin.simbrief.js_empty',
             'SimBrief returned flight data, but no description could be generated.',
-        ),
-        'admin.simbrief.js_generated' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_generated' => [
             'admin.simbrief.js_generated',
             'Descriptions are ready in every supported language. Review them; nothing is saved until you save the gallery.',
-        ),
-        'admin.simbrief.js_invalid_json' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_invalid_json' => [
             'admin.simbrief.js_invalid_json',
             'The server returned an invalid SimBrief response.',
-        ),
-        'admin.simbrief.js_html_response' => view_browser_i18n_string(
-            $strings,
+        ],
+        'admin.simbrief.js_html_response' => [
             'admin.simbrief.js_html_response',
             'The server returned HTML instead of JSON. Check the admin logs or PHP error log.',
-        ),
-        'lightbox.no_gps_title' => view_browser_i18n_string(
-            $strings,
+        ],
+        'lightbox.no_gps_title' => [
             'lightbox.no_gps_title',
             'No GPS EXIF data',
-        ),
-        'lightbox.no_gps_detail' => view_browser_i18n_string(
-            $strings,
+        ],
+        'lightbox.no_gps_detail' => [
             'lightbox.no_gps_detail',
             'This photo has no coordinates, so the fullscreen map is unavailable for this item.',
-        ),
-        'viewer.favourites.add' => view_browser_i18n_string(
-            $strings,
+        ],
+        'viewer.favourites.add' => [
             'viewer.favourites.add',
             'Add to favourites',
-        ),
-        'viewer.favourites.remove' => view_browser_i18n_string(
-            $strings,
+        ],
+        'viewer.favourites.remove' => [
             'viewer.favourites.remove',
             'Remove from favourites',
-        ),
-        'download.progress.preparing' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.preparing' => [
             'download.progress.preparing',
             'Preparing download...',
-        ),
-        'download.progress.downloading' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.downloading' => [
             'download.progress.downloading',
             'Downloading files',
-        ),
-        'download.progress.choosing' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.choosing' => [
             'download.progress.choosing',
             'Choose where to save the ZIP archive.',
-        ),
-        'download.progress.ready' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.ready' => [
             'download.progress.ready',
             'Ready to create the ZIP archive.',
-        ),
-        'download.progress.unsupported' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.unsupported' => [
             'download.progress.unsupported',
             'This browser cannot create this archive.',
-        ),
-        'download.progress.finalizing' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.finalizing' => [
             'download.progress.finalizing',
             'Finalizing archive',
-        ),
-        'download.progress.saving' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.saving' => [
             'download.progress.saving',
             'Saving',
-        ),
-        'download.progress.handing_off' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.handing_off' => [
             'download.progress.handing_off',
             'Handing the ZIP to the browser.',
-        ),
-        'download.progress.complete' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.complete' => [
             'download.progress.complete',
             'Download complete',
-        ),
-        'download.progress.cancel' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.cancel' => [
             'download.progress.cancel',
             'Cancel',
-        ),
-        'download.progress.retry' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.retry' => [
             'download.progress.retry',
             'Retry',
-        ),
-        'download.progress.start' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.start' => [
             'download.progress.start',
             'Save ZIP and start',
-        ),
-        'download.progress.close' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.close' => [
             'download.progress.close',
             'Close',
-        ),
-        'download.progress.failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.failed' => [
             'download.progress.failed',
             'Download failed',
-        ),
-        'download.progress.authorization_expired' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.authorization_expired' => [
             'download.progress.authorization_expired',
             'Download authorization expired. Retry to restart the download safely.',
-        ),
-        'download.progress.files' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.files' => [
             'download.progress.files',
             '{count} files',
-        ),
-        'download.progress.file_count' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.file_count' => [
             'download.progress.file_count',
             '{done} / {total} files',
-        ),
-        'download.progress.current' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.current' => [
             'download.progress.current',
             'Current: {name}',
-        ),
-        'download.progress.transfer' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.transfer' => [
             'download.progress.transfer',
             '{percent}% · {done} / {total} files · {bytes} / {size}',
-        ),
-        'download.progress.committed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.committed' => [
             'download.progress.committed',
             '{name} saved · {count} files · {size} source data',
-        ),
-        'download.progress.handed_off' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.handed_off' => [
             'download.progress.handed_off',
             '{name} handed to the browser · {count} files · {size} source data',
-        ),
-        'download.progress.more_files' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.more_files' => [
             'download.progress.more_files',
             '{count} more files',
-        ),
-        'download.progress.memory_warning' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.memory_warning' => [
             'download.progress.memory_warning',
             'This browser cannot stream the ZIP directly to disk, so it must temporarily keep the archive in memory.',
-        ),
-        'download.progress.memory_too_large' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.memory_too_large' => [
             'download.progress.memory_too_large',
             'Your browser cannot efficiently create an archive this large. Use a Chromium-based browser with direct file saving support.',
-        ),
-        'download.progress.empty' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.empty' => [
             'download.progress.empty',
             'This gallery has no downloadable files.',
-        ),
-        'download.progress.cancelled' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.cancelled' => [
             'download.progress.cancelled',
             'Download cancelled.',
-        ),
-        'download.progress.invalid_manifest' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.invalid_manifest' => [
             'download.progress.invalid_manifest',
             'The server returned an invalid download manifest.',
-        ),
-        'download.progress.file_failed' => view_browser_i18n_string(
-            $strings,
+        ],
+        'download.progress.file_failed' => [
             'download.progress.file_failed',
             'Could not download {name}.',
-        ),
-        'viewer.favourites.unavailable' => view_browser_i18n_string(
-            $strings,
+        ],
+        'viewer.favourites.unavailable' => [
             'viewer.favourites.unavailable',
             'Favourites are temporarily unavailable.',
-        ),
-    ]);
-    if ($adminScope) {
-        return $catalog;
+        ],
+    ];
+}
+
+/**
+ * Identify browser message families used by inline Admin tools on public pages.
+ * Public gallery editors, uploads, diagnostics, tag tools and the drawer shell
+ * read this shared catalog before they mount independently localized panels.
+ *
+ * @param string $key Candidate translation key from the authorized catalog.
+ * @return bool Whether the key belongs to a browser consumer on a public Admin overlay.
+ */
+function view_browser_i18n_inline_admin_key(string $key): bool
+{
+    return preg_match(
+        '/^(?:admin\.(?:bulk|browser_thumbnail_rebuild|browser_upload|cooperative|date_picker|'
+        . 'duplicate_photos|features|galleries|gallery_dates|gallery_editor|gallery_list|gallery_migration|'
+        . 'gallery_report|icloud|image_order|legacy_ofp|metadata_organizer|openai|operation|operations|'
+        . 'quick_tags|side_panel|simbrief|tags|thumbnails|upload)\.|js\.admin\.|browser_upload\.|'
+        . 'gallery\.visibility\.|lightbox\.(?:description_|dev\.|dev_diagnostics_aria$)|pdf\.|'
+        . 'picture_manager\.|quick_photo_tags\.|smart_gallery\.(?:admin_title$|panel_)|tag_suggestions\.)/',
+        $key,
+    ) === 1;
+}
+
+/**
+ * Project the browser message keys for the authorized audience and features.
+ *
+ * @param array<string,string> $strings Prepared browser translation catalog.
+ * @param bool $adminScope Whether the controller authorized the Admin catalog.
+ * @param list<string>|null $features Authorized groups for a public document or null for an unscoped request.
+ * @return array<string,string> Audience-specific browser messages with safe English fallbacks.
+ */
+function view_cms_browser_i18n_strings(
+    array $strings = [],
+    bool $adminScope = false,
+    ?array $features = null,
+): array {
+    $catalog = $strings;
+    $allowed = null;
+    $aliases = view_browser_i18n_aliases();
+    if (!$adminScope || $features !== null) {
+        $groups = view_browser_i18n_public_features();
+        // Older rendered pages have no feature parameter and keep their
+        // previous dynamic message set during a rolling file update.
+        $keys = $features === null ? [
+            'votes.liked',
+            'votes.no_like',
+            'download.progress.complete',
+            'download.progress.cancel',
+            'download.progress.retry',
+            'download.progress.start',
+            'download.progress.close',
+            'download.progress.files',
+            'download.progress.file_count',
+        ] : [];
+        foreach ($features ?? ['lightbox', 'map', 'downloads', 'favourites'] as $feature) {
+            array_push($keys, ...($groups[$feature] ?? []));
+        }
+        $allowed = array_fill_keys($keys, true);
+        if ($adminScope) {
+            // The Admin asset route checks the role before allowing this
+            // projection. Standalone and mounted Admin pages take the full
+            // catalog through their existing JavaScript and JSON URLs.
+            foreach (array_keys($strings + $aliases) as $key) {
+                if (view_browser_i18n_inline_admin_key($key)) {
+                    $allowed[$key] = true;
+                }
+            }
+        }
+        $catalog = array_intersect_key($strings, $allowed);
     }
 
-    // Public dynamic consumers: lightbox, voting, favourites and downloads.
-    // New private dictionary keys must not become public by default.
-    return array_intersect_key($catalog, array_fill_keys([
-        'votes.liked',
-        'votes.no_like',
-        'viewer.favourites.add',
-        'viewer.favourites.remove',
-        'viewer.favourites.unavailable',
-        'gallery.download',
-        'download.progress.preparing',
-        'download.progress.downloading',
-        'download.progress.choosing',
-        'download.progress.ready',
-        'download.progress.unsupported',
-        'download.progress.finalizing',
-        'download.progress.saving',
-        'download.progress.handing_off',
-        'download.progress.complete',
-        'download.progress.cancel',
-        'download.progress.retry',
-        'download.progress.start',
-        'download.progress.close',
-        'download.progress.failed',
-        'download.progress.authorization_expired',
-        'download.progress.files',
-        'download.progress.file_count',
-        'download.progress.current',
-        'download.progress.transfer',
-        'download.progress.committed',
-        'download.progress.handed_off',
-        'download.progress.more_files',
-        'download.progress.memory_warning',
-        'download.progress.memory_too_large',
-        'download.progress.empty',
-        'download.progress.cancelled',
-        'download.progress.invalid_manifest',
-        'download.progress.file_failed',
-        'lightbox.preparing_photo',
-        'lightbox.3d_carousel_label',
-        'lightbox.picture_strip_label',
-        'lightbox.quality_loading',
-        'lightbox.image_loading',
-        'lightbox.image_load_failed',
-        'lightbox.missing_image_source',
-        'lightbox.original_frame',
-        'lightbox.fit_content',
-        'lightbox.3d_carousel_open',
-        'lightbox.picture_strip_open',
-        'lightbox.initial_loader_count',
-        'lightbox.map',
-        'lightbox.gallery_map',
-        'lightbox.photo_location',
-        'lightbox.reset',
-        'lightbox.reset_map_zoom',
-        'lightbox.zoom_in',
-        'lightbox.zoom_out',
-        'lightbox.keep_current_centered',
-        'lightbox.leaflet_failed',
-        'lightbox.close',
-        'lightbox.map_attribution_note',
-        'lightbox.map_route_start',
-        'lightbox.map_route_end',
-        'lightbox.map_waypoint',
-        'lightbox.no_gps_title',
-        'lightbox.no_gps_detail',
-        'lightbox.map_point',
-        'lightbox.open_photo',
-    ], true));
+    foreach ($aliases as $key => [$sourceKey, $fallback]) {
+        if ($allowed === null || isset($allowed[$key])) {
+            $catalog[$key] = view_browser_i18n_string($strings, $sourceKey, $fallback);
+        }
+    }
+    return $catalog;
 }
 
 /**
@@ -1269,7 +1301,8 @@ function view_render_browser_i18n_script(string $assetUrl): void
     if ($assetUrl === '') {
         return;
     }
-    echo '<script src="' . e($assetUrl) . '"></script>';
+    echo "\n\n        <!-- Browser localization -->\n"
+        . '        <script src="' . e($assetUrl) . '"></script>';
 }
 
 /**
@@ -1300,10 +1333,11 @@ function view_render_footer(string $page = 'home', array $model = []): void
     if (!$hasAdminShell) {
         view_render_admin_test_run_panel($adminTestRunPanel);
     }
-    echo
-        '</main>'
-            . ($hasAdminShell ? '</div>' : '')
-            . '<footer class="site-footer muted">';
+    echo $hasAdminShell
+        ? "\n            </main>\n        </div>"
+        : "\n        </main>";
+    echo "\n\n        <!-- PAGE FOOTER -->\n"
+        . '        <footer class="site-footer muted">';
     if (in_array($page, ['home', 'gallery'], true)) {
         echo (string) ($model['public_widget_footer_html'] ?? '');
     }
@@ -1469,11 +1503,14 @@ function view_render_footer(string $page = 'home', array $model = []): void
                 . '/public/assets/gallery-modules/zip-stream-writer.js',
         ];
     $resolvedScriptVersion = asset_dependency_revision($scriptVersionPaths);
+    echo "\n\n        <!-- INITIALIZATION -->";
     view_render_browser_i18n_script(
         (string) ($model['browser_i18n_asset_url'] ?? ''),
     );
     echo
-        '<script type="module" data-gallery-asset-revision="'
+        (!empty($model['browser_i18n_asset_url']) ? "\n\n" : "\n")
+            . '        <!-- Gallery module entry point -->' . "\n"
+            . '        <script type="module" data-gallery-asset-revision="'
             . e((string) $resolvedScriptVersion)
             . '" src="'
             . e(asset_url($scriptAsset))
@@ -1481,5 +1518,5 @@ function view_render_footer(string $page = 'home', array $model = []): void
             . $resolvedScriptVersion
             . '"></script>';
     echo cms_footer_scripts_html();
-    echo '</body></html>';
+    echo "\n    </body>\n</html>\n";
 }

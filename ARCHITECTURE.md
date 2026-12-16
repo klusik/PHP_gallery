@@ -975,7 +975,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.12.11';
+const CMS_VERSION = '1.13.0';
 ```
 
 Update-related code uses:
@@ -2222,13 +2222,29 @@ the chunks, avoiding a transient flat dictionary for every detected language.
 Metadata-only discovery releases otherwise unused language dictionaries; active
 and fallback lookups retain only their own requested packs in the cache.
 
-Server-side `t()` lookup order is active JSON/PHP pack, configured default
-English pack, provided inline English fallback, then the key itself. Browser
-modules receive the same semantics through `view_cms_browser_i18n_strings()`,
-which merges default English strings with the active pack before emitting the
-cacheable browser i18n asset. Placeholder interpolation uses stable `{name}`
-tokens, and translated values must preserve the same placeholder names as
-English.
+The bundled Czech, English, German and Swedish JSON files are the authored
+catalogs. `scripts/generate_translation_fallbacks.php` reproduces the older
+PHP arrays using their recorded key membership. The PHP files are shipped for
+installations that temporarily lack a JSON file and for older readers that
+include the PHP path directly. Custom PHP packs still use the translation
+service. Candidate preparation verifies the checked-in arrays before deriving
+the production inventory and integrity manifest.
+
+Server-side `t()` lookup order is the active JSON/PHP pack, the configured
+default pack, the supplied fallback, then the key itself. Browser catalogs
+overlay the active pack on the configured default. The existing mounted Admin
+JSON catalog uses English as its fallback. Placeholder interpolation uses
+stable `{name}` tokens, whose names must match across the maintained packs.
+
+Public controllers register browser message groups as they prepare controls.
+The shared footer emits a single catalog URL for that document. Public visitor
+groups cover Lightbox, maps, downloads, Viewer favourites, music and Visit
+Progress. Authenticated inline Admin tools on a public document receive their
+authorized browser message families through `admin_browser_i18n`. Standalone
+Admin documents and mounted panels use their existing authorized catalogs.
+During file updates, unscoped URLs still provide the previous message sets.
+Ordinary document labels, accessible names and native form actions remain in
+the server-rendered markup.
 
 The Theme > Language page intersects detected packs with
 `translation_supported_languages()` before building the `cms_language`,
@@ -5832,7 +5848,86 @@ failure prefix plus the validated receipt code to PHP's configured error log
 only when Admin-log persistence fails. This preserves an operator-visible
 signal without changing the mutation response or exposing request secrets.
 
+## Generated HTML
+
+The shared document layout, page views and component renderers emit readable
+UTF-8 HTML with LF line breaks. Use four-space indentation for nested blocks
+and blank lines between major sections. Shared fragments keep the indentation
+of their own view. Put complex opening tags on multiple lines at attribute
+boundaries. Aim for 100 columns where markup divides naturally and treat 120
+columns as guidance. Keep URLs, srcset values, tokens, SVG paths and other
+indivisible values intact. Use short uppercase English comments for major
+regions and sentence case for the component groups inside them. Give each
+anchor one preceding blank line and align it with the block it describes.
+Emit an anchor only for a block present in the response.
+
+Counts describe the rendered group, such as the number of photo cards on
+the current page. Take them from the already authorized render collection
+or stylesheet plan. Language hints use the fixed built-in language codes.
+Leave authored text, private identifiers and unreleased content out of
+comments. AJAX media panels use the same comments as their full-page
+counterparts.
+
+Add line breaks at the PHP emitter, where the view knows which whitespace is
+structural. Keep text and inline element boundaries together, including
+Markdown fragments and the contents of preformatted elements, SVG text, styles
+and executable scripts. Format standalone JSON and JSON-LD with their existing
+script-safe escaping. Keep decoded configuration, attributes and ordered
+assets consistent between full documents and refreshed fragments.
+
+The registered workflow and rendering tests check document structure, native
+photo markup and decoded configuration. The authored-source advisory policy
+in [Code readability](docs/CODE_READABILITY.md) covers PHP source. See the
+[generated HTML fixture comparison](TESTING.md#generated-html-source-522-p2-e)
+for the response checks.
+
+### Crawler metadata
+
+The public controllers normalize authorized descriptions with the shared
+description owner's plain-text projection. Location, language and access
+remain the responsibility of the existing request and media URL owners. A
+direct photo can use its visible caption for the document description while
+its native link opens the gallery on that photo. The gallery document keeps
+its canonical URL. Smart Gallery and tag landing pages offer their authored
+descriptions to search engines. Home uses the site title and canonical URL.
+
+Open Graph and X receive their own social text and image properties. Each
+Open Graph image describes the reachable rendition and its recorded size,
+MIME type and alt text. JSON-LD reports the gallery and authorized photo page
+URLs as well as the media URLs. It obtains content dimensions from the same
+source or thumbnail metadata used to select the rendition. When the legacy
+path has only a URL, omit the dimensions. See the [SEO compatibility
+contract](docs/COMPATIBILITY_LIFECYCLE.md#public-crawler-metadata).
+
 ## Public Assets
+
+The layout controller prepares the ordered visitor and Admin stylesheet plans.
+Both authorized Admin documents and public pages with Admin overlays include
+the table and list primitives from `ui-table.css`. Visitor PDF and music lists
+use their existing feature styles in `lightbox.css`. Anonymous preview uses
+the visitor plan. Feature styles that also support injected Admin fragments
+stay available when the Admin shell can mount those fragments.
+
+The generated Theme stylesheet applies the saved language selector preset
+within the public header. The normalized declarations contribute to its
+immutable URL so a saved design change invalidates that CSS. Installed Custom
+CSS and Live Visual CSS preview contexts retain the same inline precedence as
+before. The Admin language designer keeps its local, unsaved preview values.
+The shared tag styles own the scrollbar height formula. Each scrollable tag
+list supplies its normalized row count to CSS and its existing JS data hook.
+
+PDF actions use `currentColor` and the presentation rules in `lightbox.css`.
+Multi-document panels render the View and Download geometries once as SVG
+symbols scoped to the gallery and panel surface. Their references resolve
+within the document, including when a panel arrives in an AJAX fragment. The
+external description-link brand sheet stays under its existing asset owner.
+
+The visitor entrypoint selects optional modules by prepared feature markup.
+The deferred Lightbox bootstrap can load without the music player. Its
+failure cleanup uses the same revisioned player as the playlist when one is
+present. Full Lightbox activation keeps its music dependency for synchronous
+playback and presentation controls. Visit Progress, map, PDF and thumbnail
+initialization retain their existing entrypoints and revision contracts.
 
 | File | Purpose |
 | --- | --- |

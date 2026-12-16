@@ -296,6 +296,11 @@ namespace {
         $responsive,
         'responsive markup remains server-rendered',
     );
+    assert_public_thumbnail_markup(
+        preg_match('/^ +<source type="image\/webp"/m', $responsive) === 1
+            && preg_match('/^ +<img decoding="async"/m', $responsive) === 1,
+        'responsive picture children occupy separate source lines',
+    );
     assert_public_thumbnail_markup_contains(
         '<source type="image/webp"',
         $responsive,
@@ -376,6 +381,11 @@ namespace {
         '<picture>',
         $progressive,
         'progressive markup remains server-rendered',
+    );
+    assert_public_thumbnail_markup(
+        preg_match('/^ +<source type="image\/webp"/m', $progressive) === 1
+            && preg_match('/^ +<img decoding="async"/m', $progressive) === 1,
+        'progressive picture children occupy separate source lines',
     );
     assert_public_thumbnail_markup_contains(
         'data-progressive-thumbnail',

@@ -66,47 +66,60 @@ function view_render_public_search_bar(array $viewModel): void
     $placeholder = (string) ($viewModel['placeholder'] ?? '');
 
     echo
-        '<section class="public-home-search" data-public-home-search data-search-url="'
+        "\n\n            <!-- Gallery search -->\n"
+            . '            <section class="public-home-search"'
+            . "\n                " . 'data-public-home-search data-search-url="'
             . e((string) ($viewModel['search_url'] ?? ''))
-            . '" data-min-length="'
+            . '"'
+                . "\n                " . 'data-min-length="'
             . (int) ($viewModel['min_length'] ?? 2)
-            . '" data-delay-ms="'
+            . '"'
+                . "\n                " . 'data-delay-ms="'
             . (int) ($viewModel['delay_ms'] ?? 200)
-            . '" data-media-delay-ms="'
+            . '"'
+                . "\n                " . 'data-media-delay-ms="'
             . (int) ($viewModel['media_delay_ms'] ?? 100)
-            . '" data-descriptive-delay-ms="'
+            . '"'
+                . "\n                " . 'data-descriptive-delay-ms="'
             . (int) ($viewModel['descriptive_delay_ms'] ?? 300)
-            . '" data-deep-delay-ms="'
+            . '"'
+                . "\n                " . 'data-deep-delay-ms="'
             . (int) ($viewModel['deep_delay_ms'] ?? 550)
-            . '" data-loading-label="'
+            . '"'
+                . "\n                " . 'data-loading-label="'
             . e((string) ($viewModel['loading_label'] ?? ''))
-            . '" data-empty-label="'
+            . '"'
+                . "\n                " . 'data-empty-label="'
             . e((string) ($viewModel['empty_label'] ?? ''))
-            . '" data-error-label="'
+            . '"'
+                . "\n                " . 'data-error-label="'
             . e((string) ($viewModel['error_label'] ?? ''))
             . '"'
-            . ($galleryId > 0 ? ' data-gallery-id="' . $galleryId . '"' : '')
-            . ' aria-label="'
+            . ($galleryId > 0 ? "\n                " . 'data-gallery-id="' . $galleryId . '"' : '')
+            . "\n                " . 'aria-label="'
             . e($ariaLabel)
-            . '" aria-busy="false">';
+            . '"'
+                . "\n                " . 'aria-busy="false">';
     echo
-        '<label class="visually-hidden" for="'
+        "\n                " . '<label class="visually-hidden" for="'
             . e($searchId)
             . '">'
             . e($ariaLabel)
             . '</label>';
-    echo '<div class="public-home-search-shell">';
+    echo "\n                " . '<div class="public-home-search-shell">';
     echo
-        '<span class="public-home-search-icon" aria-hidden="true">&#128269;</span>';
+        "\n                    " . '<span class="public-home-search-icon"'
+        . ' aria-hidden="true">&#128269;</span>';
     echo
-        '<input id="'
+        "\n                    " . '<input id="'
             . e($searchId)
             . '" class="public-home-search-input" type="search" autocomplete="off" spellcheck="false" placeholder="'
             . e($placeholder)
-            . '" data-public-home-search-input>';
+            . '"'
+                . "\n                " . 'data-public-home-search-input>';
     if ($galleryId > 0 && $contextId !== '') {
         echo
-            '<label class="public-home-search-context" for="'
+            "\n                    " . '<label class="public-home-search-context" for="'
                 . e($contextId)
                 . '"><input id="'
                 . e($contextId)
@@ -115,13 +128,18 @@ function view_render_public_search_bar(array $viewModel): void
                 . '</span></label>';
     }
     echo
-        '<button type="button" class="public-home-search-clear" data-public-home-search-clear aria-label="'
+        "\n                    " . '<button type="button"'
+            . "\n                        " . 'class="public-home-search-clear"'
+            . "\n                        data-public-home-search-clear"
+            . "\n                        " . 'aria-label="'
             . e((string) ($viewModel['clear_label'] ?? ''))
             . '" hidden>&times;</button>';
-    echo '</div>';
+    echo "\n                </div>";
     echo
-        '<div class="public-home-search-results" data-public-home-search-results role="region" aria-label="'
+        "\n                " . '<div class="public-home-search-results"'
+            . "\n                " . 'data-public-home-search-results role="region"'
+            . "\n                " . 'aria-label="'
             . e($ariaLabel)
             . '" hidden></div>';
-    echo '</section>';
+    echo "\n            </section>";
 }

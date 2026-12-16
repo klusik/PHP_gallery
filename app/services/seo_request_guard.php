@@ -349,7 +349,7 @@ function seo_request_guard_allowed_parameters_for_page(string $page): array
         'favicon_asset' => ['s', 'v'],
         'link_favicon_asset' => ['f'],
         'theme_css' => ['v'],
-        'browser_i18n' => ['scope', 'lang', 'v'],
+        'browser_i18n' => ['scope', 'lang', 'v', 'features'],
         'download_gallery_start' => ['id', 'token', 'share'],
         'download_gallery' => ['id', 'token', 'share', 'capability'],
         'download_gallery_manifest' => ['id', 'token', 'share', 'capability'],

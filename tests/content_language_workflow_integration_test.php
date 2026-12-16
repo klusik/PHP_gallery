@@ -145,6 +145,8 @@ try {
     $galleryUpdate = $pdo->prepare(
         "UPDATE galleries SET title=?, description=?, content_language='en', gps_map_enabled=1, updated_at=NOW() WHERE id=?",
     );
+    $descriptionLink = "[Über & \"Detail\" -- vyhlídka](https://example.test/route_(old))";
+    $localizedDescriptionEnding = 'Über & "Detail" -- vyhlídka';
     foreach ([$rootId, $childId] as $id) {
         $galleryUpdate->execute([
             '93 source gallery ' . $id,
@@ -159,7 +161,8 @@ try {
                     $id,
                     $language,
                     '93 ' . $language . ' gallery ' . $id,
-                    '93 ' . $language . ' description ' . $id,
+                    '93 ' . $language . ' description ' . $id
+                        . "\n\n" . $descriptionLink,
                 ]);
         }
     }
@@ -247,6 +250,12 @@ try {
         . $rootPath);
     content_workflow_page($gallery, 'de', '93 de gallery ' . $rootId);
     $xpath = content_workflow_xpath($gallery['body']);
+    $canonical = $xpath->query('//head/link[@rel="canonical"]');
+    $canonicalUrl = $canonical->item(0)?->getAttribute('href');
+    check(
+        $canonical->length === 1 && str_starts_with((string) $canonicalUrl, $origin . '/'),
+        'One installation-aware canonical URL is required.',
+    );
     check(
         str_contains(
             $xpath->query('//title')->item(0)?->textContent ?? '',
@@ -255,14 +264,33 @@ try {
         'SEO title did not localize.',
     );
     check(
-        str_contains(
-            $xpath
-                ->query('//meta[@name="description"]')
-                ->item(0)
-                ?->getAttribute('content') ?? '',
-            '93 de description ' . $rootId,
-        ),
-        'SEO description did not localize.',
+        $xpath->query('//head/meta[@property="og:url"]')->item(0)?->getAttribute('content')
+            === $canonicalUrl,
+        'Open Graph must retain the canonical URL for the gallery.',
+    );
+    $expectedDescription = '93 de description ' . $rootId . ' ' . $localizedDescriptionEnding;
+    foreach ([
+        'meta[@name="description"]',
+        'meta[@property="og:description"]',
+        'meta[@name="twitter:description"]',
+    ] as $selector) {
+        $elements = $xpath->query('//head/' . $selector);
+        check(
+            $elements->length === 1
+                && $elements->item(0)->getAttribute('content') === $expectedDescription,
+            'Each metadata consumer must get the same plain localized description.',
+        );
+    }
+    $jsonLd = json_decode(
+        $xpath->query('//head/script[@type="application/ld+json"]')->item(0)?->textContent ?? '',
+        true,
+        flags: JSON_THROW_ON_ERROR,
+    );
+    check(
+        ($jsonLd['description'] ?? null) === $expectedDescription
+            && ($jsonLd['url'] ?? null) === $canonicalUrl
+            && $xpath->query('//comment()[contains(., "vyhlídka")]')->length === 0,
+        'Structured data must retain the description and URL without putting authored text in source comments.',
     );
     check(
         str_contains($gallery['body'], '93 source caption ' . $images[0]),
@@ -273,6 +301,24 @@ try {
         'Physical subgallery title did not localize.',
     );
     $stage = 'social preview outside the selected photo page';
+    $socialUrl = $xpath->query('//head/meta[@property="og:image"]')
+        ->item(0)?->getAttribute('content') ?? '';
+    $socialImage = $anonymous->request($socialUrl);
+    $socialGeometry = getimagesizefromstring($socialImage['body']);
+    check(
+        $socialImage['status'] === 200
+            && $socialGeometry !== false
+            && $xpath->query('//head/meta[@property="og:image:type"]')
+                ->item(0)?->getAttribute('content') === $socialGeometry['mime']
+            && (int) $xpath->query('//head/meta[@property="og:image:width"]')
+                ->item(0)?->getAttribute('content') === $socialGeometry[0]
+            && (int) $xpath->query('//head/meta[@property="og:image:height"]')
+                ->item(0)?->getAttribute('content') === $socialGeometry[1]
+            && $xpath->query('//head/meta[@name="twitter:image"]')
+                ->item(0)?->getAttribute('content') === $socialUrl
+            && $xpath->query('//head/meta[@property="og:image:url" or @property="og:image:secure_url" or @itemprop="image"]')->length === 0,
+        'HTTP preview metadata must describe the real image without aliases, an unscoped property or a synthetic HTTPS URL.',
+    );
     check(
         (
             $xpath
@@ -298,6 +344,40 @@ try {
     check(
         str_contains($photoPage['body'], '93 de caption'),
         'Photo page caption did not localize.',
+    );
+    $stage = 'localized direct photo crawler metadata';
+    $directPhoto = row($pdo, 'SELECT url_slug FROM images WHERE id=?', [$images[1]]);
+    $directGallery = row($pdo, 'SELECT url_path FROM galleries WHERE id=?', [$rootId]);
+    $directPage = $anonymous->request('/index.php?page=gallery&public_path='
+        . rawurlencode($directGallery['url_path'] . '/' . $directPhoto['url_slug']));
+    content_workflow_page($directPage, 'de', '93 de gallery ' . $rootId);
+    $directXPath = content_workflow_xpath($directPage['body']);
+    check(
+        $directXPath->query('//head/meta[@name="description"]')
+            ->item(0)?->getAttribute('content') === '93 de caption'
+            && $directXPath->query('//head/link[@rel="canonical"]')
+                ->item(0)?->getAttribute('href') === $canonicalUrl,
+        'A direct photo must use its caption and retain the established gallery canonical.',
+    );
+    $objects = json_decode(
+        $directXPath->query('//head/script[@type="application/ld+json"]')->item(0)?->textContent ?? '',
+        true,
+        flags: JSON_THROW_ON_ERROR,
+    );
+    $structuredImage = $objects['image'][0] ?? [];
+    check(
+        ($structuredImage['@type'] ?? null) === 'ImageObject'
+            && ($structuredImage['description'] ?? null) === '93 de caption'
+            && str_contains($structuredImage['url'] ?? '', rawurlencode($directPhoto['url_slug'])),
+        'Structured metadata must retain the direct photo URL and caption.',
+    );
+    $structuredContent = $anonymous->request($structuredImage['contentUrl']);
+    $structuredSize = getimagesizefromstring($structuredContent['body']);
+    check(
+        $structuredContent['status'] === 200 && $structuredSize !== false
+            && ($structuredImage['width'] ?? null) === $structuredSize[0]
+            && ($structuredImage['height'] ?? null) === $structuredSize[1],
+        'Structured dimensions must describe the actual bytes at contentUrl.',
     );
 
     $stage = 'GPS map cache language isolation';

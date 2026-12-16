@@ -15,6 +15,7 @@
  *   - Require English, Czech, German, and Swedish JSON catalogs to stay complete
  *   - Require every literal translation call to have an English catalog entry
  *   - Require placeholder names to match across all maintained translations
+ *   - Reject duplicate JSON keys and check PHP fallback membership and parity
  *   - Allow dormant future languages to translate only safe subsets of English keys
  *   - Verify that English remains the configured and code-level fallback language
  *   - Verify that only the four maintained languages are selectable
@@ -90,6 +91,25 @@ function translation_catalog_test_load(string $path): array
         translation_catalog_test_fail('Translation catalog is not a JSON object: '
             . $path);
     }
+    // Scan complete JSON strings so escaped quotes and colons in values are skipped.
+    $stringPattern = <<<'REGEX'
+~"(?:[^"\\]++|\\.)*+"(\s*:)?~s
+REGEX;
+    if (preg_match_all($stringPattern, $json, $strings, PREG_SET_ORDER) === false) {
+        translation_catalog_test_fail('Could not scan JSON keys in ' . $path);
+    }
+    $keys = [];
+    foreach ($strings as $string) {
+        if (!isset($string[1])) {
+            continue;
+        }
+        $key = json_decode(rtrim(substr($string[0], 0, -1)));
+        if (isset($keys[$key])) {
+            translation_catalog_test_fail('Duplicate key ' . $key . ' in ' . $path);
+        }
+        $keys[$key] = true;
+    }
+
     $result = [];
     foreach ($decoded as $key => $value) {
         if (!is_string($key) || !is_string($value)) {
@@ -116,10 +136,20 @@ function translation_catalog_test_placeholders(string $value): array
 }
 
 $en = translation_catalog_test_load($enPath);
+$historicalFallbackCounts = ['en' => 2361, 'cs' => 2306, 'de' => 2250, 'sv' => 2250];
 
 foreach ($maintainedLanguages as $languageCode => $languageName) {
     $catalogPath = $root . '/app/lang/' . $languageCode . '.json';
     $catalog = translation_catalog_test_load($catalogPath);
+    $fallback = require $root . '/app/lang/' . $languageCode . '.php';
+    if (
+        count($fallback) !== $historicalFallbackCounts[$languageCode]
+        || $fallback !== array_replace($fallback, array_intersect_key($catalog, $fallback))
+        || array_diff_key($fallback, $catalog) !== []
+    ) {
+        translation_catalog_test_fail('PHP fallback membership or values changed for '
+            . $languageCode . '. Regenerate the PHP fallbacks from JSON.');
+    }
     if (($catalog['_language_name'] ?? '') !== $languageName) {
         translation_catalog_test_fail(
             'Maintained language pack '

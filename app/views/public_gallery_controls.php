@@ -190,43 +190,56 @@ function view_render_picture_manager_toolbar(array $viewModel): void
         );
 
     echo
-        '<section class="picture-manager-toolbar is-picture-manager-collapsed" data-picture-manager data-source-gallery-id="'
+        "\n            " . '<section class="picture-manager-toolbar is-picture-manager-collapsed"'
+            . "\n                " . 'data-picture-manager data-source-gallery-id="'
             . $galleryId
-            . '" data-picture-manager-can-move-galleries="'
+            . '"'
+                . "\n                " . 'data-picture-manager-can-move-galleries="'
             . (!empty($viewModel['can_move_galleries']) ? '1' : '0')
-            . '" data-csrf-token="'
+            . '"'
+                . "\n                " . 'data-csrf-token="'
             . e((string) ($viewModel['csrf_token'] ?? ''))
-            . '" data-move-url="'
+            . '"'
+                . "\n                " . 'data-move-url="'
             . e((string) ($viewModel['move_url'] ?? ''))
-            . '" data-copy-url="'
+            . '"'
+                . "\n                " . 'data-copy-url="'
             . e((string) ($viewModel['copy_url'] ?? ''))
-            . '" data-create-url="'
+            . '"'
+                . "\n                " . 'data-create-url="'
             . e((string) ($viewModel['create_url'] ?? ''))
-            . '" data-delete-url="'
+            . '"'
+                . "\n                " . 'data-delete-url="'
             . e((string) ($viewModel['delete_url'] ?? ''))
-            . '" data-download-url="'
+            . '"'
+                . "\n                " . 'data-download-url="'
             . e((string) ($viewModel['download_url'] ?? ''))
             . '">';
-    echo '<div class="picture-manager-summary">';
+    echo "\n                " . '<div class="picture-manager-summary">';
     echo
-        '<button type="button" class="picture-manager-toggle" data-picture-manager-toggle aria-controls="picture-manager-panel-'
+        '<button type="button" class="picture-manager-toggle"'
+            . "\n                " . 'data-picture-manager-toggle aria-controls="picture-manager-panel-'
             . $galleryId
-            . '" aria-expanded="false">';
+            . '"'
+                . "\n                " . 'aria-expanded="false">';
     echo
-        '<span class="picture-manager-toggle-icon" aria-hidden="true">▸</span>';
+        '<span class="picture-manager-toggle-icon"'
+            . "\n                " . 'aria-hidden="true">▸</span>';
     echo
         '<span><strong>'
             . e(t('picture_manager.title', 'Picture manager'))
             . '</strong></span>';
     echo '</button>';
     echo
-        '<span class="picture-manager-count" data-picture-manager-count aria-live="polite">'
+        '<span class="picture-manager-count"'
+            . "\n                " . 'data-picture-manager-count aria-live="polite">'
             . e(t('picture_manager.none_selected', 'No items selected.'))
             . '</span>';
     echo
         '<button type="button" class="picture-manager-help-toggle" popovertarget="picture-manager-help-'
             . $galleryId
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.hud_help', 'Selection and actions help'))
             . '" title="'
             . e(t('picture_manager.hud_help', 'Selection and actions help'))
@@ -234,7 +247,7 @@ function view_render_picture_manager_toolbar(array $viewModel): void
     echo '</div>';
 
     // Native auto popovers provide click, keyboard, Escape and light dismissal.
-    echo '<div class="picture-manager-help" popover id="picture-manager-help-'
+    echo "\n                " . '<div class="picture-manager-help" popover id="picture-manager-help-'
         . $galleryId . '">';
     echo '<strong>'
         . e(t('picture_manager.hud_help', 'Selection and actions help'))
@@ -248,50 +261,64 @@ function view_render_picture_manager_toolbar(array $viewModel): void
         echo '<p>' . e($hint) . '</p>';
     }
     echo '</div>';
-    echo '<div class="picture-manager-panel" id="picture-manager-panel-'
-        . $galleryId . '" data-picture-manager-panel>';
-    echo '<div class="picture-manager-heading">';
+    echo "\n                " . '<div class="picture-manager-panel" id="picture-manager-panel-'
+        . $galleryId . '"'
+            . "\n                " . 'data-picture-manager-panel>';
+    echo "\n                    " . '<div class="picture-manager-heading">';
     echo
-        '<div class="picture-manager-actions" aria-label="'
+        "\n                        " . '<div class="picture-manager-actions"'
+            . "\n                " . 'aria-label="'
             . e(t('picture_manager.selection_actions', 'Selection actions'))
             . '">';
     echo
-        '<button type="button" class="button secondary picture-manager-icon-button" data-picture-manager-select-all title="'
+        '<button type="button" class="button secondary picture-manager-icon-button"'
+            . "\n                " . 'data-picture-manager-select-all title="'
             . e(t('picture_manager.select_all', 'Select all'))
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.select_all', 'Select all'))
-            . '"><span class="picture-manager-button-icon" aria-hidden="true">☑</span><span class="picture-manager-button-label">'
+            . '"><span class="picture-manager-button-icon"'
+                . "\n                " . 'aria-hidden="true">☑</span><span class="picture-manager-button-label">'
             . e(t('picture_manager.select_all_short', 'All'))
             . '</span></button>';
     echo
-        '<button type="button" class="button secondary picture-manager-icon-button" data-picture-manager-clear title="'
+        '<button type="button" class="button secondary picture-manager-icon-button"'
+            . "\n                " . 'data-picture-manager-clear title="'
             . e(t('picture_manager.clear_selection', 'Clear selection'))
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.clear_selection', 'Clear selection'))
-            . '" disabled><span class="picture-manager-button-icon" aria-hidden="true">×</span><span class="picture-manager-button-label">'
+            . '" disabled><span class="picture-manager-button-icon"'
+                . "\n                " . 'aria-hidden="true">×</span><span class="picture-manager-button-label">'
             . e(t('picture_manager.clear_selection_short', 'Clear'))
             . '</span></button>';
     echo
-        '<button type="button" class="button secondary picture-manager-icon-button picture-manager-share-button" data-picture-manager-share title="'
+        '<button type="button" class="button secondary picture-manager-icon-button picture-manager-share-button"'
+            . "\n                " . 'data-picture-manager-share title="'
             . e(t('picture_manager.share_selected', 'Share selected'))
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.share_selected', 'Share selected'))
-            . '" disabled><span class="picture-manager-button-icon" aria-hidden="true">↗</span><span class="picture-manager-button-label">'
+            . '" disabled><span class="picture-manager-button-icon"'
+                . "\n                " . 'aria-hidden="true">↗</span><span class="picture-manager-button-label">'
             . e(t('picture_manager.share_short', 'Share'))
             . '</span></button>';
     echo
-        '<button type="button" class="button secondary picture-manager-icon-button picture-manager-delete-button" data-picture-manager-delete title="'
+        '<button type="button" class="button secondary picture-manager-icon-button picture-manager-delete-button"'
+            . "\n                " . 'data-picture-manager-delete title="'
             . e(t('picture_manager.delete_selected', 'Delete selected'))
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.delete_selected', 'Delete selected'))
-            . '" disabled><span class="picture-manager-button-icon" aria-hidden="true">⌫</span><span class="picture-manager-button-label">'
+            . '" disabled><span class="picture-manager-button-icon"'
+                . "\n                " . 'aria-hidden="true">⌫</span><span class="picture-manager-button-label">'
             . e(t('picture_manager.delete_short', 'Delete'))
             . '</span></button>';
     echo '</div>';
     echo '</div>';
 
-    echo '<div class="picture-manager-action-grid">';
-    echo '<div class="picture-manager-action-card">';
+    echo "\n                    " . '<div class="picture-manager-action-grid">';
+    echo "\n                        " . '<div class="picture-manager-action-card">';
     echo
         '<label for="picture-manager-destination-'
             . $galleryId
@@ -301,36 +328,42 @@ function view_render_picture_manager_toolbar(array $viewModel): void
                 'Destination gallery',
             ))
             . '</label>';
-    echo '<div class="picture-manager-inline-fields picture-manager-destination-fields">';
+    echo "\n                            " . '<div class="picture-manager-inline-fields picture-manager-destination-fields">';
     echo (string) ($viewModel['destination_picker_html'] ?? '');
-    echo '<div class="picture-manager-destination-actions">';
+    echo "\n                                " . '<div class="picture-manager-destination-actions">';
     echo
-        '<button type="button" class="button picture-manager-icon-button is-primary-action" data-picture-manager-move title="'
+        '<button type="button" class="button picture-manager-icon-button is-primary-action"'
+            . "\n                " . 'data-picture-manager-move title="'
             . e(t('picture_manager.move_selected', 'Move selected'))
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.move_selected', 'Move selected'))
-            . '" disabled><span class="picture-manager-button-icon" aria-hidden="true">↪</span><span class="picture-manager-button-label">'
+            . '" disabled><span class="picture-manager-button-icon"'
+                . "\n                " . 'aria-hidden="true">↪</span><span class="picture-manager-button-label">'
             . e(t('picture_manager.move_short', 'Move'))
             . '</span></button>';
     echo
-        '<button type="button" class="button secondary picture-manager-icon-button" data-picture-manager-copy title="'
+        '<button type="button" class="button secondary picture-manager-icon-button"'
+            . "\n                " . 'data-picture-manager-copy title="'
             . e(t('picture_manager.copy_selected', 'Copy selected'))
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.copy_selected', 'Copy selected'))
-            . '" disabled><span class="picture-manager-button-icon" aria-hidden="true">⧉</span><span class="picture-manager-button-label">'
+            . '" disabled><span class="picture-manager-button-icon"'
+                . "\n                " . 'aria-hidden="true">⧉</span><span class="picture-manager-button-label">'
             . e(t('picture_manager.copy_short', 'Copy'))
             . '</span></button>';
     echo '</div>';
     echo '</div>';
     echo '</div>';
 
-    echo '<details class="picture-manager-create-disclosure">';
+    echo "\n                    " . '<details class="picture-manager-create-disclosure">';
     echo '<summary title="'
         . e(t('picture_manager.create_from_selection', 'Create physical gallery from selection'))
         . '"><span aria-hidden="true">＋</span> '
         . e(t('picture_manager.hud_create', 'New gallery from selection'))
         . '</summary>';
-    echo '<div class="picture-manager-action-card">';
+    echo "\n                        " . '<div class="picture-manager-action-card">';
     echo
         '<label for="picture-manager-new-parent-'
             . $galleryId
@@ -341,18 +374,20 @@ function view_render_picture_manager_toolbar(array $viewModel): void
             ))
             . '</label>';
     echo
-        '<div class="picture-manager-inline-fields picture-manager-create-fields">';
+        "\n                            " . '<div class="picture-manager-inline-fields picture-manager-create-fields">';
     echo (string) ($viewModel['new_parent_picker_html'] ?? '');
     echo
         '<input id="picture-manager-new-title-'
             . $galleryId
-            . '" type="text" data-picture-manager-new-title aria-label="'
+            . '" type="text"'
+                . "\n                " . 'data-picture-manager-new-title aria-label="'
             . e(t('picture_manager.new_gallery_title', 'New gallery title'))
             . '" placeholder="'
             . e(t('picture_manager.new_gallery_title', 'New gallery title'))
             . '">';
     echo
-        '<input type="text" data-picture-manager-new-folder aria-label="'
+        '<input type="text"'
+            . "\n                " . 'data-picture-manager-new-folder aria-label="'
             . e(t('picture_manager.optional_folder_name', 'Optional folder name'))
             . '" placeholder="'
             . e(t(
@@ -361,11 +396,14 @@ function view_render_picture_manager_toolbar(array $viewModel): void
             ))
             . '">';
     echo
-        '<button type="button" class="button picture-manager-icon-button is-primary-action" data-picture-manager-create title="'
+        '<button type="button" class="button picture-manager-icon-button is-primary-action"'
+            . "\n                " . 'data-picture-manager-create title="'
             . e(t('picture_manager.create_gallery', 'Create gallery'))
-            . '" aria-label="'
+            . '"'
+                . "\n                " . 'aria-label="'
             . e(t('picture_manager.create_gallery', 'Create gallery'))
-            . '" disabled><span class="picture-manager-button-icon" aria-hidden="true">＋</span><span class="picture-manager-button-label">'
+            . '" disabled><span class="picture-manager-button-icon"'
+                . "\n                " . 'aria-hidden="true">＋</span><span class="picture-manager-button-label">'
             . e(t('picture_manager.create_short', 'Create'))
             . '</span></button>';
     echo '</div>';
@@ -374,11 +412,13 @@ function view_render_picture_manager_toolbar(array $viewModel): void
     echo '</div>';
 
     echo
-        '<p class="picture-manager-status" data-picture-manager-status data-state="idle" aria-live="polite">'
+        '<p class="picture-manager-status"'
+            . "\n                " . 'data-picture-manager-status data-state="idle"'
+            . "\n                " . 'aria-live="polite">'
             . e(t('picture_manager.ready', 'Ready.'))
             . '</p>';
     echo '</div>';
-    echo '</section>';
+    echo "\n            </section>";
 }
 
 /**
@@ -406,7 +446,7 @@ function view_render_public_gallery_branding_header(
         . ($bannerUrl !== '' ? ' has-gallery-banner' : '')
         . ($logoUrl !== '' ? ' has-gallery-logo' : '');
 
-    echo '<div class="' . e($titleBarClasses) . '">';
+    echo "\n                        " . '<div class="' . e($titleBarClasses) . '">';
     if ($logoUrl !== '') {
         echo
             '<img class="gallery-branding-logo" src="'
@@ -415,13 +455,13 @@ function view_render_public_gallery_branding_header(
     }
     if ($bannerUrl !== '') {
         echo
-            '<h1 class="gallery-title gallery-title-with-banner"><span class="visually-hidden">'
+            "\n                            " . '<h1 class="gallery-title gallery-title-with-banner"><span class="visually-hidden">'
                 . e($title)
                 . '</span><img class="gallery-branding-banner" src="'
                 . e($bannerUrl)
                 . '" alt="" aria-hidden="true" decoding="async"></h1>';
     } else {
-        echo '<h1 class="gallery-title">' . e($title) . '</h1>';
+        echo "\n                            " . '<h1 class="gallery-title">' . e($title) . '</h1>';
     }
     echo '</div>';
     echo (string) ($viewModel['date_html'] ?? '');
@@ -500,7 +540,8 @@ function view_render_gallery_access_gate(array $viewModel): void
         (array) ($viewModel['breadcrumbs'] ?? []),
     );
     echo
-        '<section class="panel"><h1>'
+        "\n            " . '<section class="panel">'
+            . "\n                " . '<h1>'
             . e((string) ($viewModel['title'] ?? ''))
             . '</h1>';
 
@@ -519,7 +560,7 @@ function view_render_gallery_access_gate(array $viewModel): void
                 ))
                 . '</p>';
         echo
-            '<form method="post" action="'
+            "\n                " . '<form method="post" action="'
                 . e((string) ($viewModel['access_url'] ?? ''))
                 . '" class="form-grid">'
                 . (string) ($viewModel['csrf_html'] ?? '');
@@ -545,7 +586,7 @@ function view_render_gallery_access_gate(array $viewModel): void
         echo
             '<button type="submit">'
                 . e(t('common.continue', 'Continue'))
-                . '</button></form>';
+                . "</button>\n                </form>";
     } elseif ($state === 'password') {
         echo
             '<p>'
@@ -560,7 +601,7 @@ function view_render_gallery_access_gate(array $viewModel): void
                 ))
                 . '</p>';
         echo
-            '<form method="post" action="'
+            "\n                " . '<form method="post" action="'
                 . e((string) ($viewModel['access_url'] ?? ''))
                 . '" class="form-grid">'
                 . (string) ($viewModel['csrf_html'] ?? '');
@@ -579,7 +620,7 @@ function view_render_gallery_access_gate(array $viewModel): void
         echo
             '<button type="submit">'
                 . e(t('gallery.access.open_gallery', 'Open gallery'))
-                . '</button></form>';
+                . "</button>\n                </form>";
     } else {
         echo
             '<p>'
@@ -589,6 +630,6 @@ function view_render_gallery_access_gate(array $viewModel): void
                 ))
                 . '</p>';
     }
-    echo '</section>';
+    echo "\n            </section>";
     render_footer();
 }

@@ -967,6 +967,16 @@
     max-width: calc(100% - 3.5rem);
 }
 
+/* Type: CSS lengths. Units: em, rem and px. Scope: public tag scrollbars.
+ * Consumers: hero and gallery-card tag lists. Each row uses 1.35em of text
+ * plus .2rem padding and 2px border. Only adjacent rows need the .28rem gap. */
+.public-page [data-hero-tags][data-hero-tag-scrollbar-enabled="1"] {
+    --hero-tag-scrollbar-height: calc(
+        (1.35em + .2rem + 2px) * var(--hero-tag-scrollbar-rows)
+        + .28rem * (var(--hero-tag-scrollbar-rows) - 1)
+    );
+}
+
 .public-page [data-hero-tags][data-hero-tag-scrollbar-enabled="1"] [data-hero-tags-content] {
     max-height: var(--hero-tag-scrollbar-height);
     overflow-x: hidden;

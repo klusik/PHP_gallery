@@ -55,6 +55,7 @@ use function Gallery\Core\image_public_media_url;
 use function Gallery\Core\image_public_url;
 use function Gallery\Core\redirect_to;
 use function Gallery\Core\render_footer;
+use function Gallery\Core\register_public_browser_i18n_features;
 use function Gallery\Core\render_header;
 use function Gallery\Core\request_method;
 use function Gallery\Core\slugify;
@@ -467,6 +468,10 @@ function render_lightbox(
         && ($descriptionEditor['role'] ?? '') === 'admin'
         && !admin_anonymous_preview_active()
         && feature_capability_effective_enabled('inline_administration');
+    register_public_browser_i18n_features('lightbox');
+    if ($mapsAllowed) {
+        register_public_browser_i18n_features('map');
+    }
     view_render_lightbox([
         'voting_allowed' => $votingAllowed,
         'maps_allowed' => $mapsAllowed,

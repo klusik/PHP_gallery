@@ -739,8 +739,7 @@ namespace {
         require_once dirname(__DIR__) . '/app/views/gallery_pdf_documents.php';
         require_once
             dirname(__DIR__) . '/app/views/public_gallery_controls.php';
-        ob_start();
-        \Gallery\Views\view_render_gallery_pdf_documents([
+        $pdfModel = [
             'gallery_id' => 1,
             'admin' => false,
             'editor' => false,
@@ -760,15 +759,41 @@ namespace {
                 'view_url' => '/pdf',
                 'download_url' => '/pdf?download=1',
             ]],
-        ]);
+        ];
+        ob_start();
+        \Gallery\Views\view_render_gallery_pdf_documents($pdfModel);
         $pdfHtml = (string) ob_get_clean();
         music_assert(
             str_contains($pdfHtml, 'id="gallery-pdf-list-1-public"')
                 && str_contains($pdfHtml, 'data-gallery-media-panel')
                 && str_contains($pdfHtml, 'data-pdf-page-count')
-                && str_contains($pdfHtml, 'data-simbrief-ofp-open'),
+                && str_contains($pdfHtml, 'data-simbrief-ofp-open')
+                && !str_contains($pdfHtml, '<use '),
             'PDF disclosure must retain protected viewer and metadata hooks.',
         );
+        $pdfModel['documents'][] = array_replace($pdfModel['documents'][0], [
+            'id' => 'second',
+            'title' => 'Second document',
+            'view_url' => '/second.pdf',
+            'download_url' => '/second.pdf?download=1',
+        ]);
+        ob_start();
+        \Gallery\Views\view_render_gallery_pdf_documents($pdfModel);
+        \Gallery\Views\view_render_gallery_pdf_documents(array_replace(
+            $pdfModel,
+            ['admin' => true, 'editor' => true],
+        ));
+        $pdfPanels = (string) ob_get_clean();
+        foreach (['public', 'editor'] as $surface) {
+            foreach (['view', 'download'] as $action) {
+                $iconId = 'gallery-pdf-list-1-' . $surface . '-' . $action;
+                music_assert(
+                    substr_count($pdfPanels, '<symbol id="' . $iconId . '"') === 1
+                        && substr_count($pdfPanels, '<use href="#' . $iconId . '"') >= 2,
+                    'Each PDF panel must own the symbols for its repeated controls.',
+                );
+            }
+        }
         ob_start();
         \Gallery\Views\view_render_public_gallery_description_documents([
             'pdf_html' => $pdfHtml . $publicHtml,

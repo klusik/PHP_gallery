@@ -210,15 +210,15 @@ foreach ([
 lightbox_zoom_integration_assert(
     str_contains(
         $publicEntrypointSource,
-        'lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
+        'lightbox-deferred.js?v=20261216-p2d-assets-v1',
     )
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
+            'lightbox-deferred.js?v=20261216-p2d-assets-v1',
         )
         && str_contains(
             $mountedPanelSource,
-            'lightbox-deferred.js?v=20261214-stage5b-qualification-r3',
+            'lightbox-deferred.js?v=20261216-p2d-assets-v1',
         ),
     'Public entrypoints and mounted panel refresh must share the same deferred lightbox module.',
 );

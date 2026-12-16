@@ -184,43 +184,50 @@ function thumbnail_progressive_picture_html(
     $html = '<picture>';
     if ($initialWebpSrcset !== '') {
         $html .=
-            '<source type="image/webp" srcset="'
+            "\n                                    " . '<source type="image/webp"'
+            . "\n                                        " . 'srcset="'
             . e($initialWebpSrcset)
-            . '" sizes="'
+            . '"'
+                . "\n                                        " . 'sizes="'
             . e($initialSizes)
             . '"';
         if ($fullWebpSrcset !== '') {
             $html .=
-                ' data-progressive-srcset="'
+                "\n                                        " . 'data-progressive-srcset="'
                 . e($fullWebpSrcset)
-                . '" data-progressive-sizes="'
+                . '"'
+                    . "\n                                        " . 'data-progressive-sizes="'
                 . e($finalSizes)
                 . '"';
         }
         $html .= '>';
     }
     $html .=
-        '<img decoding="async" '
-        . ($attributes === '' ? '' : $attributes . ' ')
-        . ($intrinsicAttributes === '' ? '' : $intrinsicAttributes . ' ')
-        . 'data-progressive-active-width="'
+        "\n                                    " . '<img decoding="async"'
+        . ($attributes === '' ? '' : "\n                                        " . $attributes)
+        . ($intrinsicAttributes === '' ? '' : "\n                                        " . $intrinsicAttributes)
+        . "\n                                        " . 'data-progressive-active-width="'
         . $activeSize
-        . '" src="'
+        . '"'
+            . "\n                                        " . 'src="'
         . e($fallbackUrl)
         . '"';
     if ($initialJpegSrcset !== '') {
-        $html .= ' srcset="' . e($initialJpegSrcset) . '"';
+        $html .= "\n                                        " . 'srcset="' . e($initialJpegSrcset) . '"';
     }
     if ($fullJpegSrcset !== '') {
         $html .=
-            ' data-progressive-srcset="'
+            "\n                                        " . 'data-progressive-srcset="'
             . e($fullJpegSrcset)
-            . '" data-progressive-sizes="'
+            . '"'
+                . "\n                                        " . 'data-progressive-sizes="'
             . e($finalSizes)
             . '"';
     }
     $html .=
-        ' sizes="' . e($initialSizes) . '" alt="' . e($alt) . '"></picture>';
+        "\n                                        " . 'sizes="' . e($initialSizes) . '"'
+        . "\n                                        " . 'alt="' . e($alt) . "\">"
+        . "\n                                </picture>";
     return $html;
 }
 
@@ -299,22 +306,26 @@ function thumbnail_picture_html(
     $html = '<picture>';
     if ($webpSrcset !== '') {
         $html .=
-            '<source type="image/webp" srcset="'
+            "\n                                    " . '<source type="image/webp"'
+            . "\n                                        " . 'srcset="'
             . e($webpSrcset)
-            . '" sizes="'
+            . '"'
+                . "\n                                        " . 'sizes="'
             . e($sizes)
             . '">';
     }
     $html .=
-        '<img decoding="async" '
-        . ($attributes === '' ? '' : $attributes . ' ')
-        . ($intrinsicAttributes === '' ? '' : $intrinsicAttributes . ' ')
-        . 'src="'
+        "\n                                    " . '<img decoding="async"'
+        . ($attributes === '' ? '' : "\n                                        " . $attributes)
+        . ($intrinsicAttributes === '' ? '' : "\n                                        " . $intrinsicAttributes)
+        . "\n                                        " . 'src="'
         . e($fallbackUrl)
         . '"';
     if ($jpegSrcset !== '') {
-        $html .= ' srcset="' . e($jpegSrcset) . '"';
+        $html .= "\n                                        " . 'srcset="' . e($jpegSrcset) . '"';
     }
-    $html .= ' sizes="' . e($sizes) . '" alt="' . e($alt) . '"></picture>';
+    $html .= "\n                                        " . 'sizes="' . e($sizes) . '"'
+        . "\n                                        " . 'alt="' . e($alt) . "\">"
+        . "\n                                </picture>";
     return $html;
 }

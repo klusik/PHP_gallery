@@ -42,6 +42,7 @@ use function Gallery\Core\current_user;
 use function Gallery\Core\css_value;
 use function Gallery\Views\view_browser_i18n_javascript;
 use function Gallery\Views\view_cms_browser_i18n_strings;
+use function Gallery\Services\current_viewer;
 use function Gallery\Services\favicon_path;
 use function Gallery\Services\favicon_safe_size;
 use function Gallery\Services\gallery_branding_mime_extension;
@@ -60,6 +61,8 @@ use function Gallery\Services\theme_gps_pin_size_value;
 use function Gallery\Services\theme_gallery_info_motion_ms_value;
 use function Gallery\Services\theme_page_width_custom_value;
 use function Gallery\Services\theme_settings;
+use function Gallery\Services\translation_public_language_selector_design;
+use function Gallery\Services\translation_public_language_selector_design_style;
 
 /**
  * Stream browser-side translations as a cacheable JavaScript asset.
@@ -78,8 +81,28 @@ function cms_browser_i18n(): void
     $adminScopeJson = $adminScope
         && (string) ($_GET['format'] ?? '') === 'json'
         && (string) ($_GET['scope'] ?? '') === 'admin';
+    $features = null;
+    $sessionSpecific = false;
+    if (!$adminScopeJson && array_key_exists('features', $_GET)) {
+        $requested = $_GET['features'];
+        $features = is_string($requested)
+            ? shared_layout_browser_i18n_features(explode(',', $requested))
+            : [];
+        if ($requested !== implode(',', $features)) {
+            send_asset_cache_control('private, no-store, max-age=0');
+            http_response_code(400);
+            return;
+        }
+        // A projected favourite control requires a Viewer session. Never put
+        // an asset that can vary with that session in the shared cache.
+        $sessionSpecific = in_array('favourites', $features, true);
+        if ($sessionSpecific && (current_viewer() === null || admin_anonymous_preview_active())) {
+            $features = array_values(array_diff($features, ['favourites']));
+        }
+    }
+    $requestedLanguage = is_string($_GET['lang'] ?? null) ? $_GET['lang'] : '';
     $i18nModel = shared_layout_browser_i18n_model(
-        (string) ($_GET['lang'] ?? ''),
+        $requestedLanguage,
         $adminScopeJson ? 'en' : null,
     );
     $strings = (array) ($i18nModel['strings'] ?? []);
@@ -99,15 +122,16 @@ function cms_browser_i18n(): void
             (string) ($i18nModel['language'] ?? 'en'),
             $strings,
             $adminScope,
+            $features,
         );
         $contentType = 'application/javascript; charset=utf-8';
     }
     // Only a versioned, explicit public language has a shared cache identity.
-    $requestedLanguage = (string) ($_GET['lang'] ?? '');
     $versionedPublic = !$adminScope
+        && !$sessionSpecific
         && $requestedLanguage !== ''
         && $requestedLanguage === ($i18nModel['language'] ?? '')
-        && (string) ($_GET['v'] ?? '') === shared_layout_browser_i18n_cache_key($requestedLanguage);
+        && ($_GET['v'] ?? '') === shared_layout_browser_i18n_cache_key($requestedLanguage);
     $cacheControl = $versionedPublic
         ? 'public, max-age=31536000, immutable'
         : 'private, no-store, max-age=0';
@@ -348,6 +372,11 @@ function cms_theme_css(): void
         'body,.admin-page{color:var(--ink);background:var(--paper);font-family:var(--font-family);font-size:var(--type-body-size);line-height:var(--type-body-line-height);text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;}';
     echo
         '.public-page{color:var(--ink);background:var(--paper);font-family:var(--font-family);font-size:var(--type-body-size);line-height:var(--type-body-line-height);position:relative;}';
+    echo '.public-page [data-public-language-switcher]{'
+        . translation_public_language_selector_design_style(
+            translation_public_language_selector_design(),
+        )
+        . '}';
     // These layout rules are emitted by the generated theme stylesheet because it is loaded after
     // built-in skins and uploaded custom CSS. Keeping the final page-width decision here makes the
     // admin select effective even when a preset stylesheet defines its own .site-main width.

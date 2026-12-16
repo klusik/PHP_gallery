@@ -482,6 +482,38 @@ function public_gallery_media_manifest_candidate_sizes(array $bundle): array
 }
 
 /**
+ * Read the actual dimensions of the URL selected for structured metadata.
+ *
+ * @param array{media_url:string,variants:array<string,array<int,string>>} $bundle Prepared source and derivative URLs.
+ * @param array<string,array<int,array<string,mixed>>> $rows Verified derivative metadata keyed by format and size.
+ * @param array{width?:int|string|null,height?:int|string|null,...} $image Persisted source dimensions for an original-media fallback.
+ * @param string $url Exact selected content URL.
+ * @return array{width:int,height:int}|null Known dimensions, or null for a legacy derivative without dimension metadata.
+ */
+function public_gallery_media_manifest_content_dimensions(
+    array $bundle,
+    array $rows,
+    array $image,
+    string $url,
+): ?array {
+    $dimensions = $image;
+    if ($url !== $bundle['media_url']) {
+        $dimensions = [];
+        foreach ($rows as $format => $variants) {
+            $size = array_search($url, $bundle['variants'][$format] ?? [], true);
+            if ($size !== false && isset($variants[$size])) {
+                $dimensions = $variants[$size];
+                break;
+            }
+        }
+    }
+
+    $width = (int) ($dimensions['width'] ?? 0);
+    $height = (int) ($dimensions['height'] ?? 0);
+    return $width > 0 && $height > 0 ? ['width' => $width, 'height' => $height] : null;
+}
+
+/**
  * Record one manifest-selected URL under a thumbnail purpose label.
  *
  * @param string $purpose Purpose label.
@@ -512,7 +544,7 @@ function public_gallery_media_manifest_record_purpose(
  *
  * @param list<array{id:int|string,filename:string,title?:string,visibility?:string,sort_order?:int|string,exif_taken_at?:string|null}> $images Visible gallery image rows keyed by the fields consumed by media URL and thumbnail helpers; extra model fields are preserved.
  * @param array{id:int|string,title?:string,folder_path?:string,url_path?:string,slug?:string,visibility?:string} $gallery Current gallery row supplying gallery identity and path/URL context; extra model fields are preserved.
- * @return array<int,array{image:array<string,mixed>,gallery:array<string,mixed>,media_url:string,sizes:list<int>,variants:array{jpg:array<int,string>,webp:array<int,string>},warmup_sizes:array<int,int>}> Manifest bundles keyed by image ID.
+ * @return array<int,array{image:array<string,mixed>,bundle:array{image:array<string,mixed>,gallery:array<string,mixed>,media_url:string,sizes:list<int>,variants:array{jpg:array<int,string>,webp:array<int,string>},warmup_sizes:array<int,int>},preview_url:string,seo_content_url:string,seo_thumbnail_url:string,seo_content_dimensions:?array{width:int,height:int}}> Manifest entries keyed by image ID, with each URL's use and verified content geometry.
  */
 function public_gallery_media_manifest(array $images, array $gallery): array
 {
@@ -647,6 +679,13 @@ function public_gallery_media_manifest(array $images, array $gallery): array
                     'preview_url' => $previewUrl,
                     'seo_content_url' => $seoContentUrl,
                     'seo_thumbnail_url' => $seoThumbnailUrl,
+                    'seo_content_dimensions' =>
+                        public_gallery_media_manifest_content_dimensions(
+                            $bundle,
+                            $rowsByImage[$imageId] ?? [],
+                            $image,
+                            $seoContentUrl,
+                        ),
                 ];
             }
 

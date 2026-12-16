@@ -70,8 +70,8 @@ body { margin: 8px; font: 16px sans-serif; }
 import {
     createGalleryMusicPlayer, setupGalleryMusicPlayback,
     getGalleryMusicPlayer, formatMusicDuration,
-} from '/public/assets/gallery-modules/gallery-music-player.js?v=20261102-repeat-modes-v1';
-import {setupGalleryMusic} from '/public/assets/gallery-modules/admin-gallery-music.js?v=20261214-stage5b-r1';
+} from '/public/assets/gallery-modules/gallery-music-player.js?v=20261216-p2c-localization-v1';
+import {setupGalleryMusic} from '/public/assets/gallery-modules/admin-gallery-music.js?v=20261216-p2c-localization-v1';
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 /**
  * Yield one browser task so native form/promise completion can settle.
@@ -470,7 +470,7 @@ try {
             + track.id + '"><td><div class="music-track-line">'
             + '<button type="button" class="music-icon music-track-toggle"'
             + ' data-music-action="toggle" data-music-track-id="' + track.id
-            + '" data-music-play-label="Play" data-music-stop-label="Stop">'
+            + '" aria-label="Play" title="Play">'
             + '<span data-music-toggle-play>▶</span>'
             + '<span data-music-toggle-stop hidden>■</span></button>'
             + '<span class="music-track-name" data-music-title title="'
@@ -570,9 +570,13 @@ try {
     clickRow(publicCard, 'one');
     const firstToggle = publicCard.querySelector('[data-music-track-id="one"]');
     check(firstToggle.getAttribute('aria-label') === 'Stop'
+        && firstToggle.title === 'Stop'
         && firstToggle.querySelector('[data-music-toggle-play]').hidden
         && !firstToggle.querySelector('[data-music-toggle-stop]').hidden,
         'Playing row did not replace its one Play icon with Stop');
+    check(!firstToggle.hasAttribute('data-music-play-label')
+        && !firstToggle.hasAttribute('data-music-stop-label'),
+        'Playback labels were duplicated onto every public track');
     clickRow(publicCard, 'two');
     const shared = AudioAdapter.instances.find(item => !item.paused);
     check(shared.src === '/track-two', 'Delegated row play lost selection');

@@ -40,7 +40,8 @@ use RuntimeException;
 use Throwable;
 use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Core\anonymous_preview_url;
-use function Gallery\Core\append_cms_footer_script;
+use function Gallery\Core\append_cms_footer_html;
+use function Gallery\Core\register_public_browser_i18n_features;
 use function Gallery\Core\append_cms_head_extras;
 use function Gallery\Core\csrf_field;
 use function Gallery\Core\csrf_token;
@@ -977,7 +978,7 @@ function render_public_admin_visibility_menu(
  *     listing, denied page or standalone-image entry without a gallery visit.
  * @param list<string> $observed Gallery identities actually listed by another
  *     public discovery surface; observation never counts as a direct visit.
- * @return void Appends an escaped bounded payload and revisioned module import;
+ * @return void Appends escaped JSON configuration and a revisioned module tag;
  *     unavailable optional evidence never breaks normal public navigation.
  */
 function public_gallery_visit_progress(string $opened = '', array $observed = []): void
@@ -1010,32 +1011,20 @@ function public_gallery_visit_progress(string $opened = '', array $observed = []
             $mount = strtolower($mount);
         }
         $mount = $mount === '.' ? '/' : $mount;
-        $payload = json_encode([
+        $payload = [
             'nodes' => $nodes,
             'opened' => isset($nodes[$opened]) ? $opened : '',
             'ready' => $projection['ready'],
             'storageKey' => 'php-gallery.visit-progress.v1:'
                 . '/' . trim($mount, '/'),
-            'strings' => array_combine(
-                ['unseen', 'partial', 'seen', 'new', 'empty', 'unavailable',
-                    'bell', 'mark_unseen', 'mark_all_seen', 'mark_all_unseen',
-                    'local'],
-                array_map(static fn(string $key): string => \Gallery\Services\t(
-                    'gallery.visit.' . $key,
-                ), ['unseen', 'partial', 'seen', 'new', 'empty', 'unavailable',
-                    'bell', 'mark_unseen', 'mark_all_seen', 'mark_all_unseen',
-                    'local']),
-            ),
-        ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
-            | JSON_THROW_ON_ERROR);
+        ];
         $modulePath = 'assets/gallery-modules/gallery-visit-progress.js';
         $url = \Gallery\Core\asset_url($modulePath) . '?v='
             . filemtime(dirname(__DIR__, 2) . '/public/' . $modulePath);
-        append_cms_footer_script(
-            'import(' . json_encode($url, JSON_THROW_ON_ERROR) . ')'
-            . '.then(m=>m.setupGalleryVisitProgress(' . $payload . '))'
-            . '.catch(()=>{});',
+        append_cms_footer_html(
+            \Gallery\Views\view_gallery_visit_config_html($payload, $url),
         );
+        register_public_browser_i18n_features('visit');
     } catch (\Throwable) {
         // Optional UI may be omitted without exposing partial/private evidence.
         error_log('Gallery visit projection is unavailable.');

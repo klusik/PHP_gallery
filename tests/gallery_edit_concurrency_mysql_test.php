@@ -1144,7 +1144,7 @@ try {
         $publicationCard = [];
         check($publicationListing['status'] === 200
             && preg_match(
-                '~<article class="[^"]*\bis-protected-gallery\b[^"]*" data-gallery-id="'
+                '~<article class="[^"]*\bis-protected-gallery\b[^"]*"\s+data-gallery-id="'
                     . $publicationId . '"[^>]*>(.*?)</article>~s',
                 $publicationListing['body'],
                 $publicationCard,

@@ -104,57 +104,84 @@ function view_render_gallery_pdf_documents(array $model): void
     $headingClass = $adminEditor ? ' class="ui-table__heading"' : '';
     $cellClass = $adminEditor ? ' ui-table__cell' : '';
     $iconClass = $adminEditor ? ' ui-button ui-button--quiet ui-button--icon' : '';
+    $documentCount = count($model['documents']);
+    $label = $model['editor']
+        ? 'PDF document editor'
+        : 'PDF documents: ' . $documentCount
+            . ($documentCount === 1 ? ' document' : ' documents');
     echo
-        '<section class="gallery-pdf-documents'
+        "\n\n                        <!-- " . $label . " -->\n"
+            . '                        <section class="gallery-pdf-documents'
             . ($model['editor'] ? ' gallery-pdf-inline-editor' : '')
             . ($adminEditor ? ' ui-surface ui-surface--translucent' : '')
             . '" data-gallery-pdf-documents>';
     if (!$model['editor']) {
         // Summarize only the controller-authorized list, including its OFP.
         echo
-            '<dl class="gallery-media-summary">'
-                . '<div><dt>'
+            "\n                            " . '<dl class="gallery-media-summary">'
+                . "\n                                <div><dt>"
                 . e(t('media_summary.files'))
                 . '</dt><dd>'
-                . count($model['documents'])
-                . '</dd></div><div><dt>'
+                . $documentCount
+                . "</dd></div>\n                                <div><dt>"
                 . e(t('pdf.size'))
                 . '</dt><dd>'
                 . e(format_bytes((int) array_sum(array_column(
                     $model['documents'],
                     'size',
                 ))))
-                . '</dd></div><div><dt>'
+                . "</dd></div>\n                                <div><dt>"
                 . e(t('pdf.pages'))
                 . '</dt><dd data-pdf-page-total title="'
                 . e(t('pdf.pages_unavailable'))
-                . '">…</dd></div></dl>';
+                . '">…</dd></div>'
+                    . "\n                            " . '</dl>';
     }
     $surface = $model['editor'] ? 'editor' : 'public';
+    $panelId = 'gallery-pdf-list-' . $model['gallery_id'] . '-' . $surface;
+    $sharedIcons = count($model['documents']) > 1;
     view_media_panel_start(
-        'gallery-pdf-list-' . $model['gallery_id'] . '-' . $surface,
+        $panelId,
         t('pdf.documents', 'Documents / PDFs'),
-        count($model['documents']),
+        $documentCount,
         view_music_control_icon('document'),
         $model['editor'],
     );
+    if ($sharedIcons) {
+        // Keep the definitions beside the panel so replacing an editor fragment
+        // also replaces its symbols. Single-row panels can draw both icons inline.
+        echo "\n                                        " . '<svg class="visually-hidden" width="0" height="0"'
+            . ' aria-hidden="true" focusable="false"><defs>';
+        foreach (['view', 'download'] as $icon) {
+            echo '<symbol id="' . e($panelId . '-' . $icon)
+                . '" viewBox="0 0 24 24">' . view_gallery_pdf_icon_geometry($icon)
+                . '</symbol>';
+        }
+        echo '</defs></svg>';
+    }
     echo
-        '<table class="gallery-pdf-table'
+        "\n                                        " . '<table class="gallery-pdf-table'
             . ($model['admin'] ? ' is-admin' : '')
             . ($adminEditor ? ' ui-table' : '')
-            . '"><colgroup><col class="gallery-pdf-title-column">'
+            . '">'
+                . "\n                                            " . '<colgroup><col class="gallery-pdf-title-column">'
             . '<col class="gallery-pdf-size-column">'
             . '<col class="gallery-pdf-pages-column">'
-            . '<col class="gallery-pdf-actions-column"></colgroup><thead>'
-            . '<tr><th scope="col"' . $headingClass . '>'
+            . '<col class="gallery-pdf-actions-column"></colgroup>'
+                . "\n                                            " . '<thead>'
+            . "\n                                                " . '<tr>'
+                . "\n                                                    " . '<th scope="col"' . $headingClass . '>'
             . e(t('pdf.title', 'Document title'))
-            . '</th><th scope="col"' . $headingClass . '>'
+            . '</th>'
+                . "\n                                                    " . '<th scope="col"' . $headingClass . '>'
             . e(t('pdf.size', 'Size'))
-            . '</th><th scope="col"' . $headingClass . '>'
+            . '</th>'
+                . "\n                                                    " . '<th scope="col"' . $headingClass . '>'
             . e(t('pdf.pages', 'Pages'))
-            . '</th><th scope="col"' . $headingClass . '><span class="visually-hidden">'
+            . '</th>'
+                . "\n                                                    " . '<th scope="col"' . $headingClass . '><span class="visually-hidden">'
             . e(t('common.actions', 'Actions'))
-            . '</span></th></tr></thead><tbody>';
+            . "</span></th>\n                                                </tr>\n                                            </thead>\n                                            <tbody>";
     foreach ($model['documents'] as $document) {
         $controlsId =
             'gallery-pdf-controls-'
@@ -164,8 +191,9 @@ function view_render_gallery_pdf_documents(array $model): void
             . '-'
             . ($model['editor'] ? 'editor' : 'public');
         echo
-            '<tr' . ($adminEditor ? ' class="ui-table__row"' : '')
-                . '><th scope="row" class="gallery-pdf-name'
+            "\n                                                <tr" . ($adminEditor ? ' class="ui-table__row"' : '')
+                . '>'
+                    . "\n                                                    " . '<th scope="row" class="gallery-pdf-name'
                 . ($adminEditor ? ' ui-table__row-heading' : '') . '">'
                 . ($model['editor'] && $model['admin']
                     ? '<div class="gallery-pdf-title" data-pdf-title>' : '')
@@ -204,10 +232,12 @@ function view_render_gallery_pdf_documents(array $model): void
                     . '</small>';
         }
         echo
-            '</th><td class="gallery-pdf-number' . $cellClass . '" data-label="'
+            '</th>'
+                . "\n                                                    " . '<td class="gallery-pdf-number' . $cellClass . '" data-label="'
                 . e(t('pdf.size', 'Size')) . '">'
                 . e(format_bytes($document['size']))
-                . '</td><td class="gallery-pdf-number' . $cellClass . '" data-label="'
+                . '</td>'
+                    . "\n                                                    " . '<td class="gallery-pdf-number' . $cellClass . '" data-label="'
                 . e(t('pdf.pages', 'Pages')) . '">'
                 . '<span data-pdf-page-count data-pdf-url="'
                 . e($document['view_url'])
@@ -215,34 +245,52 @@ function view_render_gallery_pdf_documents(array $model): void
                 . e($document['version'])
                 . '" data-page-count-title="'
                 . e(t('pdf.pages_unavailable', 'Page count unavailable'))
-                . '">—</span></td><td' . ($adminEditor ? ' class="ui-table__cell"' : '')
+                . '">—</span></td>'
+                    . "\n                                                    " . '<td' . ($adminEditor ? ' class="ui-table__cell"' : '')
                 . '><div class="gallery-pdf-actions'
                 . ($adminEditor ? ' ui-table__actions" role="group" aria-label="'
                     . e(t('common.actions', 'Actions')) : '')
                 . '">';
         echo
-            '<a class="gallery-pdf-icon' . $iconClass . '" href="'
+            "\n                                                            " . '<a class="gallery-pdf-icon'
+                . $iconClass . '"'
+                    . "\n                                                                " . 'href="'
                 . e($document['view_url'])
-                . '" data-simbrief-ofp-open data-ofp-url="'
+                . '"'
+                    . "\n                                                                " . 'data-simbrief-ofp-open'
+                . "\n                                                                " . 'data-ofp-url="'
                 . e($document['view_url'])
-                . '" aria-label="'
+                . '"'
+                    . "\n                                                                " . 'aria-label="'
                 . e(t('pdf.view', 'View PDF'))
-                . '" title="'
+                . '"'
+                    . "\n                                                                " . 'title="'
                 . e(t('pdf.view', 'View PDF'))
                 . '">'
-                . view_gallery_pdf_icon('view')
+                . view_gallery_pdf_icon(
+                    'view',
+                    $sharedIcons ? $panelId . '-view' : null,
+                )
                 . '</a>';
         echo
-            '<a class="gallery-pdf-icon' . $iconClass . '" href="'
+            "\n                                                            " . '<a class="gallery-pdf-icon'
+                . $iconClass . '"'
+                    . "\n                                                                " . 'href="'
                 . e($document['download_url'])
-                . '" download="'
+                . '"'
+                    . "\n                                                                " . 'download="'
                 . e($document['filename'])
-                . '" aria-label="'
+                . '"'
+                    . "\n                                                                " . 'aria-label="'
                 . e(t('pdf.download', 'Download original PDF'))
-                . '" title="'
+                . '"'
+                    . "\n                                                                " . 'title="'
                 . e(t('pdf.download', 'Download original PDF'))
                 . '">'
-                . view_gallery_pdf_icon('download')
+                . view_gallery_pdf_icon(
+                    'download',
+                    $sharedIcons ? $panelId . '-download' : null,
+                )
                 . '</a>';
         if ($model['editor'] && $model['admin']) {
             $archiveAllowed = !empty($document['archive_in_zip']);
@@ -273,6 +321,7 @@ function view_render_gallery_pdf_documents(array $model): void
                 . '" aria-pressed="' . ($archiveAllowed ? 'true' : 'false')
                 . '">' . view_gallery_pdf_icon(
                     $archiveAllowed ? 'download' : 'locked',
+                    $archiveAllowed && $sharedIcons ? $panelId . '-download' : null,
                 )
                 . '</button></form>';
         }
@@ -349,12 +398,13 @@ function view_render_gallery_pdf_documents(array $model): void
                         . '</form>';
             }
         }
-        echo '</div></td></tr>';
+        echo "</div></td>\n                                                </tr>";
         if ($model['admin']) {
             echo
-                '<tr id="'
+                "\n                                                " . '<tr id="'
                     . e($controlsId)
-                    . '" data-pdf-controls hidden><td colspan="4">';
+                    . '" data-pdf-controls hidden>'
+                        . "\n                                                    " . '<td colspan="4">';
             $convertHelp = e(t(
                 'pdf.convert_help',
                 'Render pages in this browser;'
@@ -480,23 +530,39 @@ function view_render_gallery_pdf_documents(array $model): void
                         . '<output data-pdf-status role="status" aria-live="polite">'
                         . '</output></form></details>';
             }
-            echo '</td></tr>';
+            echo "</td>\n                                                </tr>";
         }
     }
-    echo '</tbody></table>';
+    echo "\n                                            </tbody>\n                                        </table>";
     view_media_panel_end($model['editor']);
-    echo '</section>';
+    echo "\n                        </section>";
 }
 
 /**
  * Return a decorative text-sized SVG for one gallery PDF action.
  * @param string $action View, download, convert, upload, replace, cancel,
  *     delete, locked, show, hide or rename action identifier.
- * @return string Static SVG markup; accessible names belong to the enclosing control.
+ * @param ?string $symbolId Local definition ID when the panel reuses this
+ *     action's geometry. Defaults to drawing the geometry directly.
+ * @return string SVG markup; accessible names belong to the enclosing control.
  */
-function view_gallery_pdf_icon(string $action): string
+function view_gallery_pdf_icon(string $action, ?string $symbolId = null): string
 {
-    $path = match ($action) {
+    $geometry = $symbolId === null
+        ? view_gallery_pdf_icon_geometry($action)
+        : '<use href="#' . e($symbolId) . '"></use>';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        . $geometry . '</svg>';
+}
+
+/**
+ * Return the canonical geometry for one gallery PDF action.
+ * @param string $action PDF action identifier, with the eye glyph as the default.
+ * @return string Static SVG paths and shapes.
+ */
+function view_gallery_pdf_icon_geometry(string $action): string
+{
+    return match ($action) {
         'rename' => '<path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14v6Z"/>',
         'upload' => '<path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/>',
         'replace'
@@ -513,11 +579,4 @@ function view_gallery_pdf_icon(string $action): string
             => '<path d="m3 3 18 18M10 5h2c6 0 10 7 10 7s-1 3-4 5M6 6C3 8 2 12 2 12s4 7 10 7h2M9 9a4 4 0 0 0 6 6"/>',
         default => '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
     };
-    return (
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
-            . ' stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"'
-            . ' aria-hidden="true" focusable="false">'
-            . $path
-            . '</svg>'
-    );
 }

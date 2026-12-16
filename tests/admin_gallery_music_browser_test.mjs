@@ -195,9 +195,9 @@ window.addEventListener('unhandledrejection', event => {
 });
 </script>
 <script type="module">
-import {setupGalleryMusic} from '/public/assets/gallery-modules/admin-gallery-music.js?v=20261214-stage5b-r1';
+import {setupGalleryMusic} from '/public/assets/gallery-modules/admin-gallery-music.js?v=20261216-p2c-localization-v1';
 import {setupGalleryPdfDocuments} from '/public/assets/gallery-modules/admin-pdf-documents.js?v=20261214-stage5b-qualification-r3';
-import {setupGalleryMusicPlayback} from '/public/assets/gallery-modules/gallery-music-player.js?v=20261102-repeat-modes-v1';
+import {setupGalleryMusicPlayback} from '/public/assets/gallery-modules/gallery-music-player.js?v=20261216-p2c-localization-v1';
 import {setupAdminNestedTabs} from '/public/assets/gallery-modules/admin-nested-tabs.js';
 import {setupAdminGalleryMigration} from '/public/assets/gallery-modules/admin-gallery-migration.js?v=20261214-stage5b-qualification-r3';
 

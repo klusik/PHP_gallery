@@ -307,9 +307,23 @@ function append_cms_footer_html(string $html): void
 }
 
 /**
+ * Record browser message groups for features prepared for the current document.
+ *
+ * @param string ...$features Public feature names from the browser allowlist.
+ * @return void Record each feature once for the footer's single catalog request.
+ */
+function register_public_browser_i18n_features(string ...$features): void
+{
+    $GLOBALS['cms_public_browser_i18n_features'] = array_replace(
+        $GLOBALS['cms_public_browser_i18n_features'] ?? [],
+        array_fill_keys($features, true),
+    );
+}
+
+/**
  * Return buffered footer scripts and clear them after rendering.
  *
- * @return string Script tags and queued footer markup, then clear both buffers.
+ * @return string Script tags and queued footer blocks in order, then clear both buffers.
  */
 function cms_footer_scripts_html(): string
 {
@@ -319,13 +333,13 @@ function cms_footer_scripts_html(): string
     // $html stores an intermediate value used by the surrounding gallery workflow.
     $html = '';
     foreach ($scripts as $script) {
-        $html .= '<script>' . $script . '</script>';
+        $html .= "\n        <script>" . $script . '</script>';
     }
     // $footerHtml stores raw footer HTML snippets prepared by trusted server-side code.
     $footerHtml = (array) ($GLOBALS['cms_footer_html'] ?? []);
     $GLOBALS['cms_footer_html'] = [];
     foreach ($footerHtml as $snippet) {
-        $html .= (string) $snippet;
+        $html .= "\n\n        " . (string) $snippet;
     }
     return $html;
 }
@@ -416,7 +430,9 @@ function render_footer(string $publicWidgetFooterHtml = ''): void
         );
     }
     $page = (string) (request_data('query')['page'] ?? 'home');
-    $model = shared_layout_footer_model($page);
+    $publicFeatures = array_keys($GLOBALS['cms_public_browser_i18n_features'] ?? []);
+    $GLOBALS['cms_public_browser_i18n_features'] = [];
+    $model = shared_layout_footer_model($page, $publicFeatures);
     if (
         in_array($page, ['home', 'gallery'], true)
         && $publicWidgetFooterHtml !== ''

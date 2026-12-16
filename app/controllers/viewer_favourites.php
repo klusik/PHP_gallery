@@ -35,6 +35,8 @@ declare(strict_types=1);
 
 namespace Gallery\Controllers;
 
+use function Gallery\Core\register_public_browser_i18n_features;
+
 use function Gallery\Core\image_alt_text;
 use function Gallery\Core\image_public_url;
 use function Gallery\Core\redirect_to;
@@ -77,6 +79,7 @@ function render_viewer_favourite_form_html(
     $label = $isFavourite
         ? t('viewer.favourites.remove', 'Remove from favourites')
         : t('viewer.favourites.add', 'Add to favourites');
+    register_public_browser_i18n_features('favourites');
     return \Gallery\Views\view_render_viewer_favourite_form_html([
         'image_id' => $imageId,
         'is_favourite' => $isFavourite,
@@ -107,6 +110,7 @@ function render_viewer_favourite_lightbox_form_html(): string
     }
 
     $label = t('viewer.favourites.add', 'Add to favourites');
+    register_public_browser_i18n_features('favourites');
     return \Gallery\Views\view_render_viewer_favourite_lightbox_form_html([
         'url' => url_for('viewer_favourite'),
         'csrf_token' => viewer_csrf_token(),

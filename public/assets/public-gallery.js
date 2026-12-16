@@ -30,7 +30,7 @@
  *   2026-09-05
  */
 
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261214-stage5b-qualification-r3';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261216-p2d-assets-v1';
 
 const optionalPublicModules = {
     quickPhotoTags: './gallery-modules/quick-photo-tags.js?v=20261214-stage5b-qualification-r3',
@@ -45,7 +45,7 @@ const optionalPublicModules = {
     galleryDownload: './gallery-modules/gallery-download.js?v=20261214-ui-download-v1',
     ofpViewer: './gallery-modules/simbrief-ofp-viewer.js?v=20261008-ofp-keyboard-repeat',
     publicContentWidgets: './gallery-modules/public-content-widgets.js?v=20261023-discovery-clearance-v1',
-    music: './gallery-modules/gallery-music-player.js?v=20261102-repeat-modes-v1',
+    music: './gallery-modules/gallery-music-player.js?v=20261216-p2c-localization-v1',
     mediaPanels: './gallery-modules/gallery-media-panels.js?v=20261214-stage5b-qualification-r3',
 };
 

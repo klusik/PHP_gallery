@@ -184,7 +184,6 @@ $sharedUiStyles = [
     'assets/styles/ui-dialog.css',
     'assets/styles/ui-chip.css',
     'assets/styles/ui-tabs.css',
-    'assets/styles/ui-table.css',
 ];
 foreach ([$anonymousPublicStyles, shared_layout_admin_stylesheet_files()] as $styles) {
     assert_public_asset_same(
@@ -236,6 +235,11 @@ assert_public_asset_contains(
     'logged-in public styles keep admin CSS',
 );
 assert_public_asset_contains(
+    'assets/styles/ui-table.css',
+    $loggedInPublicStyles,
+    'authorized public overlays keep the table styles for injected editors',
+);
+assert_public_asset_contains(
     'assets/styles/side-panel.css',
     $loggedInPublicStyles,
     'logged-in public styles keep side panel CSS',
@@ -261,6 +265,11 @@ $adminStyles = shared_layout_stylesheet_files_for_context(
     'admin-page',
     $loggedInUser,
     false,
+);
+assert_public_asset_contains(
+    'assets/styles/ui-table.css',
+    $adminStyles,
+    'admin pages keep the shared table and list styles',
 );
 assert_public_asset_contains(
     'assets/styles/admin.css',
@@ -400,6 +409,27 @@ foreach (['en', 'cs', 'de', 'sv'] as $language) {
         assert_public_asset_same($admin[$key], $value, 'Localized public consumer ' . $language . ':' . $key);
     }
     assert_public_asset_same(false, isset($public['lightbox.description_edit']), 'Public description-editor exclusion');
+    $visit = \Gallery\Views\view_cms_browser_i18n_strings($strings, false, ['visit']);
+    assert_public_asset_same(
+        $strings['gallery.visit.partial'],
+        $visit['gallery.visit.partial'],
+        'Visit progress uses the active catalog',
+    );
+    assert_public_asset_same(false, isset($visit['gallery.visit.empty']), 'Unused visit message');
+    assert_public_asset_same(false, isset($visit['download.progress.failed']), 'Unrelated download status');
+    $lightbox = \Gallery\Views\view_cms_browser_i18n_strings($strings, false, ['lightbox', 'music']);
+    assert_public_asset_same($strings['music.stop'], $lightbox['music.stop'], 'Music playback label');
+    assert_public_asset_same(false, isset($lightbox['lightbox.no_gps_title']), 'Disabled map status');
+    assert_public_asset_same(false, isset($lightbox['viewer.favourites.add']), 'Absent favourite controls');
+    $download = \Gallery\Views\view_cms_browser_i18n_strings($strings, false, ['downloads']);
+    assert_public_asset_same(false, isset($download['download.progress.cancel']), 'Download controls keep their server-rendered names');
+    assert_public_asset_same($public['download.progress.failed'], $download['download.progress.failed'], 'Dynamic download error');
+    assert_public_asset_same([], \Gallery\Views\view_cms_browser_i18n_strings($strings, false, []), 'Empty page projection');
+    $overlay = \Gallery\Views\view_cms_browser_i18n_strings($strings, true, ['music']);
+    assert_public_asset_same($admin['admin.bulk.select_gallery_delete'], $overlay['admin.bulk.select_gallery_delete'], 'Authorized overlay mutation label');
+    assert_public_asset_same($strings['music.play'], $overlay['music.play'], 'Authorized overlay public feature');
+    assert_public_asset_same(false, isset($overlay['private.fixture.unclassified']), 'Overlay excludes unclassified server strings');
+    assert_public_asset_same(false, isset($overlay['admin.dashboard.open_maintenance_hint']), 'Overlay excludes unrelated workspace strings');
     $prefix = 'window.PHP_GALLERY_I18N = ';
     foreach ([false, true] as $adminScope) {
         $script = \Gallery\Views\view_browser_i18n_javascript($language, $strings, $adminScope);

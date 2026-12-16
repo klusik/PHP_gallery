@@ -52,7 +52,7 @@
 
 import {
     getGalleryMusicPlayer, stopGalleryMusicViewer,
-} from './gallery-music-player.js?v=20261102-repeat-modes-v1';
+} from './gallery-music-player.js?v=20261216-p2c-localization-v1';
 
 /**
  * Return a translated browser string with simple placeholder replacement.

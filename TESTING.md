@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.12.11. Release verification uses the
+This guide applies to PHP Gallery Version 1.13.0. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -5447,11 +5447,19 @@ updater.
 
 The translation catalog consistency test requires English, Czech, German, and
 Swedish to remain key-for-key complete, verifies placeholder parity across all
-four maintained catalogs, statically checks that literal PHP/JavaScript
+four maintained catalogs, detects duplicate JSON keys, verifies the historical
+PHP fallback key membership and generated values, and checks that literal PHP/JavaScript
 translation calls exist in English, validates dormant future-language skeletons
 as safe subsets of English, confirms that only `en`, `cs`, `de`, and `sv` are
 selectable in `config.example.php`, and guards the Admin/Public selector
 filtering plus the English default/fallback contract.
+
+After changing a bundled JSON catalog, regenerate its compatibility output with
+`php scripts/generate_translation_fallbacks.php` and commit the changed files
+together. `php scripts/generate_translation_fallbacks.php --check` checks the
+exact bytes and is included in candidate preparation. The generated PHP files
+use LF in Git checkouts on every platform. The catalog chunk test
+exercises JSON precedence and PHP-only packs.
 
 The public thumbnail rendering model test covers progressive default/fallback
 normalization, supported setting persistence, invalid Admin input normalization,
@@ -12042,6 +12050,327 @@ That journey used no lightbox metadata request for these already visible cards
 and one gallery-map request when the map opened. These bounds describe the
 fixture. TTFB, LCP and time to decoded photo vary between runs and across cache
 cohorts.
+
+#### Localization and initialization sample (#522 P2-C)
+
+The baseline was `d04cf24b21491c54aea7ec61b6cc54a15e66c0f4`. Use
+`GalleryWorkflow\Fixture` from `tests/support/gallery_workflow_fixture.php` and
+the fixture's Seed gallery. Copy its second JPEG to reach 18 photos, rescan,
+and seed fixed GPS coordinates, five stored PDF attachments and one PCM WAV
+track using the sidecar formats exercised by `gallery_workflow_integration_test.php`.
+Keep those inputs and preferences identical on both revisions. The sample used
+PHP 8.4.27, MariaDB 10.11 and Chromium 156 on loopback.
+
+The installed catalog set kept ten JSON and four PHP files. The four maintained
+JSON catalogs have 8,903 keys each, up from 8,900. Total JSON bytes changed
+from 3,433,874 to 3,434,317. PHP fallback bytes changed from 919,049 to
+909,354 with the same fallback membership. The 9,164 definitions maintained
+in both formats became 9,167 generated entries after the three previously
+PHP-only Czech keys gained JSON equivalents in the maintained languages.
+
+For each locale and role, use a fresh cookie jar and the route probe described
+above. Fetch the catalog URL from the actual document `<script src>` on the
+first gallery request and again on the repeat in that jar. The first request
+is cold for the client cohort. The Admin jar has already logged in. The
+cohorts share server and operating-system caches. The HTTP response uses
+identity encoding. The table gives bytes in the first response pair.
+
+| Locale and viewer | HTML before → after | Catalog before → after | Both responses with HTTP headers before → after |
+| --- | ---: | ---: | ---: |
+| EN visitor | 83,852 → 83,458 | 3,648 → 3,701 | 89,062 → 88,721 |
+| CS visitor | 100,892 → 100,229 | 4,057 → 4,170 | 106,511 → 105,961 |
+| DE visitor | 100,098 → 99,627 | 4,127 → 4,183 | 105,787 → 105,372 |
+| SV visitor | 99,357 → 98,861 | 3,869 → 3,938 | 104,788 → 104,361 |
+| EN Admin | 264,777 → 264,767 | 744,648 → 223,472 | 1,010,777 → 489,591 |
+| CS Admin | 285,289 → 285,270 | 813,536 → 242,519 | 1,100,177 → 529,141 |
+| DE Admin | 284,829 → 284,813 | 843,113 → 252,053 | 1,129,294 → 538,218 |
+| SV Admin | 281,377 → 281,364 | 798,811 → 237,730 | 1,081,540 → 520,446 |
+
+Each fixture document requested one catalog. The visitor gallery used 64 → 65
+catalog keys because playback and history messages moved out of its HTML. A
+Home response with Visit Progress alone uses its ten keys. The inline Admin
+gallery used 8,902 → 2,641 keys. The warm English response pairs used
+89,978 → 89,637 bytes for the visitor and 1,010,777 → 489,591 bytes for Admin.
+The other warm pairs kept the same raw body sizes as their first samples.
+
+Both revisions executed 145 queries for the English visitor document and 129
+for each other visitor locale. English Admin executed 129 on the first request
+and 128 on the repeat. The other Admin documents executed 112. Catalogs
+executed 19 visitor queries or 20 Admin queries. Peak PHP document allocations
+matched at 26 MiB for visitors and 30 MiB for Admin. Catalog peaks matched by
+cohort and ranged from 18 to 26 MiB. Median first-request document TTFB across
+the four locales was 209 → 308 ms for visitors and 234 → 273 ms for Admin.
+Warm medians were 206 → 362 ms and 225 → 315 ms. These loopback timings include
+executor scheduling and represent one paired sample per locale and cohort.
+
+In the paired English desktop Chromium journeys, reload in the same profile
+for the warm sample. Observe same-origin Navigation and Resource Timing before
+opening the native direct photo URL. The journeys verified Visit Progress
+mounting for the visitor and a decoded photo after the direct-link launch in
+both roles. Read the transfer totals alongside request-entry counts, as image
+loads scheduled before the checkpoint can vary between profiles.
+
+| Viewer and cohort | Request entries before → after | Transfer bytes before → after | DOMContentLoaded before → after |
+| --- | ---: | ---: | ---: |
+| Visitor first | 49 → 47 | 662,464 → 660,006 | 2,068 → 1,786 ms |
+| Visitor repeat | 58 → 58 | 832,846 → 834,295 | 951 → 913 ms |
+| Admin first | 202 → 202 | 6,516,224 → 5,995,815 | 5,729 → 4,645 ms |
+| Admin repeat | 202 → 201 | 6,509,018 → 4,913,412 | 827 → 871 ms |
+
+The first English visitor sample recorded the Visit Progress module response
+ending at 1,182 → 937 ms. Its 263-byte JSON config preserved the access-scoped
+graph and storage identity. The catalog carries the removed browser messages.
+The public asset model, visit controller and browser owners, and the disposable
+visual-preview HTTP workflow check the corresponding contracts. The HTTP owner
+checks four locales, forged scopes, role isolation, logout and cache validators.
+
+#### Public frontend assets (#522 P2-D)
+
+Use the same migrated synthetic fixture at baseline
+`978caf33cb7d989b78a5268da7efe14775caa70c` and the candidate. Keep 18 photos,
+five PDFs, one WAV, representative tags and GPS points in Seed. Include a
+Smart Gallery over Seed, a password-protected child, a direct photo link and
+the authorized Admin overlay. The sample used PHP 8.4.27, MariaDB 10.11.20
+and Chromium 156 on loopback.
+
+Collect the document and same-origin resource entries from a fresh browser
+profile. Reload in the same profile for the warm observation. Count stylesheet
+links and record the actual module requests separately. The table gives raw
+and gzip-level-six bytes for the CSS and JavaScript resources observed on
+anonymous Home. The JavaScript column covers static module files. The browser
+localization response is included in total transfer. The CLI server sent
+identity encoding. The gzip columns compare compression of the observed
+bodies separately.
+
+| Anonymous Home | Before | After |
+| --- | ---: | ---: |
+| CSS files | 23 | 22 |
+| CSS raw / gzip bytes | 415,658 / 86,480 | 413,481 / 85,601 |
+| JavaScript files | 10 | 9 |
+| JavaScript raw / gzip bytes | 195,002 / 52,375 | 156,360 / 42,236 |
+| Cold request entries / transfer bytes | 41 / 647,431 | 39 / 603,912 |
+| Warm request entries / transfer bytes | 40 / 631,460 | 38 / 587,967 |
+
+Home, tag results and the password prompt skipped the eager player module in
+the browser sample. Physical and Smart Galleries with a playlist kept it.
+The anonymous stylesheet plan also dropped one stylesheet on direct photo,
+search and mounted documents. An authorized Admin gallery kept 61 stylesheet
+links and its editable media tables. The ordinary language selector markup
+removed 929 bytes of inline properties from each sampled document. Those
+properties are served by the already linked Theme stylesheet.
+
+| HTTP document | Raw before → after | Gzip before → after | Queries at both revisions |
+| --- | ---: | ---: | ---: |
+| Anonymous Home | 15,118 → 14,019 | 3,466 → 3,183 | 65 |
+| Anonymous Seed | 87,440 → 85,585 | 12,975 → 12,737 | 146 |
+| Authorized Admin Seed | 284,722 → 280,460 | 23,161 → 22,992 | 115 |
+
+Peak PHP allocation for these three requests matched by cohort at 22, 26
+and 30 MiB. In the Home cold pair, TTFB was 166 → 172 ms and LCP was
+456 → 532 ms. The decoded first image in the paired desktop Seed interaction
+took 344 → 263 ms. These timings describe one loopback sample and vary with
+image scheduling and executor load.
+
+Five visitor PDF rows had five View drawings and five Download drawings
+before the change. The two panel symbols now supply the same shapes to those
+ten controls without another request. The parsed panel serialized to
+10,480 → 9,644 raw bytes and 1,185 → 1,252 gzip bytes. Its stylesheet grew
+by 220 raw bytes and 66 gzip bytes and is shared across documents. This
+preserves a raw transfer saving on the identity fixture. The isolated panel
+costs 67 additional gzip bytes, while the combined public document and
+stylesheet plan uses fewer compressed bytes.
+
+At matched viewports compare computed selector spacing, tag scroll height
+and SVG bounds, fill and stroke. The desktop gallery screenshot matched
+pixel for pixel before opening the media panel. The paired open-panel view
+preserved the PDF glyphs and differed in the asynchronous music row label.
+Existing appearance, music, HDR and drawer fixtures cover narrow layouts,
+Theme variations, playback and refresh. The real HTTP fixture checks the
+Theme URL changes with the saved selector preset and preserves installed
+Custom CSS precedence. The real browser workflow checks that anonymous Home
+loads the deferred viewer without the music player or Admin table stylesheet.
+
+#### Generated HTML source (#522 P2-E)
+
+Use the disposable gallery fixture and the route probe described above. The
+baseline is `e8cbf103880d877333a1989a7bf39ca4c1515fcf`. Expand Seed to 14
+photos with copies of its synthetic JPEG, rescan, and use four pagination rows
+so all photos render. Attach one PDF with a Unicode title through the existing
+upload fixture and create a Smart Gallery over Seed. Use the same database,
+origins and warmed thumbnail variants at both revisions. Sample the physical
+gallery in EN, CS, DE and SV, Home, Smart Gallery, direct photo, password gate,
+and authorized Admin views and panel fragments.
+
+The paired sample used PHP 8.4.27, MariaDB 10.11.20 and Chromium 156.
+Loopback served the response with identity encoding. The gzip column gives
+the size of each response compressed locally at level six. Line lengths count
+Unicode characters. For the structural width, omit indivisible attribute and
+JSON string values longer than 120 characters from the count. The width
+measurements are advisory.
+
+| Warm HTTP metric | EN Seed before | EN Seed after |
+| --- | ---: | ---: |
+| Raw HTML bytes | 66,513 | 89,771 |
+| Gzip bytes | 10,694 | 11,993 |
+| Source lines | 25 | 976 |
+| Longest line, characters | 62,398 | 654 |
+| Longest structural line, characters | 57,268 | 654 |
+| Median PHP request wall time, ms | 82.29 | 75.57 |
+| Peak PHP allocation, MiB | 4 | 6 |
+| Database queries | 116 | 116 |
+
+Wall time summarizes ten requests at each revision in two alternating passes.
+Peak allocation reports the allocator's measured peak for the paired
+responses. The formatting added 1,299 bytes to the locally compressed Seed
+response. Home reached 179 lines and the Smart Gallery reached 787 lines.
+The authorized Admin overlay on Seed went from a 185,143-character longest
+line to 5,518 characters. Dedicated Admin editors retain their own view
+renderers inside the shared document shell.
+
+Compare parsed elements, ordered attributes and retained text nodes. Permit
+the generated indentation between structural siblings and account for
+fixture session tokens, generated form identities and asset revisions.
+Compare decoded JSON and JSON-LD, and preserve inline text, script and style
+payloads, and native links. At matched browser viewports check gallery and
+Admin geometry, native photo links with scripting disabled, PDF disclosure,
+and decoded Lightbox navigation. The existing HTTP workflow checks source
+boundaries alongside authorized image selection and configuration in all four
+locales. The thumbnail and Visit Progress owners check their emitted markup
+and data.
+
+No TeX manual impact. This change concerns View Source and developer checks.
+
+#### HTML section comments and SEO qualification (#522 P2-E through P2-G)
+
+The paired source baseline is protected develop
+`5506aedabc1e23303f18e5b427977f9e04cb7085` (PR #533). Use the disposable
+`GalleryWorkflow\Fixture` and the existing route probe. Recreate the 18-photo
+sample from Seed. Keep the two original fixture photos, add one 1440 × 960
+JPEG, and copy the second original for the other 15 cards. Rescan, assign
+GPS, warm the supported thumbnail sizes, and use three columns and six rows
+with pagination enabled. Reuse the PDF and PCM fixtures for five public
+documents and one track. Give Seed a rich Unicode description with a link.
+Reconcile the PDF and music summaries before taking either sample.
+Make the same Smart Gallery over Seed on both checkouts. Include the
+password gate, an empty gallery, a one-photo gallery and page two of a
+72-photo gallery. Use the same data and settings on both revisions.
+
+Check localized descriptions, the native direct-photo URL and canonical
+link, and decoded JSON-LD with the existing content-language HTTP owner.
+Fetch the crawler image and compare its observed MIME and dimensions with
+the metadata. Repeat with WebP-only and legacy thumbnail policy. Exercise
+the mounted front controller and the supported trusted HTTPS forwarding
+policy. Treat the fixture's HTTP origin and its synthetic hosts as separate
+from the public installation.
+
+Compare comment counts with the DOM elements in their rendered groups. The
+physical and Smart Gallery owners use the current photo page and the media
+owner uses the authorized document list. Parse machine-readable fields and
+functional markup structurally. Keep whitespace and indentation assertions in
+the View Source checks. The browser widget fixture waits for the destination
+iframe document element before reading its locale during a reload.
+
+Use long values as indivisible width exceptions and count UTF-8 characters.
+Compare raw body bytes, HTTP body transfer bytes, and local level-six gzip
+separately. Compute comment overhead by measuring the same payload with
+standalone source comments and their adjacent spacing removed. Gzip deltas
+for different removals are separate observations because compression uses
+the whole document as context. For request timing, use ten alternating warm
+requests per revision and viewer after the other suites finish. Measure the
+visitor journey on cold and repeat Chromium loads at matched desktop and
+narrow viewports. Count same-origin navigation and resource entries and
+measure Lightbox readiness after the selected image decodes.
+
+The local pair used PHP 8.5.13 and MariaDB 10.11.20. Both viewers had one
+first document request and ten alternating repeat requests per revision.
+The Admin cookie jar had completed login. Both arms share operating-system
+and database caches. Byte and structure counts below use a representative
+repeat response. HTTP body bytes exclude response headers.
+
+| Metric | Visitor baseline → candidate | Admin baseline → candidate |
+| --- | ---: | ---: |
+| HTML and HTTP identity body, B | 145,394 → 147,732 | 337,043 → 339,505 |
+| Local gzip level six, B | 15,246 → 15,718 | 25,041 → 25,492 |
+| Actual loopback HTTP gzip body, B | 15,221 → 15,700 | 24,768 → 25,224 |
+| Lines | 1,388 → 1,446 | 1,797 → 1,853 |
+| Longest line, characters | 2,141 → 2,149 | 5,529 → 5,529 |
+| Longest structural line, characters | 2,141 → 2,149 | 5,529 → 5,529 |
+| Line length p95, characters | 363 → 371 | 475 → 464 |
+| Blank / 1–80 / 81–120 / 121+ character lines | 7 / 815 / 216 / 350 → 36 / 818 / 245 / 347 | 7 / 967 / 351 / 472 → 35 / 968 / 381 / 469 |
+| Section comments | 7 → 35 | 7 → 34 |
+| Standalone comments with spacing, B | 253 → 1,626 | 253 → 1,570 |
+| Comment and spacing cost in local gzip, B | 95 → 591 | 94 → 588 |
+| Elements / attributes | 707 / 2,333 → 704 / 2,327 | 2,239 / 7,205 → 2,236 / 7,199 |
+| Stylesheet links | 22 → 22 | 61 → 61 |
+| SQL queries, first / repeat | 130 / 130 → 130 / 130 | 114 / 113 → 114 / 113 |
+| Peak PHP allocation, first / repeat, MiB | 6 / 4 → 6 / 4 | 6 / 6 → 6 / 6 |
+| PHP wall time, first, ms | 201.79 → 183.54 | 131.96 → 129.24 |
+| PHP wall time, repeat median, ms | 155.26 → 139.12 | 122.47 → 142.17 |
+| HTTP TTFB, first / repeat median, ms | 199.77 / 151.50 → 181.18 / 147.48 | 128.10 / 116.68 → 127.58 / 138.38 |
+
+For the warm visitor HTML, the comments contribute 1,373 additional bytes
+including their spacing. The three removed meta elements occupied 388
+bytes in the baseline. Their isolated removal there saves 22 bytes with
+local gzip. The three missing DOM elements account for the difference in
+element count. The other changes include indentation and different text in
+the retained description fields. The PHP wall time samples range from
+121–350 to 134–302 ms for visitors and from 94–159 to 113–245 ms for Admin.
+These bounded loopback timings vary with scheduling.
+
+The candidate visitor sample yielded 22,609 B on Home, 139,567 B on the
+18-card Smart Gallery, and 147,901 B on the direct photo URL. The empty
+and password-gated pages had zero rendered photo cards. The smaller
+fixture had one card and the second page of the larger one had 18. The
+CS, EN, DE and SV physical pages each rendered 18 cards.
+
+The 1440 × 960 fixture original selected a 1280 × 853 rendition. The
+HTTP media checks read 1280 × 853 from the JPEG preview in legacy mode
+and from the WebP preview in modern mode. The structured WebP
+`contentUrl` served the same dimensions recorded in JSON-LD.
+
+The installation matrix exercised an HTTP root, an HTTPS subdomain and
+an HTTPS subdirectory through a configured loopback reverse proxy. The
+gallery used a 217-character public path and a long Unicode title. Each
+canonical and Open Graph URL kept the expected installation prefix.
+Each advertised image route returned readable media through the fixture.
+
+Chromium 156 exercised the anonymous gallery with fresh and reused
+profiles at 1280 × 900 and 390 × 844. Geometry matched for the header,
+hero, PDF panel, grid and first card. The narrow screenshot matched pixel
+for pixel. The desktop captures sampled different moments in the
+asynchronous soundtrack duration display. Both revisions opened and
+decoded the requested Lightbox photo and its next neighbor.
+With JavaScript disabled, Chromium followed the candidate's native photo
+link to a new document with the selected photo and a closed Lightbox.
+
+| Viewport and profile | Document request entries / transfer B before → after | TTFB / LCP ms before → after | First / next decoded photo ms before → after |
+| --- | ---: | ---: | ---: |
+| Desktop, first | 64 / 1,016,765 → 61 / 982,237 | 379 / 1,020 → 255 / 664 | 417 / 43 → 525 / 49 |
+| Desktop, repeat | 68 / 2,347,295 → 68 / 2,349,633 | 197 / 664 → 188 / 680 | 214 / 48 → 268 / 35 |
+| Narrow, first | 60 / 1,014,491 → 60 / 1,017,064 | 524 / 1,064 → 259 / 584 | 456 / 39 → 669 / 176 |
+| Narrow, repeat | 67 / 2,347,295 → 67 / 2,349,633 | 261 / 1,148 → 312 / 1,304 | 158 / 44 → 270 / 27 |
+
+Through the second photo, cold desktop transfer was 4,123,577 → 4,125,979 B
+over 85 → 86 same-origin entries. Cold narrow transfer was
+4,121,876 → 5,205,025 B over 83 → 88 entries. The repeated journeys used
+about 4.08 MB at both revisions. The checkpoints include work scheduled
+before the click or decode completes. The browser rows describe individual
+loopback journeys. The authenticated pair above covers HTTP and PHP.
+
+On 2026-12-16 the public showcase gallery returned HTTP/2 200 and 284,751
+body bytes for `Accept-Encoding: identity`. A separate request returned
+HTTP/2 200, `Content-Encoding: gzip` and 34,623 body bytes. The gzip body
+decoded to 284,751 bytes. Both responses advertised `Vary: Accept-Encoding`.
+This is a live hosting observation for the deployed public gallery.
+[Public showcase gallery](https://galerie.klusik.cz/gallery/game-screens/flight-simulators/)
+
+The older production snapshot, the 18-photo P2-B payload comparison, the
+P2-C catalog comparison, the P2-D Home transfer sample and P2-E's 14-photo
+source fixture have different comparison revisions or inputs. Compare
+within each published pair.
+
+No TeX manual impact. The changes concern generated source, crawler
+metadata and maintainer qualification.
 
 ## Owned browser fixture reliability
 

@@ -170,6 +170,17 @@ async () => {
         const credentials = JSON.parse(document.querySelector('#credentials').textContent);
         const frame = document.querySelector('#application');
         expect(frame instanceof HTMLIFrameElement);
+        stage = 'verify anonymous Home frontend dependencies';
+        frame.src = '/index.php?page=home';
+        const visitorResources = await until(() => {
+            const current = frame.contentDocument;
+            if (current?.readyState !== 'complete' || !current.body?.classList.contains('public-page')) return null;
+            const resources = frame.contentWindow.performance.getEntriesByType('resource')
+                .map(entry => new URL(entry.name).pathname);
+            return resources.some(path => path.endsWith('/lightbox-deferred.js')) ? resources : null;
+        });
+        expect(!visitorResources.some(path => path.endsWith('/gallery-music-player.js')
+            || path.endsWith('/ui-table.css')));
         // Use the real login form in the application's own browsing context.
         // Fetch follows redirects and can report HTTP 200 for a failed login form;
         // only navigation to the authenticated Admin route proves sign-in.

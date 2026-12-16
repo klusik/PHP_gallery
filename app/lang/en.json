@@ -8898,5 +8898,8 @@
     "admin.components.owner": "Owner",
     "admin.components.tokens": "Tokens",
     "admin.components.use": "Use",
-    "admin.components.avoid": "Avoid"
+    "admin.components.avoid": "Avoid",
+    "language.selector_label": "Language",
+    "language.english": "English",
+    "language.czech": "Czech"
 }

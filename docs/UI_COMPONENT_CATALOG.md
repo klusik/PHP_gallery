@@ -227,6 +227,12 @@ legacy Admin palette values. The remaining legacy table and panel selectors
 exclude the canonical table and surface. The public asset order and final
 Custom CSS override retain the precedence described above.
 
+The table and list stylesheet is loaded for Admin and authorized overlays,
+including the PDF and music editors. Visitor media lists keep their feature
+table rules. The PDF panel shares its repeated View and Download SVG shapes
+within each rendered panel and keeps the existing named controls. See the
+[asset ownership contract](../ARCHITECTURE.md#public-assets).
+
 Run the production consumer census from the existing PHP contract owner.
 
 ```sh

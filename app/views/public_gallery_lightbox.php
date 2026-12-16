@@ -47,7 +47,7 @@ use function Gallery\Services\t;
  */
 function view_render_presentation_snapshot(string $snapshotJson): void
 {
-    echo '<meta name="gallery-presentation" content="' . e($snapshotJson) . '">';
+    echo "\n        " . '<meta name="gallery-presentation" content="' . e($snapshotJson) . '">';
 }
 
 /**
@@ -62,12 +62,12 @@ function view_lightbox_context_data_attributes(array $viewModel): string
     $attributes = '';
     $defaults = $viewModel['description_overlay_defaults'] ?? [];
     if ($defaults !== []) {
-        $attributes .= ' data-description-overlay-defaults="'
+        $attributes .= "\n                        " . 'data-description-overlay-defaults="'
             . e(json_encode($defaults, JSON_THROW_ON_ERROR)) . '"';
     }
     $galleryUrl = $viewModel['lightbox_gallery_url'] ?? '';
     if ($galleryUrl !== '') {
-        $attributes .= ' data-lightbox-gallery-url="' . e($galleryUrl) . '"';
+        $attributes .= "\n                        " . 'data-lightbox-gallery-url="' . e($galleryUrl) . '"';
     }
     return $attributes;
 }
@@ -94,7 +94,7 @@ function view_lightbox_image_data_attributes(array $viewModel): string
 {
     $mapLocation = $viewModel['map_location'] ?? null;
     $mapLocationAttribute = is_array($mapLocation)
-        ? ' data-photo-map-location="'
+        ? "\n                            " . 'data-photo-map-location="'
         . e(json_encode(
             $mapLocation,
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
@@ -102,21 +102,21 @@ function view_lightbox_image_data_attributes(array $viewModel): string
         . '"'
         : '';
     $votingAttribute = !empty($viewModel['voting_allowed'])
-        ? ' data-voting-allowed="1"'
+        ? "\n                            " . 'data-voting-allowed="1"'
         : '';
     $lightboxIndex = $viewModel['lightbox_index'] ?? null;
     $indexAttribute = is_int($lightboxIndex)
-        ? ' data-lightbox-index="' . max(0, $lightboxIndex) . '"'
+        ? "\n                            " . 'data-lightbox-index="' . max(0, $lightboxIndex) . '"'
         : '';
     $qualityDimensions = $viewModel['quality_dimensions'] ?? [];
     $qualityAttribute = $qualityDimensions !== []
-        ? ' data-lightbox-quality-dimensions="'
+        ? "\n                            " . 'data-lightbox-quality-dimensions="'
         . e(json_encode($qualityDimensions, JSON_THROW_ON_ERROR))
         . '"'
         : '';
     $descriptionOverlay = $viewModel['description_overlay_override'] ?? [];
     $descriptionOverlayAttribute = $descriptionOverlay !== []
-        ? ' data-description-overlay-override="'
+        ? "\n                            " . 'data-description-overlay-override="'
             . e(json_encode($descriptionOverlay, JSON_THROW_ON_ERROR))
             . '"'
         : '';
@@ -138,16 +138,16 @@ function view_lightbox_image_data_attributes(array $viewModel): string
     $sourceGalleryUrl = trim((string) ($viewModel['source_gallery_url'] ?? ''));
     $sourceGalleryAttribute =
         $sourceGalleryTitle !== '' && $sourceGalleryUrl !== ''
-            ? ' data-source-gallery-id="'
+            ? "\n                            " . 'data-source-gallery-id="'
             . (int) ($viewModel['source_gallery_id'] ?? 0)
             . '"'
-            . ' data-source-gallery-title="'
+            . "\n                            " . 'data-source-gallery-title="'
             . e($sourceGalleryTitle)
             . '"'
-            . ' data-source-gallery-breadcrumb="'
+            . "\n                            " . 'data-source-gallery-breadcrumb="'
             . e($sourceGalleryBreadcrumb)
             . '"'
-            . ' data-source-gallery-url="'
+            . "\n                            " . 'data-source-gallery-url="'
             . e($sourceGalleryUrl)
             . '"'
             : '';
@@ -155,46 +155,49 @@ function view_lightbox_image_data_attributes(array $viewModel): string
     $descriptionRevision = trim((string) ($viewModel['description_revision'] ?? ''));
     $descriptionEditSource = (string) ($viewModel['description_source'] ?? 'source');
     $descriptionEditAttribute = $descriptionEditAllowed
-        ? ' data-description-edit-enabled="1"'
-            . ' data-source-description="'
+        ? "\n                            " . 'data-description-edit-enabled="1"'
+            . "\n                            " . 'data-source-description="'
             . e((string) ($viewModel['source_description'] ?? ''))
-            . '" data-description-revision="'
+            . '"'
+                . "\n                            " . 'data-description-revision="'
             . e($descriptionRevision)
-            . '" data-description-source="'
+            . '"'
+                . "\n                            " . 'data-description-source="'
             . e($descriptionEditSource)
-            . '" data-description-edit-url="'
+            . '"'
+                . "\n                            " . 'data-description-edit-url="'
             . e((string) ($viewModel['description_edit_url'] ?? ''))
             . '"'
         : '';
 
     return (
         (string) ($viewModel['source_attribute'] ?? '')
-            . ' data-image-id="'
+            . "\n                            " . 'data-image-id="'
             . (int) ($viewModel['image_id'] ?? 0)
             . '"'
             . $indexAttribute
-            . ' data-gallery-id="'
+            . "\n                            " . 'data-gallery-id="'
             . (int) ($viewModel['gallery_id'] ?? 0)
             . '"'
-            . ' data-full-src="'
+            . "\n                            " . 'data-full-src="'
             . e($fullUrl)
             . '"'
             . ($previewUrl !== '' && $previewUrl !== $fullUrl
-                ? ' data-preview-src="' . e($previewUrl) . '"' : '')
+                ? "\n                            " . 'data-preview-src="' . e($previewUrl) . '"' : '')
             . $qualityAttribute
             . $descriptionOverlayAttribute
-            . ($pageUrl !== '' ? ' data-page-url="' . e($pageUrl) . '"' : '')
-            . ($galleryUrl !== '' ? ' data-gallery-url="' . e($galleryUrl) . '"' : '')
-            . ' data-title="'
+            . ($pageUrl !== '' ? "\n                            " . 'data-page-url="' . e($pageUrl) . '"' : '')
+            . ($galleryUrl !== '' ? "\n                            " . 'data-gallery-url="' . e($galleryUrl) . '"' : '')
+            . "\n                            " . 'data-title="'
             . e((string) ($viewModel['title'] ?? ''))
             . '"'
-            . ($description !== '' ? ' data-description="' . e($description) . '"' : '')
-            . ($score !== 0 ? ' data-score="' . $score . '"' : '')
-            . ($vote !== 0 ? ' data-user-vote="' . $vote . '"' : '')
-            . ' data-image-width="'
+            . ($description !== '' ? "\n                            " . 'data-description="' . e($description) . '"' : '')
+            . ($score !== 0 ? "\n                            " . 'data-score="' . $score . '"' : '')
+            . ($vote !== 0 ? "\n                            " . 'data-user-vote="' . $vote . '"' : '')
+            . "\n                            " . 'data-image-width="'
             . (int) ($viewModel['image_width'] ?? 0)
             . '"'
-            . ' data-image-height="'
+            . "\n                            " . 'data-image-height="'
             . (int) ($viewModel['image_height'] ?? 0)
             . '"'
             . $votingAttribute
@@ -229,15 +232,15 @@ function view_render_lightbox_vote_template(string $voteFormHtml): void
  */
 function view_render_lightbox_source_nodes(array $nodes): void
 {
-    echo '<div class="lightbox-source-list" hidden aria-hidden="true">';
+    echo "\n            " . '<div class="lightbox-source-list" hidden aria-hidden="true">';
     foreach ($nodes as $node) {
-        echo '<div ' . (string) ($node['attributes'] ?? '') . '>';
+        echo "\n                <div " . (string) ($node['attributes'] ?? '') . '>';
         view_render_lightbox_vote_template(
             (string) ($node['vote_form_html'] ?? ''),
         );
-        echo '</div>';
+        echo "\n                </div>";
     }
-    echo '</div>';
+    echo "\n            </div>";
 }
 
 /**
@@ -329,7 +332,7 @@ function view_render_lightbox(array $viewModel): void
         . '"'
         : '';
     $zoomControlsHtml =
-        '<span class="lightbox-zoom-controls" data-lightbox-zoom-controls role="group" aria-label="'
+        "\n                            " . '<span class="lightbox-zoom-controls" data-lightbox-zoom-controls role="group" aria-label="'
         . e(t('lightbox.zoom_controls', 'Image zoom'))
         . '"><button type="button" data-lightbox-action="zoom-out" aria-label="'
         . e(t('lightbox.zoom_out', 'Zoom out'))
@@ -345,7 +348,7 @@ function view_render_lightbox(array $viewModel): void
         . e(t('lightbox.zoom_in', 'Zoom in'))
         . '">+</button></span>';
     $zoomHudControlsHtml =
-        '<span class="lightbox-zoom-controls lightbox-zoom-controls-hud lightbox-hud" data-lightbox-zoom-controls role="group" aria-label="'
+        "\n                " . '<span class="lightbox-zoom-controls lightbox-zoom-controls-hud lightbox-hud" data-lightbox-zoom-controls role="group" aria-label="'
         . e(t('lightbox.zoom_controls', 'Image zoom'))
         . '"><button type="button" data-lightbox-action="zoom-out" aria-label="'
         . e(t('lightbox.zoom_out', 'Zoom out'))
@@ -361,7 +364,7 @@ function view_render_lightbox(array $viewModel): void
         . e(t('lightbox.zoom_in', 'Zoom in'))
         . '">+</button></span>';
     $slideshowToolbarHtml = $slideshowAllowed
-        ? '<button type="button" class="lightbox-slideshow-link" data-lightbox-action="slideshow" aria-label="'
+        ? "\n                            " . '<button type="button" class="lightbox-slideshow-link" data-lightbox-action="slideshow" aria-label="'
         . e(t('lightbox.toggle_slideshow', 'Toggle slideshow'))
         . '" title="'
         . e(t('lightbox.toggle_slideshow', 'Toggle slideshow'))
@@ -370,7 +373,7 @@ function view_render_lightbox(array $viewModel): void
         . '</button>'
         : '';
     $slideshowHudHtml = $slideshowAllowed
-        ? '<button type="button" class="lightbox-slideshow-button lightbox-hud" data-lightbox-action="slideshow" aria-label="'
+        ? "\n                " . '<button type="button" class="lightbox-slideshow-button lightbox-hud" data-lightbox-action="slideshow" aria-label="'
         . e(t('lightbox.toggle_slideshow', 'Toggle slideshow'))
         . '" title="'
         . e(t('lightbox.toggle_slideshow', 'Toggle slideshow'))
@@ -379,7 +382,8 @@ function view_render_lightbox(array $viewModel): void
     $slideshowSpeedHtml = '';
     if ($slideshowAllowed) {
         $slideshowSpeedHtml =
-            '<div class="lightbox-slideshow-speeds lightbox-hud" data-lightbox-slideshow-speeds hidden>'
+            "\n\n                <!-- Slideshow settings -->\n"
+            . '                <div class="lightbox-slideshow-speeds lightbox-hud" data-lightbox-slideshow-speeds hidden>'
             . '<span class="visually-hidden" id="lightbox-slideshow-speed-help">'
             . e(t(
                 'lightbox.slideshow_speed_help',
@@ -404,7 +408,7 @@ function view_render_lightbox(array $viewModel): void
         ] as $speedControl) {
             $controlId = 'lightbox-slideshow-speed-' . $speedControl['value'];
             $slideshowSpeedHtml .=
-                '<label class="lightbox-slideshow-speed">'
+                "\n                    " . '<label class="lightbox-slideshow-speed">'
                 . '<span id="'
                 . e($controlId)
                 . '-label" title="'
@@ -412,7 +416,7 @@ function view_render_lightbox(array $viewModel): void
                 . '">'
                 . e($speedControl['label'])
                 . '</span>'
-                . '<input type="range" min="0" max="2" step="1" value="1" data-lightbox-slideshow-speed="'
+                . "\n                        " . '<input type="range" min="0" max="2" step="1" value="1" data-lightbox-slideshow-speed="'
                 . e($speedControl['value'])
                 . '"'
                 . ' aria-labelledby="'
@@ -421,7 +425,7 @@ function view_render_lightbox(array $viewModel): void
                 . ' aria-valuetext="'
                 . e(t('lightbox.slideshow_speed_medium', 'Medium'))
                 . '">'
-                . '<span class="lightbox-slideshow-speed-options" aria-hidden="true">'
+                . "\n                        " . '<span class="lightbox-slideshow-speed-options" aria-hidden="true">'
                 . '<span data-lightbox-speed-option>'
                 . e(t('lightbox.slideshow_speed_slow', 'Slow'))
                 . '</span>'
@@ -436,7 +440,7 @@ function view_render_lightbox(array $viewModel): void
         $slideshowSpeedHtml .= '</div>';
     }
     $manualTransitionHtml =
-        '<div class="lightbox-manual-transition lightbox-hud"'
+        "\n                    " . '<div class="lightbox-manual-transition lightbox-hud"'
         . ' data-lightbox-manual-transition hidden>'
         . '<span class="visually-hidden" id="lightbox-manual-transition-help">'
         . e(t(
@@ -444,20 +448,20 @@ function view_render_lightbox(array $viewModel): void
             'Choose how long manual fullscreen photo changes fade.',
         ))
         . '</span>'
-        . '<label class="lightbox-slideshow-speed">'
+        . "\n                    " . '<label class="lightbox-slideshow-speed">'
         . '<span id="lightbox-manual-transition-label" title="'
         . e(t('lightbox.manual_transition_duration', 'Manual transition'))
         . '">'
         . e(t('lightbox.manual_transition_duration', 'Manual transition'))
         . '</span>'
-        . '<input type="range" min="0" max="4" step="1" value="1"'
+        . "\n                        " . '<input type="range" min="0" max="4" step="1" value="1"'
         . ' data-lightbox-manual-transition-duration'
         . ' aria-labelledby="lightbox-manual-transition-label"'
         . ' aria-describedby="lightbox-manual-transition-help"'
         . ' aria-valuetext="'
         . e(t('lightbox.transition_speed_fast', 'Fast'))
         . '">'
-        . '<span class="lightbox-slideshow-speed-options" aria-hidden="true">'
+        . "\n                        " . '<span class="lightbox-slideshow-speed-options" aria-hidden="true">'
         . '<span data-lightbox-speed-option>'
         . e(t('lightbox.transition_speed_off', 'Off'))
         . '</span><span data-lightbox-speed-option class="is-selected">'
@@ -480,25 +484,38 @@ function view_render_lightbox(array $viewModel): void
         );
 
     echo
-        '<div class="lightbox" role="dialog" aria-label="'
+        "\n\n            <!-- PHOTO VIEWER -->\n"
+            . "            " . '<div class="lightbox"'
+                . "\n"
+            . "                " . 'role="dialog"'
+                . "\n"
+            . '                aria-label="'
             . e(t('lightbox.viewer_label', 'Photo viewer'))
-            . '" data-lightbox data-lightbox-browsing-mode="'
+            . '"'
+                . "\n                " . 'data-lightbox'
+            . "\n                " . 'data-lightbox-browsing-mode="'
             . e($lightboxBrowsingMode)
-            . '" data-lightbox-maps-enabled="'
+            . '"'
+                . "\n                " . 'data-lightbox-maps-enabled="'
             . ($mapsAllowed ? '1' : '0')
-            . '" data-lightbox-slideshow-enabled="'
+            . '"'
+                . "\n                " . 'data-lightbox-slideshow-enabled="'
             . ($slideshowAllowed ? '1' : '0')
             . '"'
             . $galleryMapAttributes
             . $presentationAttributes
-            . ' data-lightbox-slideshow-visible-ms="2000" data-lightbox-slideshow-transition-ms="1000" data-lightbox-zoom-status-template="'
+            . "\n                " . 'data-lightbox-slideshow-visible-ms="2000"'
+            . "\n                " . 'data-lightbox-slideshow-transition-ms="1000"'
+            . "\n                " . 'data-lightbox-zoom-status-template="'
             . e(t('lightbox.zoom_status', 'Zoom {percent}'))
-            . '" hidden>';
+            . '"'
+                . "\n                " . 'hidden>';
     // Activation needs an explicit action even when the link hides its HUD.
     echo
-        '<section class="presentation-consent" data-presentation-consent data-modal-focus-scope'
+        "\n\n                <!-- Presentation activation -->\n"
+            . '                <section class="presentation-consent" data-presentation-consent data-modal-focus-scope'
             . ' role="group" aria-labelledby="presentation-consent-title" hidden>'
-            . '<h2 id="presentation-consent-title">'
+            . "\n                    " . '<h2 id="presentation-consent-title">'
             . e(t('presentation.confirm_start', 'Start presentation'))
             . '</h2>'
             . '<p>'
@@ -507,7 +524,7 @@ function view_render_lightbox(array $viewModel): void
                 'Your browser needs a click to start with the link settings.',
             ))
             . '</p>'
-            . '<div class="presentation-consent-actions"><button type="button"'
+            . "\n                    " . '<div class="presentation-consent-actions"><button type="button"'
             . ' data-presentation-confirm>'
             . view_music_control_icon('play')
             . '<span>'
@@ -519,37 +536,66 @@ function view_render_lightbox(array $viewModel): void
             . ' title="'
             . e(t('lightbox.close', 'Close'))
             . '">×</button>'
-            . '</div></section>';
+            . "</div>\n                </section>";
     echo
-        '<button class="lightbox-close lightbox-hud" type="button" data-lightbox-action="close">'
+        "\n\n                <!-- Lightbox navigation -->\n"
+            . '                <button class="lightbox-close lightbox-hud" type="button" data-lightbox-action="close">'
             . e(t('lightbox.close', 'Close'))
             . '</button>';
     echo
-        '<span class="lightbox-mobile-counter lightbox-hud" data-lightbox-counter aria-hidden="true"></span>';
+        "\n                " . '<span class="lightbox-mobile-counter lightbox-hud" data-lightbox-counter aria-hidden="true"></span>';
     echo
-        '<button type="button" class="lightbox-nav lightbox-previous lightbox-hud" data-lightbox-action="previous" aria-label="'
+        "\n                " . '<button type="button" class="lightbox-nav lightbox-previous lightbox-hud" data-lightbox-action="previous" aria-label="'
             . e(t('lightbox.previous_image', 'Previous image'))
             . '">&lt;</button>';
     echo
-        '<figure><button type="button" class="lightbox-stage-link" data-lightbox-stage data-lightbox-zoom-viewport aria-label="'
+        "\n\n                <!-- Image stage and progressive loading -->\n"
+            . '                <figure>'
+            . "\n                    " . '<button type="button"'
+            . "\n                        " . 'class="lightbox-stage-link"'
+            . "\n                        data-lightbox-stage"
+            . "\n                        data-lightbox-zoom-viewport"
+            . "\n                        " . 'aria-label="'
             . e(t(
                 'lightbox.toggle_fullscreen_image',
                 'Toggle fullscreen image',
             ))
-            . '"><span class="lightbox-initial-loader" data-lightbox-initial-loader data-lightbox-loading-count-template="'
+            . '">'
+                . "\n                        " . '<span class="lightbox-initial-loader"'
+            . "\n                            data-lightbox-initial-loader"
+            . "\n                            " . 'data-lightbox-loading-count-template="'
             . e(t(
                 'lightbox.initial_loader_count',
                 'Preparing photo {current} of {total}',
             ))
-            . '" role="status" aria-live="polite" hidden><span class="lightbox-initial-loader-label" data-lightbox-initial-loader-label>'
+            . '"'
+                . "\n                            " . 'role="status"'
+            . "\n                            " . 'aria-live="polite"'
+            . "\n                            hidden>"
+            . "\n                            " . '<span class="lightbox-initial-loader-label"'
+            . ' data-lightbox-initial-loader-label>'
             . e(t('lightbox.initial_loader', 'Preparing gallery...'))
-            . '</span><span class="lightbox-initial-loader-track" aria-hidden="true"><span class="lightbox-initial-loader-fill" data-lightbox-initial-loader-fill></span></span><span class="lightbox-initial-loader-count" data-lightbox-initial-loader-count></span></span><span class="lightbox-zoom-surface" data-lightbox-zoom-surface><img decoding="async" data-lightbox-img alt=""><span class="description-overlay" data-lightbox-description-overlay hidden aria-hidden="true"></span></span></button><div class="lightbox-strip" data-lightbox-strip aria-label="'
+            . '</span>'
+            . "\n                            " . '<span class="lightbox-initial-loader-track" aria-hidden="true">'
+            . '<span class="lightbox-initial-loader-fill" data-lightbox-initial-loader-fill></span></span>'
+            . "\n                            " . '<span class="lightbox-initial-loader-count"'
+            . ' data-lightbox-initial-loader-count></span>'
+            . "\n                        </span>"
+            . "\n                        " . '<span class="lightbox-zoom-surface" data-lightbox-zoom-surface>'
+            . "\n                            " . '<img decoding="async" data-lightbox-img alt="">'
+            . "\n                            " . '<span class="description-overlay"'
+            . ' data-lightbox-description-overlay hidden aria-hidden="true"></span>'
+            . "\n                        </span>"
+            . "\n                    </button>"
+            . "\n                    " . '<div class="lightbox-strip" data-lightbox-strip aria-label="'
             . e(t('lightbox.picture_strip_label', 'Nearby photos'))
-            . '" hidden><div class="lightbox-strip-track" data-lightbox-strip-track></div></div><figcaption class="lightbox-meta"><div class="lightbox-toolbar"><span class="lightbox-counter" data-lightbox-counter></span>'
+            . '" hidden><div class="lightbox-strip-track" data-lightbox-strip-track></div></div>'
+                . "\n                    " . '<figcaption class="lightbox-meta">'
+                . "\n                        " . '<div class="lightbox-toolbar"><span class="lightbox-counter" data-lightbox-counter></span>'
             . $zoomControlsHtml
             . $quickTagToolbarHtml
             . $descriptionEditToolbarHtml
-            . '<button type="button" class="lightbox-fullscreen-link" data-lightbox-action="fullscreen" aria-label="'
+            . "\n                            " . '<button type="button" class="lightbox-fullscreen-link" data-lightbox-action="fullscreen" aria-label="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
             . '" title="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
@@ -557,29 +603,38 @@ function view_render_lightbox(array $viewModel): void
             . e(t('lightbox.fullscreen', 'fullscreen'))
             . '</button>'
             . $slideshowToolbarHtml
-            . '<button type="button" class="lightbox-map-button" data-lightbox-map hidden>&#128205; '
+            . "\n                            " . '<button type="button" class="lightbox-map-button" data-lightbox-map hidden>&#128205; '
             . e(t('lightbox.map', 'Map'))
-            . '</button><button type="button" class="lightbox-help-button" data-lightbox-action="help" aria-expanded="false" aria-label="'
+            . '</button>'
+                . "\n                            " . '<button type="button" class="lightbox-help-button" data-lightbox-action="help" aria-expanded="false" aria-label="'
             . e(t('lightbox.help_label', 'Show controls and photo description'))
             . '" title="'
             . e(t('lightbox.help_label', 'Show controls and photo description'))
             . '">?</button>'
             . $viewerFavouriteHtml
             . $votePanelHtml
-            . '</div><h2 data-lightbox-title></h2><p class="lightbox-source-gallery" data-lightbox-source-gallery data-source-gallery-label="'
+            . '</div>'
+                . "\n                        " . '<h2 data-lightbox-title></h2>'
+                . "\n                        " . '<p class="lightbox-source-gallery" data-lightbox-source-gallery data-source-gallery-label="'
             . e(t('smart_gallery.source_gallery', 'Source gallery'))
-            . '" hidden></p><div class="lightbox-help-panel" data-lightbox-help-panel hidden><strong>'
+            . '" hidden></p>'
+                . "\n                        " . '<div class="lightbox-help-panel" data-lightbox-help-panel hidden><strong>'
             . e(t('lightbox.help_title', 'Controls'))
             . '</strong><span>'
             . e($helpShortcuts)
             . '</span><div class="lightbox-help-description" data-lightbox-help-description hidden><strong>'
             . e(t('lightbox.photo_description', 'Photo description'))
             . '</strong><p id="lightbox-photo-description" data-lightbox-help-description-text></p>'
-            . '</div></div></figcaption><div class="lightbox-map-split" data-lightbox-map-split hidden><button type="button" class="lightbox-map-split-close" data-lightbox-map-split-close aria-label="'
+            . '</div></div>'
+                . "\n                    " . '</figcaption>'
+                . "\n                    " . '<div class="lightbox-map-split" data-lightbox-map-split hidden><button type="button" class="lightbox-map-split-close" data-lightbox-map-split-close aria-label="'
             . e(t('lightbox.close_map_split', 'Close map split'))
             . '">'
             . e(t('lightbox.close_map', 'Close map'))
-            . '</button><div class="lightbox-map-split-title" data-lightbox-map-split-title></div><div class="lightbox-map-split-canvas" data-lightbox-map-split-canvas></div><div class="lightbox-map-split-nav" aria-label="'
+            . '</button>'
+                . "\n                        " . '<div class="lightbox-map-split-title" data-lightbox-map-split-title></div>'
+                . "\n                        " . '<div class="lightbox-map-split-canvas" data-lightbox-map-split-canvas></div>'
+                . "\n                        " . '<div class="lightbox-map-split-nav" aria-label="'
             . e(t(
                 'lightbox.map_photo_navigation',
                 'Photo navigation while map is open',
@@ -588,13 +643,13 @@ function view_render_lightbox(array $viewModel): void
             . e(t('lightbox.previous_photo_short', '← Previous photo'))
             . '</button><button type="button" class="lightbox-map-split-nav-button" data-lightbox-action="next">'
             . e(t('lightbox.next_photo_short', 'Next photo →'))
-            . '</button></div></div></figure>';
+            . "</button></div></div>\n                </figure>";
     echo
-        '<button type="button" class="lightbox-nav lightbox-next lightbox-hud" data-lightbox-action="next" aria-label="'
+        "\n                " . '<button type="button" class="lightbox-nav lightbox-next lightbox-hud" data-lightbox-action="next" aria-label="'
             . e(t('lightbox.next_image', 'Next image'))
             . '">&gt;</button>';
     echo
-        '<button type="button" class="lightbox-fullscreen-button lightbox-hud" data-lightbox-action="fullscreen" aria-label="'
+        "\n                " . '<button type="button" class="lightbox-fullscreen-button lightbox-hud" data-lightbox-action="fullscreen" aria-label="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
             . '" title="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
@@ -602,19 +657,22 @@ function view_render_lightbox(array $viewModel): void
     echo $descriptionEditHudHtml;
     echo $slideshowHudHtml;
     if (!empty($viewModel['description_edit_enabled'])) {
-        echo '<dialog class="ui-dialog ui-dialog--anchored lightbox-help-panel lightbox-description-dialog"'
+        echo "\n\n                <!-- Photo description editor -->\n"
+            . '                <dialog class="ui-dialog ui-dialog--anchored lightbox-help-panel lightbox-description-dialog"'
             . ' data-lightbox-description-dialog'
             . ' data-description-edit-csrf="'
             . e((string) ($viewModel['description_edit_csrf'] ?? ''))
-            . '" aria-labelledby="lightbox-description-label"><form class="ui-dialog__body" method="dialog"'
-            . ' data-lightbox-description-form><label class="ui-dialog__title" id="lightbox-description-label"'
+            . '" aria-labelledby="lightbox-description-label">'
+            . "\n                    " . '<form class="ui-dialog__body" method="dialog" data-lightbox-description-form>'
+                . "\n                        " . '<label class="ui-dialog__title" id="lightbox-description-label"'
             . ' for="lightbox-description-field">'
             . e(t('lightbox.photo_description', 'Photo description'))
-            . '</label><textarea class="ui-field__control" id="lightbox-description-field"'
+            . '</label>'
+                . "\n                        " . '<textarea class="ui-field__control" id="lightbox-description-field"'
             . ' data-lightbox-description-field rows="4"></textarea>'
-            . '<div role="status" aria-atomic="true">'
+            . "\n                        " . '<div role="status" aria-atomic="true">'
             . '<p class="ui-feedback lightbox-description-status" data-ui-state="unsaved" data-lightbox-description-status hidden></p></div>'
-            . '<div class="ui-dialog__actions lightbox-description-actions"><button type="button"'
+            . "\n                        " . '<div class="ui-dialog__actions lightbox-description-actions"><button type="button"'
             . ' class="ui-button ui-button--secondary" data-lightbox-description-cancel'
             . ' aria-label="' . e(t('lightbox.description_cancel', 'Cancel'))
             . '" title="' . e(t('lightbox.description_cancel', 'Cancel')) . '">'
@@ -628,35 +686,36 @@ function view_render_lightbox(array $viewModel): void
             . view_admin_menu_icon('save')
             . '<span data-lightbox-description-save-label>'
             . e(t('lightbox.description_save', 'Save'))
-            . '</span></button></div></form></dialog>'
+            . "</span></button></div></form>\n                </dialog>"
             . '<span class="visually-hidden ui-feedback" role="status" data-ui-state="info" data-lightbox-description-receipt></span>';
     }
     echo $quickTagHudHtml;
     echo $slideshowSpeedHtml;
-    echo '<div class="lightbox-hud-panel-stack">';
+    echo "\n\n                <!-- Transition and music controls -->\n"
+        . '                <div class="lightbox-hud-panel-stack">';
     echo $manualTransitionHtml;
     echo view_music_player_controls(true);
     echo '</div>';
     echo
-        '<button type="button" class="lightbox-map-hud-button lightbox-hud" data-lightbox-map aria-label="'
+        "\n                " . '<button type="button" class="lightbox-map-hud-button lightbox-hud" data-lightbox-map aria-label="'
             . e(t('lightbox.map', 'Map'))
             . '" title="'
             . e(t('lightbox.map', 'Map'))
             . '" hidden>M</button>';
     echo $zoomHudControlsHtml;
     echo
-        '<span class="visually-hidden" data-lightbox-zoom-announcement role="status" aria-live="polite">'
+        "\n                " . '<span class="visually-hidden" data-lightbox-zoom-announcement role="status" aria-live="polite">'
             . e(t('lightbox.zoom_status', 'Zoom {percent}', [
                 'percent' => '100%',
             ]))
             . '</span>';
     echo
-        '<button type="button" class="lightbox-mobile-fullscreen-button" data-lightbox-action="fullscreen" aria-label="'
+        "\n                " . '<button type="button" class="lightbox-mobile-fullscreen-button" data-lightbox-action="fullscreen" aria-label="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
             . '" title="'
             . e(t('lightbox.toggle_fullscreen', 'Toggle fullscreen'))
             . '">&#9974;</button>';
-    echo '</div>';
+    echo "\n            </div>";
 }
 
 /**
@@ -722,10 +781,10 @@ function view_presentation_share(
 ): string {
     $label = t('presentation.share');
     $html =
-        '<details class="gallery-media-widget presentation-share-widget'
+        "\n                        " . '<details class="gallery-media-widget presentation-share-widget'
         . ($adminEditor ? ' ui-disclosure ui-disclosure--popover' : '')
         . '" data-gallery-media-widget data-presentation-share-widget>'
-        . '<summary class="music-icon'
+        . "\n                            " . '<summary class="music-icon'
         . ($adminEditor ? ' ui-disclosure__summary' : '')
         . '" aria-label="'
         . e($label)
@@ -734,19 +793,21 @@ function view_presentation_share(
         . '" aria-expanded="false">'
         . view_music_control_icon('share')
         . '</summary>'
-        . '<section class="gallery-media-panel presentation-share-panel" id="'
+        . "\n                            " . '<section class="gallery-media-panel presentation-share-panel" id="'
         . e('presentation-share-' . $identity)
         . '" data-gallery-media-panel'
         . ' data-presentation-share-panel data-presentation-url="'
         . e($url)
         . '" data-presentation-csrf="' . e($csrf)
-        . '"><header><h3>'
+        . '">'
+            . "\n                                " . '<header><h3>'
         . e($label)
         . '</h3><button type="button"'
         . ' class="gallery-media-close" data-media-close aria-label="'
         . e(t('lightbox.close'))
         . '">×</button></header>'
-        . '<div class="gallery-media-body"><div class="presentation-share-options">';
+        . "\n                                " . '<div class="gallery-media-body">'
+            . "\n                                    " . '<div class="presentation-share-options">';
     foreach ([
         'autoplay' => 'presentation.autoplay',
         'music' => 'presentation.music',
@@ -759,7 +820,7 @@ function view_presentation_share(
             default => $translation,
         };
         $html .=
-            '<label class="gallery-presentation-setting" title="'
+            "\n                                        " . '<label class="gallery-presentation-setting" title="'
             . e(t($translation))
             . '"><span>'
             . e(t($compact))
@@ -779,7 +840,7 @@ function view_presentation_share(
         'transition' => 'lightbox.slideshow_transition_speed',
     ] as $key => $translation) {
         $html .=
-            '<label class="presentation-share-speed" title="'
+            "\n                                    " . '<label class="presentation-share-speed" title="'
             . e(t($translation))
             . '"><span>'
             . e(t('presentation.' . $key . '_short'))
@@ -804,7 +865,7 @@ function view_presentation_share(
         $html .= '</label>';
     }
     $html .=
-        '<div class="presentation-share-link-row">'
+        "\n                                    " . '<div class="presentation-share-link-row">'
         . '<label class="presentation-share-link"><span class="visually-hidden">'
         . e(t('presentation.link'))
         . '</span><input type="url" readonly'
@@ -816,7 +877,8 @@ function view_presentation_share(
         . e(t('presentation.copy'))
         . '">'
         . view_music_control_icon('copy')
-        . '</button></div><output role="status" aria-live="polite"'
+        . '</button></div>'
+            . "\n                                    " . '<output role="status" aria-live="polite"'
         . ' data-presentation-status data-copied="'
         . e(t('presentation.copied'))
         . '" data-copy-failed="'
@@ -824,10 +886,10 @@ function view_presentation_share(
         . '" data-link-pending="' . e(t('presentation.link_pending'))
         . '" data-link-failed="' . e(t('presentation.link_unavailable'))
         . '"></output>'
-        . '<p class="presentation-share-help muted">'
+        . "\n                                    " . '<p class="presentation-share-help muted">'
         . e(t('presentation.exclusive_help'))
         . '</p>'
-        . '</div></section></details>';
+        . "\n                                </div>\n                            </section>\n                        </details>";
     return $html;
 }
 
@@ -839,7 +901,7 @@ function view_presentation_share(
 function view_music_player_controls(bool $viewer): string
 {
     $html =
-        '<div class="music-player'
+        "\n                    " . '<div class="music-player'
         . ($viewer ? ' lightbox-music lightbox-hud' : '')
         . '" '
         . (
@@ -853,7 +915,7 @@ function view_music_player_controls(bool $viewer): string
         . ' data-music-activation-required="'
         . e(t('presentation.enable_sound'))
         . '">'
-        . '<div class="music-player-actions" role="group" aria-label="'
+        . "\n                    " . '<div class="music-player-actions" role="group" aria-label="'
         . e(t('music.title'))
         . '">';
     foreach ([
@@ -863,7 +925,7 @@ function view_music_player_controls(bool $viewer): string
         'next' => 'music.next',
     ] as $action => $key) {
         $html .=
-            '<button type="button" class="music-icon" data-music-action="'
+            "\n                            " . '<button type="button" class="music-icon" data-music-action="'
             . e($action)
             . '" title="'
             . e(t($key))
@@ -877,8 +939,8 @@ function view_music_player_controls(bool $viewer): string
     }
     return (
         $html
-            . '</div><span class="music-player-title" data-music-current-title></span>'
-            . '<output data-music-playback-status role="status"></output></div>'
+            . "\n                        " . '</div><span class="music-player-title" data-music-current-title></span>'
+            . "\n                        " . '<output data-music-playback-status role="status"></output></div>'
     );
 }
 
@@ -903,16 +965,17 @@ function view_media_panel_start(
 ): void {
     if ($inline) {
         echo
-            '<div class="gallery-media-inline">'
+            "\n                            " . '<div class="gallery-media-inline">'
                 . '<header><h3>' . e($title) . '</h3>'
                 . '<span class="gallery-media-count">' . $count
                 . '</span>' . $toolbarHtml
-                . '</header><div class="gallery-media-body">';
+                . '</header>'
+                    . "\n                                " . '<div class="gallery-media-body">';
         return;
     }
     echo
-        '<details class="gallery-media-widget" data-gallery-media-widget>'
-            . '<summary aria-controls="'
+        "\n                            " . '<details class="gallery-media-widget" data-gallery-media-widget>'
+            . "\n                                " . '<summary aria-controls="'
             . e($id)
             . '">'
             . $icon
@@ -924,7 +987,7 @@ function view_media_panel_start(
             . '</span>'
             . '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
             . '<path d="m9 5 7 7-7 7"/></svg></summary>'
-            . '<div class="gallery-media-panel" id="'
+            . "\n                                " . '<div class="gallery-media-panel" id="'
             . e($id)
             . '"'
             . ' data-gallery-media-panel role="region" aria-labelledby="'
@@ -942,7 +1005,7 @@ function view_media_panel_start(
             . e(t('lightbox.close'))
             . '">'
             . '<span aria-hidden="true">&#215;</span></button></header>'
-            . '<div class="gallery-media-body">';
+            . "\n                                    " . '<div class="gallery-media-body">';
 }
 
 /**
@@ -952,12 +1015,12 @@ function view_media_panel_start(
  */
 function view_media_panel_end(bool $inline = false): void
 {
-    echo '</div>';
     if ($inline) {
-        echo '</div>';
+        echo "\n                                </div>\n                            </div>";
         return;
     }
-    echo '</div></details>';
+    echo "\n                                    </div>"
+        . "\n                                </div>\n                            </details>";
 }
 
 /**
@@ -983,23 +1046,24 @@ function view_render_gallery_media_hero(array $model): void
     }
     $hasDescription = trim($descriptionHtml) !== '';
     if ($hasDescription && $mediaHtml !== '') {
-        echo '<div class="gallery-description-documents">';
+        echo "\n                " . '<div class="gallery-description-documents">';
     }
     if ($hasDescription) {
         echo
-            '<div class="hero-description gallery-description-rich">'
+            "\n                    " . '<div class="hero-description gallery-description-rich">'
                 . $descriptionHtml
                 . '</div>';
     }
     if ($mediaHtml !== '') {
         echo
-            '<div class="gallery-attachment-applets"'
+            "\n\n                    <!-- MEDIA ATTACHMENTS -->\n"
+                . '                    <div class="gallery-attachment-applets"'
                 . ' data-gallery-attachment-applets>'
                 . $mediaHtml
-                . '</div>';
+                . "\n                    </div>";
     }
     if ($hasDescription && $mediaHtml !== '')
-        echo '</div>';
+        echo "\n                </div>";
 }
 
 /**
@@ -1016,16 +1080,17 @@ function view_public_gallery_presentation(
 ): string
 {
     return (
-        '<div class="gallery-presentation" data-gallery-presentation>'
-            . '<p class="gallery-presentation-caption">'
+        "\n\n                        <!-- Presentation and sharing controls -->\n"
+            . '                        <div class="gallery-presentation" data-gallery-presentation>'
+            . "\n                            " . '<p class="gallery-presentation-caption">'
             . e(t(
                 $hasMusic
                     ? 'presentation.description'
                     : 'presentation.description_silent',
             ))
             . '</p>'
-            . '<div class="gallery-presentation-actions">'
-            . '<a class="button secondary" href="'
+            . "\n                            " . '<div class="gallery-presentation-actions">'
+            . "\n                                " . '<a class="button secondary" href="'
             . e($url)
             . '"'
             . ' data-gallery-presentation-start>'
@@ -1034,6 +1099,6 @@ function view_public_gallery_presentation(
             . e(t('presentation.start'))
             . '</a>'
             . view_presentation_share($url, 'public-' . sha1($url), $csrf)
-            . '</div></div>'
+            . "\n                            </div>\n                        </div>"
     );
 }

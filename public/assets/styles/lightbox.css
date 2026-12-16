@@ -1960,6 +1960,15 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 .gallery-pdf-documents .gallery-pdf-actions form { display: contents; margin: 0; }
 .gallery-pdf-documents .gallery-pdf-icon:where(:not(.ui-button)) { display: inline-flex; flex: 0 0 1.65em; align-items: center; justify-content: center; padding: 0.2em; width: 1.65em; height: 1.65em; min-width: 0; min-height: 0; border: 0; border-radius: 0.2em; background: transparent; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
 .gallery-pdf-icon svg { width: 1em; height: 1em; }
+
+/* Match the cascade priority of SVG presentation attributes. */
+:where(.gallery-pdf-icon svg) {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
 .gallery-pdf-icon:where(:not(.ui-button)):is(:hover, :focus-visible) { background: var(--color-border); outline: 1px solid currentColor; }
 .gallery-pdf-table [data-pdf-controls] > td { padding: 0.5rem; }
 .gallery-description-documents {

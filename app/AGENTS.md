@@ -116,10 +116,13 @@ Retain the same server-backed routes, navigation and authorized actions.
 
 ## Translation Catalog Ownership
 
-Update user-facing keys in all EN/CS/DE/SV `app/lang/*.json` catalogs consumed
-by runtime/tests. Review new literal call sites against matching
-keys/placeholders and synchronize maintained PHP dictionaries. PHP-only
-additions do not provide active-catalog coverage.
+Author built-in translation keys and values in all EN/CS/DE/SV
+`app/lang/*.json` catalogs. Review new literal call sites against matching
+keys and placeholders. Regenerate the standalone PHP compatibility dictionaries
+with `php scripts/generate_translation_fallbacks.php` and commit the outputs
+with their JSON sources. The generator preserves historical membership using
+`scripts/translation_fallback_keys.txt`. Add new user-facing keys to JSON.
+The loader still supports PHP-only custom packs.
 
 When a model, service, or controller module grows past comfortable reading
 length, split it into part files inside a sibling directory named after the
