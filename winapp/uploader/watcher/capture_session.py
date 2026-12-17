@@ -26,6 +26,7 @@ from ..flight_recorder import FlightRecorder
 from ..flight_simbrief import DispatchPlan
 from ..flight_workflow import FinalizationWorker
 from ..linked_upload import LinkedTargetLease, LinkedUploadTarget, UploadPipelineLease
+from ..overlay.input import OverlayInput
 from .queue import WatchQueueStore
 from .recovery import WatchRecoveryRemote, WatchRecoverySnapshot
 from .health import WatchHealthSnapshot
@@ -966,6 +967,14 @@ class CaptureCommands(Protocol):
 
         Returns:
             CaptureStatus: Scalar desktop state and recent instrument sample.
+        """
+
+    def overlay_input(self) -> OverlayInput:
+        """Read the passive overlay view for the currently owned recorder.
+
+        Returns:
+            OverlayInput: Matched session, latest sample and cached SimBrief
+                references, or an empty view when the recorder is inactive.
         """
 
     def inspect_retained_queue(

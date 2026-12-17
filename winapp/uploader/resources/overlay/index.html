@@ -1,0 +1,25 @@
+<!doctype html>
+<!--
+Project: PHP Gallery
+Repository: https://github.com/klusik/PHP_gallery
+File: winapp/uploader/resources/overlay/index.html
+Module Type: Overlay document
+Purpose: Host the transparent flight overlay in a browser.
+Responsibilities: Load only the packaged renderer and its stylesheet.
+Author: Rudolf Klusal
+License: MIT License (see LICENSE file in repository)
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="/overlay.css">
+    <title>Flight overlay</title>
+</head>
+<body>
+    <main id="canvas" hidden>
+        <span id="test-indicator" hidden></span>
+    </main>
+    <script src="/overlay.js" defer></script>
+</body>
+</html>

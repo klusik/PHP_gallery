@@ -658,19 +658,34 @@ class FlightRecorder(threading.Thread):
                 None while stopped, paused, disconnected or older than three
                 seconds. No native request is made by the UI reader.
         """
+        observation = self.latest_observation()
+        if observation is None:
+            return None
+        sample, _received = observation
+        return {
+            "indicated_airspeed_mps": sample.indicated_airspeed_mps,
+            "altitude_m": sample.altitude_m,
+            "vertical_speed_mps": sample.vertical_speed_mps,
+        }
+
+    def latest_observation(self) -> tuple[FlightSample, float] | None:
+        """Read the coherent sample and receipt time already cached by capture.
+
+        Returns:
+            tuple[FlightSample, float] | None: Read-only frame and host
+                monotonic receipt time while fresh, or None during pauses,
+                stopping, stale data and connection gaps.
+        """
         sample = self._latest_sample
         received = self._latest_sample_received
         if (
             sample is None or received is None or not self.is_alive()
             or self.pause_event.is_set() or self.stop_event.is_set()
             or time.monotonic() - received > LIVE_TELEMETRY_MAX_AGE_SECONDS
+            or sample is not self._latest_sample
         ):
             return None
-        return {
-            "indicated_airspeed_mps": sample.indicated_airspeed_mps,
-            "altitude_m": sample.altitude_m,
-            "vertical_speed_mps": sample.vertical_speed_mps,
-        }
+        return sample, received
 
     def _checkpoint(self, ended: bool = False) -> None:
         """Atomically replace metadata after progress or termination.
@@ -994,13 +1009,7 @@ class FlightRecorder(threading.Thread):
                             failure_count = 0
                             retry_delay = FLIGHT_RECONNECT_INITIAL_SECONDS
                             sample, identity = observation
-                            self._latest_sample = (
-                                sample if not self.pause_event.is_set()
-                                and not self.stop_event.is_set()
-                                and client.running is not False
-                                and client.pause_flags in (None, 0) else None
-                            )
-                            self._latest_sample_received = time.monotonic()
+                            received = time.monotonic()
                             sample.session_elapsed_seconds = max(
                                 self._elapsed_offset
                                 + time.monotonic() - self.started_monotonic,
@@ -1042,6 +1051,18 @@ class FlightRecorder(threading.Thread):
                                 else:
                                     self.stop()
                                     break
+                            # Publish only once the frame's fields are settled.
+                            # Clear the previous reference before changing its
+                            # timestamp so readers can detect a torn observation.
+                            self._latest_sample = None
+                            self._latest_sample_received = received
+                            if (
+                                not self.pause_event.is_set()
+                                and not self.stop_event.is_set()
+                                and client.running is not False
+                                and client.pause_flags in (None, 0)
+                            ):
+                                self._latest_sample = sample
                         finally:
                             with self._sample_admission_lock:
                                 self._admitted_sample_batches -= 1

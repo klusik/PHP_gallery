@@ -2172,3 +2172,21 @@ msgstr ""
 
 msgid "The Watcher target changed. Reopen this gallery menu."
 msgstr "Cíl Sledovátka se změnil. Znovu otevřete nabídku galerie."
+
+msgid "Minimal"
+msgstr "Minimální"
+
+msgid "IFR Airliner"
+msgstr "Dopravní letadlo IFR"
+
+msgid "VFR General Aviation"
+msgstr "Všeobecné letectví VFR"
+
+msgid "Full Flight"
+msgstr "Celý let"
+
+msgid "Landing Only"
+msgstr "Pouze přistání"
+
+msgid "Empty"
+msgstr "Prázdný"

@@ -50,5 +50,68 @@ the application. Content-addressed raster assets use `/assets/{sha256}`. The
 transport validates Host, Origin and fetch metadata and sets restrictive content
 security and cross-origin policies. All admitted operations are read-only.
 
-The HTTP listener has no active WinApp entry point at the transport stage.
-No TeX manual impact.
+## Data, layouts and persistence
+
+The optional projection worker reads the recorder cache up to five times per
+second. A recording pause, invalid simulator clock or interrupted connection
+withdraws live readings. The passive projection uses the recorder's current
+session identity and the matched, cached SimBrief plan. It uses no extra
+simulator connection or planning request. The transport delivers the same
+committed presentation phase and configuration revision to all sources.
+
+Flight phases combine ground state, airborne height and motion, sustained net
+altitude changes, confirmation windows and a level-capture interval. Genuine
+ground contact is handled on its own evidence. The deterministic turbulence
+cases use 3, 20 and 1,000 fluctuations as inputs. Their Cruise layout remains
+steady. The default motion and fades take 500 ms. Browser transitions update
+only when the effective properties change, starting an interrupted transition
+from its current rendered state.
+
+Each profile stores one base layout with sparse overrides keyed by phase and
+element UUID. A widget uses profile defaults, then ancestor-group style, then
+its own style, including each element's applicable overrides. Effective
+visibility requires visibility along the whole group path. Group movement
+offsets descendant positions while retaining their local coordinates. A
+locked group protects descendant geometry from direct editing. Grid lines and
+guides appear only in the designer.
+
+The profile directory uses atomic JSON generations with a versioned schema,
+previous verified state and recovery of unreadable files into separately
+retained copies. Profile, group, folder and widget identifiers are stable.
+Copying a subtree regenerates identities and rewrites references. Import and
+backup archives carry sanitized, content-addressed PNG assets. Restore
+preserves identities and published history while the local machine retains its
+own port and explicit opt-in. Factory profiles are copied into independent
+editable layouts.
+
+## Route, contact and final statistics
+
+The map uses offline vector geometry without a map tile provider or external
+retrieval. Full route and follow-aircraft views share bounded planned and
+observed paths. Their presentation settings determine framing, zoom and
+North Up or Track Up independently. Discontinuities break displayed track
+segments. When an unambiguous resolved plan segment matches the observed
+motion, route progress reflects geometric position along that plan. It can
+change after shortcuts and diversions. ETA uses current forward ground speed
+and simulator time. An ambiguous route position, reverse course or absent
+plan withdraws the estimate. A planned SimBrief ETA is identified separately
+where available.
+
+Contact requires sustained airborne evidence and a nearby ground transition.
+The analysis displays sampled IAS, ground speed, attitude and wind when
+available. Its pre-contact vertical trend is an estimate based on sampled
+motion. Verified touchdown rate, impact load, runway deviation and related
+measurements stay unavailable unless the input establishes their semantics.
+The default display lasts 45 seconds. Repeated samples and bounces retain the
+same event identity and timer.
+
+When measured session totals are available, **Show flight statistics** in OBS
+setup reveals the configured statistics widgets. The duration, distance,
+altitude profile and track derive from observed evidence. Automatic final
+parking waits for validation in both MSFS 2020 and 2024. The overlay labels
+geometric altitude and omits automatic flight-level formatting pending
+reliable standard-pressure mode evidence. Live Mach and ambient temperature
+remain unavailable through the current recorder inputs.
+
+This foundation adds reusable owners and renderer assets. User controls and saved live output are integrated in the desktop stage.
+No TeX manual impact for these internal owners.

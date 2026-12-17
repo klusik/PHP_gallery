@@ -2260,3 +2260,21 @@ msgstr ""
 
 msgid "The Watcher target changed. Reopen this gallery menu."
 msgstr "Das Überwachungsziel hat sich geändert. Öffnen Sie das Galeriemenü erneut."
+
+msgid "Minimal"
+msgstr "Minimal"
+
+msgid "IFR Airliner"
+msgstr "IFR-Verkehrsflugzeug"
+
+msgid "VFR General Aviation"
+msgstr "VFR-Allgemeine Luftfahrt"
+
+msgid "Full Flight"
+msgstr "Gesamter Flug"
+
+msgid "Landing Only"
+msgstr "Nur Landung"
+
+msgid "Empty"
+msgstr "Leer"
