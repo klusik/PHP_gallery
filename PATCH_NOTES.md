@@ -1,6 +1,9 @@
 # Patch notes
 
-## Unreleased
+## Version 1.14.0
+
+PHP Gallery streamlines Admin Settings saves and public Smart Gallery reads.
+WinApp 2.4.0 adds a configurable flight overlay for OBS Browser Sources.
 
 ### Highlights
 
@@ -9,6 +12,13 @@
 - Public Smart Gallery pages resolve common read semantics once for grouped
   sources, photo counts and the image page.
   [#419](https://github.com/klusik/PHP_gallery/issues/419)
+- WinApp added an opt-in OBS flight overlay with a visual designer, reusable
+  profiles, transparent composed and widget sources, flight-phase layouts,
+  offline route maps, landing measurements and an isolated test source.
+  [#521](https://github.com/klusik/PHP_gallery/issues/521)
+  [PR #548](https://github.com/klusik/PHP_gallery/pull/548)
+  [PR #550](https://github.com/klusik/PHP_gallery/pull/550)
+  [PR #551](https://github.com/klusik/PHP_gallery/pull/551)
 
 ### Technical Details
 
@@ -18,6 +28,11 @@
 - Smart Gallery reads share the model's compiled rule predicate and reuse
   the existing scoped grouped count proof. Independent media requests retain
   their own authorization.
+- The overlay reads the existing flight recorder and cached SimBrief data.
+  It serves read-only Browser Sources over loopback and keeps preview drafts
+  private until publication. Tests cover profile persistence, stable flight
+  phases, browser reconnect and the native editor.
+  [#521](https://github.com/klusik/PHP_gallery/issues/521)
 
 ### User Impact
 
@@ -25,6 +40,11 @@
   and address-change redirects follow their established workflows.
 - Smart Gallery browsing uses fewer repeated rule checks while preserving
   source filters, counts and native page links.
+- WinApp users can set up OBS with synthetic scenarios while the simulator is
+  idle. Live flight statistics can be shown manually. Automatic final parking
+  and real OBS and simulator acceptance remain under verification.
+  [#546](https://github.com/klusik/PHP_gallery/issues/546)
+  [#547](https://github.com/klusik/PHP_gallery/issues/547)
 
 ## Version 1.13.1
 

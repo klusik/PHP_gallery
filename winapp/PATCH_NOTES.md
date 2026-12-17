@@ -1,6 +1,6 @@
 # PHP Gallery Uploader Patch Notes
 
-## Version 2.3.2 (Unreleased source)
+## Version 2.4.0
 
 - Added an opt-in OBS flight overlay with transparent composed and widget
   Browser Sources, an Overlay designer, reusable profiles, phase layouts,
