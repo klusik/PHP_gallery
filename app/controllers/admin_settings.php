@@ -53,6 +53,7 @@ use function Gallery\Core\apply_cookie_intents;
 use function Gallery\Services\admin_log_event;
 use function Gallery\Services\admin_settings_normalize_editable_value;
 use function Gallery\Services\admin_settings_registry;
+use function Gallery\Services\admin_settings_registry_projection;
 use function Gallery\Services\admin_settings_browser_upload_definitions;
 use function Gallery\Services\admin_settings_browser_upload_values;
 use function Gallery\Services\set_browser_upload_settings;
@@ -112,59 +113,38 @@ function cms_admin_settings(): void
         $submittedValues = is_array($_POST['settings'] ?? null)
             ? $_POST['settings']
             : [];
-        $registry = admin_settings_registry(true);
+        $allowedEntries = admin_settings_registry_projection(
+            true,
+            $section,
+            editableOnly: true,
+        );
         $editableEntries = [];
 
-        foreach ($registry as $id => $entry) {
-            $belongsToSection =
-                ($entry['group'] ?? '') === $section
-                || (
-                    $section === 'general'
-                    && ($entry['group'] ?? '') === 'site'
-                );
-            if ($belongsToSection && !empty($entry['central_editable'])) {
-                // Partial uploads submissions preserve absent preferences and coupled tuning.
-                if (
-                    $section === 'uploads'
-                    && !array_key_exists($id, $submittedValues)
-                ) {
-                    continue;
-                }
-                if (
-                    $id === 'admin_language'
-                    && !array_key_exists($id, $submittedValues)
-                ) {
-                    continue;
-                }
-                // An unchanged address must not rewrite config.php or block ordinary settings saves.
-                if (
-                    $section === 'general'
-                    && $id === 'base_url'
-                    && (
-                        !array_key_exists($id, $submittedValues)
-                        || trim((string) $submittedValues[$id])
-                        === (string) $entry['current']
-                    )
-                ) {
-                    continue;
-                }
-                $editableEntries[$id] = $entry;
+        foreach ($allowedEntries as $id => $entry) {
+            // Partial uploads submissions preserve absent preferences and coupled tuning.
+            if (
+                ($section === 'uploads' || $id === 'admin_language')
+                && !array_key_exists($id, $submittedValues)
+            ) {
+                continue;
             }
+            // An unchanged address must not rewrite config.php or block ordinary settings saves.
+            if (
+                $section === 'general'
+                && $id === 'base_url'
+                && (
+                    !array_key_exists($id, $submittedValues)
+                    || trim((string) $submittedValues[$id])
+                        === (string) $entry['current_resolver']()
+                )
+            ) {
+                continue;
+            }
+            $editableEntries[$id] = $entry;
         }
 
         foreach ($submittedValues as $id => $value) {
-            $knownEntry = $registry[$id] ?? [];
-            $knownGroup = $knownEntry['group'] ?? '';
-            if (
-                empty($knownEntry['central_editable'])
-                || (
-                    $knownGroup !== $section
-                    && !(
-                        $section === 'general'
-                        && $knownGroup === 'site'
-                    )
-                )
-            ) {
+            if (!isset($allowedEntries[$id])) {
                 $errors[$id] = t(
                     'admin.settings.error.unknown_setting',
                     'Unknown or non-editable setting.',
@@ -198,7 +178,7 @@ function cms_admin_settings(): void
         $browserValues = $section === 'uploads'
             ? array_intersect_key(
                 $normalized,
-                admin_settings_browser_upload_definitions(),
+                admin_settings_browser_upload_definitions(includeCurrent: false),
             )
             : [];
         $browserInput = null;
@@ -221,6 +201,13 @@ function cms_admin_settings(): void
 
         if ($errors === []) {
             try {
+                // Read previous values before persistence changes their owners' state.
+                $previousLegacyNav = isset($normalized['admin_legacy_upload_navigation_enabled'])
+                    ? $allowedEntries['admin_legacy_upload_navigation_enabled']['current_resolver']()
+                    : null;
+                $previousAdminLanguage = isset($normalized['admin_language'])
+                    ? $allowedEntries['admin_language']['current_resolver']()
+                    : null;
                 // Write the installation address last, after all ordinary settings succeed.
                 $saveValues = array_diff_key($normalized, $browserValues);
                 if ($browserInput !== null) {
@@ -237,11 +224,11 @@ function cms_admin_settings(): void
                 $legacyNavChanged =
                     isset($normalized['admin_legacy_upload_navigation_enabled'])
                     && $normalized['admin_legacy_upload_navigation_enabled']
-                        !== $registry['admin_legacy_upload_navigation_enabled']['current'];
+                        !== $previousLegacyNav;
                 if (
                     isset($normalized['admin_language'])
                     && $normalized['admin_language']
-                        !== $registry['admin_language']['current']
+                        !== $previousAdminLanguage
                 ) {
                     apply_cookie_intents(translation_admin_language_cookie_intents(
                         (string) $normalized['admin_language'],
@@ -312,154 +299,6 @@ function cms_admin_settings(): void
         ? t('admin.settings.notice.saved', 'Settings saved.')
         : (string) flash_message('admin_settings_saved');
     $notice = $saveReceipt !== '' ? $saveReceipt : (string) flash_message('admin_notice');
-    $sections = admin_settings_sections();
-    unset($sections['site']);
-    $sections['advanced']['label_key'] = 'admin.settings.workspace.operations';
-    $sections['advanced']['label'] = 'Operations and integrations';
-    foreach ($sections as $sectionId => $definition) {
-        $sections[$sectionId]['panel_id'] =
-            admin_settings_section_id($sectionId);
-        $sections[$sectionId]['url'] = admin_settings_url($sectionId);
-        $sections[$sectionId]['tab_url'] = admin_settings_url(
-            $sectionId,
-            null,
-            false,
-        );
-    }
-    $registry = admin_settings_registry(true);
-    $entryOrder = array_flip([
-        'base_url',
-        'site_name',
-        'admin_language',
-        'public_language',
-        'public_language_selector_enabled',
-        'public_language_selector_languages',
-        'public_language_selector_design',
-        'url_rewrite_enabled',
-        'public_home_search_enabled',
-        'admin_upload_client_format_mode',
-        'admin_upload_auto_rename_enabled',
-        'browser_upload_enabled',
-        'browser_upload_default_worker_count',
-        'browser_upload_max_worker_count',
-        'browser_upload_hard_worker_cap',
-        'browser_upload_batch_size_policy',
-        'browser_upload_zip_size_threshold_ratio',
-        'browser_upload_max_items_per_batch',
-        'browser_upload_max_zip_batch_bytes',
-        'browser_thumbnail_rebuild_source_chunk_bytes',
-        'admin_legacy_upload_navigation_enabled',
-    ]);
-    uksort(
-        $registry,
-        /** Present paired General controls before other registry entries. @param string $left First identifier. @param string $right Second identifier. @return int Presentation order. */ static fn(
-            string $left,
-            string $right,
-        ): int => ($entryOrder[$left] ?? 100) <=> ($entryOrder[$right] ?? 100),
-    );
-    $languagePresentations = translation_language_presentation();
-    foreach ($registry as $id => $entry) {
-        $group = admin_settings_section_normalize($entry['group'] ?? 'general');
-        $group = $group === 'site' ? 'general' : $group;
-        $registry[$id]['view_group'] = $group;
-        $registry[$id]['view_edit_group'] = match ($id) {
-            'base_url', 'site_name' => 'website',
-            'admin_language',
-            'public_language',
-            'public_language_selector_enabled',
-            'public_language_selector_languages',
-            'public_language_selector_design',
-                => 'languages',
-            'url_rewrite_enabled', 'public_home_search_enabled' => 'navigation',
-            'admin_legacy_upload_navigation_enabled' => 'uploads_legacy',
-            'admin_upload_client_format_mode',
-            'admin_upload_auto_rename_enabled',
-                => 'uploads_general',
-            'browser_upload_enabled',
-            'browser_upload_default_worker_count',
-            'browser_upload_max_worker_count',
-            'browser_upload_hard_worker_cap',
-            'browser_upload_batch_size_policy',
-            'browser_upload_zip_size_threshold_ratio',
-            'browser_upload_max_items_per_batch',
-            'browser_upload_max_zip_batch_bytes',
-                => 'uploads_browser',
-            'browser_thumbnail_rebuild_source_chunk_bytes'
-                => 'uploads_thumbnail',
-            default => 'preferences',
-        };
-        $registry[$id]['view_section_url'] = (string) (
-            $sections[$group]['url'] ?? admin_settings_url('general')
-        );
-        $registry[$id]['view_search_url'] = !empty($entry['discovery_only'])
-            ? (string) ($entry['specialized_url'] ?? '')
-            : $registry[$id]['view_section_url'];
-        if ($id === 'base_url') {
-            $registry[$id]['view_description'] = t(
-                'admin.settings.workspace.address_hint',
-                'Public address of this gallery, including its installation folder when needed.',
-            );
-        }
-        if ($saved && $id === 'base_url' && isset($normalized['base_url'])) {
-            $registry[$id]['current'] = $normalized['base_url'];
-        }
-        if (
-            in_array($id, ['admin_language', 'public_language'], true)
-            && is_array($entry['validation']['allowed'] ?? null)
-        ) {
-            $optionLabels = [];
-            foreach ($entry['validation']['allowed'] as $language) {
-                $code = (string) $language;
-                $name = trim(
-                    (string) ($languagePresentations[$code]['name'] ?? ''),
-                );
-                $optionLabels[$code] = $name !== ''
-                    ? $name . ' (' . $code . ')'
-                    : strtoupper($code);
-            }
-            $registry[$id]['view_option_labels'] = $optionLabels;
-        }
-    }
-    $model = [
-        'upload_workflow_url' => url_for('home'),
-        'upload_mobile_url' => url_for('admin_settings', [
-            'section' => 'uploads',
-            'fragment' => 'uploads_mobile',
-        ]),
-        'active_section' => $activeSection,
-        'sections' => $sections,
-        'registry' => $registry,
-        'errors' => $errors,
-        'submitted_values' => $submittedValues,
-        'notice' => $notice,
-        'notice_state' => $saveReceipt !== '' ? 'saved' : 'info',
-        'save_unconfirmed' => $unconfirmedSave !== '',
-        'language_selector' => translation_public_language_selector_view_data(),
-        'setup_wizard' => [
-            'url' => url_for('admin_setup_wizard'),
-            'resume' =>
-                is_array($_SESSION['admin_setup_wizard_draft'] ?? null)
-                    && (int) (
-                        $_SESSION['admin_setup_wizard_draft']['owner'] ?? 0
-                    ) === (int) (current_user()['id'] ?? 0),
-        ],
-    ];
-    if ($activeSection === 'uploads') {
-        $model['upload_workflow_url'] = url_for('home');
-        $model['upload_support'] = [
-            'heic' =>
-                function_exists('Gallery\\Services\\heic_conversion_supported')
-                    && \Gallery\Services\heic_conversion_supported(),
-            'raw' =>
-                function_exists('Gallery\\Services\\raw_conversion_supported')
-                    && \Gallery\Services\raw_conversion_supported(),
-        ];
-        if (function_exists(__NAMESPACE__
-            . '\\admin_mobile_uploads_settings_view_model')) {
-            $model['mobile_uploads'] =
-                admin_mobile_uploads_settings_view_model();
-        }
-    }
     if ($isJsonPost) {
         $fallback = [
             'redirect_url' => $newAddress !== ''
@@ -504,17 +343,15 @@ function cms_admin_settings(): void
             ? admin_settings_url($activeSection)
             : '';
         if ($saved) {
-            $entries = array_filter(
-                $registry,
-                /** Return only the saved category's visible entries. @param array<string,mixed> $entry Prepared registry entry. @return bool Whether the entry belongs to the fragment. */ static fn(array $entry): bool => (
-                    ($entry['view_group'] ?? '') === $activeSection
-                    && empty($entry['discovery_only'])
-                ),
+            $model = admin_settings_view_model(
+                $activeSection,
+                fragmentOnly: true,
+                savedBaseUrl: $normalized['base_url'] ?? null,
             );
             ob_start();
             view_render_admin_settings_section(
                 $activeSection,
-                $entries,
+                $model['registry'],
                 [],
                 [],
                 $model,
@@ -530,5 +367,182 @@ function cms_admin_settings(): void
         );
         return;
     }
-    view_render_admin_settings_page($model);
+    view_render_admin_settings_page(admin_settings_view_model($activeSection) + [
+        'errors' => $errors,
+        'submitted_values' => $submittedValues,
+        'notice' => $notice,
+        'notice_state' => $saveReceipt !== '' ? 'saved' : 'info',
+        'save_unconfirmed' => $unconfirmedSave !== '',
+    ]);
+}
+
+/**
+ * Prepare the complete Settings hub or a fresh saved-section view model.
+ *
+ * @param string $activeSection Visible section after resolving the Website address alias.
+ * @param bool $fragmentOnly Limit presentation to the saved section.
+ * @param ?string $savedBaseUrl Newly published address for this response, when changed.
+ * @return array<string,mixed> Prepared section links, registry and view data.
+ */
+function admin_settings_view_model(
+    string $activeSection,
+    bool $fragmentOnly = false,
+    ?string $savedBaseUrl = null,
+): array {
+    $sections = admin_settings_sections();
+    unset($sections['site']);
+    $sections['advanced']['label_key'] = 'admin.settings.workspace.operations';
+    $sections['advanced']['label'] = 'Operations and integrations';
+    if ($fragmentOnly) {
+        $sections = [$activeSection => $sections[$activeSection]];
+    }
+    foreach ($sections as $sectionId => $definition) {
+        $sections[$sectionId]['panel_id'] =
+            admin_settings_section_id($sectionId);
+        $sections[$sectionId]['url'] = admin_settings_url($sectionId);
+        $sections[$sectionId]['tab_url'] = admin_settings_url(
+            $sectionId,
+            null,
+            false,
+        );
+    }
+    $registry = $fragmentOnly
+        ? admin_settings_registry_projection(true, $activeSection)
+        : admin_settings_registry(true);
+    $entryOrder = array_flip([
+        'base_url',
+        'site_name',
+        'admin_language',
+        'public_language',
+        'public_language_selector_enabled',
+        'public_language_selector_languages',
+        'public_language_selector_design',
+        'url_rewrite_enabled',
+        'public_home_search_enabled',
+        'admin_upload_client_format_mode',
+        'admin_upload_auto_rename_enabled',
+        'browser_upload_enabled',
+        'browser_upload_default_worker_count',
+        'browser_upload_max_worker_count',
+        'browser_upload_hard_worker_cap',
+        'browser_upload_batch_size_policy',
+        'browser_upload_zip_size_threshold_ratio',
+        'browser_upload_max_items_per_batch',
+        'browser_upload_max_zip_batch_bytes',
+        'browser_thumbnail_rebuild_source_chunk_bytes',
+        'admin_legacy_upload_navigation_enabled',
+    ]);
+    uksort(
+        $registry,
+        /** Present paired General controls before other registry entries. @param string $left First identifier. @param string $right Second identifier. @return int Presentation order. */ static fn(
+            string $left,
+            string $right,
+        ): int => ($entryOrder[$left] ?? 100) <=> ($entryOrder[$right] ?? 100),
+    );
+    $languagePresentations = isset($registry['admin_language'])
+        ? translation_language_presentation()
+        : [];
+    foreach ($registry as $id => $entry) {
+        $group = admin_settings_section_normalize($entry['group'] ?? 'general');
+        $group = $group === 'site' ? 'general' : $group;
+        $registry[$id]['view_group'] = $group;
+        $registry[$id]['view_edit_group'] = match ($id) {
+            'base_url', 'site_name' => 'website',
+            'admin_language',
+            'public_language',
+            'public_language_selector_enabled',
+            'public_language_selector_languages',
+            'public_language_selector_design',
+                => 'languages',
+            'url_rewrite_enabled', 'public_home_search_enabled' => 'navigation',
+            'admin_legacy_upload_navigation_enabled' => 'uploads_legacy',
+            'admin_upload_client_format_mode',
+            'admin_upload_auto_rename_enabled',
+                => 'uploads_general',
+            'browser_upload_enabled',
+            'browser_upload_default_worker_count',
+            'browser_upload_max_worker_count',
+            'browser_upload_hard_worker_cap',
+            'browser_upload_batch_size_policy',
+            'browser_upload_zip_size_threshold_ratio',
+            'browser_upload_max_items_per_batch',
+            'browser_upload_max_zip_batch_bytes',
+                => 'uploads_browser',
+            'browser_thumbnail_rebuild_source_chunk_bytes'
+                => 'uploads_thumbnail',
+            default => 'preferences',
+        };
+        $registry[$id]['view_section_url'] = (string) (
+            $sections[$group]['url'] ?? admin_settings_url('general')
+        );
+        $registry[$id]['view_search_url'] = !empty($entry['discovery_only'])
+            ? (string) ($entry['specialized_url'] ?? '')
+            : $registry[$id]['view_section_url'];
+        if ($id === 'base_url') {
+            $registry[$id]['view_description'] = t(
+                'admin.settings.workspace.address_hint',
+                'Public address of this gallery, including its installation folder when needed.',
+            );
+        }
+        if ($id === 'base_url' && $savedBaseUrl !== null) {
+            $registry[$id]['current'] = $savedBaseUrl;
+        }
+        if (
+            in_array($id, ['admin_language', 'public_language'], true)
+            && is_array($entry['validation']['allowed'] ?? null)
+        ) {
+            $optionLabels = [];
+            foreach ($entry['validation']['allowed'] as $language) {
+                $code = (string) $language;
+                $name = trim(
+                    (string) ($languagePresentations[$code]['name'] ?? ''),
+                );
+                $optionLabels[$code] = $name !== ''
+                    ? $name . ' (' . $code . ')'
+                    : strtoupper($code);
+            }
+            $registry[$id]['view_option_labels'] = $optionLabels;
+        }
+    }
+    $model = [
+        'active_section' => $activeSection,
+        'sections' => $sections,
+        'registry' => $registry,
+    ];
+    if (!$fragmentOnly || $activeSection === 'general') {
+        $model['language_selector'] = translation_public_language_selector_view_data();
+    }
+    if (!$fragmentOnly) {
+        $model['setup_wizard'] = [
+            'url' => url_for('admin_setup_wizard'),
+            'resume' =>
+                is_array($_SESSION['admin_setup_wizard_draft'] ?? null)
+                    && (int) (
+                        $_SESSION['admin_setup_wizard_draft']['owner'] ?? 0
+                    ) === (int) (current_user()['id'] ?? 0),
+        ];
+    }
+    if (!$fragmentOnly || $activeSection === 'uploads') {
+        $model['upload_workflow_url'] = url_for('home');
+        $model['upload_mobile_url'] = url_for('admin_settings', [
+            'section' => 'uploads',
+            'fragment' => 'uploads_mobile',
+        ]);
+    }
+    if ($activeSection === 'uploads') {
+        $model['upload_support'] = [
+            'heic' =>
+                function_exists('Gallery\\Services\\heic_conversion_supported')
+                    && \Gallery\Services\heic_conversion_supported(),
+            'raw' =>
+                function_exists('Gallery\\Services\\raw_conversion_supported')
+                    && \Gallery\Services\raw_conversion_supported(),
+        ];
+        if (function_exists(__NAMESPACE__
+            . '\\admin_mobile_uploads_settings_view_model')) {
+            $model['mobile_uploads'] =
+                admin_mobile_uploads_settings_view_model();
+        }
+    }
+    return $model;
 }

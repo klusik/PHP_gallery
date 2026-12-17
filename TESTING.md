@@ -6846,6 +6846,9 @@ setting owner, Admin navigation, or shared tab behavior:
 ```bash
 php tests/admin_settings_registry_test.php
 php tests/admin_settings_normalization_test.php
+php tests/admin_settings_controller_test.php
+php tests/admin_settings_entry_runtime_test.php
+php tests/uploads_settings_merge_test.php
 php tests/admin_settings_navigation_contract_test.php
 php tests/admin_settings_rendering_contract_test.php
 ```
@@ -6858,6 +6861,17 @@ Admin menu, specialized backlinks, Gallery tags deep link, stable section IDs
 and href-history tab mode. The rendering contract checks headings, fieldsets,
 labels/help wiring, tab ARIA state, hidden inactive panels, error summary and
 secret redaction.
+
+The controller contract records which projections run during direct POST, JSON
+save and validation failure, and verifies that the response reads persisted
+values. The real registry and upload tests cover conditional editability,
+omitted preferences, coupled limits and deferred reads. The registered
+`gallery_workflow_integration_test.php` uses the migrated database and real
+HTTP routes to check Settings authorization, CSRF, cross-section rejection,
+persisted values, refreshed navigation and redirect. The fixture restores the
+mutated preference even when an assertion fails. The registered Setup Wizard
+and Settings browser workspace tests cover their existing navigation and form
+contracts.
 
 Manual browser verification:
 
@@ -6885,6 +6899,42 @@ Manual browser verification:
 10. Require fresh hosted full CI to run the registered hero/tag, upload/settings
     and telemetry regressions on the exact prepared SHA; retain the preceding
     steps as manual browser acceptance.
+
+#### Section save performance (#415)
+
+Measure the baseline `f297bf7b642d7029b5aca76da18889fdf29fe060` and the candidate
+with fresh copies from `GalleryWorkflow\Fixture` on the same MariaDB instance.
+Use the seeded Admin, English locale and migrated schema. Seed Theme page width
+`wide`, pagination columns `5`, tag-page columns `3`, browser workers `4/8/20`,
+maximum batch items `11`, and automatic upload rename on. Submit General with a
+changed site title and its existing English, viewer selector and navigation
+preferences. Submit Uploads with worker defaults `12` (classic) or `13` (JSON)
+and max workers `16`, leaving the hard cap, batch size and rename preference out.
+Verify the saved rows and either the redirect or the visible control in the
+refreshed HTML.
+
+Use the fixture router's route probe for PHP execution time and SQL calls, and
+cURL for loopback TTFB and response body bytes. Record PHP heap high-water with
+`memory_get_peak_usage()` in a fixture shutdown callback. Capture a separate
+function trace with Xdebug and argument collection disabled to count the full
+registry and the relevant domain resolvers. Warm both installations twice per
+case, then alternate baseline and candidate for seven timed samples. The local
+run used PHP 8.4.28 CLI server, MariaDB 10.11.20, and disabled CLI OPcache.
+
+| Request | Full registry calls | SQL queries | PHP time, ms | TTFB, ms | Peak PHP heap, bytes | Body, bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| General direct POST | 1 → 0 | 29 → 25 | 77.41 → 60.03 | 78.10 → 60.60 | 3,980,496 → 3,337,888 | 0 → 0 |
+| General JSON POST | 2 → 0 | 31 → 25 | 92.02 → 67.58 | 91.82 → 67.34 | 3,980,720 → 3,338,112 | 19,374 → 19,374 |
+| Uploads direct POST | 1 → 0 | 29 → 25 | 71.50 → 56.89 | 72.65 → 57.69 | 3,969,064 → 3,332,976 | 0 → 0 |
+| Uploads JSON POST | 2 → 0 | 45 → 39 | 92.33 → 70.27 | 92.15 → 67.91 | 3,969,288 → 3,333,200 | 22,961 → 22,961 |
+
+Each direct POST used one edit projection and each JSON save built an edit
+projection followed by a fresh section projection. Across both sections, Theme,
+home grid and tag grid calls fell from one per direct POST and two per JSON POST
+to zero. Global pagination calls fell from three and six to zero, respectively.
+Browser settings reads fell from 8 to 0 and 9 to 0 in General, and from 9 to 1
+and 10 to 2 in Uploads. Uploads still performed one coupled merge and save per
+request. The JSON path read browser tuning again to display the saved values.
 
 #### Website address configuration
 

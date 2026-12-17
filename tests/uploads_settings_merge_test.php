@@ -17,6 +17,12 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
+    /** Build an isolated upload settings link. @param string $route Destination. @param array<string,mixed> $params Query fields. @return string Fixture URL. */
+    function url_for(string $route, array $params = []): string
+    {
+        return '/index.php?' . http_build_query(['page' => $route] + $params);
+    }
+
     /**
      * Resolve canonical runtime limits for the isolated settings fixture.
      * @param string $key Runtime limit identifier.
@@ -38,11 +44,12 @@ namespace Gallery\Services {
     /**
      * Read an in-memory canonical app setting.
      * @param string $key Persisted setting identifier.
-     * @param string $fallback Value returned when unset.
-     * @return string Stored value or fallback.
+     * @param ?string $fallback Value returned when unset.
+     * @return ?string Stored value or fallback.
      */
-    function app_setting(string $key, string $fallback = ''): string
+    function app_setting(string $key, ?string $fallback = ''): ?string
     {
+        $GLOBALS['uploads_merge_reads'][] = $key;
         return $GLOBALS['uploads_merge_settings'][$key] ?? $fallback;
     }
 
@@ -120,6 +127,19 @@ namespace Gallery\Services {
         'browser_thumbnail_rebuild_source_chunk_bytes',
         (string) (96 * 1048576),
     );
+    $GLOBALS['uploads_merge_reads'] = [];
+    $editable = admin_settings_registry_projection(true, 'uploads', editableOnly: true);
+    uploads_merge_assert(
+        isset($editable['browser_upload_default_worker_count'], $editable['admin_legacy_upload_navigation_enabled'])
+            && array_unique(array_column($editable, 'group')) === ['uploads']
+            && $GLOBALS['uploads_merge_reads'] === [],
+        'Discovering editable upload inputs must not read saved preferences or foreign domains.',
+    );
+    uploads_merge_assert(
+        $editable['admin_legacy_upload_navigation_enabled']['current_resolver']() === '0'
+            && $GLOBALS['uploads_merge_reads'] === ['admin_legacy_upload_navigation_enabled'],
+        'Comparing the legacy menu state needs only that saved preference.',
+    );
     $before = browser_upload_settings();
     $GLOBALS['uploads_merge_writes'] = [];
     $input = admin_settings_browser_upload_values([
@@ -163,6 +183,21 @@ namespace Gallery\Services {
         $after['max_zip_batch_bytes'] === (int) (25.5 * 1048576),
         'Human MB value must persist as canonical bytes.',
     );
+    $fragment = admin_settings_registry_projection(true, 'uploads');
+    uploads_merge_assert(
+        $fragment['browser_upload_default_worker_count']['current'] === '12'
+            && $fragment['browser_upload_max_zip_batch_bytes']['current'] === '25.5'
+            && $fragment['browser_upload_hard_worker_cap']['explicit']
+            && !isset($fragment['site_name'])
+            && !isset($fragment['admin_language']),
+        'A fresh Uploads projection must show the persisted worker and size values.',
+    );
+    foreach ([false, 0, '0', ''] as $unchecked) {
+        uploads_merge_assert(
+            admin_settings_normalize_editable_value($editable['browser_upload_enabled'], $unchecked) === '0',
+            'Explicit false, zero and empty checkbox values must persist as disabled.',
+        );
+    }
 
     foreach ([
         ['browser_upload_default_worker_count' => '21'],

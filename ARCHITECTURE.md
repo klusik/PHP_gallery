@@ -2421,6 +2421,28 @@ focused setters used elsewhere, including `set_site_name()`,
 `set_dev_mode_enabled()`. Unknown IDs and specialized-only entries are rejected.
 No generic submitted key can be written directly to `app_settings`.
 
+`admin_settings_registry_projection()` selects the normalized POST section from
+those same declarations before resolving entry values. General includes the
+Website address fields. The historical Website address POST accepts that group
+alone. The editable projection evaluates availability for the selected group,
+including the public search capability and EXIF/GPS schema checks. Current
+values are read when comparing the website address, the Admin language or the
+legacy uploads menu preference. The normalizers and setters retain their own
+validation and persistence responsibilities.
+
+Browser upload limits are validated together against the current tuning. The
+browser upload owner supplies omitted preferences and persists the resulting
+batch. Language persistence and cookie intents, sidebar refresh and the
+last-write website address continuation keep their established order.
+
+The saved JSON response resolves the visible section again after persistence.
+That projection reads the values, defaults and inherited dependencies used by
+the section. Related work such as mobile upload details and the legacy menu
+refresh follows its existing owner. A validated direct POST redirects to the
+edited section or the new address. JSON validation errors return field errors
+without preparing a page. The Settings hub, its cross-section search, a
+server-rendered validation response and the Setup Wizard use the full registry.
+
 The central page starts from a read-only ownership model and enables editing
 only for the narrow safe set above. Complex Theme persistence, upload pipeline
 settings, telemetry retention, Account/Google/OpenAI credentials, raw CSS,

@@ -93,9 +93,15 @@ function settings_test_split_arguments(string $text): array
 function settings_test_registry_calls(string $source): array
 {
     $calls = [];
-    $needle = 'admin_settings_entry(';
     $offset = 0;
-    while (($start = strpos($source, $needle, $offset)) !== false) {
+    while (preg_match(
+        '/(?:admin_settings_entry|\$selectEntry)\(/',
+        $source,
+        $match,
+        PREG_OFFSET_CAPTURE,
+        $offset,
+    ) === 1) {
+        [$needle, $start] = $match[0];
         $open = $start + strlen($needle) - 1;
         $depth = 1;
         $quote = '';
@@ -205,7 +211,11 @@ foreach ($calls as $arguments) {
             . $group);
     }
 
-    $keyExpression = trim($arguments[4]);
+    $keyExpression = (string) preg_replace(
+        '/^static fn\(\): string =>\s*/',
+        '',
+        trim($arguments[4]),
+    );
     $key = settings_test_literal($keyExpression);
     if (
         $key === ''
@@ -217,6 +227,11 @@ foreach ($calls as $arguments) {
         && $keyExpression === 'exif_gps_default_enabled_setting_key()'
     ) {
         $key = 'exif_gps_maps_default_enabled';
+    } elseif (
+        $key === ''
+        && $keyExpression === 'CMS_PUBLIC_LANGUAGE_SELECTOR_DESIGN_KEY'
+    ) {
+        $key = 'public_language_selector_design';
     }
     if ($key !== '') {
         if (isset($canonicalKeys[$key])) {

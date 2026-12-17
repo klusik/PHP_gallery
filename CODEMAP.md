@@ -366,9 +366,9 @@ reference or viewer identity as gallery permission.
 | Path | Responsibility |
 | --- | --- |
 | `app/services/site_url.php` | Validates the public installation URL and updates only the literal `base_url` in local `config.php`, with locked atomic replacement and no database settings write. |
-| `app/controllers/admin_settings.php` | Admin-authenticated Settings hub controller, per-section validation, delegated saves, flash/redirect handling and safe audit metadata. |
+| `app/controllers/admin_settings.php` | Admin authentication and CSRF, section-scoped writes, fresh JSON fragments, full hub rendering, flash/redirect handling and safe audit metadata. |
 | `app/services/admin_settings_registry.php`, `app/views/admin_settings.php`, `public/assets/gallery-modules/admin-settings-search.js` | Canonical Settings ownership plus complete global-control discovery, Spotlight-style local search, keyboard navigation, section activation, and specialist deep links. |
-| `app/services/admin_settings_registry.php` | Stable section taxonomy, setting ownership metadata, current/default/source resolution, central-edit whitelist, canonical normalizers/save delegation and deep-link helpers. |
+| `app/services/admin_settings_registry.php` | Authoritative setting declarations, scoped editable and presentation projections, complete discovery, canonical normalizers and save delegation. |
 | `app/views/admin_settings.php` | Accessible Settings overview, tab/section navigation, scoped fieldsets, error summary, current-source labels, redacted summaries and specialized-page links. |
 | `app/views/admin_chrome.php` | Persistent Admin navigation entry for Settings. |
 | `public/assets/gallery-modules/admin-tabs.js` | Shared Admin tab behavior; Settings opts into fragment-free href-history mode so the active section query is preserved. |
@@ -1350,7 +1350,7 @@ complete after Phase 4.4.
 | Responsibility | Owner |
 | --- | --- |
 | Settings request/fragment/mutation view models | `app/controllers/admin_settings.php` |
-| Registry ownership and General alias | `app/services/admin_settings_registry.php` |
+| Registry ownership, selective resolution and General address alias | `app/services/admin_settings_registry.php` |
 | Settings draft/save/revert and search | `public/assets/gallery-modules/admin-settings-workspace.js`, `public/assets/gallery-modules/admin-settings-search.js` |
 | Deferred dashboard fragments | `app/controllers/admin_dashboard.php`, `app/services/admin_dashboard.php`, `app/models/admin_dashboard.php` |
 | Dashboard surface loading/retry | `public/assets/gallery-modules/admin-dashboard-workspace.js` |

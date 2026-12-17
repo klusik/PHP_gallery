@@ -35,6 +35,7 @@ declare(strict_types=1);
 
 namespace Gallery\Services;
 
+use Closure;
 use InvalidArgumentException;
 use function Gallery\Core\cms_config;
 use function Gallery\Core\cms_runtime_limit;
@@ -55,11 +56,12 @@ function admin_legacy_upload_navigation_enabled(): bool
 /**
  * Describe centrally editable browser upload controls using canonical runtime limits.
  *
+ * @param bool $includeCurrent Resolve the saved tuning when building a view or merging omitted fields.
  * @return array<string,array<string,mixed>> Definitions with human-readable MB values.
  */
-function admin_settings_browser_upload_definitions(): array
+function admin_settings_browser_upload_definitions(bool $includeCurrent = true): array
 {
-    $settings = browser_upload_settings();
+    $settings = $includeCurrent ? browser_upload_settings() : null;
     $definitions = [];
     foreach ([
         'default_worker_count',
@@ -67,7 +69,7 @@ function admin_settings_browser_upload_definitions(): array
         'hard_worker_cap',
     ] as $name) {
         $definitions['browser_upload_' . $name] = [
-            'current' => (string) $settings[$name],
+            ...($settings === null ? [] : ['current' => (string) $settings[$name]]),
             'default' => (string) browser_upload_default_settings()[$name],
             'validation' => [
                 'min' => cms_runtime_limit('browser_upload.min_worker_count'),
@@ -77,19 +79,21 @@ function admin_settings_browser_upload_definitions(): array
         ];
     }
     $definitions['browser_upload_enabled'] = [
-        'current' => $settings['enabled'] ? '1' : '0',
+        ...($settings === null ? [] : ['current' => $settings['enabled'] ? '1' : '0']),
         'default' => '1',
         'validation' => [],
     ];
     $definitions['browser_upload_batch_size_policy'] = [
-        'current' => $settings['batch_size_policy'],
+        ...($settings === null ? [] : ['current' => $settings['batch_size_policy']]),
         'default' => BROWSER_UPLOAD_BATCH_POLICY_LIMIT_RATIO,
         'validation' => [
             'allowed' => [BROWSER_UPLOAD_BATCH_POLICY_LIMIT_RATIO],
         ],
     ];
     $definitions['browser_upload_zip_size_threshold_ratio'] = [
-        'current' => (string) $settings['zip_size_threshold_ratio'],
+        ...($settings === null ? [] : [
+            'current' => (string) $settings['zip_size_threshold_ratio'],
+        ]),
         'default' => (string) cms_runtime_limit(
             'browser_upload.default_zip_ratio',
         ),
@@ -100,7 +104,9 @@ function admin_settings_browser_upload_definitions(): array
         ],
     ];
     $definitions['browser_upload_max_items_per_batch'] = [
-        'current' => (string) $settings['max_items_per_batch'],
+        ...($settings === null ? [] : [
+            'current' => (string) $settings['max_items_per_batch'],
+        ]),
         'default' => (string) cms_runtime_limit(
             'browser_upload.default_max_items_per_batch',
         ),
@@ -125,7 +131,9 @@ function admin_settings_browser_upload_definitions(): array
         ],
     ] as $id => $limits) {
         $definitions[$id] = [
-            'current' => (string) ($settings[$limits[0]] / 1048576),
+            ...($settings === null ? [] : [
+                'current' => (string) ($settings[$limits[0]] / 1048576),
+            ]),
             'default' => (string) (cms_runtime_limit($limits[1]) / 1048576),
             'validation' => [
                 'min' => cms_runtime_limit($limits[2]) / 1048576,
@@ -148,7 +156,7 @@ function admin_settings_browser_upload_normalize_value(
     string $id,
     mixed $value,
 ): string {
-    $definition = admin_settings_browser_upload_definitions()[$id] ?? null;
+    $definition = admin_settings_browser_upload_definitions(includeCurrent: false)[$id] ?? null;
     if ($definition === null || !is_scalar($value)) {
         throw new InvalidArgumentException('Invalid browser upload setting.');
     }
@@ -1362,19 +1370,72 @@ function admin_settings_content_factory_defaults(): array
  */
 function admin_settings_registry(bool $includeSessionSettings = false): array
 {
+    return admin_settings_registry_projection($includeSessionSettings);
+}
+
+/**
+ * Project canonical declarations for a save, its fragment, or the complete registry.
+ *
+ * Scope is applied before resolving current values, defaults or availability.
+ * Save inputs keep the live availability policy and defer current values until
+ * a comparison needs one. Fragment entries are fresh presentation snapshots.
+ *
+ * @param bool $includeSessionSettings Include the private Admin language control.
+ * @param ?string $section Known target section, or null for complete discovery.
+ *     General also owns the Website address fields.
+ * @param bool $editableOnly Return only the inputs needed to validate a save.
+ * @return array<string,array<string,mixed>> Keyed entries. Save inputs carry
+ *     id, group, input_type, central_editable and current_resolver. Other entries
+ *     carry the resolved presentation and ownership metadata.
+ */
+function admin_settings_registry_projection(
+    bool $includeSessionSettings,
+    ?string $section = null,
+    bool $editableOnly = false,
+): array
+{
     $contentDefaults = admin_settings_content_factory_defaults();
-    $pagination = pagination_global_settings();
-    $homeGrid = function_exists(
-        'Gallery\\Services\\main_page_gallery_grid_settings',
-    )
-        ? main_page_gallery_grid_settings()
-        : $pagination;
-    $tagGrid = tag_page_gallery_grid_settings();
-    $browserDefinitions = admin_settings_browser_upload_definitions();
-    $theme = theme_settings();
+    // Share aggregate reads within this projection. A later projection resolves again.
+    $pagination = static function (): array {
+        static $settings;
+        return $settings ??= pagination_global_settings();
+    };
+    $homeGrid = static function () use ($pagination): array {
+        static $settings;
+        return $settings ??= function_exists(
+            'Gallery\\Services\\main_page_gallery_grid_settings',
+        ) ? main_page_gallery_grid_settings() : $pagination();
+    };
+    $tagGrid = static function (): array {
+        static $settings;
+        return $settings ??= tag_page_gallery_grid_settings();
+    };
+    $browserDefinitions = static function (): array {
+        static $definitions;
+        return $definitions ??= admin_settings_browser_upload_definitions();
+    };
+    $selectEntry = static function (
+        string $id,
+        string $group,
+        mixed ...$definition,
+    ) use ($section, $editableOnly): array {
+        if (
+            $section !== null
+            && $group !== $section
+            && !($section === 'general' && $group === 'site')
+        ) {
+            return [];
+        }
+        return admin_settings_entry(
+            $id,
+            $group,
+            ...$definition,
+            editableOnly: $editableOnly,
+        );
+    };
 
     $registry = [
-        'base_url' => admin_settings_entry(
+        'base_url' => $selectEntry(
             'base_url',
             'site',
             'Website URL',
@@ -1382,7 +1443,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'base_url',
             'text',
             '',
-            (string) (cms_config()['base_url'] ?? ''),
+            static fn(): mixed => (string) (cms_config()['base_url'] ?? ''),
             '',
             [],
             '',
@@ -1390,7 +1451,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'normal',
             ['max_length' => 2048],
         ),
-        'site_name' => admin_settings_entry(
+        'site_name' => $selectEntry(
             'site_name',
             'general',
             'Site name',
@@ -1398,7 +1459,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'site_name',
             'text',
             'Gallery CMS',
-            site_name(),
+            static fn(): mixed => site_name(),
             'admin_theme',
             [],
             'admin-theme-tab-appearance',
@@ -1406,7 +1467,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'normal',
             ['max_length' => 120],
         ),
-        'public_language' => admin_settings_entry(
+        'public_language' => $selectEntry(
             'public_language',
             'general',
             'Public language',
@@ -1414,13 +1475,13 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'public_language',
             'select',
             'en',
-            translation_public_language(),
+            static fn(): mixed => translation_public_language(),
             'admin_theme',
             [],
             'admin-theme-tab-language',
             true,
             'normal',
-            [
+            static fn(): array => [
                 'allowed' => function_exists(
                     'Gallery\\Services\\translation_supported_languages',
                 )
@@ -1428,7 +1489,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
                     : ['en', 'cs', 'de', 'sv'],
             ],
         ),
-        'public_language_selector_enabled' => admin_settings_entry(
+        'public_language_selector_enabled' => $selectEntry(
             'public_language_selector_enabled',
             'general',
             'Viewer language selector',
@@ -1436,43 +1497,43 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'public_language_selector_enabled',
             'checkbox',
             (string) (int) $contentDefaults['public_language_selector_enabled'],
-            translation_public_language_selector_enabled() ? '1' : '0',
+            static fn(): mixed => translation_public_language_selector_enabled() ? '1' : '0',
             'admin_theme',
             [],
             'admin-theme-tab-language',
             true,
         ),
-        'public_language_selector_languages' => admin_settings_entry(
+        'public_language_selector_languages' => $selectEntry(
             'public_language_selector_languages',
             'general',
             'Viewer languages',
             'Languages offered for each public viewer\'s browser-only preference; Admin and site-wide language settings are unchanged.',
             'public_language_selector_languages',
             'language-multicheckbox',
-            CMS_SELECTABLE_LANGUAGES,
-            translation_public_language_selector_languages(),
+            static fn(): array => CMS_SELECTABLE_LANGUAGES,
+            static fn(): mixed => translation_public_language_selector_languages(),
             'admin_theme',
             [],
             'admin-theme-tab-language',
             true,
             'normal',
-            ['allowed' => translation_supported_languages()],
+            static fn(): array => ['allowed' => translation_supported_languages()],
         ),
-        'public_language_selector_design' => admin_settings_entry(
+        'public_language_selector_design' => $selectEntry(
             'public_language_selector_design',
             'general',
             'Viewer selector design',
             'Choose five live-preview presets; configure flags, names, codes, colors, padding, margins, borders, sizing, layout, and reset controls.',
-            CMS_PUBLIC_LANGUAGE_SELECTOR_DESIGN_KEY,
+            static fn(): string => CMS_PUBLIC_LANGUAGE_SELECTOR_DESIGN_KEY,
             'language-selector-design',
-            translation_public_language_selector_design_defaults(),
-            translation_public_language_selector_design(),
+            static fn(): mixed => translation_public_language_selector_design_defaults(),
+            static fn(): mixed => translation_public_language_selector_design(),
             'admin_theme',
             [],
             'admin-theme-tab-language',
             true,
         ),
-        'url_rewrite_enabled' => admin_settings_entry(
+        'url_rewrite_enabled' => $selectEntry(
             'url_rewrite_enabled',
             'general',
             'Clean public URLs',
@@ -1480,13 +1541,13 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'url_rewrite_enabled',
             'checkbox',
             (string) (int) $contentDefaults['url_rewrite_enabled'],
-            url_rewrite_enabled() ? '1' : '0',
+            static fn(): mixed => url_rewrite_enabled() ? '1' : '0',
             'admin',
             [],
             'admin-tab-maintenance',
             true,
         ),
-        'public_home_search_enabled' => admin_settings_entry(
+        'public_home_search_enabled' => $selectEntry(
             'public_home_search_enabled',
             'general',
             'Public search',
@@ -1494,17 +1555,17 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'public_home_search_enabled',
             'checkbox',
             (string) (int) $contentDefaults['public_home_search_enabled'],
-            public_home_search_enabled() ? '1' : '0',
+            static fn(): mixed => public_home_search_enabled() ? '1' : '0',
             'admin',
             [],
             'admin-tab-maintenance',
-            !function_exists(
+            static fn(): bool => !function_exists(
                 'Gallery\\Services\\feature_capability_effective_enabled',
             )
                 || feature_capability_effective_enabled('public_search'),
         ),
 
-        'theme_page_width' => admin_settings_entry(
+        'theme_page_width' => $selectEntry(
             'theme_page_width',
             'appearance',
             'Page width',
@@ -1512,12 +1573,12 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'theme_page_width',
             'summary',
             'default',
-            (string) ($theme['page_width'] ?? 'default'),
+            static fn(): string => (string) (theme_settings()['page_width'] ?? 'default'),
             'admin_theme',
             [],
             'admin-theme-tab-appearance',
         ),
-        'theme_gallery_description_layout' => admin_settings_entry(
+        'theme_gallery_description_layout' => $selectEntry(
             'theme_gallery_description_layout',
             'appearance',
             'Gallery card layout',
@@ -1525,27 +1586,27 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'theme_gallery_description_layout',
             'summary',
             'vertical',
-            theme_gallery_description_layout(),
+            static fn(): mixed => theme_gallery_description_layout(),
             'admin_theme',
             [
                 'appearance_subtab' => 'admin-theme-appearance-subtab-gallery-tags',
             ],
             'admin-theme-tab-appearance',
         ),
-        'theme_breadcrumb_style' => admin_settings_entry(
+        'theme_breadcrumb_style' => $selectEntry(
             'theme_breadcrumb_style',
             'appearance',
             'Breadcrumb style',
             'Global public breadcrumb style used by galleries that inherit the site default.',
             'theme_breadcrumb_style',
             'summary',
-            BREADCRUMB_STYLE_DEFAULT,
-            theme_breadcrumb_style(),
+            static fn(): string => BREADCRUMB_STYLE_DEFAULT,
+            static fn(): mixed => theme_breadcrumb_style(),
             'admin_theme',
             [],
             'admin-theme-tab-layout',
         ),
-        'pagination_enabled' => admin_settings_entry(
+        'pagination_enabled' => $selectEntry(
             'pagination_enabled',
             'appearance',
             'Pagination',
@@ -1553,28 +1614,28 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'pagination_enabled',
             'summary',
             '0',
-            !empty($pagination['enabled']) ? '1' : '0',
+            static fn(): mixed => !empty($pagination()['enabled']) ? '1' : '0',
             'admin_theme',
             [],
             'admin-theme-tab-layout',
         ),
-        'pagination_columns' => admin_settings_entry(
+        'pagination_columns' => $selectEntry(
             'pagination_columns',
             'appearance',
             'Global grid columns',
             'Default number of columns used by paginated public lists.',
             'pagination_columns',
             'number',
-            defined('Gallery\\Services\\CMS_PAGINATION_DEFAULT_COLUMNS')
+            static fn(): mixed => defined('Gallery\\Services\\CMS_PAGINATION_DEFAULT_COLUMNS')
                 ? (string) CMS_PAGINATION_DEFAULT_COLUMNS
                 : '4',
-            (string) ($pagination['columns'] ?? 4),
+            static fn(): mixed => (string) ($pagination()['columns'] ?? 4),
             'admin_theme',
             [],
             'admin-theme-tab-layout',
             false,
             'normal',
-            [
+            static fn(): array => [
                 'min' => 1,
                 'max' => defined(
                     'Gallery\\Services\\CMS_PAGINATION_MAX_COLUMNS',
@@ -1583,102 +1644,102 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
                     : 12,
             ],
         ),
-        'pagination_rows' => admin_settings_entry(
+        'pagination_rows' => $selectEntry(
             'pagination_rows',
             'appearance',
             'Global grid rows',
             'Default number of rows per paginated public list.',
             'pagination_rows',
             'number',
-            defined('Gallery\\Services\\CMS_PAGINATION_DEFAULT_ROWS')
+            static fn(): mixed => defined('Gallery\\Services\\CMS_PAGINATION_DEFAULT_ROWS')
                 ? (string) CMS_PAGINATION_DEFAULT_ROWS
                 : '5',
-            (string) ($pagination['rows'] ?? 5),
+            static fn(): mixed => (string) ($pagination()['rows'] ?? 5),
             'admin_theme',
             [],
             'admin-theme-tab-layout',
             false,
             'normal',
-            [
+            static fn(): array => [
                 'min' => 1,
                 'max' => defined('Gallery\\Services\\CMS_PAGINATION_MAX_ROWS')
                     ? CMS_PAGINATION_MAX_ROWS
                     : 50,
             ],
         ),
-        'home_gallery_grid_columns' => admin_settings_entry(
+        'home_gallery_grid_columns' => $selectEntry(
             'home_gallery_grid_columns',
             'appearance',
             'Home gallery columns',
             'Dedicated home-page gallery grid, inheriting global dimensions when unset.',
             'home_gallery_grid_columns',
             'summary',
-            (string) ($pagination['columns'] ?? 4),
-            (string) ($homeGrid['columns'] ?? 4),
+            static fn(): mixed => (string) ($pagination()['columns'] ?? 4),
+            static fn(): mixed => (string) ($homeGrid()['columns'] ?? 4),
             'admin_theme',
             [],
             'admin-theme-tab-layout',
         ),
-        'home_gallery_grid_rows' => admin_settings_entry(
+        'home_gallery_grid_rows' => $selectEntry(
             'home_gallery_grid_rows',
             'appearance',
             'Home gallery rows',
             'Dedicated home-page row count, inheriting global dimensions when unset.',
             'home_gallery_grid_rows',
             'summary',
-            (string) ($pagination['rows'] ?? 5),
-            (string) ($homeGrid['rows'] ?? 5),
+            static fn(): mixed => (string) ($pagination()['rows'] ?? 5),
+            static fn(): mixed => (string) ($homeGrid()['rows'] ?? 5),
             'admin_theme',
             [],
             'admin-theme-tab-layout',
         ),
 
-        'tag_page_gallery_grid_columns' => admin_settings_entry(
+        'tag_page_gallery_grid_columns' => $selectEntry(
             'tag_page_gallery_grid_columns',
             'content',
             'Tag-page columns',
             'Dedicated public tag-page grid columns. Missing values inherit the global grid.',
             'tag_page_gallery_grid_columns',
             'summary',
-            (string) ($pagination['columns'] ?? 4),
-            (string) ($tagGrid['columns'] ?? 4),
+            static fn(): mixed => (string) ($pagination()['columns'] ?? 4),
+            static fn(): mixed => (string) ($tagGrid()['columns'] ?? 4),
             'admin_theme',
             [
                 'appearance_subtab' => 'admin-theme-appearance-subtab-gallery-tags',
             ],
             'admin-theme-tab-appearance',
         ),
-        'tag_page_gallery_grid_rows' => admin_settings_entry(
+        'tag_page_gallery_grid_rows' => $selectEntry(
             'tag_page_gallery_grid_rows',
             'content',
             'Tag-page rows',
             'Dedicated public tag-page row count. Missing values inherit the global grid.',
             'tag_page_gallery_grid_rows',
             'summary',
-            (string) ($pagination['rows'] ?? 5),
-            (string) ($tagGrid['rows'] ?? 5),
+            static fn(): mixed => (string) ($pagination()['rows'] ?? 5),
+            static fn(): mixed => (string) ($tagGrid()['rows'] ?? 5),
             'admin_theme',
             [
                 'appearance_subtab' => 'admin-theme-appearance-subtab-gallery-tags',
             ],
             'admin-theme-tab-appearance',
         ),
-        'tag_page_gallery_description_layout' => admin_settings_entry(
+        'tag_page_gallery_description_layout' => $selectEntry(
             'tag_page_gallery_description_layout',
             'content',
             'Tag-page card layout',
             'Card layout used only for public tag landing-page results.',
             'tag_page_gallery_description_layout',
             'summary',
-            theme_gallery_description_layout(),
-            tag_page_gallery_description_layout(),
+            static fn(): mixed => theme_gallery_description_layout(),
+            static fn(): mixed => tag_page_gallery_description_layout(),
             'admin_theme',
             [
                 'appearance_subtab' => 'admin-theme-appearance-subtab-gallery-tags',
             ],
             'admin-theme-tab-appearance',
         ),
-        'theme_hero_tag_visible_limit' => admin_settings_entry(
+        'theme_hero_tag_visible_limit' => $selectEntry(
             'theme_hero_tag_visible_limit',
             'content',
             'Hero tag visible limit',
@@ -1686,14 +1747,14 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'theme_hero_tag_visible_limit',
             'summary',
             '20',
-            (string) theme_hero_tag_visible_limit(),
+            static fn(): mixed => (string) theme_hero_tag_visible_limit(),
             'admin_theme',
             [
                 'appearance_subtab' => 'admin-theme-appearance-subtab-gallery-tags',
             ],
             'admin-theme-tab-appearance',
         ),
-        'theme_hero_tag_sort_mode' => admin_settings_entry(
+        'theme_hero_tag_sort_mode' => $selectEntry(
             'theme_hero_tag_sort_mode',
             'content',
             'Hero tag ordering',
@@ -1701,14 +1762,14 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'theme_hero_tag_sort_mode',
             'summary',
             'usage',
-            theme_hero_tag_sort_mode(),
+            static fn(): mixed => theme_hero_tag_sort_mode(),
             'admin_theme',
             [
                 'appearance_subtab' => 'admin-theme-appearance-subtab-gallery-tags',
             ],
             'admin-theme-tab-appearance',
         ),
-        'theme_gallery_info_motion_ms' => admin_settings_entry(
+        'theme_gallery_info_motion_ms' => $selectEntry(
             'theme_gallery_info_motion_ms',
             'appearance',
             'Gallery tag panel animation',
@@ -1716,12 +1777,12 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'theme_gallery_info_motion_ms',
             'summary',
             '320',
-            (string) theme_gallery_info_motion_ms(),
+            static fn(): mixed => (string) theme_gallery_info_motion_ms(),
             'admin_theme',
             ['appearance_subtab' => 'admin-theme-appearance-subtab-animations'],
             'admin-theme-tab-appearance',
         ),
-        'theme_admin_side_panel_motion_ms' => admin_settings_entry(
+        'theme_admin_side_panel_motion_ms' => $selectEntry(
             'theme_admin_side_panel_motion_ms',
             'appearance',
             'Admin side panel animation',
@@ -1729,12 +1790,12 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'theme_admin_side_panel_motion_ms',
             'summary',
             '260',
-            (string) theme_admin_side_panel_motion_ms(),
+            static fn(): mixed => (string) theme_admin_side_panel_motion_ms(),
             'admin_theme',
             ['appearance_subtab' => 'admin-theme-appearance-subtab-animations'],
             'admin-theme-tab-appearance',
         ),
-        'tag_metadata' => admin_settings_entry(
+        'tag_metadata' => $selectEntry(
             'tag_metadata',
             'content',
             'Tag metadata',
@@ -1742,30 +1803,30 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             '',
             'specialized',
             '',
-            t(
+            static fn(): mixed => t(
                 'admin.settings.status.specialized_only',
                 'Specialized page only',
             ),
             'admin_tags',
         ),
 
-        'public_thumbnail_rendering_mode' => admin_settings_entry(
+        'public_thumbnail_rendering_mode' => $selectEntry(
             'public_thumbnail_rendering_mode',
             'media',
             'Public thumbnail renderer',
             'Permanent rendering pipeline for selected-gallery photo cards.',
-            PUBLIC_THUMBNAIL_RENDERING_SETTING_KEY,
+            static fn(): string => PUBLIC_THUMBNAIL_RENDERING_SETTING_KEY,
             'select',
-            PUBLIC_THUMBNAIL_RENDERING_DEFAULT,
-            public_thumbnail_rendering_mode(),
+            static fn(): string => PUBLIC_THUMBNAIL_RENDERING_DEFAULT,
+            static fn(): mixed => public_thumbnail_rendering_mode(),
             'admin_theme',
             [],
             'admin-theme-tab-layout',
             true,
             'normal',
-            ['allowed' => public_thumbnail_rendering_modes()],
+            static fn(): array => ['allowed' => public_thumbnail_rendering_modes()],
         ),
-        'gallery_pdf_render_dpi' => admin_settings_entry(
+        'gallery_pdf_render_dpi' => $selectEntry(
             'gallery_pdf_render_dpi',
             'media',
             'PDF page rendering resolution (DPI)',
@@ -1773,7 +1834,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'gallery_pdf_render_dpi',
             'select',
             '150',
-            (string) gallery_pdf_render_dpi(),
+            static fn(): mixed => (string) gallery_pdf_render_dpi(),
             'admin_upload_settings',
             [],
             '',
@@ -1781,7 +1842,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'normal',
             ['allowed' => ['96', '150', '200', '300', '600', '1200', '2400']],
         ),
-        'theme_lightbox_browsing_mode' => admin_settings_entry(
+        'theme_lightbox_browsing_mode' => $selectEntry(
             'theme_lightbox_browsing_mode',
             'media',
             'Lightbox default mode',
@@ -1789,29 +1850,29 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'theme_lightbox_browsing_mode',
             'summary',
             'single',
-            theme_lightbox_browsing_mode(),
+            static fn(): mixed => theme_lightbox_browsing_mode(),
             'admin_theme',
             [],
             'admin-theme-tab-layout',
         ),
-        'exif_gps_maps_default_enabled' => admin_settings_entry(
+        'exif_gps_maps_default_enabled' => $selectEntry(
             'exif_gps_maps_default_enabled',
             'media',
             'EXIF / GPS public display',
             'Global fallback used by galleries without an explicit GPS display override.',
-            exif_gps_default_enabled_setting_key(),
+            static fn(): string => exif_gps_default_enabled_setting_key(),
             'checkbox',
             (string) (int) $contentDefaults['exif_gps_maps_default_enabled'],
-            exif_gps_default_enabled() ? '1' : '0',
+            static fn(): mixed => exif_gps_default_enabled() ? '1' : '0',
             'admin',
             [],
             'admin-tab-maintenance',
-            exif_gps_override_schema_ready(),
+            static fn(): bool => exif_gps_override_schema_ready(),
             'normal',
             [],
-            !exif_gps_override_schema_ready(),
+            static fn(): bool => !exif_gps_override_schema_ready(),
         ),
-        'thumbnail_background_warmup_enabled' => admin_settings_entry(
+        'thumbnail_background_warmup_enabled' => $selectEntry(
             'thumbnail_background_warmup_enabled',
             'media',
             'Public thumbnail self-healing',
@@ -1819,7 +1880,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'thumbnail_background_warmup_enabled',
             'summary',
             '1',
-            function_exists('Gallery\Services\thumbnail_warmup_enabled')
+            static fn(): mixed => function_exists('Gallery\Services\thumbnail_warmup_enabled')
             && thumbnail_warmup_enabled()
                 ? '1'
                 : '0',
@@ -1830,7 +1891,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'operational',
         ),
 
-        'admin_legacy_upload_navigation_enabled' => admin_settings_entry(
+        'admin_legacy_upload_navigation_enabled' => $selectEntry(
             'admin_legacy_upload_navigation_enabled',
             'uploads',
             'Show legacy uploads',
@@ -1838,7 +1899,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'admin_legacy_upload_navigation_enabled',
             'checkbox',
             '0',
-            admin_legacy_upload_navigation_enabled() ? '1' : '0',
+            static fn(): mixed => admin_legacy_upload_navigation_enabled() ? '1' : '0',
             'admin_upload_settings',
             [],
             '',
@@ -1846,7 +1907,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'normal',
             [],
         ),
-        'download_archive_pdf_global' => admin_settings_entry(
+        'download_archive_pdf_global' => $selectEntry(
             'download_archive_pdf_global',
             'media',
             'Include original PDFs in gallery ZIPs globally',
@@ -1854,13 +1915,13 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'download_archive_pdf_global',
             'checkbox',
             '0',
-            app_setting('download_archive_pdf_global', '0'),
+            static fn(): mixed => app_setting('download_archive_pdf_global', '0'),
             '',
             [],
             '',
             true,
         ),
-        'download_archive_music_global' => admin_settings_entry(
+        'download_archive_music_global' => $selectEntry(
             'download_archive_music_global',
             'media',
             'Include original music in gallery ZIPs globally',
@@ -1868,13 +1929,13 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'download_archive_music_global',
             'checkbox',
             '0',
-            app_setting('download_archive_music_global', '0'),
+            static fn(): mixed => app_setting('download_archive_music_global', '0'),
             '',
             [],
             '',
             true,
         ),
-        'music_show_file_extensions' => admin_settings_entry(
+        'music_show_file_extensions' => $selectEntry(
             'music_show_file_extensions',
             'media',
             'Show file extensions in song titles',
@@ -1882,10 +1943,10 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'music_show_file_extensions',
             'checkbox',
             '0',
-            app_setting('music_show_file_extensions', '0'),
+            static fn(): mixed => app_setting('music_show_file_extensions', '0'),
             'admin_music',
         ),
-        'admin_upload_client_format_mode' => admin_settings_entry(
+        'admin_upload_client_format_mode' => $selectEntry(
             'admin_upload_client_format_mode',
             'uploads',
             'Upload source format policy',
@@ -1893,7 +1954,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'admin_upload_client_format_mode',
             'select',
             'server_supported',
-            admin_upload_client_format_mode(),
+            static fn(): mixed => admin_upload_client_format_mode(),
             'admin_upload_settings',
             [],
             '',
@@ -1901,7 +1962,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'normal',
             ['allowed' => ['server_supported', 'phone_jpeg']],
         ),
-        'admin_upload_auto_rename_enabled' => admin_settings_entry(
+        'admin_upload_auto_rename_enabled' => $selectEntry(
             'admin_upload_auto_rename_enabled',
             'uploads',
             'Automatic upload rename',
@@ -1909,7 +1970,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'admin_upload_auto_rename_enabled',
             'checkbox',
             '1',
-            admin_upload_auto_rename_enabled() ? '1' : '0',
+            static fn(): mixed => admin_upload_auto_rename_enabled() ? '1' : '0',
             'admin_upload_settings',
             [],
             '',
@@ -1917,152 +1978,174 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'normal',
             [],
         ),
-        'browser_upload_enabled' => admin_settings_entry(
+        'browser_upload_enabled' => $selectEntry(
             'browser_upload_enabled',
             'uploads',
             'Browser-assisted uploads',
             'Allow browser-side preparation and bounded ZIP batches.',
             'browser_upload_enabled',
             'checkbox',
-            $browserDefinitions['browser_upload_enabled']['default'],
-            $browserDefinitions['browser_upload_enabled']['current'],
+            static fn(): mixed => $browserDefinitions()['browser_upload_enabled']['default'],
+            static fn(): mixed => $browserDefinitions()['browser_upload_enabled']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_enabled']['validation'],
+            static fn(): array => $browserDefinitions()['browser_upload_enabled']['validation'],
         ),
-        'browser_upload_default_worker_count' => admin_settings_entry(
+        'browser_upload_default_worker_count' => $selectEntry(
             'browser_upload_default_worker_count',
             'uploads',
             'Default browser upload workers',
             'Default preparation worker count.',
             'browser_upload_default_worker_count',
             'number',
-            $browserDefinitions['browser_upload_default_worker_count']['default'],
-            $browserDefinitions['browser_upload_default_worker_count']['current'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_default_worker_count']['default'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_default_worker_count']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_default_worker_count']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_upload_default_worker_count']['validation'],
         ),
-        'browser_upload_max_worker_count' => admin_settings_entry(
+        'browser_upload_max_worker_count' => $selectEntry(
             'browser_upload_max_worker_count',
             'uploads',
             'Maximum browser upload workers',
             'Upper bound for preparation workers.',
             'browser_upload_max_worker_count',
             'number',
-            $browserDefinitions['browser_upload_max_worker_count']['default'],
-            $browserDefinitions['browser_upload_max_worker_count']['current'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_max_worker_count']['default'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_max_worker_count']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_max_worker_count']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_upload_max_worker_count']['validation'],
         ),
-        'browser_upload_hard_worker_cap' => admin_settings_entry(
+        'browser_upload_hard_worker_cap' => $selectEntry(
             'browser_upload_hard_worker_cap',
             'uploads',
             'Browser upload worker hard cap',
             'Absolute worker safety cap.',
             'browser_upload_hard_worker_cap',
             'number',
-            $browserDefinitions['browser_upload_hard_worker_cap']['default'],
-            $browserDefinitions['browser_upload_hard_worker_cap']['current'],
+            static fn(): mixed => $browserDefinitions()['browser_upload_hard_worker_cap']['default'],
+            static fn(): mixed => $browserDefinitions()['browser_upload_hard_worker_cap']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_hard_worker_cap']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_upload_hard_worker_cap']['validation'],
         ),
-        'browser_upload_batch_size_policy' => admin_settings_entry(
+        'browser_upload_batch_size_policy' => $selectEntry(
             'browser_upload_batch_size_policy',
             'uploads',
             'Browser upload batch policy',
             'Bound prepared ZIP batches against server upload limits.',
             'browser_upload_batch_size_policy',
             'select',
-            $browserDefinitions['browser_upload_batch_size_policy']['default'],
-            $browserDefinitions['browser_upload_batch_size_policy']['current'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_batch_size_policy']['default'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_batch_size_policy']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_batch_size_policy']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_upload_batch_size_policy']['validation'],
         ),
-        'browser_upload_zip_size_threshold_ratio' => admin_settings_entry(
+        'browser_upload_zip_size_threshold_ratio' => $selectEntry(
             'browser_upload_zip_size_threshold_ratio',
             'uploads',
             'Browser ZIP threshold ratio',
             'Fraction of the PHP upload limit used by a ZIP batch.',
             'browser_upload_zip_size_threshold_ratio',
             'number',
-            $browserDefinitions['browser_upload_zip_size_threshold_ratio']['default'],
-            $browserDefinitions['browser_upload_zip_size_threshold_ratio']['current'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_zip_size_threshold_ratio']['default'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_zip_size_threshold_ratio']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_zip_size_threshold_ratio']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_upload_zip_size_threshold_ratio']['validation'],
         ),
-        'browser_upload_max_items_per_batch' => admin_settings_entry(
+        'browser_upload_max_items_per_batch' => $selectEntry(
             'browser_upload_max_items_per_batch',
             'uploads',
             'Images per browser batch',
             'Maximum prepared images in a batch.',
             'browser_upload_max_items_per_batch',
             'number',
-            $browserDefinitions['browser_upload_max_items_per_batch']['default'],
-            $browserDefinitions['browser_upload_max_items_per_batch']['current'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_max_items_per_batch']['default'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_max_items_per_batch']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_max_items_per_batch']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_upload_max_items_per_batch']['validation'],
         ),
-        'browser_upload_max_zip_batch_bytes' => admin_settings_entry(
+        'browser_upload_max_zip_batch_bytes' => $selectEntry(
             'browser_upload_max_zip_batch_bytes',
             'uploads',
             'Preferred browser ZIP batch target (MB)',
             'Soft ZIP size target; an atomic image package may exceed it up to the PHP upload limit.',
             'browser_upload_max_zip_batch_bytes',
             'number',
-            $browserDefinitions['browser_upload_max_zip_batch_bytes']['default'],
-            $browserDefinitions['browser_upload_max_zip_batch_bytes']['current'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_max_zip_batch_bytes']['default'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_upload_max_zip_batch_bytes']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_upload_max_zip_batch_bytes']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_upload_max_zip_batch_bytes']['validation'],
         ),
-        'browser_thumbnail_rebuild_source_chunk_bytes' => admin_settings_entry(
+        'browser_thumbnail_rebuild_source_chunk_bytes' => $selectEntry(
             'browser_thumbnail_rebuild_source_chunk_bytes',
             'uploads',
             'Thumbnail rebuild source chunk (MB)',
             'Size of original-file ZIP chunks for browser thumbnail rebuilding.',
             'browser_thumbnail_rebuild_source_chunk_bytes',
             'number',
-            $browserDefinitions['browser_thumbnail_rebuild_source_chunk_bytes']['default'],
-            $browserDefinitions['browser_thumbnail_rebuild_source_chunk_bytes']['current'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_thumbnail_rebuild_source_chunk_bytes']['default'],
+            static fn(): mixed =>
+                $browserDefinitions()['browser_thumbnail_rebuild_source_chunk_bytes']['current'],
             'admin_upload_settings',
             [],
             '',
             true,
             'normal',
-            $browserDefinitions['browser_thumbnail_rebuild_source_chunk_bytes']['validation'],
+            static fn(): array =>
+                $browserDefinitions()['browser_thumbnail_rebuild_source_chunk_bytes']['validation'],
         ),
 
-        'telemetry_enabled' => admin_settings_entry(
+        'telemetry_enabled' => $selectEntry(
             'telemetry_enabled',
             'privacy',
             'Telemetry subsystem',
@@ -2070,16 +2153,16 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'telemetry_enabled',
             'summary',
             '0',
-            telemetry_setting_enabled('telemetry_enabled', '0') ? '1' : '0',
+            static fn(): mixed => telemetry_setting_enabled('telemetry_enabled', '0') ? '1' : '0',
             'admin_telemetry',
             [],
             '',
             false,
             'privacy',
             [],
-            !telemetry_settings_schema_ready(),
+            static fn(): bool => !telemetry_settings_schema_ready(),
         ),
-        'telemetry_public_usage_enabled' => admin_settings_entry(
+        'telemetry_public_usage_enabled' => $selectEntry(
             'telemetry_public_usage_enabled',
             'privacy',
             'Public usage telemetry',
@@ -2087,7 +2170,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'telemetry_public_usage_enabled',
             'summary',
             '0',
-            telemetry_setting_enabled('telemetry_public_usage_enabled', '0')
+            static fn(): mixed => telemetry_setting_enabled('telemetry_public_usage_enabled', '0')
                 ? '1'
                 : '0',
             'admin_telemetry',
@@ -2096,9 +2179,9 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'privacy',
             [],
-            !telemetry_settings_schema_ready(),
+            static fn(): bool => !telemetry_settings_schema_ready(),
         ),
-        'seo_request_guard_enabled' => admin_settings_entry(
+        'seo_request_guard_enabled' => $selectEntry(
             'seo_request_guard_enabled',
             'privacy',
             'SEO request guard',
@@ -2106,14 +2189,14 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'seo_request_guard_enabled',
             'summary',
             (string) (int) $contentDefaults['seo_request_guard_enabled'],
-            seo_request_guard_enabled() ? '1' : '0',
+            static fn(): mixed => seo_request_guard_enabled() ? '1' : '0',
             'admin',
             [],
             'admin-tab-maintenance',
             false,
             'security',
         ),
-        'seo_request_guard_logging_enabled' => admin_settings_entry(
+        'seo_request_guard_logging_enabled' => $selectEntry(
             'seo_request_guard_logging_enabled',
             'privacy',
             'SEO guard logging',
@@ -2121,14 +2204,14 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'seo_request_guard_logging_enabled',
             'summary',
             (string) (int) $contentDefaults['seo_request_guard_logging_enabled'],
-            seo_request_guard_logging_enabled() ? '1' : '0',
+            static fn(): mixed => seo_request_guard_logging_enabled() ? '1' : '0',
             'admin',
             [],
             'admin-tab-maintenance',
             false,
             'security',
         ),
-        'dev_mode_enabled' => admin_settings_entry(
+        'dev_mode_enabled' => $selectEntry(
             'dev_mode_enabled',
             'privacy',
             'Development diagnostics',
@@ -2136,14 +2219,14 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'dev_mode_enabled',
             'checkbox',
             '0',
-            dev_mode_enabled() ? '1' : '0',
+            static fn(): mixed => dev_mode_enabled() ? '1' : '0',
             'admin',
             [],
             'admin-tab-maintenance',
             true,
             'diagnostic',
         ),
-        'remote_favicon_discovery_enabled' => admin_settings_entry(
+        'remote_favicon_discovery_enabled' => $selectEntry(
             'remote_favicon_discovery_enabled',
             'privacy',
             'Remote favicon discovery',
@@ -2151,7 +2234,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'remote_favicon_discovery_enabled',
             'checkbox',
             '1',
-            app_setting('remote_favicon_discovery_enabled', '1') !== '0'
+            static fn(): mixed => app_setting('remote_favicon_discovery_enabled', '1') !== '0'
                 ? '1'
                 : '0',
             'admin_features',
@@ -2160,7 +2243,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             true,
             'network',
         ),
-        'gallery_trash_enabled' => admin_settings_entry(
+        'gallery_trash_enabled' => $selectEntry(
             'gallery_trash_enabled',
             'privacy',
             'Gallery Trash',
@@ -2168,7 +2251,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'gallery_trash_enabled',
             'summary',
             '1',
-            function_exists('Gallery\Services\gallery_trash_enabled')
+            static fn(): mixed => function_exists('Gallery\Services\gallery_trash_enabled')
             && gallery_trash_enabled()
                 ? '1'
                 : '0',
@@ -2178,7 +2261,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'operational',
         ),
-        'gallery_trash_auto_purge_enabled' => admin_settings_entry(
+        'gallery_trash_auto_purge_enabled' => $selectEntry(
             'gallery_trash_auto_purge_enabled',
             'privacy',
             'Gallery Trash automatic purge',
@@ -2186,7 +2269,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'gallery_trash_auto_purge_enabled',
             'summary',
             '0',
-            function_exists('Gallery\Services\gallery_trash_auto_purge_enabled')
+            static fn(): mixed => function_exists('Gallery\Services\gallery_trash_auto_purge_enabled')
             && gallery_trash_auto_purge_enabled()
                 ? '1'
                 : '0',
@@ -2196,7 +2279,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'destructive',
         ),
-        'gallery_trash_retention_days' => admin_settings_entry(
+        'gallery_trash_retention_days' => $selectEntry(
             'gallery_trash_retention_days',
             'privacy',
             'Gallery Trash retention',
@@ -2204,7 +2287,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'gallery_trash_retention_days',
             'summary',
             '30',
-            function_exists('Gallery\Services\gallery_trash_retention_days')
+            static fn(): mixed => function_exists('Gallery\Services\gallery_trash_retention_days')
                 ? (string) gallery_trash_retention_days()
                 : '30',
             'admin_trash',
@@ -2213,7 +2296,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'destructive',
         ),
-        'gallery_trash_purge_batch' => admin_settings_entry(
+        'gallery_trash_purge_batch' => $selectEntry(
             'gallery_trash_purge_batch',
             'privacy',
             'Gallery Trash purge batch',
@@ -2221,7 +2304,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'gallery_trash_purge_batch',
             'summary',
             '5',
-            function_exists('Gallery\Services\gallery_trash_purge_batch_size')
+            static fn(): mixed => function_exists('Gallery\Services\gallery_trash_purge_batch_size')
                 ? (string) gallery_trash_purge_batch_size()
                 : '5',
             'admin_trash',
@@ -2230,7 +2313,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'destructive',
         ),
-        'application_autoupdate_enabled' => admin_settings_entry(
+        'application_autoupdate_enabled' => $selectEntry(
             'application_autoupdate_enabled',
             'privacy',
             'Automatic stable updates',
@@ -2238,7 +2321,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'application_autoupdate_enabled',
             'summary',
             '1',
-            function_exists('Gallery\Services\application_autoupdate_enabled')
+            static fn(): mixed => function_exists('Gallery\Services\application_autoupdate_enabled')
             && application_autoupdate_enabled()
                 ? '1'
                 : '0',
@@ -2248,7 +2331,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'outbound-network',
         ),
-        'site_maintenance_enabled' => admin_settings_entry(
+        'site_maintenance_enabled' => $selectEntry(
             'site_maintenance_enabled',
             'privacy',
             'Scheduled site maintenance',
@@ -2256,7 +2339,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'site_maintenance_enabled',
             'summary',
             '1',
-            function_exists('Gallery\\Services\\site_maintenance_enabled')
+            static fn(): mixed => function_exists('Gallery\\Services\\site_maintenance_enabled')
             && site_maintenance_enabled()
                 ? '1'
                 : '0',
@@ -2267,7 +2350,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'operational',
         ),
 
-        'password_reset_smtp_password' => admin_settings_entry(
+        'password_reset_smtp_password' => $selectEntry(
             'password_reset_smtp_password',
             'advanced',
             'SMTP password',
@@ -2275,14 +2358,14 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'password_reset_smtp_password',
             'secret-status',
             '',
-            admin_settings_sensitive_status('password_reset_smtp_password'),
+            static fn(): mixed => admin_settings_sensitive_status('password_reset_smtp_password'),
             'admin_account',
             [],
             '',
             false,
             'secret',
         ),
-        'site_maintenance_token' => admin_settings_entry(
+        'site_maintenance_token' => $selectEntry(
             'site_maintenance_token',
             'advanced',
             'Maintenance cron token',
@@ -2290,14 +2373,14 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'site_maintenance_token',
             'secret-status',
             '',
-            admin_settings_sensitive_status('site_maintenance_token'),
+            static fn(): mixed => admin_settings_sensitive_status('site_maintenance_token'),
             'admin',
             [],
             'admin-tab-maintenance',
             false,
             'secret',
         ),
-        'database_maintenance' => admin_settings_entry(
+        'database_maintenance' => $selectEntry(
             'database_maintenance',
             'advanced',
             'Database repair and migrations',
@@ -2305,7 +2388,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             '',
             'specialized',
             '',
-            t(
+            static fn(): mixed => t(
                 'admin.settings.status.specialized_only',
                 'Specialized page only',
             ),
@@ -2315,7 +2398,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'destructive',
         ),
-        'custom_css' => admin_settings_entry(
+        'custom_css' => $selectEntry(
             'custom_css',
             'advanced',
             'Custom CSS',
@@ -2323,7 +2406,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             'custom_css_preset',
             'specialized',
             '',
-            (string) app_setting('custom_css_preset', '') !== ''
+            static fn(): mixed => (string) app_setting('custom_css_preset', '') !== ''
                 ? t('admin.settings.status.configured', 'Configured')
                 : t('admin.settings.status.not_configured', 'Not configured'),
             'admin_theme',
@@ -2332,7 +2415,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'advanced',
         ),
-        'theme_branding_assets' => admin_settings_entry(
+        'theme_branding_assets' => $selectEntry(
             'theme_branding_assets',
             'advanced',
             'Branding assets',
@@ -2340,7 +2423,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             '',
             'specialized',
             '',
-            t(
+            static fn(): mixed => t(
                 'admin.settings.status.specialized_only',
                 'Specialized page only',
             ),
@@ -2350,7 +2433,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'advanced',
         ),
-        'language_pack_editor' => admin_settings_entry(
+        'language_pack_editor' => $selectEntry(
             'language_pack_editor',
             'advanced',
             'Language pack editor',
@@ -2358,7 +2441,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             '',
             'specialized',
             '',
-            t(
+            static fn(): mixed => t(
                 'admin.settings.status.specialized_only',
                 'Specialized page only',
             ),
@@ -2368,7 +2451,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'advanced',
         ),
-        'upload_api_keys' => admin_settings_entry(
+        'upload_api_keys' => $selectEntry(
             'upload_api_keys',
             'advanced',
             'Upload API keys',
@@ -2376,7 +2459,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             '',
             'specialized',
             '',
-            t(
+            static fn(): mixed => t(
                 'admin.settings.status.specialized_only',
                 'Specialized page only',
             ),
@@ -2386,7 +2469,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'secret',
         ),
-        'destructive_maintenance' => admin_settings_entry(
+        'destructive_maintenance' => $selectEntry(
             'destructive_maintenance',
             'advanced',
             'Destructive maintenance',
@@ -2394,7 +2477,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             '',
             'specialized',
             '',
-            t(
+            static fn(): mixed => t(
                 'admin.settings.status.specialized_only',
                 'Specialized page only',
             ),
@@ -2404,7 +2487,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             false,
             'destructive',
         ),
-        'account_credentials' => admin_settings_entry(
+        'account_credentials' => $selectEntry(
             'account_credentials',
             'advanced',
             'Account and credentials',
@@ -2412,7 +2495,7 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
             '',
             'specialized',
             '',
-            t(
+            static fn(): mixed => t(
                 'admin.settings.status.specialized_only',
                 'Specialized page only',
             ),
@@ -2424,27 +2507,32 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
         ),
     ];
 
-    $registry = array_replace($registry, admin_settings_specialized_catalog());
-    if ($includeSessionSettings) {
+    $registry = array_filter($registry);
+    if ($section === null && !$editableOnly) {
+        $registry = array_replace($registry, admin_settings_specialized_catalog());
+    }
+    if ($includeSessionSettings && ($section === null || $section === 'general')) {
         // This is the existing private Admin/browser preference, never a second site-wide setting.
-        $registry['admin_language'] = admin_settings_entry(
+        $registry['admin_language'] = $selectEntry(
             'admin_language',
             'general',
             'Application language',
             'Language of the administrator interface in this browser. Visitor language is configured separately.',
             '',
             'select',
-            translation_default_language(),
-            translation_active_language(),
+            static fn(): mixed => translation_default_language(),
+            static fn(): mixed => translation_active_language(),
             'admin_theme',
             [],
             'admin-theme-tab-language',
             true,
             'normal',
-            ['allowed' => translation_supported_languages()],
+            static fn(): array => ['allowed' => translation_supported_languages()],
         );
-        $registry['admin_language']['explicit'] = true;
-        $registry['admin_language']['source'] = 'session';
+        if (!$editableOnly) {
+            $registry['admin_language']['explicit'] = true;
+            $registry['admin_language']['source'] = 'session';
+        }
     }
     return $registry;
 }
@@ -2545,37 +2633,61 @@ function admin_settings_owner_for_id(string $id): string
  * @param string $group Settings section identifier.
  * @param string $label Human-readable fallback label.
  * @param string $description Human-readable fallback explanation.
- * @param string $key Canonical storage key.
+ * @param string|Closure():string $key Canonical storage key or its resolver. Empty for entries without storage.
  * @param string $inputType Presentation control type.
- * @param string|bool|int|array<string,mixed>|list<string>|null $default Scalar or structured default owned by the setting service.
- * @param string|bool|int|array<string,mixed>|list<string>|null $current Scalar or structured resolved setting value.
+ * @param string|bool|int|array<string,mixed>|list<string>|Closure|null $default Default or its deferred resolver.
+ * @param string|bool|int|array<string,mixed>|list<string>|Closure|null $current Current value or its deferred resolver.
  * @param string $specializedRoute Dedicated controller route or empty.
  * @param array<string,mixed> $specializedParams Dedicated route parameters.
  * @param string $specializedFragment Dedicated page anchor.
- * @param bool $centralEditable Whether the hub may persist this setting.
+ * @param bool|Closure():bool $centralEditable Whether the hub may persist this setting, or the live availability predicate.
  * @param string $sensitivity Presentation sensitivity classification.
- * @param array<string,mixed> $validation Input bounds and allowed values.
- * @param bool $migrationRequired Whether a schema upgrade is needed.
+ * @param array<string,mixed>|Closure():array<string,mixed> $validation Input bounds and allowed values, or their resolver.
+ * @param bool|Closure():bool $migrationRequired Whether a schema upgrade is needed, or its presentation predicate.
+ * @param bool $editableOnly Project only editable metadata and the unresolved current accessor.
  *
- * @return array<string,mixed> Registry entry.
+ * @return array<string,mixed> Resolved registry entry, editable projection, or an empty array when the projection excludes it.
  */
 function admin_settings_entry(
     string $id,
     string $group,
     string $label,
     string $description,
-    string $key,
+    string|Closure $key,
     string $inputType,
     mixed $default,
     mixed $current,
     string $specializedRoute,
     array $specializedParams = [],
     string $specializedFragment = '',
-    bool $centralEditable = false,
+    bool|Closure $centralEditable = false,
     string $sensitivity = 'normal',
-    array $validation = [],
-    bool $migrationRequired = false,
+    array|Closure $validation = [],
+    bool|Closure $migrationRequired = false,
+    bool $editableOnly = false,
 ): array {
+    $centralEditable = $centralEditable instanceof Closure
+        ? $centralEditable()
+        : $centralEditable;
+    if ($editableOnly) {
+        return $centralEditable ? [
+            'id' => $id,
+            'group' => $group,
+            'input_type' => $inputType,
+            'central_editable' => true,
+            'current_resolver' => $current instanceof Closure
+                ? $current
+                : static fn(): mixed => $current,
+        ] : [];
+    }
+
+    $key = $key instanceof Closure ? $key() : $key;
+    $default = $default instanceof Closure ? $default() : $default;
+    $current = $current instanceof Closure ? $current() : $current;
+    $validation = $validation instanceof Closure ? $validation() : $validation;
+    $migrationRequired = $migrationRequired instanceof Closure
+        ? $migrationRequired()
+        : $migrationRequired;
     $explicit = $id === 'base_url'
         ? true
         : ($key !== '' ? admin_settings_has_explicit_value($key) : false);
@@ -2675,9 +2787,6 @@ function admin_settings_normalize_editable_value(
     if ($id === 'gallery_pdf_render_dpi') {
         return (string) gallery_pdf_render_dpi_validate((string) $value);
     }
-    if (isset(admin_settings_browser_upload_definitions()[$id])) {
-        return admin_settings_browser_upload_normalize_value($id, $value);
-    }
     if ($id === 'admin_upload_client_format_mode') {
         return admin_upload_client_format_mode_validate($value);
     }
@@ -2757,6 +2866,9 @@ function admin_settings_normalize_editable_value(
         return !empty($value) ? '1' : '0';
     }
 
+    if (isset(admin_settings_browser_upload_definitions(includeCurrent: false)[$id])) {
+        return admin_settings_browser_upload_normalize_value($id, $value);
+    }
     throw new InvalidArgumentException('Unknown central setting.');
 }
 

@@ -101,7 +101,7 @@ $expectations = [
     ],
     [
         'registry',
-        "'site_name' => admin_settings_entry('site_name', 'general'",
+        "'site_name' => \$selectEntry('site_name', 'general'",
         'central Theme-owned setting registry entry',
     ],
     [
@@ -171,9 +171,9 @@ foreach ($expectations as [$file, $needle, $label]) {
     $matches =
         $file === 'registry'
         && $needle
-            === "'site_name' => admin_settings_entry('site_name', 'general'"
+            === "'site_name' => \$selectEntry('site_name', 'general'"
             ? preg_match(
-                "/'site_name'\\s*=>\\s*admin_settings_entry\\s*\\(\\s*'site_name'\\s*,\\s*'general'/",
+                '/\'site_name\'\s*=>\s*\$selectEntry\s*\(\s*\'site_name\'\s*,\s*\'general\'/',
                 $files[$file],
             ) === 1
             : php_source_contains($files[$file], $needle);

@@ -1014,6 +1014,73 @@ try {
     );
     echo "PASS gallery workflow login auth and CSRF controls\n";
 
+    $stage = 'central Settings scoped upload save';
+    $settingsRoute = '/index.php?page=admin_settings&section=uploads';
+    $settingsLegacyKey = 'admin_legacy_upload_navigation_enabled';
+    $querySetting = 'SELECT setting_value, updated_at FROM app_settings WHERE setting_key = ?';
+    $legacyBefore = row($pdo, $querySetting, [$settingsLegacyKey]);
+    $untouchedKey = 'browser_upload_max_items_per_batch';
+    $untouchedBefore = row($pdo, $querySetting, [$untouchedKey]);
+    $legacyValue = ($legacyBefore['setting_value'] ?? '0') === '1' ? '1' : '0';
+    $changedLegacyValue = $legacyValue === '1' ? '0' : '1';
+    $legacyField = 'settings[' . $settingsLegacyKey . ']';
+    $settingsForm = ['csrf_token' => $csrf, $legacyField => $changedLegacyValue];
+    try {
+        check(
+            $anonymous->request($settingsRoute, $settingsForm, true)['status'] === 401,
+            'An anonymous request must not save a Settings section.',
+        );
+        $badToken = array_replace($settingsForm, ['csrf_token' => 'invalid']);
+        check(
+            $admin->request($settingsRoute, $badToken, true)['status'] === 400,
+            'A Settings mutation must verify CSRF.',
+        );
+        $crossSection = $admin->request(
+            $settingsRoute,
+            $settingsForm + ['settings[site_name]' => 'Prohibited cross-section write'],
+            true,
+        );
+        check(
+            $crossSection['status'] === 422
+                && isset($crossSection['json']['errors']['site_name'])
+                && row($pdo, $querySetting, [$settingsLegacyKey]) === $legacyBefore,
+            'A wrong-section field must prevent every write in the submitted form.',
+        );
+        $savedSettings = envelope($admin->request($settingsRoute, $settingsForm, true), 'Upload Settings');
+        $settingsHtml = new DOMDocument();
+        @$settingsHtml->loadHTML((string) $savedSettings['html']);
+        $legacyInput = (new DOMXPath($settingsHtml))->query(
+            '//form[@data-admin-settings-form="uploads"]//input[@type="checkbox" and @name="' . $legacyField . '"]',
+        )->item(0);
+        check(
+            $legacyInput instanceof DOMElement
+                && $legacyInput->hasAttribute('checked') === ($changedLegacyValue === '1')
+                && ($savedSettings['legacy_nav_changed'] ?? false) === true
+                && trim((string) ($savedSettings['sidebar_html'] ?? '')) !== ''
+                && row($pdo, $querySetting, [$settingsLegacyKey])['setting_value'] === $changedLegacyValue,
+            'Settings must return the freshly persisted checkbox and refreshed Admin navigation.',
+        );
+        $restoredSettings = $admin->request(
+            $settingsRoute,
+            array_replace($settingsForm, [$legacyField => $legacyValue]),
+        );
+        check(
+            $restoredSettings['status'] === 302
+                && str_ends_with($restoredSettings['headers']['location'] ?? '', $settingsRoute)
+                && row($pdo, $querySetting, [$settingsLegacyKey])['setting_value'] === $legacyValue
+                && row($pdo, $querySetting, [$untouchedKey]) === $untouchedBefore,
+            'Direct POST must return to Uploads and preserve omitted browser preferences.',
+        );
+    } finally {
+        if ($legacyBefore === []) {
+            $pdo->prepare('DELETE FROM app_settings WHERE setting_key = ?')->execute([$settingsLegacyKey]);
+        } else {
+            $pdo->prepare('UPDATE app_settings SET setting_value = ?, updated_at = ? WHERE setting_key = ?')
+                ->execute([$legacyBefore['setting_value'], $legacyBefore['updated_at'], $settingsLegacyKey]);
+        }
+    }
+    echo "PASS gallery workflow scoped Settings authorization persistence redirect and fragment\n";
+
     $stage = 'HTTP create persistence';
     $created = envelope(
         $admin->request('/index.php?page=admin_new_gallery', $fields, true),

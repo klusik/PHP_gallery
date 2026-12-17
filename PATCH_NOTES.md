@@ -1,5 +1,23 @@
 # Patch notes
 
+## Unreleased
+
+### Highlights
+
+- Admin Settings resolves the section being saved and refreshes that section
+  after an AJAX save. [#415](https://github.com/klusik/PHP_gallery/issues/415)
+
+### Technical Details
+
+- The canonical Settings registry supplies editable inputs, section fragments
+  and complete discovery. Regression coverage checks the scoped reads, coupled
+  browser upload preferences and both response paths.
+
+### User Impact
+
+- Section saves do less server work. Existing Settings search, guided setup
+  and address-change redirects follow their established workflows.
+
 ## Version 1.13.1
 
 This maintenance release completed verification of the permanent
