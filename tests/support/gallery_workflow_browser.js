@@ -209,6 +209,82 @@ async () => {
             + ' login-form ' + Boolean(afterLoginDocument.querySelector('input[name="password"]'));
         expect(new URL(frame.contentWindow.location.href).searchParams.get('page') === 'admin'
             && !afterLoginDocument.querySelector('input[name="password"]'));
+        stage = 'desktop Smart Gallery Admin photo overlay';
+        const smartReadUrl = '/index.php?page=smart_gallery&slug=browser-smart-read';
+        frame.src = smartReadUrl;
+        const signedInSmart = await until(() => {
+            const current = frame.contentDocument;
+            return current?.readyState === 'complete'
+                && current.querySelector('[data-quick-photo-tag-card]') ? current : null;
+        });
+        const sourceChip = (doc, id) => [...doc.querySelectorAll('a.smart-gallery-source-filter-chip')]
+            .find(link => new URL(link.href).searchParams.get('source_gallery_id') === String(id));
+        expect(sourceChip(signedInSmart, credentials.protected_id));
+        signedInSmart.querySelector('[data-quick-photo-tag-card]').click();
+        await until(() => signedInSmart.querySelector('[data-quick-photo-tag-popover]:not([hidden])'));
+        signedInSmart.querySelector('[data-quick-photo-tag-close]').click();
+        expect(signedInSmart.querySelector('[data-quick-photo-tag-popover]').hidden);
+
+        stage = 'narrow Smart Gallery native source and page links without scripts';
+        const narrow = document.createElement('iframe');
+        narrow.title = 'Smart Gallery with scripts disabled';
+        narrow.sandbox = 'allow-same-origin';
+        // Match the narrow acceptance viewport used for public browsing.
+        narrow.style.width = '390px';
+        narrow.style.height = '720px';
+        const photoCard = doc => doc.querySelector('[data-lightbox-image][data-image-id]');
+        const photoPage = url => url.searchParams.get('photo_page')
+            ?? /^\/smart\/browser-smart-read\/(\d+)\/?$/.exec(url.pathname)?.[1]
+            ?? null;
+        const nativeDocument = (source, page) => until(() => {
+            const current = narrow.contentDocument;
+            if (current?.readyState !== 'complete' || !photoCard(current)) return null;
+            const url = new URL(current.URL);
+            const params = url.searchParams;
+            return params.get('view_as') === 'anonymous'
+                && params.get('source_gallery_id') === source
+                && photoPage(url) === page ? current : null;
+        });
+        try {
+            narrow.src = smartReadUrl + '&view_as=anonymous';
+            document.body.append(narrow);
+            const visitorSmart = await nativeDocument(null, null);
+            expect(narrow.contentWindow.innerWidth === 390
+                && !sourceChip(visitorSmart, credentials.protected_id)
+                && !visitorSmart.querySelector('[data-quick-photo-tag-card]'),
+            'narrow anonymous preview omits the protected source and Admin actions');
+            const listedSource = sourceChip(visitorSmart, credentials.root_id);
+            expect(listedSource, 'visitor source chip is a native link');
+            listedSource.click();
+            const sourceId = String(credentials.root_id);
+            const filtered = await nativeDocument(sourceId, null);
+            const first = photoCard(filtered).dataset.imageId;
+            expect(sourceChip(filtered, sourceId)?.getAttribute('aria-current') === 'page'
+                && filtered.querySelector('[data-lightbox-config]')?.dataset.lightboxTotal === '2',
+            'selected source page reports the two seeded photos');
+            const next = [...filtered.querySelectorAll('nav.pagination a[href]')]
+                .find(link => photoPage(new URL(link.href)) === '2');
+            expect(next && new URL(next.href).searchParams.get('source_gallery_id') === sourceId,
+                'native next page retains the selected source');
+            next.click();
+            const second = await nativeDocument(sourceId, '2');
+            const card = photoCard(second);
+            const link = card.querySelector('a.image-preview-link');
+            expect(card.dataset.imageId !== first && card.dataset.galleryId === sourceId,
+                'second page has a different photo from the selected source');
+            expect(link?.href && new URL(link.href).origin === location.origin,
+                'photo card exposes a same-origin native link');
+            const photoUrl = link.href;
+            const media = await fetch(card.dataset.fullSrc, {cache: 'no-store'});
+            expect(media.ok && media.headers.get('Content-Type')?.startsWith('image/')
+                && (await media.blob()).size > 0,
+                'authorized photo URL returns real image bytes');
+            link.click();
+            await until(() => narrow.contentDocument?.readyState === 'complete'
+                && narrow.contentDocument.URL === photoUrl, 'native photo link reaches the photo URL');
+        } finally {
+            narrow.remove();
+        }
         stage = 'open authenticated admin home';
         frame.src = '/index.php?page=home';
         let actualCreateLink;

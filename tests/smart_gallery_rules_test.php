@@ -532,62 +532,93 @@ namespace Gallery\Services {
     // Raw groups include a source whose localized context could be missing.
     // Display filtering must never turn its seven matching photos into zero.
     $countSemantic = [
+        'smart_gallery_id' => 42,
+        'anonymous_preview' => false,
         'rules' => $simple,
         'accessible_gallery_ids' => [11, 22],
         'allow_nsfw' => false,
         'sort_mode' => 'capture_date',
         'sort_direction' => 'desc',
     ];
+    $sources = $countSemantic['accessible_gallery_ids'];
+    $selected = smart_gallery_filter_source_ids($sources, 22);
+    $allScope = smart_gallery_count_scope_key($countSemantic, true, 0);
+    $selectedScope = smart_gallery_count_scope_key($countSemantic, true, 22);
     $countProof = [
-        'scope' => smart_gallery_count_scope_key($countSemantic, true),
+        'scope' => $allScope,
         'rows' => [
             ['gallery_id' => '11', 'image_count' => '3'],
             ['gallery_id' => '22', 'image_count' => '7'],
         ],
     ];
+    $selectedProof = ['scope' => $selectedScope] + $countProof;
     smart_gallery_test_assert(
-        smart_gallery_count_from_source_proof($countSemantic, true, 0, $countProof) === 10
-            && smart_gallery_count_from_source_proof($countSemantic, true, 22, $countProof) === 7,
+        smart_gallery_count_from_source_proof($allScope, 0, $sources, $countProof) === 10
+            && smart_gallery_count_from_source_proof(
+                $selectedScope, 22, $selected, $selectedProof,
+            ) === 7,
         'Equal fresh scope reuses raw counts, including groups without localized context.',
     );
     smart_gallery_test_assert(
-        smart_gallery_count_from_source_proof($countSemantic, true, 33, $countProof) === null
-            && smart_gallery_count_from_source_proof($countSemantic, false, 0, $countProof) === null
-            && smart_gallery_count_from_source_proof($countSemantic, true, 0, null) === null,
-        'Unauthorized filters, changed audience and absent proof require normal count fallback.',
+        smart_gallery_count_from_source_proof($selectedScope, 22, $selected, $countProof) === null
+            && smart_gallery_count_from_source_proof(
+                $selectedScope, 22, smart_gallery_filter_source_ids($sources, 33), $selectedProof,
+            ) === null
+            && smart_gallery_count_from_source_proof(
+                smart_gallery_count_scope_key($countSemantic, false, 0),
+                0, $sources, $countProof,
+            ) === null
+            && smart_gallery_count_from_source_proof($allScope, 0, $sources, null) === null,
+        'Mismatched or unauthorized filters, changed audience and missing proof require the model count.',
     );
-    foreach (['allow_nsfw', 'accessible_gallery_ids', 'rules'] as $changedField) {
-        $changedSemantic = $countSemantic;
-        $changedSemantic[$changedField] = match ($changedField) {
-            'allow_nsfw' => true,
-            'accessible_gallery_ids' => [11],
-            'rules' => smart_gallery_empty_rules(),
-        };
+    foreach ([
+        'smart_gallery_id' => 43,
+        'anonymous_preview' => true,
+        'allow_nsfw' => true,
+        'accessible_gallery_ids' => [11],
+        'rules' => smart_gallery_empty_rules(),
+    ] as $changedField => $changedValue) {
+        $changedSemantic = [$changedField => $changedValue] + $countSemantic;
         smart_gallery_test_assert(
-            smart_gallery_count_from_source_proof($changedSemantic, true, 0, $countProof) === null,
+            smart_gallery_count_from_source_proof(
+                smart_gallery_count_scope_key($changedSemantic, true, 0),
+                0, $changedSemantic['accessible_gallery_ids'], $countProof,
+            ) === null,
             'Changed ' . $changedField . ' must reject the old grouped count scope.',
         );
     }
-    $emptyGroupProof = $countProof;
-    $emptyGroupProof['rows'] = [];
+    $emptyGroupProof = ['rows' => []] + $selectedProof;
     smart_gallery_test_assert(
-        smart_gallery_count_from_source_proof($countSemantic, true, 22, $emptyGroupProof) === 0,
+        smart_gallery_count_from_source_proof($selectedScope, 22, $selected, $emptyGroupProof) === 0,
         'An accessible source absent from an equal grouped result has exactly zero matches.',
     );
     $invalidEncodingSemantic = $countSemantic;
     $invalidEncodingSemantic['rules']['invalid'] = "\xB1";
     smart_gallery_test_assert(
-        smart_gallery_count_scope_key($invalidEncodingSemantic, true) === null
+        smart_gallery_count_scope_key($invalidEncodingSemantic, true, 0) === null
             && smart_gallery_count_from_source_proof(
-                $invalidEncodingSemantic, true, 0, ['scope' => null, 'rows' => []],
+                null, 0, $sources, ['scope' => null, 'rows' => []],
             ) === null,
         'Failed JSON encoding must decline reuse even when both invalid scope keys are null.',
     );
     smart_gallery_test_assert(
-        php_source_contains((string) $serviceSource, '$groupedCount !== null')
-            && php_source_contains((string) $serviceSource, 'return \\Gallery\\Models\\smart_gallery_model_count_images('),
+        php_source_contains(
+            (string) $serviceSource, '?? \\Gallery\\Models\\smart_gallery_model_count_images(',
+        ),
         'Count owner must retain the canonical model count fallback when proof does not match.',
     );
+
+    $compiledRules = new \Gallery\Models\SmartGalleryCompiledRules($simple);
+    foreach ([$sources, $selected, []] as $projection) {
+        smart_gallery_test_assert(
+            \Gallery\Models\smart_gallery_model_result_query(
+                $compiledRules, $projection, true, false, 'capture_date', 'desc',
+            ) === \Gallery\Models\smart_gallery_model_result_query(
+                $simple, $projection, true, false, 'capture_date', 'desc',
+            ),
+            'The shared rule predicate retains the same SQL, bind order and sort for each source projection.',
+        );
+    }
 
     fwrite(STDOUT, "Smart Gallery rule tests passed.\n");
 }

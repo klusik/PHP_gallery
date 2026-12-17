@@ -355,15 +355,15 @@ smart_gallery_public_contract_assert(
     php_source_contains($controller, "\$_GET['source_gallery_id']")
         && php_source_contains(
             $controller,
-            "smart_gallery_count_images(\$gallery, true, \$sourceGalleryId, \$sourceSummary['count_proof'],)",
+            'smart_gallery_read_public_page($gallery, $sourceGalleryId,',
         )
         && php_source_contains(
-            $controller,
-            "unset(\$sourceSummary['count_proof']);",
+            $service,
+            'smart_gallery_source_summary($groups, $sourceGalleryId)',
         )
         && php_source_contains(
-            $controller,
-            'smart_gallery_query_images($gallery, true, $limit, $offset, $sourceGalleryId)',
+            $service,
+            '\\Gallery\\Models\\smart_gallery_model_query_images($rules, $filteredIds,',
         )
         && php_source_contains(
             $controller,

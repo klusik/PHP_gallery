@@ -676,7 +676,8 @@ function smart_gallery_model_all_source_galleries(): array
  *         }|null
  *     },
  *     _photo_tag_media_type_ready?:bool
- * } $rules Validated versioned rules. Group children recurse through the same
+ * }|SmartGalleryCompiledRules $rules Validated rules or their compiled form.
+ *     Group children recurse through the same
  *     group and condition forms; value is omitted for value-free operators.
  *     `_photo_tag_media_type_ready` is internal to compilation and never
  *     persisted.
@@ -686,7 +687,7 @@ function smart_gallery_model_all_source_galleries(): array
  * @return int Number of images matching canonical rule, gallery-access, visibility, and NSFW scope.
  */
 function smart_gallery_model_count_images(
-    array $rules,
+    array|SmartGalleryCompiledRules $rules,
     array $accessibleGalleryIds,
     bool $publicOnly,
     bool $allowNsfw,
@@ -731,7 +732,8 @@ function smart_gallery_model_count_images(
  *         }|null
  *     },
  *     _photo_tag_media_type_ready?:bool
- * } $rules Validated versioned rules. Group children recurse through the same
+ * }|SmartGalleryCompiledRules $rules Validated rules or their compiled form.
+ *     Group children recurse through the same
  *     group and condition forms; value is omitted for value-free operators.
  *     `_photo_tag_media_type_ready` is an internal compiler capability marker
  *     set by the service and is never persisted.
@@ -789,7 +791,7 @@ function smart_gallery_model_count_images(
  * }> One bounded image page with source-gallery context.
  */
 function smart_gallery_model_query_images(
-    array $rules,
+    array|SmartGalleryCompiledRules $rules,
     array $accessibleGalleryIds,
     bool $publicOnly,
     bool $allowNsfw,
@@ -986,7 +988,8 @@ function smart_gallery_model_query_map_images(
  *             1:int|float|string
  *         }|null
  *     }
- * } $rules Validated versioned rules; group children recursively contain
+ * }|SmartGalleryCompiledRules $rules Validated rules or their compiled form.
+ *     Group children recursively contain
  *     groups or conditions.
  * @param list<int> $accessibleGalleryIds Allowed physical gallery identifiers.
  * @param bool $publicOnly Whether public image visibility is required.
@@ -994,7 +997,7 @@ function smart_gallery_model_query_map_images(
  * @return list<array{gallery_id:int|string,image_count:int|string}> Counts of matching images grouped by source gallery.
  */
 function smart_gallery_model_source_summary_rows(
-    array $rules,
+    array|SmartGalleryCompiledRules $rules,
     array $accessibleGalleryIds,
     bool $publicOnly,
     bool $allowNsfw,
@@ -1790,6 +1793,40 @@ function smart_gallery_model_nonempty_sql(string $column): string
 }
 
 /**
+ * Keep a compiled rule predicate inside the model while one synchronous
+ * Smart Gallery read applies it to different authorized source projections.
+ * This handle conveys no access authority.
+ */
+final class SmartGalleryCompiledRules
+{
+    /** @var array{sql:string,params:list<int|float|string|null>} */
+    private readonly array $predicate;
+
+    /**
+     * Compile one validated rule tree for the model's grouped and page reads.
+     * @param array{version:int,root:array<string,mixed>,
+     *     _photo_tag_media_type_ready?:bool} $rules Validated versioned rules,
+     *     including the compiler-only photo-tag category capability when used.
+     * @return void Initializes the immutable predicate and bound rule values.
+     */
+    public function __construct(array $rules)
+    {
+        $this->predicate = smart_gallery_model_compile_rules($rules);
+    }
+
+    /**
+     * Supply the rule predicate to the canonical model query builder.
+     * @internal Model SQL stays inside this layer.
+     * @return array{sql:string,params:list<int|float|string|null>} SQL
+     *     predicate and bound rule values before source and visibility policy.
+     */
+    public function predicate(): array
+    {
+        return $this->predicate;
+    }
+}
+
+/**
  * Build the internal rule/access/order query definition.
  *
  * @param array{
@@ -1812,7 +1849,8 @@ function smart_gallery_model_nonempty_sql(string $column): string
  *             1:int|float|string
  *         }|null
  *     }
- * } $rules Validated versioned rules; group children recursively contain
+ * }|SmartGalleryCompiledRules $rules Validated rules or their compiled form.
+ *     Group children recursively contain
  *     group or condition nodes, and conditions omit value for value-free operators.
  * @param array<int,int> $accessibleGalleryIds Allowed physical gallery identifiers.
  * @param bool $publicOnly Whether public image visibility is required.
@@ -1823,14 +1861,16 @@ function smart_gallery_model_nonempty_sql(string $column): string
  *     Membership predicate, ordered bound values, and deterministic SQL order.
  */
 function smart_gallery_model_result_query(
-    array $rules,
+    array|SmartGalleryCompiledRules $rules,
     array $accessibleGalleryIds,
     bool $publicOnly,
     bool $allowNsfw,
     string $sortMode,
     string $sortDirection,
 ): array {
-    $compiled = smart_gallery_model_compile_rules($rules);
+    $compiled = $rules instanceof SmartGalleryCompiledRules
+        ? $rules->predicate()
+        : smart_gallery_model_compile_rules($rules);
     $ids = smart_gallery_model_normalize_ids($accessibleGalleryIds);
     $order = smart_gallery_model_order_sql($sortMode, $sortDirection);
     if ($ids === [])

@@ -1034,11 +1034,17 @@ source-review mode; source archives remain a separate Git distribution surface.
 - `database/migrations/202608170002_smart_gallery_attachment_ordering.php`:
   per-parent top/bottom placement plus deterministic attachment ordering.
 - `app/services/smart_galleries.php`: schema capability, rule
-  validation/compiler, request-cached mixed relationship graph, cycle
+  validation, request-cached mixed relationship graph, cycle
   validation, attachment persistence, access intersection, pagination queries,
   search conversion, and rating writer.
+- `smart_gallery_read_public_page()` in the same service owns the synchronous
+  public summary, count proof and photo window. It projects one authorized
+  semantic scope into the full source summary and the selected photo source.
+- `app/models/smart_galleries.php`: rule-to-SQL compiler, model-owned
+  compiled predicate, grouped source counts, count fallback and ordered page
+  reads. [Read scope and measurement](docs/performance/smart-count-scope.md)
 - `app/controllers/smart_galleries.php`: Admin management/preview, per-parent
-  attachment editing, and published route.
+  attachment editing, public admission, request parameters and view models.
 - `app/controllers/public_gallery_page.php`: physical-gallery boundary that
   renders top Smart Gallery attachments, normal gallery content, then bottom
   attachments.

@@ -6409,6 +6409,16 @@ After any structural change, update these docs in the same patch.
 
 ## Smart Gallery Architecture
 
+The published Smart Gallery controller passes its authorized definition and
+requested source and page to `smart_gallery_read_public_page()`. The service
+resolves rule, audience and source semantics for one synchronous read. The
+model shares the compiled rule predicate across the unfiltered grouped
+projection and the ordered, optionally filtered photo page. The service
+consumes the grouped count proof inside the same call and returns prepared
+results. The request cache still owns source rows and access lookups. Media,
+lazy lightbox, maps and downloads retain their own authorization boundaries.
+[Smart Gallery scope and count proof](docs/performance/smart-count-scope.md)
+
 `app/services/smart_galleries.php` owns the versioned rule format, allowlisted
 catalog, limits, parameterized SQL compiler, persistence, presentation
 normalization, access-aware result query, count, bounded page query, and bounded

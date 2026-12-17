@@ -2020,6 +2020,33 @@ try {
             [$sourceId],
         )['gps_map_enabled'];
     }
+    $readSmartPage = static function (Http $client, string $query = '') use (
+        $smartRoute,
+    ): array {
+        $response = $client->request($smartRoute . $query);
+        $document = new DOMDocument();
+        check(
+            $response['status'] === 200 && @$document->loadHTML($response['body']),
+            'Expected an authorized Smart Gallery document.',
+        );
+        $xpath = new DOMXPath($document);
+        $ids = [];
+        foreach ($xpath->query('//*[@data-lightbox-image and @data-image-id]') as $card) {
+            $ids[] = (int) $card->getAttribute('data-image-id');
+        }
+        $sources = [];
+        foreach ($xpath->query('//a[contains(@class,"smart-gallery-source-filter-chip")]') as $chip) {
+            parse_str((string) parse_url($chip->getAttribute('href'), PHP_URL_QUERY), $params);
+            $count = $chip->getElementsByTagName('strong')->item(0);
+            $sources[(int) ($params['source_gallery_id'] ?? 0)] = (int) $count?->textContent;
+        }
+        $configuration = $xpath->query('//*[@data-lightbox-config]')->item(0);
+        return [
+            'ids' => $ids,
+            'total' => (int) $configuration?->getAttribute('data-lightbox-total'),
+            'sources' => $sources,
+        ];
+    };
     try {
         $pdo->prepare(
             'UPDATE galleries SET gps_map_enabled = 1 WHERE id IN (?, ?)',
@@ -2107,9 +2134,155 @@ try {
             )['status'] === 404,
             'Explicit source selection must not bypass the preview visitor grant.',
         );
+
+        $readOrder = $pdo->prepare(
+            "SELECT id, gallery_id FROM images WHERE gallery_id IN (?, ?)
+              AND visibility = 'public' AND nsfw_enabled = 0
+              ORDER BY exif_taken_at DESC, id DESC",
+        );
+        $readOrder->execute([$publicSourceId, $id]);
+        $expectedCards = $readOrder->fetchAll(PDO::FETCH_ASSOC);
+        $expectedIds = array_map('intval', array_column($expectedCards, 'id'));
+        $sourceCounts = array_count_values(array_map(
+            'intval', array_column($expectedCards, 'gallery_id'),
+        ));
+        $total = count($expectedIds);
+        $firstPage = $readSmartPage($anonymous);
+        check(
+            $total >= 3 && $firstPage['total'] === $total
+                && $firstPage['sources'] == [0 => $total] + $sourceCounts,
+            'Visitor count and grouped sources must exclude the password-gated source.',
+        );
+        foreach ([
+            '' => $expectedIds[0],
+            '&photo_page=2' => $expectedIds[1],
+            '&photo_page=' . $total => $expectedIds[$total - 1],
+            '&photo_page=' . PHP_INT_MAX => $expectedIds[$total - 1],
+            '&photo_page=invalid' => $expectedIds[0],
+            '&source_gallery_id=invalid' => $expectedIds[0],
+        ] as $query => $expectedId) {
+            $result = $readSmartPage($anonymous, $query);
+            check(
+                $result['ids'] === [$expectedId]
+                    && $result['total'] === $total
+                    && $result['sources'] === $firstPage['sources'],
+                'Smart Gallery pagination must preserve stable order, count and source summary.',
+            );
+        }
+        $filteredPage = $readSmartPage($anonymous, '&source_gallery_id=' . $publicSourceId);
+        $expectedFiltered = array_values(array_filter(
+            $expectedCards,
+            static fn(array $image): bool => (int) $image['gallery_id'] === $publicSourceId,
+        ));
+        check(
+            $filteredPage['ids'] === [(int) $expectedFiltered[0]['id']]
+                && $filteredPage['total'] === count($expectedFiltered)
+                && $filteredPage['sources'] === $firstPage['sources'],
+            'Selecting a source must narrow only the image count and page.',
+        );
+        $missingSource = (int) $pdo->query('SELECT MAX(id) FROM galleries')->fetchColumn() + 1;
+        check(
+            $anonymous->request($smartRoute . '&source_gallery_id=' . $missingSource)['status'] === 404
+                && $anonymous->request($smartRoute . '&source_gallery_id=' . $protectedSourceId)['status'] === 404
+                && $readSmartPage($admin, $previewSuffix) === $firstPage
+                && isset($readSmartPage($admin)['sources'][$protectedSourceId]),
+            'Independent and same-cookie preview audiences must retain their own source authorization.',
+        );
+
+        $protectedState = row(
+            $pdo,
+            'SELECT slug, access_password_hash FROM galleries WHERE id = ?',
+            [$protectedSourceId],
+        );
+        $passwordUpdate = $pdo->prepare('UPDATE galleries SET access_password_hash = ? WHERE id = ?');
+        try {
+            $password = 'read-scope-fixture-only';
+            $passwordUpdate->execute([password_hash($password, PASSWORD_DEFAULT), $protectedSourceId]);
+            $visitor = new Http($origin);
+            $gate = '/index.php?page=gallery&slug=' . rawurlencode($protectedState['slug']);
+            $submitAccess = [
+                'csrf_token' => $visitor->token($gate),
+                'gallery_id' => $protectedSourceId,
+                'requirement_id' => $protectedSourceId,
+            ];
+            $selection = '&source_gallery_id=' . $protectedSourceId;
+            $mediaRoute = '/index.php?page=media&id=' . $restrictedPhotoId;
+            $visitor->request('/index.php?page=gallery_access', $submitAccess + ['gallery_password' => 'incorrect']);
+            check(
+                $visitor->request($smartRoute . $selection)['status'] === 404
+                    && $visitor->request($mediaRoute)['status'] === 404,
+                'A rejected password must grant neither a Smart scope nor direct media.',
+            );
+            $granted = $visitor->request(
+                '/index.php?page=gallery_access',
+                $submitAccess + ['gallery_password' => $password],
+            );
+            $protectedPage = $readSmartPage($visitor, $selection);
+            check(
+                $granted['status'] === 302
+                    && $protectedPage['total'] > 0
+                    && $protectedPage['total'] === $protectedPage['sources'][$protectedSourceId]
+                    && $visitor->request($mediaRoute)['status'] === 200
+                    && $anonymous->request($mediaRoute)['status'] === 404,
+                'The password grant must be scoped to its visitor, including separate media authorization.',
+            );
+        } finally {
+            $passwordUpdate->execute([$protectedState['access_password_hash'], $protectedSourceId]);
+        }
+
+        $listingState = row(
+            $pdo, 'SELECT access_listing, visibility FROM galleries WHERE id = ?', [$id],
+        );
+        $listingUpdate = $pdo->prepare('UPDATE galleries SET access_listing = ?, visibility = ? WHERE id = ?');
+        $rulesBefore = row($pdo, 'SELECT rules_json FROM smart_galleries WHERE id = ?', [$smartId]);
+        $updateRules = $pdo->prepare('UPDATE smart_galleries SET rules_json = ? WHERE id = ?');
+        try {
+            foreach ([['unlisted', 'public'], ['listed', 'private']] as [$listing, $visibility]) {
+                $listingUpdate->execute([$listing, $visibility, $id]);
+                check(
+                    !isset($readSmartPage($anonymous)['sources'][$id])
+                        && !isset($readSmartPage($admin)['sources'][$id])
+                        && $admin->request($smartRoute . '&source_gallery_id=' . $id)['status'] === 404,
+                    'Changing a source policy must immediately remove it from both Smart summaries and filtered pages.',
+                );
+            }
+            $updateRules->execute([json_encode([
+                'version' => 1,
+                'root' => ['type' => 'condition', 'field' => 'gallery', 'operator' => 'equals', 'value' => $id],
+            ], JSON_THROW_ON_ERROR), $smartId]);
+            check(
+                $readSmartPage($anonymous) === ['ids' => [], 'total' => 0, 'sources' => []],
+                'A fresh read after a rule change must correctly show an empty gallery.',
+            );
+        } finally {
+            $updateRules->execute([$rulesBefore['rules_json'], $smartId]);
+            $listingUpdate->execute([$listingState['access_listing'], $listingState['visibility'], $id]);
+        }
+
         $pdo->prepare(
             'UPDATE images SET nsfw_enabled = 1 WHERE id = ?',
         )->execute([$publicPhotoId]);
+        check(
+            $readSmartPage($anonymous)['total'] === $total - 1
+                && $readSmartPage($admin, $previewSuffix)['total'] === $total - 1
+                && $readSmartPage($admin)['sources'][$publicSourceId] === $sourceCounts[$publicSourceId],
+            'The immediate public count and grouped summary must follow the current NSFW policy.',
+        );
+        $ageVisitor = new Http($origin);
+        $ageGate = '/index.php?page=media&id=' . $publicPhotoId;
+        $ageGrant = $ageVisitor->request('/index.php?page=gallery_access', [
+            'csrf_token' => $ageVisitor->token($gate),
+            'gallery_id' => $publicSourceId,
+            'image_id' => $publicPhotoId,
+            'access_action' => 'confirm_nsfw_age',
+            'adult_confirmed' => '1',
+        ]);
+        check(
+            $ageGrant['status'] === 302
+                && $readSmartPage($ageVisitor)['total'] === $total
+                && $ageVisitor->request($ageGate)['status'] === 200,
+            'The visitor NSFW grant must apply to a new page read and to independently authorized media.',
+        );
         foreach ([$lightboxRoute => 'items', $mapRoute => 'points'] as $route => $field) {
             $authorized = $admin->request($route);
             $preview = $admin->request($route . $previewSuffix);

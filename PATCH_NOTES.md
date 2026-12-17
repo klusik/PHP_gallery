@@ -6,17 +6,25 @@
 
 - Admin Settings resolves the section being saved and refreshes that section
   after an AJAX save. [#415](https://github.com/klusik/PHP_gallery/issues/415)
+- Public Smart Gallery pages resolve common read semantics once for grouped
+  sources, photo counts and the image page.
+  [#419](https://github.com/klusik/PHP_gallery/issues/419)
 
 ### Technical Details
 
 - The canonical Settings registry supplies editable inputs, section fragments
   and complete discovery. Regression coverage checks the scoped reads, coupled
   browser upload preferences and both response paths.
+- Smart Gallery reads share the model's compiled rule predicate and reuse
+  the existing scoped grouped count proof. Independent media requests retain
+  their own authorization.
 
 ### User Impact
 
 - Section saves do less server work. Existing Settings search, guided setup
   and address-change redirects follow their established workflows.
+- Smart Gallery browsing uses fewer repeated rule checks while preserving
+  source filters, counts and native page links.
 
 ## Version 1.13.1
 

@@ -37,6 +37,8 @@ use function Gallery\Core\admin_mutation_public_gallery_context;
 use function Gallery\Core\admin_mutation_success_envelope;
 use function Gallery\Core\admin_wants_json;
 use function Gallery\Core\admin_anonymous_preview_active;
+use function Gallery\Core\admin_support_assert_session;
+use function Gallery\Core\admin_support_forbid;
 use function Gallery\Core\append_cms_head_extras;
 use function Gallery\Core\admin_auth_remember_cookie_value;
 use function Gallery\Core\cms_request_trace_mark;
@@ -64,7 +66,6 @@ use function Gallery\Services\gallery_picker_source_rows;
 use function Gallery\Services\download_capability_issue;
 use function Gallery\Services\pagination_current_page;
 use function Gallery\Services\pagination_grid_columns_class;
-use function Gallery\Services\pagination_model;
 use function Gallery\Views\view_render_pagination_controls;
 use function Gallery\Views\view_public_seo_description_html;
 use function Gallery\Services\smart_galleries_all;
@@ -85,7 +86,7 @@ use function Gallery\Services\smart_gallery_image_position;
 use function Gallery\Services\smart_gallery_map_payload;
 use function Gallery\Services\smart_gallery_map_diagnostics;
 use function Gallery\Services\smart_gallery_has_map_payload;
-use function Gallery\Services\smart_gallery_source_summary;
+use function Gallery\Services\smart_gallery_read_public_page;
 use function Gallery\Services\smart_gallery_source_galleries;
 use function Gallery\Services\smart_gallery_source_contexts;
 use function Gallery\Services\smart_gallery_thumbnail_sizes;
@@ -1781,48 +1782,50 @@ function cms_smart_gallery(): void
     if (!public_presentation_restore('smart', $gallery)) return;
     smart_gallery_release_anonymous_session();
     $sourceGalleryId = max(0, (int) ($_GET['source_gallery_id'] ?? 0));
+    $delegatedAdmin = isset($_SESSION['admin_support']);
     $audienceParams = admin_anonymous_preview_active()
         ? ['view_as' => 'anonymous'] : [];
+    $paginationBaseQuery = [
+        'page' => 'smart_gallery',
+        'slug' => $gallery['slug'],
+    ] + $audienceParams;
+    if ($sourceGalleryId > 0) {
+        $paginationBaseQuery['source_gallery_id'] = $sourceGalleryId;
+    }
+
     try {
-        if ($testRunActive)
-            admin_test_run_mark('smart_gallery_source_summary_begin', [
-                'smart_gallery_id' => (int) $gallery['id'],
-            ]);
-        $sourceSummary = smart_gallery_source_summary(
+        $read = smart_gallery_read_public_page(
             $gallery,
-            true,
             $sourceGalleryId,
+            public_presentation_create_requested()
+                ? null : pagination_current_page('photo_page'),
+            $paginationBaseQuery,
+            $testRunActive,
         );
-        if ($testRunActive)
-            admin_test_run_mark('smart_gallery_source_summary_end', [
-                'source_galleries' => (int) (
-                    $sourceSummary['gallery_count'] ?? 0
-                ),
-            ]);
-        if ($sourceGalleryId > 0 && empty($sourceSummary['selected_valid'])) {
-            cms_not_found();
-            return;
-        }
-        if ($testRunActive)
-            admin_test_run_mark('smart_gallery_count_begin', [
-                'smart_gallery_id' => (int) $gallery['id'],
-                'source_gallery_id' => $sourceGalleryId,
-            ]);
-        $total = smart_gallery_count_images(
-            $gallery, true, $sourceGalleryId, $sourceSummary['count_proof'],
-        );
-        unset($sourceSummary['count_proof']);
-        if ($testRunActive)
-            admin_test_run_mark('smart_gallery_count_end', ['total' => $total]);
-        if ($testRunActive)
-            admin_test_run_mark('smart_gallery_presentation_begin');
-        $presentation = smart_gallery_effective_presentation($gallery);
-        if ($testRunActive)
-            admin_test_run_mark('smart_gallery_presentation_end');
     } catch (InvalidArgumentException) {
         cms_not_found();
         return;
     }
+    if ($read === null) {
+        cms_not_found();
+        return;
+    }
+    // A delegated Admin grant can be revoked while this request is in flight.
+    // Keep its live authorization boundary before consuming scoped results.
+    if ($delegatedAdmin && admin_support_assert_session() === null) {
+        admin_support_forbid('auth.support_expired');
+    }
+    [
+        'source_summary' => $sourceSummary,
+        'total' => $total,
+        'presentation' => $presentation,
+        'images' => $images,
+        'limit' => $limit,
+        'offset' => $offset,
+        'pagination' => $pagination,
+        'use_pagination' => $usePagination,
+        'pagination_required_for_safety' => $paginationRequiredForSafety,
+    ] = $read;
 
     if (public_presentation_create(
         'smart',
@@ -1832,53 +1835,6 @@ function cms_smart_gallery(): void
         $sourceGalleryId,
     )) return;
 
-    $columns = (int) $presentation['grid_columns'];
-    $rows = (int) $presentation['grid_rows'];
-    $paginationRequiredForSafety = $total > SMART_GALLERY_QUERY_MAX_PAGE_SIZE;
-    $usePagination =
-        !empty($presentation['pagination_enabled'])
-        || $paginationRequiredForSafety;
-    $paginationBaseQuery = [
-        'page' => 'smart_gallery',
-        'slug' => $gallery['slug'],
-    ] + $audienceParams;
-    if ($sourceGalleryId > 0)
-        $paginationBaseQuery['source_gallery_id'] = $sourceGalleryId;
-    if ($usePagination) {
-        $pagination = pagination_model(
-            $total,
-            pagination_current_page('photo_page'),
-            $columns,
-            $rows,
-            'photo_page',
-            $paginationBaseQuery,
-        );
-        $limit = (int) $pagination['limit'];
-        $offset = (int) $pagination['offset'];
-    } else {
-        $limit = max(1, min(SMART_GALLERY_QUERY_MAX_PAGE_SIZE, $total));
-        $offset = 0;
-        $pagination = null;
-    }
-
-    if ($testRunActive)
-        admin_test_run_mark('smart_gallery_image_query_begin', [
-            'limit' => $limit,
-            'offset' => $offset,
-        ]);
-    $images = $total > 0
-        ? smart_gallery_query_images(
-            $gallery,
-            true,
-            $limit,
-            $offset,
-            $sourceGalleryId,
-        )
-        : [];
-    if ($testRunActive)
-        admin_test_run_mark('smart_gallery_image_query_end', [
-            'images' => count($images),
-        ]);
     if ($testRunActive)
         admin_test_run_mark('smart_gallery_source_gallery_lookup_begin');
     $sourceGalleries = smart_gallery_source_galleries($images);

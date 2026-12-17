@@ -8010,6 +8010,23 @@ only through the atomic rename. Force a ZIP failure and verify the persistent
 log contains only the Smart Gallery ID, exception class, and stable reason code,
 never a raw exception message or filesystem/database detail.
 
+#### Synchronous public Smart Gallery reads (#419)
+
+`smart_gallery_rules_test.php` compares the independent and shared rule
+predicates and checks count proof acceptance and rejection for selected
+sources, different definitions, changed rules or available sources, public
+mode, Admin anonymous preview, NSFW policy and failed encoding.
+`gallery_workflow_integration_test.php` compares grouped totals and ordered
+image IDs across pages, source selection, clamped and malformed pages and an
+empty result. It exercises missing, unlisted, private and password-gated
+sources, failed and successful password submission, separate sessions, Admin
+anonymous preview, NSFW grants and independent direct media authorization.
+The existing tag mutations exercise fresh reads without a new saved rule.
+`gallery_workflow_browser_test.php` opens the real Smart Gallery at desktop
+width, checks the Admin photo-tag overlay and follows the source and page
+links in a scripts-disabled 390 px frame, including a real photo response.
+[Count proof and paired request measurements](docs/performance/smart-count-scope.md)
+
 ### Public language preference
 
 ```powershell
