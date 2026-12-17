@@ -1,5 +1,11 @@
 # PHP Gallery Uploader Patch Notes
 
+## Version 2.3.2 (Unreleased source)
+
+- Added the bounded loopback transport for the optional OBS flight overlay
+  under [#521](https://github.com/klusik/PHP_gallery/issues/521). This stage
+  adds no active controls or network listener to WinApp.
+
 ## Version 2.2.0
 
 WinApp now ships Qt / PySide6 as its only desktop runtime. Upgrades preserve
