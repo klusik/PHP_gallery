@@ -543,6 +543,18 @@ class QtSettings(QScrollArea):
         self.setWidgetResizable(True)
         self.refresh()
 
+    def add_overlay_action(self, open_overlay: Callable[[], None]) -> None:
+        """Expose the Overlay designer independently of the simulator.
+
+        Args:
+            open_overlay (Callable[[], None]): Profile-owned designer opener.
+        Returns:
+            None: Adds the action to the existing integrations controls.
+        """
+        button = ActionButton(gettext("Overlay designer"), open_overlay)
+        button.setObjectName("settingsOverlayDesigner")
+        self._integration_form.addRow(button)
+
     def _add_section_heading(self, layout: QVBoxLayout, title: str) -> None:
         """Place an internal Settings heading instead of a group-box legend.
 

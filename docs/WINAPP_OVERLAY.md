@@ -50,6 +50,45 @@ the application. Content-addressed raster assets use `/assets/{sha256}`. The
 transport validates Host, Origin and fetch metadata and sets restrictive content
 security and cross-origin policies. All admitted operations are read-only.
 
+## Setup and editing
+
+Open **Overlay designer** from Settings or **Overlay** beside SimBrief in a
+detected flight. Open **OBS setup**, enable live output and save the desired
+port. Add a Browser Source in OBS, copy the address and enter the shown
+dimensions. Place that source above the simulator capture in the scene. The
+master source follows the profile marked **Use for OBS**. A profile URL remains
+pinned through renames and folder moves. A standalone URL uses the widget's
+base dimensions and follows its phase visibility and appearance. To use
+phase-specific position or size, place the widget in a composed source. Update
+the dimensions in OBS after changing the respective base canvas or widget
+dimensions. [OBS Browser Source documentation](https://obsproject.com/kb/browser-source)
+
+**Preview** is the initial edit mode. Drafts are recovered locally and remain
+private until **Apply** publishes a complete revision. **Discard draft**
+recovers the published generation. **Live** publishes each completed edit as
+one revision. Continuous geometry gestures commit at release. Undo and redo
+track editor actions, and the published history retains ten prior revisions
+per profile. A historical layout opens as a draft for inspection and can be
+published through the same controls.
+
+The designer uses the existing Qt Widgets toolkit. Its canvas edits virtual
+pixels, with independent grid visibility, grid snapping, smart-guide
+visibility and object snapping. The same browser renderer backs the private
+preview and the OBS output. Qt Essentials has no embedded QtWebEngine. The
+PySide6 6.10.3 Addons wheels add downloads of about 165 MB on Windows x64 and
+171 MB on Linux x64. The browser preview uses the existing local browser so
+the installer retains its Qt Essentials dependency set and avoids introducing
+a second HTML renderer.
+
+**Start test source** provides the separate `/test` address, with phase
+scenarios and explicit missing and stale data. Starting a new scenario
+creates a fresh synthetic session. The source carries a synthetic label.
+Stopping it withdraws that address. The selected published profile controls
+its layout. Synthetic updates remain in the overlay runtime. Use **Open
+transparent preview** to inspect the shared renderer and `/test` to validate
+the OBS Browser Source. If a source started while WinApp was offline, refresh
+the current page from its OBS properties after the listener starts.
+
 ## Data, layouts and persistence
 
 The optional projection worker reads the recorder cache up to five times per
@@ -58,6 +97,8 @@ withdraws live readings. The passive projection uses the recorder's current
 session identity and the matched, cached SimBrief plan. It uses no extra
 simulator connection or planning request. The transport delivers the same
 committed presentation phase and configuration revision to all sources.
+Live telemetry is available while the existing Watcher flight recorder has a
+fresh acquisition. The editor and the synthetic source work while it is idle.
 
 Flight phases combine ground state, airborne height and motion, sustained net
 altitude changes, confirmation windows and a level-capture interval. Genuine
@@ -78,7 +119,8 @@ guides appear only in the designer.
 The profile directory uses atomic JSON generations with a versioned schema,
 previous verified state and recovery of unreadable files into separately
 retained copies. Profile, group, folder and widget identifiers are stable.
-Copying a subtree regenerates identities and rewrites references. Import and
+Copying a subtree uses its published layouts, regenerates identities and
+rewrites references. Drafts stay with the original profiles. Import and
 backup archives carry sanitized, content-addressed PNG assets. Restore
 preserves identities and published history while the local machine retains its
 own port and explicit opt-in. Factory profiles are copied into independent
@@ -113,5 +155,38 @@ geometric altitude and omits automatic flight-level formatting pending
 reliable standard-pressure mode evidence. Live Mach and ambient temperature
 remain unavailable through the current recorder inputs.
 
-This foundation adds reusable owners and renderer assets. User controls and saved live output are integrated in the desktop stage.
-No TeX manual impact for these internal owners.
+## Measured local budgets
+
+The Linux source comparison used Qt 6.10.3, Python 3.12.14 and seven fresh
+profile startups at each revision. Baseline was the integrated transport with
+no native overlay controls. The median time to show the first Qt frame was
+804.2 ms before the controls and 804.8 ms with the feature disabled. Median
+process RSS was 154.4 MiB and 155.9 MiB. The disabled runtime opened no socket
+or projection worker.
+
+Over six seconds of deterministic fixture data, the Python owner used 0.7 ms
+CPU disabled, 49 ms with enabled output and no clients, and 120 ms with four
+simultaneous SSE clients. Process RSS remained below 28 MiB in that isolated
+runtime process. Three Chromium views each used under 0.11 seconds of browser
+task time across 50 telemetry updates in 10.52 seconds. The widget DOM was
+retained across the updates. A 72,000-frame synthetic projection kept a
+bounded 451-point route and added approximately 15.4 microseconds CPU per
+frame while preserving the complete measured airborne duration.
+
+A recorder fixture wrote all 120 dense samples in each pass. The median
+acquisition gap was 50.15 ms at baseline, 50.13 ms with the overlay off and
+50.12 ms with four connected sources. The corresponding 95th-percentile gaps
+were 50.56, 50.52 and 50.26 ms.
+
+The Qt editor fixture kept a 22.1 ms 95th-percentile heartbeat while publishing
+16 successive revisions. A complete geometry edit plus Apply took 11.2 ms at
+the median on the local profile filesystem.
+
+Use 25 ms startup, 3 MiB startup RSS, 0.1 ms projection CPU per frame and 3%
+short-run Chromium task time per view as initial investigation thresholds for
+these same fixtures. These observations are Linux and synthetic evidence.
+Actual simulator capture latency and OBS CPU/RSS require native runtime
+measurements. With the qualified x64 CPython 3.14.10 and PyInstaller 6.22.3,
+the local Linux collection grew from 266.364 MiB to 266.699 MiB. It included
+the shared renderer and localization catalogs. The frozen executable reported
+version 2.3.2 and passed the packaged interpreter check.

@@ -2261,20 +2261,821 @@ msgstr ""
 msgid "The Watcher target changed. Reopen this gallery menu."
 msgstr "Das Überwachungsziel hat sich geändert. Öffnen Sie das Galeriemenü erneut."
 
-msgid "Minimal"
-msgstr "Minimal"
+msgid " (inherited)"
+msgstr " (geerbt)"
 
-msgid "IFR Airliner"
-msgstr "IFR-Verkehrsflugzeug"
+msgid ""
+"A composed source follows the selected profile. Choose a pinned profile to "
+"keep its own layout, or add a source for each widget you want to position "
+"and layer in OBS. Changing canvas dimensions requires updating the "
+"dimensions in OBS."
+msgstr ""
+"Eine zusammengesetzte Quelle folgt dem ausgewählten Profil. Ein angeheftetes"
+" Profil behält sein eigenes Layout. Fügen Sie für jedes Widget, das Sie in "
+"OBS einzeln platzieren und anordnen möchten, eine eigene Quelle hinzu. "
+"Passen Sie nach einer Änderung der Leinwandgröße auch die Maße in OBS an."
 
-msgid "VFR General Aviation"
-msgstr "VFR-Allgemeine Luftfahrt"
+msgid "Active OBS profile"
+msgstr "Aktives OBS-Profil"
+
+msgid "Active OBS profile changed."
+msgstr "Das aktive OBS-Profil wurde geändert."
+
+msgid "Add widget"
+msgstr "Widget hinzufügen"
+
+msgid "Aircraft"
+msgstr "Flugzeug"
+
+msgid "Aircraft color"
+msgstr "Flugzeugfarbe"
+
+msgid "Airline"
+msgstr "Fluggesellschaft"
+
+msgid "Alignment controls"
+msgstr "Ausrichtung"
+
+msgid "Altitude"
+msgstr "Flughöhe"
+
+msgid "Ambient temperature"
+msgstr "Außentemperatur"
+
+msgid "Appearance"
+msgstr "Darstellung"
+
+msgid "Apply"
+msgstr "Anwenden"
+
+msgid "Apply or discard this draft before switching to Live."
+msgstr ""
+"Wenden Sie den Entwurf an oder verwerfen Sie ihn, bevor Sie in den Live-"
+"Modus wechseln."
+
+msgid "Approach"
+msgstr "Anflug"
+
+msgid "Automatic"
+msgstr "Automatisch"
+
+msgid "Aviation"
+msgstr "Luftfahrt"
+
+msgid "Back up all profiles…"
+msgstr "Alle Profile sichern…"
+
+msgid "Background"
+msgstr "Hintergrund"
+
+msgid "Base Layout"
+msgstr "Basislayout"
+
+msgid "Bold"
+msgstr "Fett"
+
+msgid "Border color"
+msgstr "Rahmenfarbe"
+
+msgid "Border width"
+msgstr "Rahmenbreite"
+
+msgid "Bring forward"
+msgstr "Nach vorne"
+
+msgid "Browser preview"
+msgstr "Browservorschau"
+
+msgid "Browser Source"
+msgstr "Browserquelle"
+
+msgid "Browser Source · Flight overlay"
+msgstr "Browserquelle · Flug-Overlay"
+
+msgid "Canvas height"
+msgstr "Leinwandhöhe"
+
+msgid "Canvas preset"
+msgstr "Leinwandvorlage"
+
+msgid "Canvas width"
+msgstr "Leinwandbreite"
+
+msgid "Change redone."
+msgstr "Änderung wiederhergestellt."
+
+msgid "Change undone."
+msgstr "Änderung rückgängig gemacht."
+
+msgid "Choose image…"
+msgstr "Bild auswählen…"
+
+msgid "Choose overlay image…"
+msgstr "Overlay-Bild auswählen…"
+
+msgid "Climb"
+msgstr "Steigflug"
+
+msgid "Collapse all"
+msgstr "Alle einklappen"
+
+msgid "Composed overlay"
+msgstr "Zusammengesetztes Overlay"
+
+msgid "Content"
+msgstr "Inhalt"
+
+msgid "Copy created."
+msgstr "Kopie erstellt."
+
+msgid "Copy URL"
+msgstr "URL kopieren"
+
+msgid "Corner radius"
+msgstr "Eckenradius"
+
+msgid "Could not open the overlay designer."
+msgstr "Der Overlay-Editor konnte nicht geöffnet werden."
+
+msgid "Could not open the overlay preview."
+msgstr "Die Overlay-Vorschau konnte nicht geöffnet werden."
+
+msgid "Could not restore the overlay source."
+msgstr "Die Overlay-Quelle konnte nicht wiederhergestellt werden."
+
+msgid "Could not save overlay output settings."
+msgstr ""
+"Die Einstellungen der Overlay-Ausgabe konnten nicht gespeichert werden."
+
+msgid "Could not start the overlay source."
+msgstr "Die Overlay-Quelle konnte nicht gestartet werden."
+
+msgid "Create a profile to begin."
+msgstr "Erstellen Sie zunächst ein Profil."
+
+msgid "Create independent copies"
+msgstr "Unabhängige Kopien erstellen"
+
+msgid "Cruise"
+msgstr "Reiseflug"
+
+msgid "Custom"
+msgstr "Benutzerdefiniert"
+
+msgid "Delete overlay item"
+msgstr "Overlay-Element löschen"
+
+msgid "Delete selected"
+msgstr "Ausgewählte löschen"
+
+msgid "Delete this folder, its subfolders and all profiles inside?"
+msgstr ""
+"Diesen Ordner, seine Unterordner und alle enthaltenen Profile löschen?"
+
+msgid "Delete this profile and its saved revisions?"
+msgstr "Dieses Profil und seine gespeicherten Versionen löschen?"
+
+msgid "Delete…"
+msgstr "Löschen…"
+
+msgid "Departure"
+msgstr "Abflug"
+
+msgid "Descent"
+msgstr "Sinkflug"
+
+msgid "Destination"
+msgstr "Ziel"
+
+msgid "Destination folder"
+msgstr "Zielordner"
+
+msgid "Discard draft"
+msgstr "Entwurf verwerfen"
+
+msgid "Display time (seconds)"
+msgstr "Anzeigedauer (Sekunden)"
+
+msgid "Distance remaining"
+msgstr "Verbleibende Strecke"
+
+msgid "Draft discarded."
+msgstr "Entwurf verworfen."
+
+msgid "Draft saved to preview. Apply to update OBS."
+msgstr ""
+"Der Entwurf ist für die Vorschau gespeichert. Wählen Sie „Anwenden“, um OBS "
+"zu aktualisieren."
+
+msgid "Drag to move. Hold Ctrl while dropping to copy."
+msgstr ""
+"Zum Verschieben ziehen. Zum Kopieren beim Ablegen Strg gedrückt halten."
+
+msgid "Duplicate"
+msgstr "Duplizieren"
+
+msgid "Each completed change is published in Live mode."
+msgstr "Im Live-Modus wird jede abgeschlossene Änderung veröffentlicht."
+
+msgid "Ease"
+msgstr "Sanft"
+
+msgid "Ease in"
+msgstr "Sanfter Start"
+
+msgid "Ease in and out"
+msgstr "Sanfter Start und Auslauf"
+
+msgid "Ease out"
+msgstr "Sanfter Auslauf"
+
+msgid "Edit text…"
+msgstr "Text bearbeiten…"
+
+msgid "Enable live overlay output"
+msgstr "Live-Overlay-Ausgabe aktivieren"
+
+msgid "Enter a short, nonempty name."
+msgstr "Geben Sie einen kurzen Namen ein."
+
+msgid "Estimated arrival"
+msgstr "Voraussichtliche Ankunft"
+
+msgid "Expand all"
+msgstr "Alle ausklappen"
+
+msgid "Export selected…"
+msgstr "Ausgewählte exportieren…"
+
+msgid "Fade in (ms)"
+msgstr "Einblenden (ms)"
+
+msgid "Fade out (ms)"
+msgstr "Ausblenden (ms)"
+
+msgid "Fit canvas"
+msgstr "Leinwand einpassen"
+
+msgid "Fixed"
+msgstr "Fest"
+
+msgid "Flight information"
+msgstr "Fluginformationen"
+
+msgid "Flight number and callsign"
+msgstr "Flugnummer und Rufzeichen"
+
+msgid "Flight phase"
+msgstr "Flugphase"
+
+msgid "Flight statistics"
+msgstr "Flugstatistik"
+
+msgid "Flight statistics are not available yet."
+msgstr "Die Flugstatistik ist noch nicht verfügbar."
+
+msgid "Flight statistics are visible in configured widgets."
+msgstr "Die Flugstatistik wird in den konfigurierten Widgets angezeigt."
+
+msgid "Flight statistics hidden."
+msgstr "Flugstatistik ausgeblendet."
+
+msgid "Flight time"
+msgstr "Flugzeit"
+
+msgid "Flown track color"
+msgstr "Farbe der geflogenen Strecke"
+
+msgid "Follow aircraft"
+msgstr "Flugzeug folgen"
+
+msgid "Font family"
+msgstr "Schriftfamilie"
+
+msgid "Font size"
+msgstr "Schriftgröße"
+
+msgid "Font weight"
+msgstr "Schriftstärke"
+
+msgid "Framing"
+msgstr "Bildausschnitt"
+
+msgid "Full route"
+msgstr "Gesamte Route"
+
+msgid "Game Capture · Simulator"
+msgstr "Spielaufnahme · Simulator"
+
+msgid "Geometry locked"
+msgstr "Geometrie gesperrt"
+
+msgid "Ground speed"
+msgstr "Geschwindigkeit über Grund"
+
+msgid "Group"
+msgstr "Gruppe"
+
+msgid "Group selected"
+msgstr "Ausgewählte gruppieren"
+
+msgid "Heading"
+msgstr "Steuerkurs"
+
+msgid "Heavy"
+msgstr "Extra fett"
+
+msgid "Height"
+msgstr "Höhe"
+
+msgid "Height above ground"
+msgstr "Höhe über Grund"
+
+msgid "Hidden"
+msgstr "Ausgeblendet"
+
+msgid "Hide flight statistics"
+msgstr "Flugstatistik ausblenden"
+
+msgid "Hide when unavailable"
+msgstr "Bei fehlenden Daten ausblenden"
+
+msgid ""
+"If a source is empty, check that WinApp is running, live output is enabled, "
+"and OBS has the matching URL and dimensions. For a connection failure after "
+"a restart or scene change, open the Browser Source properties and refresh "
+"the cache of the current page. If the port is occupied, close the other "
+"service or set a free port above and update your OBS URLs."
+msgstr ""
+"Wenn eine Quelle leer bleibt, prüfen Sie, ob WinApp läuft, die Live-Ausgabe "
+"aktiviert ist und URL und Maße in OBS übereinstimmen. Wenn nach einem "
+"Neustart oder Szenenwechsel keine Verbindung zustande kommt, öffnen Sie die "
+"Eigenschaften der Browserquelle und aktualisieren Sie den Cache der "
+"aktuellen Seite. Ist der Port belegt, beenden Sie den anderen Dienst oder "
+"wählen Sie oben einen freien Port und passen Sie die URLs in OBS an."
+
+msgid "Image or logo"
+msgstr "Bild oder Logo"
+
+msgid "Images (*.png *.jpg *.jpeg *.webp)"
+msgstr "Bilder (*.png *.jpg *.jpeg *.webp)"
+
+msgid "Import a profile or folder…"
+msgstr "Profil oder Ordner importieren…"
+
+msgid "Import overlays"
+msgstr "Overlays importieren"
+
+msgid ""
+"In OBS, add a Browser Source. Paste the URL and set the width and height "
+"shown above. Place the Browser Source above the simulator capture in "
+"Sources. The simulator should show through the empty areas."
+msgstr ""
+"Fügen Sie in OBS eine Browserquelle hinzu. Fügen Sie die URL ein und stellen"
+" Sie die oben angegebene Breite und Höhe ein. Platzieren Sie in der "
+"Quellenliste die Browserquelle über der Simulatoraufnahme. In den leeren "
+"Bereichen sollte der Simulator sichtbar sein."
+
+msgid "Indicated airspeed"
+msgstr "Angezeigte Fluggeschwindigkeit"
+
+msgid "Item moved."
+msgstr "Element verschoben."
+
+msgid "Keep original identities if available"
+msgstr "Original-IDs beibehalten, wenn verfügbar"
+
+msgid "Label"
+msgstr "Beschriftung"
+
+msgid "Landing"
+msgstr "Landung"
+
+msgid "Landing analysis"
+msgstr "Landeanalyse"
+
+msgid "Layer actions"
+msgstr "Ebenenaktionen"
+
+msgid "Layers"
+msgstr "Ebenen"
+
+msgid "Layout"
+msgstr "Layout"
+
+msgid "Layout phase"
+msgstr "Layoutphase"
+
+msgid "Linear"
+msgstr "Linear"
+
+msgid "Live"
+msgstr "Live"
+
+msgid "Live change published."
+msgstr "Live-Änderung veröffentlicht."
+
+msgid "Live overlay output disabled."
+msgstr "Live-Overlay-Ausgabe deaktiviert."
+
+msgid "Live overlay output enabled."
+msgstr "Live-Overlay-Ausgabe aktiviert."
+
+msgid "Local port"
+msgstr "Lokaler Port"
+
+msgid "Lock geometry"
+msgstr "Geometrie sperren"
+
+msgid "Mach"
+msgstr "Mach"
+
+msgid "Map"
+msgstr "Karte"
+
+msgid "Map zoom"
+msgstr "Kartenzoom"
+
+msgid "Medium"
+msgstr "Mittel"
+
+msgid "Metric"
+msgstr "Metrisch"
+
+msgid "Missing data"
+msgstr "Fehlende Daten"
+
+msgid "Mode"
+msgstr "Modus"
+
+msgid "Move to folder"
+msgstr "In Ordner verschieben"
+
+msgid "Move to folder…"
+msgstr "In Ordner verschieben…"
+
+msgid "Movement (ms)"
+msgstr "Bewegung (ms)"
+
+msgid "Movement easing"
+msgstr "Bewegungskurve"
+
+msgid "Movement overshoot"
+msgstr "Überschwingen"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "New folder"
+msgstr "Neuer Ordner"
+
+msgid "New folder…"
+msgstr "Neuer Ordner…"
+
+msgid "New profile"
+msgstr "Neues Profil"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "North Up"
+msgstr "Norden oben"
+
+msgid "OBS Browser Source documentation"
+msgstr "OBS-Dokumentation zur Browserquelle"
+
+msgid "OBS setup"
+msgstr "OBS einrichten"
+
+msgid "Opacity"
+msgstr "Deckkraft"
+
+msgid "Open this preview URL in your browser. {url}"
+msgstr "Öffnen Sie diese Vorschau-URL im Browser. {url}"
+
+msgid "Open transparent preview"
+msgstr "Transparente Vorschau öffnen"
+
+msgid "Orientation"
+msgstr "Ausrichtung"
+
+msgid "Overlay"
+msgstr "Overlay"
+
+msgid "Overlay action could not be completed. {detail}"
+msgstr "Die Overlay-Aktion konnte nicht abgeschlossen werden. {detail}"
+
+msgid "Overlay archive operation completed."
+msgstr "Der Vorgang für das Overlay-Archiv ist abgeschlossen."
+
+msgid "Overlay archive operation could not be completed."
+msgstr "Der Vorgang für das Overlay-Archiv konnte nicht abgeschlossen werden."
+
+msgid "Overlay archives (*.zip)"
+msgstr "Overlay-Archive (*.zip)"
+
+msgid "Overlay designer"
+msgstr "Overlay-Editor"
+
+msgid "Overlay Designer"
+msgstr "Overlay-Editor"
+
+msgid "Overlay item deleted."
+msgstr "Overlay-Element gelöscht."
+
+msgid "Overlay layers"
+msgstr "Overlay-Ebenen"
+
+msgid "Overlay port {port} is unavailable."
+msgstr "Der Overlay-Port {port} ist nicht verfügbar."
+
+msgid "Overlay profiles"
+msgstr "Overlay-Profile"
+
+msgid "Overlay properties"
+msgstr "Overlay-Eigenschaften"
+
+msgid "Overlay revision published."
+msgstr "Overlay-Version veröffentlicht."
+
+msgid "Overlay URL"
+msgstr "Overlay-URL"
+
+msgid "Overlay widgets"
+msgstr "Overlay-Widgets"
+
+msgid "Padding"
+msgstr "Innenabstand"
+
+msgid "Parked"
+msgstr "Geparkt"
+
+msgid "Pinned profile"
+msgstr "Angeheftetes Profil"
+
+msgid "Planned route color"
+msgstr "Farbe der geplanten Route"
+
+msgid "Portrait"
+msgstr "Hochformat"
+
+msgid "Preflight"
+msgstr "Vor dem Flug"
+
+msgid "Preview"
+msgstr "Vorschau"
+
+msgid "Preview edits stay private until you apply them."
+msgstr "Änderungen bleiben auf die Vorschau beschränkt, bis Sie sie anwenden."
+
+msgid "Profile actions"
+msgstr "Profilaktionen"
+
+msgid "Profile defaults"
+msgstr "Profilvorgaben"
+
+msgid "Profile identity"
+msgstr "Profil-ID"
+
+msgid "Profiles"
+msgstr "Profile"
+
+msgid "Published history…"
+msgstr "Veröffentlichungsverlauf…"
+
+msgid "Published overlay history"
+msgstr "Veröffentlichungsverlauf des Overlays"
+
+msgid "Published revision"
+msgstr "Veröffentlichte Version"
+
+msgid "Recovered unpublished draft."
+msgstr "Unveröffentlichter Entwurf wiederhergestellt."
+
+msgid "Redo"
+msgstr "Wiederholen"
+
+msgid "Rename"
+msgstr "Umbenennen"
+
+msgid "Rename…"
+msgstr "Umbenennen…"
+
+msgid "Replace items with matching identities"
+msgstr "Elemente mit übereinstimmenden IDs ersetzen"
+
+msgid "Replace the current overlay library with this backup?"
+msgstr "Die aktuelle Overlay-Bibliothek durch diese Sicherung ersetzen?"
+
+msgid "Reset image"
+msgstr "Bild zurücksetzen"
+
+msgid "Reset phase overrides"
+msgstr "Phasenanpassungen zurücksetzen"
+
+msgid "Reset to inherited value"
+msgstr "Auf geerbten Wert zurücksetzen"
+
+msgid "Restore a backup…"
+msgstr "Sicherung wiederherstellen…"
+
+msgid "Restore and publish"
+msgstr "Wiederherstellen und veröffentlichen"
+
+msgid "Restore into draft"
+msgstr "Als Entwurf wiederherstellen"
+
+msgid "Revision layers"
+msgstr "Ebenen der Version"
+
+msgid "Revision {number} · {width} × {height}"
+msgstr "Version {number} · {width} × {height}"
+
+msgid "Route progress"
+msgstr "Fortschritt auf der Route"
+
+msgid "Save output settings"
+msgstr "Ausgabeeinstellungen speichern"
+
+msgid "Search widgets"
+msgstr "Widgets suchen"
+
+msgid "Select a profile or folder to export."
+msgstr "Wählen Sie ein Profil oder einen Ordner zum Exportieren aus."
+
+msgid "Semibold"
+msgstr "Halbfett"
+
+msgid "Send backward"
+msgstr "Nach hinten"
+
+msgid "Separator"
+msgstr "Trennlinie"
+
+msgid "Shape"
+msgstr "Form"
+
+msgid "Show aircraft"
+msgstr "Flugzeug anzeigen"
+
+msgid "Show flight statistics"
+msgstr "Flugstatistik anzeigen"
+
+msgid "Show flown track"
+msgstr "Geflogene Strecke anzeigen"
+
+msgid "Show Grid"
+msgstr "Raster anzeigen"
+
+msgid "Show planned route"
+msgstr "Geplante Route anzeigen"
+
+msgid "Show Smart Guides"
+msgstr "Intelligente Hilfslinien anzeigen"
+
+msgid "Skip items with conflicting identities"
+msgstr "Elemente mit ID-Konflikten überspringen"
+
+msgid "Snap to Grid"
+msgstr "Am Raster ausrichten"
+
+msgid "Snap to Objects"
+msgstr "An Objekten ausrichten"
+
+msgid "Spacing"
+msgstr "Abstände"
+
+msgid "Spring"
+msgstr "Feder"
+
+msgid "Stale data"
+msgstr "Veraltete Daten"
+
+msgid "Start test source"
+msgstr "Testquelle starten"
+
+msgid "Start with"
+msgstr "Vorlage"
+
+msgid "Static text"
+msgstr "Statischer Text"
+
+msgid "Stop test source"
+msgstr "Testquelle stoppen"
+
+msgid "Synthetic data is available at the test URL."
+msgstr "Unter der Test-URL sind synthetische Daten verfügbar."
+
+msgid "Synthetic scenario"
+msgstr "Synthetisches Szenario"
+
+msgid "Takeoff"
+msgstr "Start"
+
+msgid "Taxi"
+msgstr "Rollen"
+
+msgid "Test overlay"
+msgstr "Test-Overlay"
+
+msgid "Test source stopped."
+msgstr "Testquelle gestoppt."
+
+msgid "Text"
+msgstr "Text"
+
+msgid "Text color"
+msgstr "Textfarbe"
+
+msgid "This profile has no previous published revisions."
+msgstr "Für dieses Profil gibt es keine früher veröffentlichten Versionen."
+
+msgid "Time remaining"
+msgstr "Verbleibende Zeit"
+
+msgid "Top level"
+msgstr "Oberste Ebene"
+
+msgid "Track"
+msgstr "Kurs über Grund"
+
+msgid "Track Up"
+msgstr "Kurs über Grund oben"
+
+msgid "Transparent"
+msgstr "Transparent"
+
+msgid "Undo"
+msgstr "Rückgängig"
+
+msgid "Ungroup selected"
+msgstr "Gruppierung der Auswahl aufheben"
+
+msgid "Units"
+msgstr "Einheiten"
+
+msgid "Unknown"
+msgstr "Unbekannt"
+
+msgid "Unlock selected layers before grouping them."
+msgstr "Entsperren Sie die ausgewählten Ebenen, bevor Sie sie gruppieren."
+
+msgid "URL"
+msgstr "URL"
+
+msgid "URL copied."
+msgstr "URL kopiert."
+
+msgid "Use for OBS"
+msgstr "Für OBS verwenden"
+
+msgid "Vertical speed"
+msgstr "Vertikalgeschwindigkeit"
+
+msgid "Visible"
+msgstr "Sichtbar"
+
+msgid "Widgets"
+msgstr "Widgets"
+
+msgid "Width"
+msgstr "Breite"
+
+msgid "Width × height"
+msgstr "Breite × Höhe"
+
+msgid "Wind"
+msgstr "Wind"
+
+msgid "Working with overlay archive…"
+msgstr "Overlay-Archiv wird verarbeitet…"
+
+msgid "Zoom factor"
+msgstr "Zoomfaktor"
+
+msgid "Zoom in"
+msgstr "Vergrößern"
+
+msgid "Zoom out"
+msgstr "Verkleinern"
+
+msgid "{path} ({identity})"
+msgstr "{path} ({identity})"
+
+msgid "Empty"
+msgstr "Leer"
 
 msgid "Full Flight"
 msgstr "Gesamter Flug"
 
+msgid "IFR Airliner"
+msgstr "IFR-Verkehrsflugzeug"
+
 msgid "Landing Only"
 msgstr "Nur Landung"
 
-msgid "Empty"
-msgstr "Leer"
+msgid "Minimal"
+msgstr "Minimal"
+
+msgid "VFR General Aviation"
+msgstr "VFR-Allgemeine Luftfahrt"

@@ -595,6 +595,19 @@ uses a different redirect, configure its final gallery URL directly.
 
 ## Flight recording and reports
 
+### Flight overlay for OBS
+
+Open **Overlay designer** under Settings. During a detected flight, **Overlay**
+is also available next to SimBrief. In **OBS setup**, enable live output, save
+the port, then copy the Browser Source URL and dimensions into OBS. Layer the
+source above the simulator capture. **Start test source** lets you configure
+OBS before starting the simulator.
+
+Layouts, folders, images and published revisions are stored in the local
+WinApp profile. Preview changes publish only when you apply them. OBS can use
+a composed layout or individual widget sources. Setup and implementation
+details are in the [WinApp flight overlay guide](../docs/WINAPP_OVERLAY.md).
+
 The uploader supports a shared, read-only flight-recording/reporting workflow
 for
 MSFS 2020 and MSFS 2024. Recording is enabled by default and has an independent

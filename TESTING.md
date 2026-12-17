@@ -2223,6 +2223,34 @@ activate their browser tab with `Page.bringToFront` before trusted input.
 Native fullscreen coverage requires the real `document.fullscreenElement`,
 and refusal fails. Integration qualification uses the complete FULL matrix.
 
+### WinApp flight overlay qualification
+
+The WinApp unittest partition exercises the loopback transport, durable profiles,
+canonical projection and native editor. Run the focused owners from the root.
+
+```sh
+PYTHONPATH=winapp python -m unittest discover -s winapp/tests -p 'test_overlay_*.py'
+PYTHONPATH=winapp python -m unittest discover -s winapp/tests -p 'test_qt_overlay_*.py'
+php scripts/audit.php --suite=browser-map
+```
+
+The required Chromium fixture opens composed, pinned, standalone and private
+preview targets through the shipped HTTP transport. It compares geometry and
+widget identity across telemetry, phase transitions and a listener restart,
+and verifies offline map, landing and statistics output. For native designer
+geometry, repeat with `QT_SCALE_FACTOR=1.5` and inspect the editor at desktop
+and narrow sizes.
+
+Record actual OBS Browser Source acceptance separately from Chromium coverage.
+In OBS, verify true transparency over a simulator capture, configured
+dimensions, a source reappearing after scene changes, WinApp restart and the
+manual refresh recovery when OBS first loads while WinApp is offline. Verify
+the test source with the simulator closed and separately with an active
+recording. Real MSFS 2020 and 2024 sessions are needed to verify touchdown and
+final post-flight parking across representative airliners and GA flights.
+Use the existing gallery diagnostics frozen build to qualify package
+collection and native Windows startup. [Overlay behavior](docs/WINAPP_OVERLAY.md)
+
 ### WinApp gallery controls
 
 The native Qt gallery link cases check the ellipsis beside the address and

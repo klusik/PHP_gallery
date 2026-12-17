@@ -325,6 +325,7 @@ class QtCapture(QWidget):
     reports_requested = Signal()
     saved_dispatch_attached = Signal()
     simbrief_context_changed = Signal(bool)
+    overlay_requested = Signal()
     simbrief_route_changed = Signal(str)
     capture_target_changed = Signal(object)
     dispatch_status_changed = Signal(str)
@@ -672,6 +673,14 @@ class QtCapture(QWidget):
         self.watcher_simbrief_button.setMinimumHeight(WORKSPACE_COMPACT_ACTION_HEIGHT)
         self.watcher_simbrief_button.hide()
         flight_tools.addWidget(self.watcher_simbrief_button)
+        self.overlay_button = ActionButton(
+            gettext("Overlay"), self.overlay_requested.emit, icon="eye",
+        )
+        self.overlay_button.setObjectName("watcherOverlay")
+        self.overlay_button.setProperty("workspaceAction", True)
+        self.overlay_button.setMinimumHeight(WORKSPACE_COMPACT_ACTION_HEIGHT)
+        self.overlay_button.hide()
+        flight_tools.addWidget(self.overlay_button)
         self.saved_reports_button = ActionButton(
             tr(self.language, 'saved_reports'), self.reports_requested.emit,
         )
@@ -826,6 +835,7 @@ class QtCapture(QWidget):
             self.refresh_button, self.interrupt_button, self.close_button,
             self.retry_access_button, self.retry_revocation_button,
             self.record, self.flight_settings_button, self.watcher_simbrief_button,
+            self.overlay_button,
             self.saved_reports_button, self.progress_button, self.utc_toggle,
             self.finish_button, self.abandon_button, self.folder_settings_button,
             self.connection_settings_button, self.reset_button,
@@ -1730,6 +1740,7 @@ class QtCapture(QWidget):
         self._rendered_controls = None
         self.simbrief_context_changed.emit(flight)
         self.watcher_simbrief_button.setVisible(flight)
+        self.overlay_button.setVisible(flight)
         self.record.setText(self._capture_text('record_flight'))
         progress_caption = self._capture_text('flight_progress')
         self.progress_button.setAccessibleName(progress_caption)

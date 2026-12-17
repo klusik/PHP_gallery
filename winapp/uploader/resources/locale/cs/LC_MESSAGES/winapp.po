@@ -2173,20 +2173,811 @@ msgstr ""
 msgid "The Watcher target changed. Reopen this gallery menu."
 msgstr "Cíl Sledovátka se změnil. Znovu otevřete nabídku galerie."
 
-msgid "Minimal"
-msgstr "Minimální"
+msgid " (inherited)"
+msgstr " (zděděno)"
 
-msgid "IFR Airliner"
-msgstr "Dopravní letadlo IFR"
+msgid ""
+"A composed source follows the selected profile. Choose a pinned profile to "
+"keep its own layout, or add a source for each widget you want to position "
+"and layer in OBS. Changing canvas dimensions requires updating the "
+"dimensions in OBS."
+msgstr ""
+"Složený zdroj používá vybraný profil. Připnutý profil zachová vlastní "
+"rozvržení. Pro samostatné umístění a vrstvení v OBS přidejte zdroj pro každý"
+" prvek. Při změně rozměrů plátna upravte rozměry také v OBS."
 
-msgid "VFR General Aviation"
-msgstr "Všeobecné letectví VFR"
+msgid "Active OBS profile"
+msgstr "Aktivní profil pro OBS"
+
+msgid "Active OBS profile changed."
+msgstr "Aktivní profil pro OBS byl změněn."
+
+msgid "Add widget"
+msgstr "Přidat prvek"
+
+msgid "Aircraft"
+msgstr "Letadlo"
+
+msgid "Aircraft color"
+msgstr "Barva letadla"
+
+msgid "Airline"
+msgstr "Aerolinka"
+
+msgid "Alignment controls"
+msgstr "Zarovnání"
+
+msgid "Altitude"
+msgstr "Nadmořská výška"
+
+msgid "Ambient temperature"
+msgstr "Venkovní teplota"
+
+msgid "Appearance"
+msgstr "Vzhled"
+
+msgid "Apply"
+msgstr "Použít"
+
+msgid "Apply or discard this draft before switching to Live."
+msgstr "Před přepnutím do živého režimu použijte nebo zahoďte tento koncept."
+
+msgid "Approach"
+msgstr "Přiblížení"
+
+msgid "Automatic"
+msgstr "Automaticky"
+
+msgid "Aviation"
+msgstr "Letecké"
+
+msgid "Back up all profiles…"
+msgstr "Zálohovat všechny profily…"
+
+msgid "Background"
+msgstr "Pozadí"
+
+msgid "Base Layout"
+msgstr "Základní rozvržení"
+
+msgid "Bold"
+msgstr "Tučné"
+
+msgid "Border color"
+msgstr "Barva rámečku"
+
+msgid "Border width"
+msgstr "Tloušťka rámečku"
+
+msgid "Bring forward"
+msgstr "Přenést dopředu"
+
+msgid "Browser preview"
+msgstr "Náhled v prohlížeči"
+
+msgid "Browser Source"
+msgstr "Zdroj Prohlížeč"
+
+msgid "Browser Source · Flight overlay"
+msgstr "Prohlížeč · Překryv letu"
+
+msgid "Canvas height"
+msgstr "Výška plátna"
+
+msgid "Canvas preset"
+msgstr "Předvolba plátna"
+
+msgid "Canvas width"
+msgstr "Šířka plátna"
+
+msgid "Change redone."
+msgstr "Změna byla provedena znovu."
+
+msgid "Change undone."
+msgstr "Změna byla vrácena."
+
+msgid "Choose image…"
+msgstr "Vybrat obrázek…"
+
+msgid "Choose overlay image…"
+msgstr "Vybrat obrázek pro překryv…"
+
+msgid "Climb"
+msgstr "Stoupání"
+
+msgid "Collapse all"
+msgstr "Sbalit vše"
+
+msgid "Composed overlay"
+msgstr "Složený překryv"
+
+msgid "Content"
+msgstr "Obsah"
+
+msgid "Copy created."
+msgstr "Kopie byla vytvořena."
+
+msgid "Copy URL"
+msgstr "Zkopírovat URL"
+
+msgid "Corner radius"
+msgstr "Zaoblení rohů"
+
+msgid "Could not open the overlay designer."
+msgstr "Editor překryvu se nepodařilo otevřít."
+
+msgid "Could not open the overlay preview."
+msgstr "Náhled překryvu se nepodařilo otevřít."
+
+msgid "Could not restore the overlay source."
+msgstr "Zdroj překryvu se nepodařilo obnovit."
+
+msgid "Could not save overlay output settings."
+msgstr "Nastavení výstupu překryvu se nepodařilo uložit."
+
+msgid "Could not start the overlay source."
+msgstr "Zdroj překryvu se nepodařilo spustit."
+
+msgid "Create a profile to begin."
+msgstr "Začněte vytvořením profilu."
+
+msgid "Create independent copies"
+msgstr "Vytvořit samostatné kopie"
+
+msgid "Cruise"
+msgstr "Cestovní let"
+
+msgid "Custom"
+msgstr "Vlastní"
+
+msgid "Delete overlay item"
+msgstr "Smazat položku překryvu"
+
+msgid "Delete selected"
+msgstr "Smazat vybrané"
+
+msgid "Delete this folder, its subfolders and all profiles inside?"
+msgstr "Smazat tuto složku, její podsložky a všechny profily uvnitř?"
+
+msgid "Delete this profile and its saved revisions?"
+msgstr "Smazat tento profil a jeho uložené verze?"
+
+msgid "Delete…"
+msgstr "Smazat…"
+
+msgid "Departure"
+msgstr "Odlet"
+
+msgid "Descent"
+msgstr "Klesání"
+
+msgid "Destination"
+msgstr "Cíl"
+
+msgid "Destination folder"
+msgstr "Cílová složka"
+
+msgid "Discard draft"
+msgstr "Zahodit koncept"
+
+msgid "Display time (seconds)"
+msgstr "Doba zobrazení (s)"
+
+msgid "Distance remaining"
+msgstr "Zbývající vzdálenost"
+
+msgid "Draft discarded."
+msgstr "Koncept byl zahozen."
+
+msgid "Draft saved to preview. Apply to update OBS."
+msgstr "Koncept je uložený pro náhled. Volbou Použít ho promítnete do OBS."
+
+msgid "Drag to move. Hold Ctrl while dropping to copy."
+msgstr "Přetáhněte pro přesunutí. Pro kopii při upuštění podržte Ctrl."
+
+msgid "Duplicate"
+msgstr "Duplikovat"
+
+msgid "Each completed change is published in Live mode."
+msgstr "V živém režimu se každá dokončená změna ihned zveřejní."
+
+msgid "Ease"
+msgstr "Plynule"
+
+msgid "Ease in"
+msgstr "Plynulý rozjezd"
+
+msgid "Ease in and out"
+msgstr "Plynulý rozjezd i dojezd"
+
+msgid "Ease out"
+msgstr "Plynulý dojezd"
+
+msgid "Edit text…"
+msgstr "Upravit text…"
+
+msgid "Enable live overlay output"
+msgstr "Zapnout živý výstup překryvu"
+
+msgid "Enter a short, nonempty name."
+msgstr "Zadejte krátký název."
+
+msgid "Estimated arrival"
+msgstr "Předpokládaný přílet"
+
+msgid "Expand all"
+msgstr "Rozbalit vše"
+
+msgid "Export selected…"
+msgstr "Exportovat vybrané…"
+
+msgid "Fade in (ms)"
+msgstr "Prolnutí při zobrazení (ms)"
+
+msgid "Fade out (ms)"
+msgstr "Prolnutí při skrytí (ms)"
+
+msgid "Fit canvas"
+msgstr "Přizpůsobit plátno"
+
+msgid "Fixed"
+msgstr "Pevný"
+
+msgid "Flight information"
+msgstr "Informace o letu"
+
+msgid "Flight number and callsign"
+msgstr "Číslo letu a volací znak"
+
+msgid "Flight phase"
+msgstr "Fáze letu"
+
+msgid "Flight statistics"
+msgstr "Statistiky letu"
+
+msgid "Flight statistics are not available yet."
+msgstr "Statistiky letu zatím nejsou dostupné."
+
+msgid "Flight statistics are visible in configured widgets."
+msgstr "Statistiky letu se zobrazují v nastavených prvcích."
+
+msgid "Flight statistics hidden."
+msgstr "Statistiky letu byly skryty."
+
+msgid "Flight time"
+msgstr "Doba letu"
+
+msgid "Flown track color"
+msgstr "Barva proletěné trasy"
+
+msgid "Follow aircraft"
+msgstr "Sledovat letadlo"
+
+msgid "Font family"
+msgstr "Rodina písma"
+
+msgid "Font size"
+msgstr "Velikost písma"
+
+msgid "Font weight"
+msgstr "Tloušťka písma"
+
+msgid "Framing"
+msgstr "Výřez"
+
+msgid "Full route"
+msgstr "Celá trasa"
+
+msgid "Game Capture · Simulator"
+msgstr "Záznam hry · Simulátor"
+
+msgid "Geometry locked"
+msgstr "Geometrie je zamčená"
+
+msgid "Ground speed"
+msgstr "Rychlost vůči zemi"
+
+msgid "Group"
+msgstr "Skupina"
+
+msgid "Group selected"
+msgstr "Seskupit vybrané"
+
+msgid "Heading"
+msgstr "Kurz"
+
+msgid "Heavy"
+msgstr "Velmi tučné"
+
+msgid "Height"
+msgstr "Výška"
+
+msgid "Height above ground"
+msgstr "Výška nad terénem"
+
+msgid "Hidden"
+msgstr "Skryté"
+
+msgid "Hide flight statistics"
+msgstr "Skrýt statistiky letu"
+
+msgid "Hide when unavailable"
+msgstr "Skrýt při nedostupnosti"
+
+msgid ""
+"If a source is empty, check that WinApp is running, live output is enabled, "
+"and OBS has the matching URL and dimensions. For a connection failure after "
+"a restart or scene change, open the Browser Source properties and refresh "
+"the cache of the current page. If the port is occupied, close the other "
+"service or set a free port above and update your OBS URLs."
+msgstr ""
+"Pokud je zdroj prázdný, zkontrolujte, že WinApp běží, živý výstup je zapnutý"
+" a URL i rozměry v OBS odpovídají údajům výše. Pokud se po restartu nebo "
+"přepnutí scény nepodaří připojit, otevřete vlastnosti zdroje Prohlížeč a "
+"obnovte mezipaměť aktuální stránky. Je-li port obsazený, ukončete druhou "
+"službu nebo výše nastavte volný port a upravte URL v OBS."
+
+msgid "Image or logo"
+msgstr "Obrázek nebo logo"
+
+msgid "Images (*.png *.jpg *.jpeg *.webp)"
+msgstr "Obrázky (*.png *.jpg *.jpeg *.webp)"
+
+msgid "Import a profile or folder…"
+msgstr "Importovat profil nebo složku…"
+
+msgid "Import overlays"
+msgstr "Importovat překryvy"
+
+msgid ""
+"In OBS, add a Browser Source. Paste the URL and set the width and height "
+"shown above. Place the Browser Source above the simulator capture in "
+"Sources. The simulator should show through the empty areas."
+msgstr ""
+"V OBS přidejte zdroj Prohlížeč. Vložte URL a nastavte šířku a výšku uvedenou"
+" výše. V seznamu zdrojů umístěte Prohlížeč nad záznam simulátoru. V "
+"prázdných částech překryvu má být simulátor vidět."
+
+msgid "Indicated airspeed"
+msgstr "Indikovaná rychlost"
+
+msgid "Item moved."
+msgstr "Položka byla přesunuta."
+
+msgid "Keep original identities if available"
+msgstr "Zachovat původní identifikátory, jsou-li volné"
+
+msgid "Label"
+msgstr "Popisek"
+
+msgid "Landing"
+msgstr "Přistání"
+
+msgid "Landing analysis"
+msgstr "Rozbor přistání"
+
+msgid "Layer actions"
+msgstr "Akce s vrstvami"
+
+msgid "Layers"
+msgstr "Vrstvy"
+
+msgid "Layout"
+msgstr "Rozvržení"
+
+msgid "Layout phase"
+msgstr "Fáze rozvržení"
+
+msgid "Linear"
+msgstr "Lineární"
+
+msgid "Live"
+msgstr "Živě"
+
+msgid "Live change published."
+msgstr "Živá změna byla zveřejněna."
+
+msgid "Live overlay output disabled."
+msgstr "Živý výstup překryvu je vypnutý."
+
+msgid "Live overlay output enabled."
+msgstr "Živý výstup překryvu je zapnutý."
+
+msgid "Local port"
+msgstr "Místní port"
+
+msgid "Lock geometry"
+msgstr "Zamknout geometrii"
+
+msgid "Mach"
+msgstr "Mach"
+
+msgid "Map"
+msgstr "Mapa"
+
+msgid "Map zoom"
+msgstr "Přiblížení mapy"
+
+msgid "Medium"
+msgstr "Střední"
+
+msgid "Metric"
+msgstr "Metrické"
+
+msgid "Missing data"
+msgstr "Chybějící údaje"
+
+msgid "Mode"
+msgstr "Režim"
+
+msgid "Move to folder"
+msgstr "Přesunout do složky"
+
+msgid "Move to folder…"
+msgstr "Přesunout do složky…"
+
+msgid "Movement (ms)"
+msgstr "Pohyb (ms)"
+
+msgid "Movement easing"
+msgstr "Průběh pohybu"
+
+msgid "Movement overshoot"
+msgstr "Překmit pohybu"
+
+msgid "Name"
+msgstr "Název"
+
+msgid "New folder"
+msgstr "Nová složka"
+
+msgid "New folder…"
+msgstr "Nová složka…"
+
+msgid "New profile"
+msgstr "Nový profil"
+
+msgid "Normal"
+msgstr "Normální"
+
+msgid "North Up"
+msgstr "Sever nahoře"
+
+msgid "OBS Browser Source documentation"
+msgstr "Dokumentace zdroje Prohlížeč v OBS"
+
+msgid "OBS setup"
+msgstr "Nastavení OBS"
+
+msgid "Opacity"
+msgstr "Krytí"
+
+msgid "Open this preview URL in your browser. {url}"
+msgstr "Otevřete tuto URL náhledu v prohlížeči. {url}"
+
+msgid "Open transparent preview"
+msgstr "Otevřít průhledný náhled"
+
+msgid "Orientation"
+msgstr "Orientace"
+
+msgid "Overlay"
+msgstr "Překryv"
+
+msgid "Overlay action could not be completed. {detail}"
+msgstr "Akci s překryvem se nepodařilo dokončit. {detail}"
+
+msgid "Overlay archive operation completed."
+msgstr "Operace s archivem překryvu byla dokončena."
+
+msgid "Overlay archive operation could not be completed."
+msgstr "Operaci s archivem překryvu se nepodařilo dokončit."
+
+msgid "Overlay archives (*.zip)"
+msgstr "Archivy překryvů (*.zip)"
+
+msgid "Overlay designer"
+msgstr "Editor překryvu"
+
+msgid "Overlay Designer"
+msgstr "Editor překryvu"
+
+msgid "Overlay item deleted."
+msgstr "Položka překryvu byla smazána."
+
+msgid "Overlay layers"
+msgstr "Vrstvy překryvu"
+
+msgid "Overlay port {port} is unavailable."
+msgstr "Port překryvu {port} není dostupný."
+
+msgid "Overlay profiles"
+msgstr "Profily překryvu"
+
+msgid "Overlay properties"
+msgstr "Vlastnosti překryvu"
+
+msgid "Overlay revision published."
+msgstr "Verze překryvu byla zveřejněna."
+
+msgid "Overlay URL"
+msgstr "URL překryvu"
+
+msgid "Overlay widgets"
+msgstr "Prvky překryvu"
+
+msgid "Padding"
+msgstr "Vnitřní odsazení"
+
+msgid "Parked"
+msgstr "Zaparkováno"
+
+msgid "Pinned profile"
+msgstr "Připnutý profil"
+
+msgid "Planned route color"
+msgstr "Barva plánované trasy"
+
+msgid "Portrait"
+msgstr "Na výšku"
+
+msgid "Preflight"
+msgstr "Před letem"
+
+msgid "Preview"
+msgstr "Náhled"
+
+msgid "Preview edits stay private until you apply them."
+msgstr "Úpravy zůstanou v náhledu, dokud je nepoužijete."
+
+msgid "Profile actions"
+msgstr "Akce s profily"
+
+msgid "Profile defaults"
+msgstr "Výchozí nastavení profilu"
+
+msgid "Profile identity"
+msgstr "Identifikátor profilu"
+
+msgid "Profiles"
+msgstr "Profily"
+
+msgid "Published history…"
+msgstr "Historie zveřejnění…"
+
+msgid "Published overlay history"
+msgstr "Historie zveřejnění překryvu"
+
+msgid "Published revision"
+msgstr "Zveřejněná verze"
+
+msgid "Recovered unpublished draft."
+msgstr "Nezveřejněný koncept byl obnoven."
+
+msgid "Redo"
+msgstr "Provést znovu"
+
+msgid "Rename"
+msgstr "Přejmenovat"
+
+msgid "Rename…"
+msgstr "Přejmenovat…"
+
+msgid "Replace items with matching identities"
+msgstr "Nahradit položky se shodnými identifikátory"
+
+msgid "Replace the current overlay library with this backup?"
+msgstr "Nahradit stávající knihovnu překryvů touto zálohou?"
+
+msgid "Reset image"
+msgstr "Odebrat obrázek"
+
+msgid "Reset phase overrides"
+msgstr "Zrušit změny pro fázi"
+
+msgid "Reset to inherited value"
+msgstr "Vrátit zděděnou hodnotu"
+
+msgid "Restore a backup…"
+msgstr "Obnovit ze zálohy…"
+
+msgid "Restore and publish"
+msgstr "Obnovit a zveřejnit"
+
+msgid "Restore into draft"
+msgstr "Obnovit do konceptu"
+
+msgid "Revision layers"
+msgstr "Vrstvy verze"
+
+msgid "Revision {number} · {width} × {height}"
+msgstr "Verze {number} · {width} × {height}"
+
+msgid "Route progress"
+msgstr "Postup po trase"
+
+msgid "Save output settings"
+msgstr "Uložit nastavení výstupu"
+
+msgid "Search widgets"
+msgstr "Hledat prvky"
+
+msgid "Select a profile or folder to export."
+msgstr "Vyberte profil nebo složku pro export."
+
+msgid "Semibold"
+msgstr "Polotučné"
+
+msgid "Send backward"
+msgstr "Přenést dozadu"
+
+msgid "Separator"
+msgstr "Oddělovač"
+
+msgid "Shape"
+msgstr "Tvar"
+
+msgid "Show aircraft"
+msgstr "Zobrazit letadlo"
+
+msgid "Show flight statistics"
+msgstr "Zobrazit statistiky letu"
+
+msgid "Show flown track"
+msgstr "Zobrazit proletěnou trasu"
+
+msgid "Show Grid"
+msgstr "Zobrazit mřížku"
+
+msgid "Show planned route"
+msgstr "Zobrazit plánovanou trasu"
+
+msgid "Show Smart Guides"
+msgstr "Zobrazit vodítka zarovnání"
+
+msgid "Skip items with conflicting identities"
+msgstr "Přeskočit položky s kolizí identifikátoru"
+
+msgid "Snap to Grid"
+msgstr "Přichytávat k mřížce"
+
+msgid "Snap to Objects"
+msgstr "Přichytávat k objektům"
+
+msgid "Spacing"
+msgstr "Rozestupy"
+
+msgid "Spring"
+msgstr "Pružina"
+
+msgid "Stale data"
+msgstr "Zastaralé údaje"
+
+msgid "Start test source"
+msgstr "Spustit testovací zdroj"
+
+msgid "Start with"
+msgstr "Začít s"
+
+msgid "Static text"
+msgstr "Statický text"
+
+msgid "Stop test source"
+msgstr "Zastavit testovací zdroj"
+
+msgid "Synthetic data is available at the test URL."
+msgstr "Na testovací URL jsou dostupná zkušební data."
+
+msgid "Synthetic scenario"
+msgstr "Zkušební scénář"
+
+msgid "Takeoff"
+msgstr "Vzlet"
+
+msgid "Taxi"
+msgstr "Pojíždění"
+
+msgid "Test overlay"
+msgstr "Testovací překryv"
+
+msgid "Test source stopped."
+msgstr "Testovací zdroj byl zastaven."
+
+msgid "Text"
+msgstr "Text"
+
+msgid "Text color"
+msgstr "Barva textu"
+
+msgid "This profile has no previous published revisions."
+msgstr "Tento profil nemá žádné dříve zveřejněné verze."
+
+msgid "Time remaining"
+msgstr "Zbývající čas"
+
+msgid "Top level"
+msgstr "Nejvyšší úroveň"
+
+msgid "Track"
+msgstr "Traťový úhel"
+
+msgid "Track Up"
+msgstr "Traťový úhel nahoře"
+
+msgid "Transparent"
+msgstr "Průhledné"
+
+msgid "Undo"
+msgstr "Vrátit změnu zpět"
+
+msgid "Ungroup selected"
+msgstr "Zrušit seskupení výběru"
+
+msgid "Units"
+msgstr "Jednotky"
+
+msgid "Unknown"
+msgstr "Neznámá"
+
+msgid "Unlock selected layers before grouping them."
+msgstr "Před seskupením vybrané vrstvy odemkněte."
+
+msgid "URL"
+msgstr "URL"
+
+msgid "URL copied."
+msgstr "URL byla zkopírována."
+
+msgid "Use for OBS"
+msgstr "Použít pro OBS"
+
+msgid "Vertical speed"
+msgstr "Vertikální rychlost"
+
+msgid "Visible"
+msgstr "Viditelné"
+
+msgid "Widgets"
+msgstr "Prvky"
+
+msgid "Width"
+msgstr "Šířka"
+
+msgid "Width × height"
+msgstr "Šířka × výška"
+
+msgid "Wind"
+msgstr "Vítr"
+
+msgid "Working with overlay archive…"
+msgstr "Zpracovává se archiv překryvu…"
+
+msgid "Zoom factor"
+msgstr "Míra přiblížení"
+
+msgid "Zoom in"
+msgstr "Přiblížit"
+
+msgid "Zoom out"
+msgstr "Oddálit"
+
+msgid "{path} ({identity})"
+msgstr "{path} ({identity})"
+
+msgid "Empty"
+msgstr "Prázdný"
 
 msgid "Full Flight"
 msgstr "Celý let"
 
+msgid "IFR Airliner"
+msgstr "Dopravní letadlo IFR"
+
 msgid "Landing Only"
 msgstr "Pouze přistání"
 
-msgid "Empty"
-msgstr "Prázdný"
+msgid "Minimal"
+msgstr "Minimální"
+
+msgid "VFR General Aviation"
+msgstr "Všeobecné letectví VFR"

@@ -2,9 +2,10 @@
 
 ## Version 2.3.2 (Unreleased source)
 
-- Added the bounded loopback transport for the optional OBS flight overlay
-  under [#521](https://github.com/klusik/PHP_gallery/issues/521). This stage
-  adds no active controls or network listener to WinApp.
+- Added an opt-in OBS flight overlay with transparent composed and widget
+  Browser Sources, an Overlay designer, reusable profiles, phase layouts,
+  offline maps, landing measurements and an integrated synthetic test source.
+  [Issue #521](https://github.com/klusik/PHP_gallery/issues/521)
 
 ## Version 2.2.0
 
