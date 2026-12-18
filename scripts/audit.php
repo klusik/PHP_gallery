@@ -2628,6 +2628,123 @@ function audit_run_winapp_qt_interactions(?array $python): array
 }
 
 /**
+ * Return the patch number used only by the disposable frozen-update successor.
+ *
+ * @param string $version Canonical major.minor.patch candidate build version.
+ * @return string The next patch version, validated by the isolated compiler.
+ */
+function audit_winapp_update_successor_version(string $version): string
+{
+    [$major, $minor, $patch] = explode('.', $version);
+    return $major . '.' . $minor . '.' . ((int) $patch + 1);
+}
+
+/**
+ * Verify a retained candidate installer and exact matching build descriptor.
+ *
+ * @param string $artifactRoot Root of the exact-source frozen-build artifacts.
+ * @param string $version Expected WinApp version in the filename and descriptor.
+ * @return array{path:string,sha256:string}|null Exact verified pair identity or null if absent or inconsistent.
+ */
+function audit_winapp_update_artifact(string $artifactRoot, string $version): ?array
+{
+    $filename = 'PHPGalleryUploader-' . $version . '-Setup.exe';
+    $matches = glob($artifactRoot . '/*/winapp-frozen-installer/' . $filename);
+    if (!is_array($matches) || count($matches) !== 1) {
+        return null;
+    }
+    $path = $matches[0];
+    $descriptorPath = dirname($path) . '/winapp-update.json';
+    $descriptor = is_file($descriptorPath)
+        ? json_decode((string) file_get_contents($descriptorPath), true)
+        : null;
+    $assets = is_array($descriptor) ? ($descriptor['assets'] ?? null) : null;
+    $asset = is_array($assets) && count($assets) === 1 ? ($assets[0] ?? null) : null;
+    $digest = hash_file('sha256', $path);
+    if (
+        !is_array($asset)
+        || ($asset['name'] ?? null) !== $filename
+        || ($asset['version'] ?? null) !== $version
+        || ($asset['size'] ?? null) !== filesize($path)
+        || !is_string($digest)
+        || ($asset['sha256'] ?? null) !== $digest
+    ) {
+        return null;
+    }
+    return ['path' => $path, 'sha256' => $digest];
+}
+
+/**
+ * Verify required installed-UI upgrade evidence and the legacy first-hop outcome.
+ *
+ * @param array{published?:array<string,scalar|null>,first_hop?:array<string,scalar|list<string>|null>,graceful?:array<string,scalar|list<string>|null>,forced?:array<string,scalar|list<string>|null>}|string|int|float|bool|null $live Decoded live update report section or invalid JSON scalar.
+ * @param string $targetVersion Version of the exact source's frozen installer.
+ * @param string $targetDigest SHA-256 of the exact source's frozen installer.
+ * @param string $successorVersion Test-only next patch version.
+ * @param string $successorDigest SHA-256 of the test-only successor installer.
+ * @return bool Whether both corrected journeys and the separately classified published first hop are proven.
+ */
+function audit_winapp_live_update_passed(
+    mixed $live,
+    string $targetVersion,
+    string $targetDigest,
+    string $successorVersion,
+    string $successorDigest,
+): bool {
+    if (!is_array($live)) {
+        return false;
+    }
+    $published = $live['published'] ?? null;
+    $firstHop = $live['first_hop'] ?? null;
+    if (
+        !is_array($published)
+        || ($published['version'] ?? null) !== '2.4.0'
+        || ($published['tag'] ?? null) !== 'v_1.14.0'
+        || ($published['commit'] ?? null) !== 'acf00de51d714a525b68d8a5bf8f54c397dbc94b'
+        || ($published['sha256'] ?? null) !== 'c14ccf330c890f5b9b0b132f1e07f3d1cbb26beaecd6e49062be5eb025c41f15'
+        || !is_array($firstHop)
+        || ($firstHop['from'] ?? null) !== $published['version']
+        || ($firstHop['to'] ?? null) !== $targetVersion
+        || ($firstHop['installer_sha256'] ?? null) !== $targetDigest
+    ) {
+        return false;
+    }
+    $journeys = [
+        [$live['graceful'] ?? null, $targetVersion, $successorVersion, $successorDigest, false],
+        [$live['forced'] ?? null, $targetVersion, $successorVersion, $successorDigest, true],
+    ];
+    if (($firstHop['status'] ?? null) === 'PASS') {
+        $journeys[] = [$firstHop, $published['version'], $targetVersion, $targetDigest, false];
+    } elseif (
+        ($firstHop['status'] ?? null) !== 'LEGACY_SHUTDOWN_REFUSAL'
+        || !in_array($firstHop['reason'] ?? null, [
+            'shutdown_open_process_failed', 'shutdown_wait_failed',
+            'shutdown_path_query_failed', 'shutdown_pid_unverified',
+            'shutdown_snapshot_failed', 'shutdown_enumeration_failed',
+        ], true)
+    ) {
+        return false;
+    }
+    foreach ($journeys as [$journey, $from, $to, $digest, $forced]) {
+        if (
+            !is_array($journey)
+            || ($journey['status'] ?? null) !== 'PASS'
+            || ($journey['from'] ?? null) !== $from
+            || ($journey['to'] ?? null) !== $to
+            || ($journey['installer_sha256'] ?? null) !== $digest
+            || ($journey['force_quit'] ?? null) !== $forced
+            || ($journey['actual_ui_handoff'] ?? null) !== true
+            || ($journey['automatic_relaunch'] ?? null) !== true
+            || ($journey['normal_close'] ?? null) !== true
+            || ($journey['profile_preserved'] ?? null) !== true
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Verify real installed updates against the exact staged candidate setup.
  *
  * @param non-empty-list<string> $python Resolved hosted Python command.
@@ -2648,24 +2765,19 @@ function audit_run_winapp_update_qualification(
         $message = 'The tracked WinApp target version is invalid.';
         return task_result($id, $label, STATUS_BLOCKED, 0.0, [], $message, null, ['problems' => [$message]]);
     }
-    $filename = 'PHPGalleryUploader-' . $targetVersion . '-Setup.exe';
-    $matches = glob($targetArtifactDirectory . '/*/winapp-frozen-installer/' . $filename);
-    $targetSetup = is_array($matches) && count($matches) === 1 ? $matches[0] : null;
-    $descriptorPath = $targetSetup === null ? null : dirname($targetSetup) . '/winapp-update.json';
-    $descriptor = $descriptorPath !== null && is_file($descriptorPath)
-        ? json_decode((string) file_get_contents($descriptorPath), true)
-        : null;
-    $asset = is_array($descriptor) ? ($descriptor['assets'][0] ?? null) : null;
-    if (
-        preg_match('/^\d+\.\d+\.\d+$/D', $targetVersion) !== 1
-        || $targetSetup === null
-        || !is_array($asset)
-        || ($asset['name'] ?? null) !== $filename
-        || ($asset['version'] ?? null) !== $targetVersion
-        || ($asset['size'] ?? null) !== filesize($targetSetup)
-        || ($asset['sha256'] ?? null) !== hash_file('sha256', $targetSetup)
-    ) {
+    $target = audit_winapp_update_artifact($targetArtifactDirectory, $targetVersion);
+    if ($target === null) {
         $message = 'The exact candidate setup and descriptor must agree before upgrade qualification.';
+        return task_result($id, $label, STATUS_BLOCKED, 0.0, [], $message, null, ['problems' => [$message]]);
+    }
+    $targetSetup = $target['path'];
+    $requiresLiveUpdate = getenv('PHP_GALLERY_LIVE_UPDATE_QUALIFICATION') === '1';
+    $successorVersion = audit_winapp_update_successor_version($targetVersion);
+    $successor = $requiresLiveUpdate
+        ? audit_winapp_update_artifact($targetArtifactDirectory, $successorVersion)
+        : null;
+    if ($requiresLiveUpdate && $successor === null) {
+        $message = 'The test-only successor setup and descriptor must agree before live qualification.';
         return task_result($id, $label, STATUS_BLOCKED, 0.0, [], $message, null, ['problems' => [$message]]);
     }
 
@@ -2676,18 +2788,25 @@ function audit_run_winapp_update_qualification(
     }
     $work = sys_get_temp_dir() . '/php-gallery-winapp-upgrade-' . basename($runDirectory);
     $report = $artifactDirectory . '/report.json';
-    $process = run_process(array_merge($python, [
+    $command = array_merge($python, [
         $root . '/winapp/qualify_installer_updates.py',
         '--target-installer', $targetSetup,
         '--target-version', $targetVersion,
         '--source-sha', $candidate,
         '--work', $work,
         '--report', $report,
-    ]), $root, AUDIT_WINAPP_UPDATE_QUALIFICATION_TIMEOUT_SECONDS);
+    ]);
+    if ($successor !== null) {
+        array_push(
+            $command, '--successor-installer', $successor['path'],
+            '--successor-version', $successorVersion,
+        );
+    }
+    $process = run_process($command, $root, AUDIT_WINAPP_UPDATE_QUALIFICATION_TIMEOUT_SECONDS);
     $output = audit_process_output($process);
     $log = audit_write_log($id, [
         'Candidate SHA: ' . $candidate,
-        'Target setup SHA-256: ' . $asset['sha256'],
+        'Target setup SHA-256: ' . $target['sha256'],
         $output,
     ]);
     $evidence = is_file($report) ? json_decode((string) file_get_contents($report), true) : null;
@@ -2698,7 +2817,7 @@ function audit_run_winapp_update_qualification(
         && (!is_array($evidence) || ($evidence['status'] ?? null) !== 'PASS'
             || ($evidence['schema_version'] ?? null) !== 2
             || ($evidence['source_sha'] ?? null) !== $candidate
-            || $currentTargetSha256 !== $asset['sha256']
+            || $currentTargetSha256 !== $target['sha256']
             || ($evidence['target_setup_sha256'] ?? null) !== $currentTargetSha256)
     ) {
         $status = STATUS_FAIL;
@@ -2749,8 +2868,17 @@ function audit_run_winapp_update_qualification(
             $status = STATUS_FAIL;
         }
     }
+    if ($status === STATUS_PASS && $successor !== null && !audit_winapp_live_update_passed(
+        $evidence['live_updates'] ?? null, $targetVersion, $target['sha256'],
+        $successorVersion, $successor['sha256'],
+    )) {
+        $status = STATUS_FAIL;
+    }
+    $success = $requiresLiveUpdate
+        ? 'Live Qt updates and the historic compatibility journeys passed.'
+        : 'Authenticated published 2.1.2 and 2.2.1 Qt in-place upgrades passed.';
     $summary = $status === STATUS_PASS
-        ? 'Authenticated published 2.1.2 and 2.2.1 Qt in-place upgrades passed.'
+        ? $success
         : 'Qt in-place update qualification did not establish all required evidence.';
     return task_result($id, $label, $status, (float) $process['duration'], [], $summary, $log, [
         'problems' => $status === STATUS_PASS ? [] : [$summary],
@@ -3158,6 +3286,15 @@ function audit_run_winapp_frozen_installer(?array $python): array
         }
 
         $targetVersion = trim((string) file_get_contents($copyDirectory . '/VERSION'));
+        if (getenv('PHP_GALLERY_FROZEN_UPDATE_SUCCESSOR') === '1') {
+            if (preg_match('/^\d+\.\d+\.\d+$/D', $targetVersion) !== 1) {
+                throw new RuntimeException('The source version for the qualification successor is invalid.');
+            }
+            $targetVersion = audit_winapp_update_successor_version($targetVersion);
+            if (file_put_contents($copyDirectory . '/VERSION', $targetVersion . "\n") === false) {
+                throw new RuntimeException('Unable to set the isolated qualification successor version.');
+            }
+        }
         $buildCommand = array_merge($python, [
             $copyDirectory . '/build_installer.py',
             '--iscc',
@@ -3186,7 +3323,7 @@ function audit_run_winapp_frozen_installer(?array $python): array
             'Builder output:',
             $output,
             $verifyDesktop
-                ? 'The standard setup requires both backends and known Qt fault recovery from one executable.'
+                ? 'The standard setup requires native Qt startup and repair checks from one executable.'
                 : 'The exact candidate setup is retained for separate installed-verification jobs.',
         ]);
         audit_record_slow_check($label, $duration);

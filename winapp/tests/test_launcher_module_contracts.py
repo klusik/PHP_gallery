@@ -82,12 +82,22 @@ class LauncherModuleContracts(unittest.TestCase):
         """Require the installed helper's current UI route to use Qt widgets.
 
         Returns:
-            None: The helper does not import the retired toolkit or its shell.
+            None: The helper loads its own PySide6 dialog and status controls.
         """
         helper = (WINAPP_DIR / "uploader" / "update_helper.py").read_text(encoding="utf-8")
-        self.assertIn("QApplication, QDialog, QLabel, QProgressBar, QPushButton", helper)
-        self.assertNotIn("tkinter", helper.lower())
-        self.assertNotIn("update_ui", helper.lower())
+        progress = (WINAPP_DIR / "uploader" / "qt_update_progress.py").read_text(encoding="utf-8")
+        self.assertIn("from PySide6.QtWidgets import QApplication", helper)
+        self.assertIn("from uploader.qt_update_progress import UpdateProgressDialog", helper)
+        self.assertIn("window = UpdateProgressDialog(force_request.set)", helper)
+        widgets = {
+            alias.name for node in ast.walk(ast.parse(progress))
+            if isinstance(node, ast.ImportFrom) and node.module == "PySide6.QtWidgets"
+            for alias in node.names
+        }
+        self.assertTrue({"QDialog", "QLabel", "QProgressBar", "QPushButton"} <= widgets)
+        self.assertIn("class UpdateProgressDialog(QDialog)", progress)
+        self.assertNotIn("tkinter", (helper + progress).lower())
+        self.assertNotIn("update_ui", (helper + progress).lower())
 
 
 if __name__ == "__main__":

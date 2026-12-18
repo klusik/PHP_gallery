@@ -49,6 +49,11 @@ SIMCONNECT_EXPORTS = {
 # Rationale: 60 seconds bounds cold runtime startup and attestation.
 FROZEN_RUNTIME_TIMEOUT_SECONDS = 60
 
+# Purpose: Bound the optional diagnostic from a failed frozen helper smoke.
+# Type: int. Units: bytes. Scope: private frozen build staging.
+# Consumers: build_installer. Rationale: A fixed phase and error class fit in 1 KiB.
+FROZEN_HELPER_REPORT_MAX_BYTES = 1024
+
 
 def validate_simconnect_runtime(path: str | Path) -> str:
     """Require the bundled x64 DLL to retain transport and camera exports.
@@ -472,11 +477,27 @@ def build_installer(
         helper_directory.mkdir()
         helper = helper_directory / "helper.exe"
         stage_update_helper_runtime(app, helper)
-        run_frozen_smoke(
-            [str(helper), "--self-update-smoke"], work,
-            {**env, "APPDATA": str(work / "smoke-profile"), "PYINSTALLER_RESET_ENVIRONMENT": "1",
-             "LOCALAPPDATA": str(work / "smoke-local-profile")},
-        )
+        helper_report = work / "helper-smoke-failure.json"
+        try:
+            run_frozen_smoke(
+                [str(helper), "--self-update-smoke", str(helper_report)], work,
+                {**env, "APPDATA": str(work / "smoke-profile"), "PYINSTALLER_RESET_ENVIRONMENT": "1",
+                 "LOCALAPPDATA": str(work / "smoke-local-profile")},
+            )
+        except subprocess.CalledProcessError:
+            if helper_report.is_file() and helper_report.stat().st_size <= FROZEN_HELPER_REPORT_MAX_BYTES:
+                try:
+                    evidence = json.loads(helper_report.read_text(encoding="utf-8"))
+                    if (isinstance(evidence, dict)
+                            and evidence.get("phase") in ("load_backend", "read_version", "check_version")
+                            and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", str(evidence.get("error_type")))
+                            and (evidence.get("winerror") is None or type(evidence["winerror"]) is int)):
+                        print("Frozen helper smoke evidence: " + json.dumps({
+                            key: evidence.get(key) for key in ("phase", "error_type", "winerror")
+                        }), flush=True)
+                except (OSError, ValueError):
+                    pass
+            raise
         notice = source / "QT-LICENSE.txt"
         installer_license = work / "setup-license.txt"
         # Keep the existing license step and append the component notice there.

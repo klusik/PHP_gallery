@@ -1145,9 +1145,6 @@ msgid ""
 msgstr ""
 "Probíhá aktualizace. Před opakováním této akce Watcheru počkejte, až skončí."
 
-msgid "Waiting for uploader to close…"
-msgstr "Čeká se na ukončení nahrávání…"
-
 msgid "Warnings: {details}"
 msgstr "Varování: {details}"
 
@@ -2981,3 +2978,55 @@ msgstr "Minimální"
 
 msgid "VFR General Aviation"
 msgstr "Všeobecné letectví VFR"
+
+msgid "Administrator approval was cancelled. Open the uploader to try again."
+msgstr "Oprávnění správce nebylo uděleno. Pro další pokus otevřete aplikaci."
+
+msgid "Closing the uploader…"
+msgstr "Ukončuji aplikaci…"
+
+msgid "Elapsed time: {time}"
+msgstr "Uplynulý čas: {time}"
+
+msgid "Force Quit"
+msgstr "Vynutit ukončení"
+
+msgid "Force Quit can interrupt work that is still in progress."
+msgstr "Vynucené ukončení může přerušit rozpracované úlohy."
+
+msgid "Installation progress"
+msgstr "Průběh instalace"
+
+msgid "Installation starts automatically when the uploader closes."
+msgstr "Po ukončení aplikace se instalace spustí automaticky."
+
+msgid "Preparing update…"
+msgstr "Připravuji aktualizaci…"
+
+msgid "Restart required"
+msgstr "Je nutný restart"
+
+msgid ""
+"The update could not be completed. Check Support diagnostics for details."
+msgstr ""
+"Aktualizaci se nepodařilo dokončit. Podrobnosti najdete v diagnostice "
+"podpory."
+
+msgid "The update was cancelled before the uploader closed."
+msgstr "Aktualizace byla zrušena před ukončením aplikace."
+
+msgid "Update stopped"
+msgstr "Aktualizace se zastavila"
+
+msgid "Waiting for Windows to release the uploader process…"
+msgstr "Čekám, až Windows uvolní proces aplikace…"
+
+msgid "Waiting for the uploader to close…"
+msgstr "Čekám na ukončení aplikace…"
+
+msgid ""
+"Windows could not close the uploader. Close it from its window or tray, or "
+"try Force Quit again."
+msgstr ""
+"Windows aplikaci nedokázal ukončit. Zavřete ji v okně nebo z oznamovací "
+"oblasti, případně zkuste vynucené ukončení znovu."

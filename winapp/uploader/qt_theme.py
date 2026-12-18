@@ -97,7 +97,7 @@ def qt_icon(
     checked_tone: str = "scrim", recording: bool = False, pulse: bool = False,
     pinned: bool = False, item_view: bool = False,
 ) -> QIcon:
-    """Adapt the same semantic artwork as Tk for device-scaled Qt controls.
+    """Adapt shared application artwork for device-scaled Qt controls.
 
     Args:
         name (str): Established application icon key.

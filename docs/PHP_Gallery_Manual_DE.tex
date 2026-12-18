@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.14.0}
-\newcommand{\manualdate}{17.~Dezember~2026}
+\newcommand{\version}{1.14.1}
+\newcommand{\manualdate}{18.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -3537,6 +3537,24 @@ die letzte Phase und verfügbare Fehlercodes von Setup oder Windows.
 Sobald WinApp beendet und die aktuelle Installation geprüft ist, kann Setup
 einen älteren Laufzeitordner vor dem Update unter einem separaten Namen
 aufbewahren.
+WinApp~2.4.1 wartet, bis Windows das Ende des Uploaders bestätigt.
+Das separate Updatefenster zeigt die aktuelle Phase und die verstrichene
+Zeit. Nach 30~Sekunden steht \ui{Beenden erzwingen} zur Verfügung.
+Beim normalen Schließen beginnt die Installation automatisch.
+Erzwungenes Beenden kann laufende Vorgänge unterbrechen. Falls Windows
+es ablehnt, schließen Sie den Uploader im Fenster oder Infobereich oder
+versuchen Sie es erneut. Setup prüft vor dem Ersetzen der Dateien, ob die
+installierte Laufzeit freigegeben ist.
+
+Falls ein älterer Updater vor dem Start von Setup abbricht, beenden Sie
+WinApp einschließlich des Symbols im Infobereich. Laden Sie
+\filepath{PHPGalleryUploader-2.4.1-Setup.exe} aus dem GitHub-Release~1.14.1
+herunter und prüfen Sie die SHA-256-Prüfsumme anhand der
+\filepath{winapp-update.json} desselben Releases. Installieren Sie in das
+vorhandene Verzeichnis. Profil und gespeicherte Arbeit bleiben verfügbar.
+Das automatische Fortsetzen des Watchers erfordert den geprüften
+Fortsetzungspunkt aus der App.
+
 Falls das Update aus WinApp 2.2.1 vor dem Start des Installers abbricht,
 beenden Sie WinApp auch im Infobereich. Führen Sie den geprüften Installer
 der neueren Version im vorhandenen Installationsordner aus.

@@ -84,7 +84,7 @@ _ICON_PATH = Path(__file__).resolve().parents[1] / "assets" / "tray-icon.png"
 QT_WINDOW_MINIMUM = WATCHER_WINDOW_MINIMUM
 # Purpose: Match the header artwork footprint in Tk.
 # Type: int. Units: logical pixels. Scope: Qt header glyph slots.
-# Consumers: QtWindow header construction and updates. Rationale: 16 matches Tk.
+# Consumers: QtWindow header construction and updates. Rationale: 16 fits the header.
 SHELL_HEADER_ICON_SIZE = 16
 # Purpose: Match the small activity-monitor light in the reference header.
 # Type: int. Units: logical pixels. Scope: Qt header status marker.

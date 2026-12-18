@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.14.0. Release verification uses the
+This guide applies to PHP Gallery Version 1.14.1. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2307,30 +2307,52 @@ immutable-baseline plans keep their existing behavior. No tests or cases are
 excluded and child deadlines stay unchanged.
 
 The manual `installed_updates` input is independent of `visual_baseline` and is
-off by default. When selected, the workflow builds a pristine setup from the
-exact candidate using Python 3.14.10 and `winapp/requirements-build.txt`, then
-authenticates its descriptor and SHA before running
-`qualify_installer_updates.py`. The current qualification authenticates the
-published WinApp 2.1.2 Setup from Gallery release `v_1.10.1` and verifies the
-baseline lifecycle, refusal and retry, including the active Watcher. It also
-installs the published 2.2.1 Setup from Gallery release `v_1.11.1` into a separate
-registered path and profile, pinning its release commit, size and digest.
-Both upgrades seed the partial Qt plugin tree left by interrupted cleanup and
-check installed startup, preserved profile data, and archived plugin bytes.
-The 2.2.1 journey stages the frozen helper shipped in that installation,
-uses its ready and proceed markers, and verifies the candidate window and
-orderly close of the helper's relaunched application.
-The older baseline checks that Setup refuses to write while the active runtime
-version marker cannot prove ownership. Unit cases exercise a process
-exiting during native path lookup, refusal for a live unverified process, and
-the bounded updater history printed in an offline Support report after restart.
-The report binds the exact candidate SHA, target version and setup hash to its
-Qt scenarios. Both jobs check the
-event SHA and immutable `origin/main` merge-base. Selecting both inputs runs
-the before/after Qt capture and installed-upgrade lane; selecting only
-`installed_updates` runs the candidate setup build and installed lifecycle.
-Artifacts and profiles remain on disposable hosted runners; this does not
-access a live user profile, publish an installer or replace target-PC acceptance.
+off by default. Windows builds the exact candidate with Python 3.14.10 and
+`winapp/requirements-build.txt` and a test-only successor from the same
+source with the next WinApp patch number. The second version exists only in
+the disposable build copy and its Actions artifact. The central audit verifies
+both installers against their own size and SHA-256 descriptors.
+For a fixture-only repair, `installed_build_run` can adopt both installers
+from a prior successful build job on the same branch. The diagnostics workflow
+authenticates the original run and checks the build inputs against the current
+revision, excluding only the live qualification driver and its fixture feed.
+The report records the original build SHA and run alongside the current test SHA.
+
+The installed updater lane authenticates the published WinApp 2.4.0 from
+Gallery `v_1.14.0`, including its pinned release commit, installer asset and
+metadata. It starts the real launcher in an isolated profile, opens Updates
+through the visible native Qt control and uses the ordinary Check/Download/
+Install flow. The installed binaries retain their regular HTTPS and digest
+checks. A closed loopback fixture delivers the exact candidate installer
+and metadata with certificate trust scoped to the test process environment.
+Native UI Automation invokes Install and handles its confirmation from two
+clients so the first invocation can wait inside the modal dialog. The report
+retains milestones and the first failure through fixture cleanup.
+The test observes the actual helper handoff, the original processes exiting,
+automatic restart, the installed PE version, preserved durable profile and
+normal Close. Setup and restart events and a redacted startup excerpt are
+retained for each journey, including when the replacement window fails to
+appear. The corrected journeys also run when the published first hop fails.
+A proven refusal from the legacy shutdown probe is retained
+as `LEGACY_SHUTDOWN_REFUSAL` with its safe native evidence and original
+version.
+
+Two additional installed journeys use the corrected candidate and the
+test-only successor. One allows ordinary closure. The other holds a real
+installed launcher image and a same-named unrelated image in separate
+fixture-owned processes. The test uses the standalone Qt Force Quit button,
+requires native exit of the held registered image, and checks that the
+unrelated image remains live. The source and installer hashes and the actual
+shutdown events are retained in the central report.
+
+The historical WinApp 2.1.2 and 2.2.1 scenarios retain their installer
+compatibility and stale runtime coverage. The 2.2.1 case stages its frozen
+helper after closing the original application. These cases seed partial
+Qt plugin residue and verify preserved profile and archive bytes. Portable
+regressions exercise transient native faults, process-object identity,
+duplicated clicks, safe Setup refusal and the Watcher continuation contract.
+The native installed runs use only synthetic profiles on disposable Windows
+runners. They do not establish the cause of the originally reported error.
 
 With `visual_baseline` alone, the registered `winapp-frozen-installer` audit
 still runs once on the exact candidate with `PHP_GALLERY_FROZEN_BUILD_ONLY=1`.

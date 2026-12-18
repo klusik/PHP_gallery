@@ -1399,6 +1399,7 @@
         "winapp/uploader/qt_startup.py",
         "winapp/uploader/qt_theme.py",
         "winapp/uploader/qt_update.py",
+        "winapp/uploader/qt_update_progress.py",
         "winapp/uploader/retry_timing.py",
         "winapp/uploader/runtime_check.py",
         "winapp/uploader/self_update.py",

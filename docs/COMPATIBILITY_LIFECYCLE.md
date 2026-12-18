@@ -1736,6 +1736,22 @@ boundary. A worker admission barrier prevents upload before durable checkpoint
 consumption. Stop/Quit, different targets, changed scopes, invalid evidence and
 uncertain uploads never gain automatic continuation authority.
 
+The separate PySide6 helper holds verified native process handles across
+shutdown and distinguishes running, exiting, exited and unknown observations.
+A fresh exhaustive snapshot and signaled handles establish closure. Windows
+probe errors keep the verified installer and update session pending. After the
+existing 30-second budget, the same wait continues and offers Force Quit.
+Termination requires the registered directory and original launcher identity,
+the same Windows account and session, and an exact verified handle. Reopened
+termination access must identify the same Windows process object. The helper
+keeps this action under the original user. The existing elevated installer
+independently checks runtime occupancy, ownership and replacement access.
+
+If the older helper aborts before Setup opens, the verified public installer
+can be run once over the same installation after closing the uploader. The old
+helper's behavior is determined by the release already installed. An ordinary
+manual installation does not confer automatic Watcher continuation authority.
+
 Old helpers did not record running intent or pass a nonce. Their permanent
 compatibility path validates the actual installed version transition, original
 installer bytes and fresh helper markers, then offers explicit **Resume
@@ -1766,10 +1782,10 @@ and matching journal identity. The shared recovery scheduler excludes the closed
 plan. Retain this compatibility while those flight archives remain readable.
 The admission fixture checks the original bytes and refuses an unfinished,
 foreign or unfrozen queue. The installed Settings fixture carries the archived
-flight and a separate uncertain linked upload through both backend switches.
+flight and a separate uncertain linked upload through Qt startup and recovery.
 
 Updater diagnostic records preserve bounded transport causes and owned source
-sites before the worker-to-Tk boundary reduces failures to a concise status.
+sites before Qt presents concise status feedback.
 Cleanup warnings retain the original update failure and never grant authority
 to delete unrelated bytes. Fixed fields exclude credential-bearing URLs,
 response bodies, arbitrary exception messages and local paths. The updater

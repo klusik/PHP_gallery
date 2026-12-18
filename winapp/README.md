@@ -1337,24 +1337,35 @@ fingerprint is unchanged. UAC cancellation follows the same guarded path. A
 setup process that started but cannot be observed remains fenced until its
 outcome can be verified.
 
-For the installed standalone EXE, a copied external helper acknowledges
-readiness
-before the application completely exits. The helper
-waits for both PyInstaller processes from that installation to exit, invokes
-Setup with the existing installation directory, and verifies the installed
-version before restarting the app. Windows may request administrator approval.
-If the exact registered runtime is verified and closed, Setup can preserve
-an older runtime directory left by interrupted cleanup under a separate name
-before replacing the current runtime. A conflict it cannot preserve safely
-stops installation before replacing the current files.
-After the installed version is verified and the app restarts successfully,
-the helper progress window closes automatically. Installation failures and
-Windows-reboot requirements remain visible until dismissed.
-Canceling that approval keeps the old application and permits its restart.
+For the installed standalone EXE, the independent PySide6 dialog follows the
+verified installer from closure through Setup. The helper captures handles for
+the registered launcher and its matching PyInstaller processes before the
+existing shutdown owner closes them. Temporary Windows probe failures keep the
+same verified download pending. The dialog shows elapsed time and the current
+phase. The file-copy percentage comes from Setup.
 
-If the updater shipped with 2.2.1 refuses before Setup opens, quit the uploader
-including its tray icon and run the verified installer for the newer version.
-Keep the existing installation directory to retain the same profile and shortcuts.
+**Force Quit** appears after 30 seconds. The helper keeps waiting for ordinary
+closure and installs automatically if that succeeds. Force Quit can interrupt
+work still in progress. It requests termination of verified processes for the
+registered installation in the current Windows account and session and waits
+for their handles to signal. If Windows refuses, close the uploader from its
+window or tray, or try Force Quit again. Setup still checks for live processes,
+runtime ownership and file replacement access before writing. It can preserve
+a verified stale runtime under a separate name. After verifying the installed
+version, the helper starts the new app and closes. Reboot instructions and
+failures remain visible until dismissed. **Copy diagnostics** includes bounded
+shutdown, Force Quit, installation and restart events.
+
+If an older updater, including the version shipped with WinApp 2.4.0, stops
+before Setup opens, quit the uploader including its tray icon. Open the public
+GitHub release for Gallery 1.14.1 and download
+`PHPGalleryUploader-2.4.1-Setup.exe`. Compare its SHA-256 using
+`Get-FileHash -Algorithm SHA256` with that release's installer digest in
+`winapp-update.json`. Run the verified Setup over the existing installation
+directory and reopen the uploader. The existing profile, shortcuts and durable
+work remain available. Automatic Watcher continuation requires the verified
+one-use checkpoint from the in-app update. A retained session can still offer
+its normal recovery action.
 
 Source-mode Python runs can check and download updates, but offer **Open
 installer**
@@ -1362,13 +1373,16 @@ for manual installation and never overwrite the Python source folder. Only a
 frozen `PHPGalleryUploader.exe` outside a PyInstaller extraction directory is
 eligible for automatic handoff; helper validation also protects the target path.
 
-The frozen updater explicitly loads `version.dll`, `kernel32.dll` and
-`shell32.dll` using the Windows System32 search policy. This prevents
+The frozen updater uses the Windows System32 search policy for process,
+version and Setup APIs. Force Quit also uses `KernelBase.dll` when it must
+compare a reopened termination handle with the original process object. The
+explicit `version.dll` filename prevents
 PyInstaller from redirecting the extensionless `version` request to the bundled
 `VERSION` text file on case-insensitive Windows; no native DLL bundling is
 needed.
 Before Inno Setup compilation, the build runs a read-only native API smoke check
-inside a copied frozen helper outside the original executable directory.
+inside a copied frozen helper outside the original executable directory. On a
+failure, the smoke process gives the builder its phase and safe error code.
 
 For an upgrade from 0.3.1, manually launch the verified 0.3.2 installer. The
 running
