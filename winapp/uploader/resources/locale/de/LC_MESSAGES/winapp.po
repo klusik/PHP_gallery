@@ -2706,9 +2706,6 @@ msgstr "Deckkraft"
 msgid "Open this preview URL in your browser. {url}"
 msgstr "Öffnen Sie diese Vorschau-URL im Browser. {url}"
 
-msgid "Open transparent preview"
-msgstr "Transparente Vorschau öffnen"
-
 msgid "Orientation"
 msgstr "Ausrichtung"
 
@@ -2901,17 +2898,11 @@ msgstr "Feder"
 msgid "Stale data"
 msgstr "Veraltete Daten"
 
-msgid "Start test source"
-msgstr "Testquelle starten"
-
 msgid "Start with"
 msgstr "Vorlage"
 
 msgid "Static text"
 msgstr "Statischer Text"
-
-msgid "Stop test source"
-msgstr "Testquelle stoppen"
 
 msgid "Synthetic data is available at the test URL."
 msgstr "Unter der Test-URL sind synthetische Daten verfügbar."
@@ -3200,3 +3191,39 @@ msgstr "FLUGOVERLAY"
 
 msgid "Could not open OBS setup."
 msgstr "Die OBS-Einrichtung konnte nicht geöffnet werden."
+
+msgid "Automatic flight"
+msgstr "Automatischer Flug"
+
+msgid "Test flight"
+msgstr "Testflug"
+
+msgid "Stop test"
+msgstr "Test stoppen"
+
+msgid "Preview phase"
+msgstr "Phase ansehen"
+
+msgid "Phase preview"
+msgstr "Phasenvorschau"
+
+msgid "Live data"
+msgstr "Livedaten"
+
+msgid "Preview widget"
+msgstr "Widget-Vorschau"
+
+msgid "Open source"
+msgstr "Quelle öffnen"
+
+msgid "Live source"
+msgstr "Live-Quelle"
+
+msgid "Test source"
+msgstr "Testquelle"
+
+msgid "Source unavailable"
+msgstr "Quelle nicht verfügbar"
+
+msgid "Profile unavailable"
+msgstr "Profil nicht verfügbar"

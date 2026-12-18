@@ -12,12 +12,14 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import threading
 
+from test_overlay_runtime import choose_port
 from uploader.models import JsonValue
 from uploader.overlay.profile_templates import DEFAULT_STARTER_TEMPLATE, starter_profile
+from uploader.overlay.runtime import OverlayRuntime
 from uploader.overlay.scenarios import synthetic_state
-from uploader.overlay.transport import OverlayTransport
 
 RESOURCES = Path(__file__).resolve().parents[1] / "uploader" / "resources" / "overlay"
 PROFILE_ID = "30000000-0000-4000-8000-000000000001"
@@ -206,20 +208,115 @@ class BrowserFixture:
         }
 
 
+class ProfileContextFixture(OverlayRuntime):
+    """Run the fixed renderer vectors and production composition on one listener."""
+
+    def __init__(self, root: Path) -> None:
+        """Publish two different profiles in an isolated library.
+
+        Args:
+            root (Path): Temporary overlay profile directory for this renderer run.
+        Returns:
+            None: Provides a live master and a private draft browser address.
+        """
+        super().__init__(root)
+        self._vectors: BrowserFixture | None = BrowserFixture()
+        store = self.store
+        first = store.create_profile("Two-card flight")
+        second = store.create_profile("Six-card flight")
+        self.first = store.publish(first["id"], {
+            **first, "width": 960, "height": 540,
+            "widgets": [
+                widget(ALTITUDE_ID, "altitude", 16, 20, 200, 64),
+                widget(TEXT_ID, "text", 440, 350, 240, 50, settings={"text": "First profile"}),
+            ],
+        })
+        self.second = store.publish(second["id"], {
+            **second, "width": 960, "height": 540,
+            "widgets": [
+                widget(METRIC_ID, "altitude", 260, 24, 195, 64),
+                widget(ROUTE_MAP_ID, "map", 500, 140, 400, 260),
+                widget(FOLLOW_MAP_ID, "heading", 50, 180, 195, 64),
+                widget(IMAGE_ID, "aircraft", 95, 55, 180, 55),
+                widget(STATISTICS_ID, "phase", 210, 220, 180, 50),
+                {**widget(GROUP_ID, "ias", 230, 380, 210, 70), "visible": False},
+            ],
+            "overrides": {"approach": {METRIC_ID: {"x": 330, "width": 214}, GROUP_ID: {"visible": True}}},
+        })
+        store.select_profile(first["id"])
+        self.configure(True, choose_port())
+        self.token = self.new_preview(self.first)
+        self.preview = self.preview_url(self.token)
+
+    def _snapshot(self, selector: dict[str, str]) -> dict[str, JsonValue] | None:
+        """Resolve selections against the current browser test stage.
+
+        Args:
+            selector (dict[str, str]): Admitted master, profile, widget, test or preview.
+        Returns:
+            dict[str, JsonValue] | None: Fixed vector or actual runtime output.
+        """
+        vectors = self._vectors
+        return vectors.snapshot(selector) if vectors is not None else super()._snapshot(selector)
+
+    def _assets(self, path: str) -> tuple[bytes, str] | None:
+        """Serve the fixture raster during the renderer vectors.
+
+        Args:
+            path (str): Asset path admitted by the loopback transport.
+        Returns:
+            tuple[bytes, str] | None: Resource bytes and MIME type, if available.
+        """
+        return assets(path) if self._vectors is not None else super()._assets(path)
+
+    def publish(self, update: dict[str, JsonValue]) -> None:
+        """Apply one context command through the production preview and test APIs.
+
+        Args:
+            update (dict[str, JsonValue]): Fixture telemetry or an A/B context
+                with optional scenario, static phase, geometry edit and widget.
+        Returns:
+            None: Keeps the same private token through all switching and edits.
+        """
+        if "context" not in update and self._vectors is not None:
+            self._vectors.publish(update)
+            return
+        if "scenario" in update:
+            scenario = update["scenario"]
+            self.set_scenario(scenario if isinstance(scenario, str) else None)
+        profile = self.first if update["context"] == "a" else self.second
+        widgets = list(profile["widgets"])
+        if update.get("geometry"):
+            widgets[0] = {**widgets[0], "x": 76, "width": 288}
+        if update.get("add"):
+            widgets.append(widget(
+                LANDING_ID, "text", 390, 40, 350, 65, settings={"text": "Draft change"},
+            ))
+        phase = update.get("static_phase")
+        self.set_preview(
+            self.token, {**profile, "widgets": widgets},
+            phase if isinstance(phase, str) else None, follow_test=phase is None,
+        )
+        self._vectors = None
+
+
 def serve() -> None:
     """Run the actual local transport until the test-owned stdin closes.
 
     Returns:
         None: Reports its bound port and accepts fixture state through stdin.
     """
-    fixture = BrowserFixture()
-    server = OverlayTransport(fixture.snapshot, assets, port=0)
-    try:
-        print(json.dumps({"port": server.start()}), flush=True)
-        for command in sys.stdin:
-            fixture.publish(json.loads(command))
-    finally:
-        server.stop()
+    with TemporaryDirectory() as working:
+        context = ProfileContextFixture(Path(working))
+        try:
+            print(json.dumps({
+                "port": context.settings()["port"], "preview": context.preview,
+                "second": context.second["id"],
+            }), flush=True)
+            for command in sys.stdin:
+                context.publish(json.loads(command))
+        finally:
+            context.close()
 
 
 if __name__ == "__main__":

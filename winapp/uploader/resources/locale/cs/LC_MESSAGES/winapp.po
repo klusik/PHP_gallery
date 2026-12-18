@@ -2611,9 +2611,6 @@ msgstr "Krytí"
 msgid "Open this preview URL in your browser. {url}"
 msgstr "Otevřete tuto URL náhledu v prohlížeči. {url}"
 
-msgid "Open transparent preview"
-msgstr "Otevřít průhledný náhled"
-
 msgid "Orientation"
 msgstr "Orientace"
 
@@ -2806,17 +2803,11 @@ msgstr "Pružina"
 msgid "Stale data"
 msgstr "Zastaralé údaje"
 
-msgid "Start test source"
-msgstr "Spustit testovací zdroj"
-
 msgid "Start with"
 msgstr "Začít s"
 
 msgid "Static text"
 msgstr "Statický text"
-
-msgid "Stop test source"
-msgstr "Zastavit testovací zdroj"
 
 msgid "Synthetic data is available at the test URL."
 msgstr "Na testovací URL jsou dostupná zkušební data."
@@ -3099,3 +3090,39 @@ msgstr "LETOVÝ OVERLAY"
 
 msgid "Could not open OBS setup."
 msgstr "Nastavení OBS se nepodařilo otevřít."
+
+msgid "Automatic flight"
+msgstr "Automatický let"
+
+msgid "Test flight"
+msgstr "Testovací let"
+
+msgid "Stop test"
+msgstr "Zastavit test"
+
+msgid "Preview phase"
+msgstr "Náhled fáze"
+
+msgid "Phase preview"
+msgstr "Náhled fáze"
+
+msgid "Live data"
+msgstr "Živá data"
+
+msgid "Preview widget"
+msgstr "Náhled widgetu"
+
+msgid "Open source"
+msgstr "Otevřít zdroj"
+
+msgid "Live source"
+msgstr "Produkční zdroj"
+
+msgid "Test source"
+msgstr "Testovací zdroj"
+
+msgid "Source unavailable"
+msgstr "Zdroj není dostupný"
+
+msgid "Profile unavailable"
+msgstr "Profil není dostupný"

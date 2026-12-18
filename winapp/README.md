@@ -599,10 +599,16 @@ uses a different redirect, configure its final gallery URL directly.
 
 The **Flight overlay** card at the top of Settings opens **Overlay designer**
 and **OBS setup**. During a detected flight, **Overlay** is also available
-next to SimBrief. In OBS setup, save the live-output settings, then copy the
-Browser Source URL and use the displayed dimensions in OBS. Layer the source
-above the simulator capture. Use **Start test source** to get a temporary
-test URL. Switch OBS back to the live URL when ready.
+next to SimBrief. **Browser preview** follows the selected draft. **Test flight**
+feeds it with simulated data from an automatic flight or a chosen phase.
+Use **Preview phase** to audition the layout selected in the editor.
+
+**OBS setup** opens the selected profile or widget from the designer and the
+active published profile from Settings. Save the live-output settings, then
+copy the chosen Browser Source URL and use the displayed dimensions in OBS.
+Layer the source above the simulator capture. Start a test flight to get
+**Test source** URLs for published layouts and use **Live source** for actual
+flights.
 
 **Full Flight** is the starter for a new library or profile. Its cards follow
 the confirmed phases from preparation to rollout. Use **New profile** to copy

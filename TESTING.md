@@ -2950,8 +2950,8 @@ Read the [root verification and branch rules](AGENTS.md#mandatory-agent-verifica
 and the applicable scoped instructions. Verify the branch and its remote before
 writes. Refresh `origin/main` and `origin/develop` before choosing the branch
 and comparison base. Use a checkout with complete history. Start with focused
-checks, run the affected local integration owners, then run this command from
-your repository root after each meaningful batch and before the first push.
+checks while editing, then run the authoring preflight from your repository
+root after each meaningful batch.
 Use the agent's own workspace, including Codex Cloud or containers with
 disposable fixtures. Reproduce ordinary failures with the smallest applicable
 local owner before starting another hosted run. Reserve hosted runs for
@@ -2961,7 +2961,31 @@ exact-candidate qualification and required platform or infrastructure evidence.
 php scripts/audit.php --profile=authoring
 ```
 
-The audit tests current worktree bytes and changes already committed on the
+Before a feature push or protected integration dispatch, verify the complete
+candidate with the local integration audit. In a configured disposable
+database environment, run the existing fixture launcher from the checkout.
+
+```bash
+php scripts/gallery_workflow_run.php --audit-local-integration
+```
+
+The launcher runs `php scripts/audit.php --profile=local-integration` with
+its owned database and HTTP fixture. The profile requires real Chromium,
+Apache with the PHP module, and the full partitioned WinApp inventory with
+native Qt. It runs the complete PHP and Node suites, source contracts,
+packaging and generated-state preflight, including localization. PHP and Node
+case skips block qualification. PHP's built-in multi-worker server is
+unavailable on Windows, so run that coverage on a non-Windows host.
+Use the final candidate and prepare generated artifacts in a disposable
+checkout when needed. Both audit reports record the worktree and index
+fingerprints and block if the source changes during the run. Set up missing
+local prerequisites and resolve failures before pushing. Record native
+platform-dependent WinApp cases separately. Repeat the gate when the
+candidate changes. Hosted qualification covers its operating systems and
+database combinations independently.
+[Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
+
+The authoring audit tests current worktree bytes and changes already committed on the
 branch. It includes staged edits present on disk, unstaged edits, new admitted
 paths, deletions and moves. It checks PHP and JavaScript syntax, changed
 declarations, runtime policy comments and native headers, whole-tree source
@@ -2989,7 +3013,7 @@ Node.js 22 runtime. Use `PHP_GALLERY_GIT`, `PHP_GALLERY_PYTHON` and
 `PHP_GALLERY_NODE` to select compatible executables. Composer, npm packages,
 application databases and browsers are unnecessary for source preflight.
 
-Choose functional coverage from the affected owners and consumers. Use the
+During edits, choose functional coverage from the affected owners and consumers. Use the
 central `php-fast` and `node-fast` suites when their registered selection covers
 the change. Use `php-regression` or `node-full` when a narrower scope would miss
 an affected behavior. Select a registered suite with `--suite=<id>` and check
@@ -3083,6 +3107,10 @@ coverage and adds release consistency, source-fingerprint binding,
 metadata is available. The historical browser suite ID remains `browser-map`;
 its label is Chromium browser integration. `php tests/run.php` still delegates
 to `--suite=php-regression --no-report` and always means the complete PHP suite.
+
+`local-integration` uses the full inventory with partitioned WinApp, adds
+changed-source headers and CI-workflow checks, and requires Qt, Chromium and
+the disposable database fixture for final local qualification.
 
 `patch_notes_ai_evidence_test.php` runs in the full/release PHP suite with an
 exclusive process barrier. It exercises output larger than pipe buffers, exact
@@ -5217,11 +5245,10 @@ invariants in their current owners.
 
 ### 2. Script-Level Tests
 
-Historical focused commands below are diagnostic references. Mandatory full
-regression remains hosted, not a second local handoff gate.
-The repository uses current direct PHP regression tests under `tests/`. GitHub
-CI runs the complete centrally registered suite; for explicitly requested local
-recovery only, the command is:
+Historical focused commands below are diagnostic references. Before pushing,
+use the [local integration audit](#agent-execution-rule) for complete local
+regression. The hosted matrix still qualifies the exact prepared candidate.
+For local diagnostics, the existing full audit command is:
 
 ```bash
 php scripts/audit.php --profile=full

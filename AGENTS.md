@@ -103,9 +103,8 @@ no Composer or Node build, framework-free public JS/CSS. Never use Python
 Conditional imports are allowed at module scope. Both absolute rules cover the
 whole admitted Python tree independently of Git history.
 
-**Readability is advisory, never a CI gate.** Prefer <=80 columns; consider
-splitting at 81-100, actively above 100. Preserve semantics/comments and focused
-diffs; use [the complete rules/exceptions](docs/CODE_READABILITY.md).
+**Readability is advisory, never a CI gate.** Follow the
+[layout and focused-diff guidance](docs/CODE_READABILITY.md).
 
 New/materially refactored responsibilities require `Controller -> Service -> Model`.
 Models own SQL/PDO/persistence/mapping; services own policy/orchestration/filesystems;
@@ -113,23 +112,13 @@ controllers own HTTP/auth/CSRF/responses/prepared view models; views own present
 Find existing owners; pass semantic inputs, never SQL fragments. Views cannot
 discover domain policy. Never add MVC baseline debt.
 
-[The complete authoring rules](docs/AGENT_AUTHORING.md) govern declarations,
-types, headers, policies and narrow exceptions.
-
-- New sources need native-comment Project, Repository, tracked File, Module Type,
-  Purpose, Responsibilities, Author (Rudolf Klusal), License. Correct copied paths.
-- Document changed or new named functions and methods with purpose, typed and
-  described parameters, defaults, nullability, variadics, all return variants, and
-  concrete collection/object shapes. Use PHPDoc/JSDoc above declarations and typed
-  Google `Args:`/`Returns:` in Python docstrings. Native types apply independently.
-  Document PHP constructor/destructor returns without declaring native return types.
-- Document every class, including anonymous classes, and nested named declarations.
-  Anonymous callbacks/arrows and variables/constants/properties are exempt from
-  declaration docstrings. Type explicit PHP callback parameters natively. Preserve
-  reasoning in comments and keep docs attached to their declaration or policy owner.
-- Name numeric policies in code/config, including tooling and fixtures. State the
-  value, purpose, `Type:` or `@var`/`@type`, `Units:`, `Scope:`, `Consumers:` and
-  `Rationale:` at the owner. Explain structural literals locally.
+- Add the required [native attribution](docs/AGENT_AUTHORING.md#new-file-attribution)
+  to new sources and correct copied paths.
+- Complete the [declaration contracts](docs/AGENT_AUTHORING.md#declaration-contracts)
+  for new or changed declarations, including anonymous classes and nested named
+  declarations. Type PHP callback parameters natively and preserve comments.
+- Name and document [numeric policies](docs/AGENT_AUTHORING.md#numeric-and-runtime-policy-contracts)
+  at their owners. Explain structural literals locally.
 - Keep zero reliable findings across the admitted tree and zero MVC signatures.
   Fix violations at source. Preserve fail-closed checks and frozen evidence.
 - Changed fallbacks need reason, protected behavior/environment, owner and
@@ -139,15 +128,33 @@ types, headers, policies and narrow exceptions.
 
 ## Mandatory Agent Verification Contract
 
-Run focused tests, affected local integration suites and authoring preflight.
-Fix findings and match staged bytes to tested bytes. Use the smallest team
-that covers the work and verify the combined candidate.
-[Local testing and preflight](TESTING.md#agent-execution-rule).
+Use focused checks during edits. Before a feature push or protected dispatch,
+require a complete local `local-integration` audit and `authoring` on the same
+candidate. Fix failed or missing local coverage and match tested bytes to Git.
+[Local qualification](TESTING.md#agent-execution-rule).
 
-Hosted preparation owns generated metadata. Check BASIC on the pushed SHA.
-Integration requires BASIC and FULL on the exact prepared SHA. Follow the
-[protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
-and [release lifecycle](docs/RELEASE_LIFECYCLE.md) for authorization and publication.
+Hosted preparation owns generated metadata. Require exact-SHA BASIC and FULL
+under the [protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
+and [release lifecycle](docs/RELEASE_LIFECYCLE.md).
+
+### Systemic regression resolution
+
+When a test failure reveals a shared implementation, lifecycle, fixture,
+dependency, cleanup or infrastructure defect, inspect all affected owners and
+equivalent call sites before starting another complete qualification run.
+
+Do not repeatedly repair individual manifestations of the same underlying defect.
+
+Reproduce the failure locally, identify the shared cause, inspect the complete
+affected scope, implement a consolidated correction and verify all affected
+cases with focused tests.
+
+Only then repeat the complete local integration audit against the final candidate.
+
+Do not weaken assertions, suppress failures or increase timeouts without
+evidence that the existing limit is incorrect.
+
+Prefer one complete systemic correction over multiple sequential qualification failures.
 
 ## Regression and capacity workload policy
 

@@ -753,9 +753,13 @@ $registry = [
             'browser' => true,
             'timeout' => 60,
         ],
+        // Bound the lightbox race and its independent viewport and HDR sessions.
+        // Type: int. Units: seconds. Scope: one complete browser regression.
+        // Consumers: central Node/browser runner. Rationale: 120 seconds
+        // covers the repeated Chromium launches, navigation and cleanup.
         'lightbox_race_browser_test.mjs' => [
             'browser' => true,
-            'timeout' => 60,
+            'timeout' => 120,
         ],
         'lightbox_dev_dashboard_browser_test.mjs' => [
             'browser' => true,
@@ -771,13 +775,13 @@ $registry = [
         'lightbox_navigation_lifecycle_test.mjs' => [],
         'lightbox_resource_lifecycle_test.mjs' => [],
         'lightbox_slideshow_speed_test.mjs' => [],
-        // Bound the isolated music browser fixture under the established browser
-        // child policy. Type: int. Units: seconds. Scope: one hosted child.
-        // Consumers: central Node/browser runner. Rationale: 60 seconds retains
-        // browser startup/teardown headroom above the shared fixture deadline.
+        // Bound both desktop and narrow music browser sessions in one child.
+        // Type: int. Units: seconds. Scope: one local or hosted browser fixture.
+        // Consumers: central Node/browser runner. Rationale: allow 120 seconds
+        // for two independent starts, interactions, result windows and cleanup.
         'gallery_music_browser_test.mjs' => [
             'browser' => true,
-            'timeout' => 60,
+            'timeout' => 120,
         ],
         // Bound the production Music Manager renderer and mutation fixture.
         // Type: int. Units: seconds. Scope: one hosted browser child.
@@ -813,6 +817,16 @@ $registry = [
 $registry['php_fast_tests'] = $phpRegistry['quick_tests'];
 $registry['thumbnail_batch_tests'] = $phpRegistry['thumbnail_batch_tests'];
 $registry['gallery_request_tests'] = $phpRegistry['gallery_request_tests'];
+// Final local integration reuses every full owner and the complete partitioned
+// WinApp inventory used by the hosted portable owner.
+$registry['profiles']['local-integration'] = [
+    ...array_map(
+        static fn(string $suite): string => $suite === 'winapp' ? 'winapp-partitioned' : $suite,
+        $registry['profiles']['full'],
+    ),
+    'source-headers-changed',
+    'ci-workflow-contract',
+];
 // Reuse the exact quick profile and append only the isolated feature owner.
 $registry['profiles']['thumbnail-batch'] = array_merge(
     $registry['profiles']['quick'], ['thumbnail-batch'],

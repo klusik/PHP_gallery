@@ -138,6 +138,13 @@ the seeded fixture to both the workflow tests and
 `cache/test-audit`. Protected qualification uses the hosted candidate and its
 required database owners. [Agent verification](../TESTING.md#agent-execution-rule).
 
+For the mandatory local pre-push gate, pass `--audit-local-integration` to
+either fixture launcher. It supplies the same disposable application to the
+`local-integration` audit. Provide Chromium, the native WinApp Qt dependencies,
+and the Apache executable, module directory and PHP module through
+`PHP_GALLERY_APACHE`, `PHP_GALLERY_APACHE_MODULE_DIR` and
+`PHP_GALLERY_APACHE_PHP_MODULE`.
+
 For release preparation, finish the version, documentation, manual, and manifest
 steps in `RELEASE.md` and initialize the qualification fingerprint first. Then
 use the same prerequisite environment with:

@@ -8,7 +8,7 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QSize, QSignalBlocker, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel,
@@ -16,11 +16,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .localization import gettext, gettext_noop
+from .localization import gettext
 from .overlay.runtime import OverlayPortError, OverlayRuntime
 from .overlay.profile_schema import MAX_TCP_PORT
-from .overlay.scenarios import SCENARIOS
-from .qt_overlay_panels import PANEL_SPACING, fit_overlay_dialog
+from .qt_overlay_panels import PANEL_SPACING, OverlayTestControls, fit_overlay_dialog
 from .qt_theme import ActionButton, RaisedSurface, ToggleSwitch
 
 OBS_DOCUMENTATION = "https://obsproject.com/kb/browser-source"
@@ -31,21 +30,6 @@ OBS_DOCUMENTATION = "https://obsproject.com/kb/browser-source"
 # together at first open, with room for multiple rows at minimum height.
 GUIDE_SIZE = QSize(760, 560)
 GUIDE_MIN_TAB_HEIGHT = 308
-
-SCENARIO_LABELS = {
-    "preflight": gettext_noop("Preflight"),
-    "taxi": gettext_noop("Taxi"),
-    "takeoff": gettext_noop("Takeoff"),
-    "climb": gettext_noop("Climb"),
-    "cruise": gettext_noop("Cruise"),
-    "descent": gettext_noop("Descent"),
-    "approach": gettext_noop("Approach"),
-    "landing": gettext_noop("Landing"),
-    "parked": gettext_noop("Parked"),
-    "missing": gettext_noop("Missing data"),
-    "stale": gettext_noop("Stale data"),
-}
-
 
 class QtOverlayGuide(QDialog):
     """Show OBS instructions, exact source addresses and isolated test controls."""
@@ -59,14 +43,13 @@ class QtOverlayGuide(QDialog):
             runtime (OverlayRuntime): Overlay owner for the exact desktop profile.
             parent (QWidget | None): The owning Overlay designer or main window.
         Returns:
-            None: Provides a nonmodal guide with an inactive synthetic source.
+            None: Provides a nonmodal guide initially scoped to the live profile.
         """
         super().__init__(parent)
         self.runtime = runtime
         self.setWindowTitle(gettext("OBS setup"))
-        self._preview: str | None = None
-        self._preview_widget: str | None = None
-        self._testing = False
+        self._profile_id: str | None = None
+        self._widget_id: str | None = None
         self._summary = False
         self._opened = False
 
@@ -86,6 +69,7 @@ class QtOverlayGuide(QDialog):
         self.notice = QLabel()
         self.notice.setWordWrap(True)
         self.notice.setObjectName("status")
+        self.test_flight.error.connect(self.notice.setText)
         footer.addWidget(self.notice, 1)
         close = ActionButton(gettext("Close"), self.close)
         close.setObjectName("overlayGuideClose")
@@ -154,9 +138,14 @@ class QtOverlayGuide(QDialog):
             "In OBS, add a Browser Source above the simulator capture. "
             "Paste this URL and enter the width and height shown here."
         ))
+        self.context = QLabel()
+        self.context.setTextFormat(Qt.TextFormat.PlainText)
+        self.context.setWordWrap(True)
+        source_layout.addWidget(self.context)
         source_form = QFormLayout()
         source_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.source = QComboBox()
+        self.source.setPlaceholderText(gettext("Source unavailable"))
         self.source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.source.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.source.currentIndexChanged.connect(self._show_source)
@@ -181,9 +170,8 @@ class QtOverlayGuide(QDialog):
         dimensions_row = QHBoxLayout()
         dimensions_row.addWidget(self.dimensions)
         dimensions_row.addStretch(1)
-        dimensions_row.addWidget(
-            ActionButton(gettext("Open transparent preview"), self._open_preview, icon="external"),
-        )
+        self.open_button = ActionButton(gettext("Open source"), self._open_source, icon="external")
+        dimensions_row.addWidget(self.open_button)
         source_form.addRow(gettext("Width × height"), dimensions_row)
         source_layout.addLayout(source_form)
         page.addWidget(source_card)
@@ -193,21 +181,10 @@ class QtOverlayGuide(QDialog):
         self._add_text(test_layout, gettext("3. Test in OBS"), gettext(
             "Start a test and copy its URL above. When done, stop the test and use the live URL in OBS."
         ))
-        self.scenario = QComboBox()
-        self.scenario.setAccessibleName(gettext("Synthetic scenario"))
-        for phase in SCENARIOS:
-            self.scenario.addItem(gettext(SCENARIO_LABELS.get(phase, phase)), phase)
-        self.scenario.currentIndexChanged.connect(self._change_scenario)
-        scenario_label = QLabel(gettext("Synthetic scenario"))
-        scenario_label.setBuddy(self.scenario)
-        test_actions = QHBoxLayout()
-        test_actions.addWidget(scenario_label)
-        test_actions.addWidget(self.scenario)
-        self.run_test = ActionButton(gettext("Start test source"), self._toggle_test)
-        self.run_test.setObjectName("overlayGuideTestToggle")
-        test_actions.addWidget(self.run_test)
-        test_actions.addStretch(1)
-        test_layout.addLayout(test_actions)
+        self.test_flight = OverlayTestControls(self.runtime)
+        self.test_flight.toggle.setObjectName("overlayGuideTestToggle")
+        self.test_flight.changed.connect(self._test_changed)
+        test_layout.addWidget(self.test_flight, alignment=Qt.AlignmentFlag.AlignLeft)
         page.addWidget(test)
         page.addStretch(1)
 
@@ -298,44 +275,70 @@ class QtOverlayGuide(QDialog):
         fit_overlay_dialog(self, None if self._opened else GUIDE_SIZE)
         self._opened = True
 
-    def refresh(self) -> None:
-        """Show the current published profile and its stable individual sources.
+    def set_context(self, profile_id: str | None, widget_id: str | None = None) -> None:
+        """Select the OBS context supplied by Settings or the Designer.
 
+        Args:
+            profile_id (str | None): Pinned profile UUID, or None from Settings.
+            widget_id (str | None): Optional standalone widget in this profile.
         Returns:
-            None: Preserves a selected source when it still exists.
+            None: Displays the requested source and its published configuration.
         """
+        reset = (profile_id, widget_id) != (self._profile_id, self._widget_id)
+        self._profile_id, self._widget_id = profile_id, widget_id
+        if reset:
+            self.notice.clear()
+        self.refresh(reset_selection=reset)
+
+    def refresh(self, *, reset_selection: bool = False, prefer_test: bool = False) -> None:
+        """Rebuild the live and available test sources for this guide context.
+
+        Args:
+            reset_selection (bool): Select the source identified by the entry point.
+            prefer_test (bool): Show the matching test URL after pressing Test flight.
+        Returns:
+            None: Keeps a selected output pinned to the same composition.
+        """
+        active = self.runtime.scenario is not None
+        self.test_flight.refresh()
+        profile = self.runtime.store.published(self._profile_id)
+        self.test_flight.setEnabled(active or profile is not None)
         previous = self.source.currentData()
-        store = self.runtime.store
-        profile = store.published()
-        self.source.blockSignals(True)
-        self.source.clear()
-        if profile is not None:
-            self.source.addItem(
-                gettext("Composed overlay"),
-                ("/overlay", profile["width"], profile["height"]),
-            )
-            self.source.addItem(
-                gettext("Pinned profile"),
-                (f"/overlay/profile/{profile['id']}", profile["width"], profile["height"]),
-            )
-            for widget in profile["widgets"]:
-                self.source.addItem(
-                    gettext("Widget · {name}").format(name=widget.get("name") or widget["kind"]),
+        path = previous[0] if previous is not None else ""
+        if reset_selection or (previous is None and self._widget_id is not None):
+            path = f"/overlay/widget/{self._widget_id}" if self._widget_id else ""
+        elif prefer_test:
+            path = path.replace("/overlay", "/test", 1)
+        elif not active:
+            path = path.replace("/test", "/overlay", 1)
+        with QSignalBlocker(self.source):
+            self.source.clear()
+            if profile is None:
+                self.context.setText(gettext("Profile unavailable"))
+            else:
+                revision = gettext("Published revision")
+                self.context.setText(f"{profile['name']} · {revision} {profile['revision']}")
+                width, height = profile["width"], profile["height"]
+                compositions = []
+                if self._profile_id is None:
+                    compositions.append((gettext("Composed overlay"), "/overlay", width, height))
+                compositions.append((
+                    gettext("Pinned profile"), f"/overlay/profile/{profile['id']}", width, height,
+                ))
+                compositions.extend(
                     (
-                        f"/overlay/widget/{widget['id']}",
-                        widget["width"], widget["height"],
-                    ),
+                        gettext("Widget · {name}").format(name=widget.get("name") or widget["kind"]),
+                        f"/overlay/widget/{widget['id']}", widget["width"], widget["height"],
+                    )
+                    for widget in profile["widgets"]
                 )
-            if self._testing:
-                self.source.addItem(
-                    gettext("Test overlay"),
-                    ("/test", profile["width"], profile["height"]),
-                )
-        for index in range(self.source.count()):
-            self.source.setItemData(index, self.source.itemText(index), Qt.ItemDataRole.ToolTipRole)
-            if previous is not None and self.source.itemData(index)[0] == previous[0]:
-                self.source.setCurrentIndex(index)
-        self.source.blockSignals(False)
+                for kind, live_path, width, height in compositions:
+                    self.source.addItem(f"{gettext('Live source')} · {kind}", (live_path, width, height))
+                    if active:
+                        test_path = live_path.replace("/overlay", "/test", 1)
+                        self.source.addItem(f"{gettext('Test source')} · {kind}", (test_path, width, height))
+                indexes = {self.source.itemData(index)[0]: index for index in range(self.source.count())}
+                self.source.setCurrentIndex(indexes.get(path, -1 if "/widget/" in path else 0))
         self._show_source()
 
     def _show_source(self, _index: int = -1) -> None:
@@ -351,12 +354,18 @@ class QtOverlayGuide(QDialog):
         self.address.clear()
         self.dimensions.clear()
         self.copy.setEnabled(current is not None)
+        self.open_button.setEnabled(False)
+        self.open_button.setToolTip("")
         if current is None:
             return
         path, width, height = current
         self.address.setText(f"{self.runtime.base_url}{path}")
         self.address.setCursorPosition(0)
         self.dimensions.setText(f"{round(width)} × {round(height)}")
+        can_open = path.startswith("/test") or self.runtime.status == "Live"
+        self.open_button.setEnabled(can_open)
+        if not can_open:
+            self.open_button.setToolTip(gettext("Enable live overlay output"))
 
     def _copy(self) -> None:
         """Copy the generated address for OBS.
@@ -409,85 +418,27 @@ class QtOverlayGuide(QDialog):
         else:
             self.notice.setText(gettext("Flight statistics hidden."))
 
-    def _toggle_test(self) -> None:
-        """Explicitly activate or stop the dedicated synthetic source.
+    def _test_changed(self, started: bool) -> None:
+        """Present the synthetic counterpart to the selected OBS source.
 
+        Args:
+            started (bool): Whether the guide just started the test flight.
         Returns:
-            None: Changes only synthetic rendering and current guide controls.
+            None: Updates source choices without changing their composition.
         """
-        active = not self._testing
-        if not self._activate_test(self.scenario.currentData() if active else None):
-            return
-        self._testing = active
-        self.run_test.setText(gettext("Stop test source") if active else gettext("Start test source"))
-        self.refresh()
-        if active:
-            self.source.setCurrentIndex(self.source.count() - 1)
+        self.refresh(prefer_test=started)
+        if started:
             self.notice.setText(gettext("Synthetic data is available at the test URL."))
-        else:
+        elif self.runtime.scenario is None:
             self.notice.setText(gettext("Test source stopped."))
 
-    def _change_scenario(self, _index: int) -> None:
-        """Apply a scenario to an already active test output.
-
-        Args:
-            _index (int): Changed combo-box index.
-        Returns:
-            None: Leaves the test source inactive until Start is clicked.
-        """
-        if self._testing:
-            self._activate_test(self.scenario.currentData())
-
-    def _activate_test(self, phase: str | None) -> bool:
-        """Present an actionable native status if the source cannot start.
-
-        Args:
-            phase (str | None): Requested synthetic scenario or explicit stop.
-        Returns:
-            bool: True if the runtime accepted the transition.
-        """
-        try:
-            self.runtime.set_scenario(phase)
-        except OverlayPortError as error:
-            self.notice.setText(gettext("Overlay port {port} is unavailable.").format(
-                port=error.port,
-            ))
-            return False
-        except (OSError, ValueError):
-            self.notice.setText(gettext("Could not start the overlay source."))
-            return False
-        return True
-
-    def _open_preview(self) -> None:
-        """Open the shared transparent renderer in the user's browser.
+    def _open_source(self) -> None:
+        """Open the same exact Browser Source offered by Copy URL.
 
         Returns:
-            None: Uses a private capability or the explicitly active test URL.
+            None: Reports when the system browser could not be opened.
         """
-        try:
-            selected = self.source.currentData()
-            path = selected[0] if selected is not None else ""
-            if self._testing and path == "/test":
-                url = self.runtime.test_url()
-            else:
-                profile = self.runtime.store.published()
-                marker = "/overlay/widget/"
-                widget_id = path.removeprefix(marker) if path.startswith(marker) else None
-                if self._preview is not None and self._preview_widget != widget_id:
-                    self.runtime.remove_preview(self._preview)
-                    self._preview = None
-                if self._preview is None:
-                    self._preview = self.runtime.new_preview(profile, widget_id=widget_id)
-                    self._preview_widget = widget_id
-                else:
-                    self.runtime.set_preview(self._preview, profile)
-                url = self.runtime.preview_url(self._preview)
-            QDesktopServices.openUrl(QUrl(url))
-        except OverlayPortError as error:
-            self.notice.setText(gettext("Overlay port {port} is unavailable.").format(
-                port=error.port,
-            ))
-        except (OSError, ValueError):
+        if not QDesktopServices.openUrl(QUrl(self.address.text())):
             self.notice.setText(gettext("Could not open the overlay preview."))
 
     def _open_help(self) -> None:
@@ -497,14 +448,3 @@ class QtOverlayGuide(QDialog):
             None: Opens the official OBS documentation.
         """
         QDesktopServices.openUrl(QUrl(OBS_DOCUMENTATION))
-
-    def release(self) -> None:
-        """Release preview capability at application teardown.
-
-        Returns:
-            None: Retires the guide's isolated preview and hides its controls.
-        """
-        if self._preview is not None:
-            self.runtime.remove_preview(self._preview)
-            self._preview = None
-        self.hide()

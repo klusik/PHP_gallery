@@ -64,6 +64,7 @@ try {
                 '--audit-php-regression',
                 '--audit-gallery-request',
                 '--audit',
+                '--audit-local-integration',
                 '--release',
                 '--route-probes',
             ],
@@ -188,6 +189,7 @@ try {
         // No parallel test orchestrator and no direct invocation of the existing concurrency suite.
         $profile = match ($mode) {
             '--audit-quick' => 'quick',
+            '--audit-local-integration' => 'local-integration',
             '--release' => 'release',
             default => match (getenv('PHP_GALLERY_AUDIT_OWNER')) {
                 'hosted-full' => 'hosted-full',
@@ -195,8 +197,8 @@ try {
                 default => 'full',
             },
         };
-        $workflowBrowserRequired =
-            getenv('GALLERY_WORKFLOW_BROWSER_REQUIRED') === '1';
+        $workflowBrowserRequired = $profile === 'local-integration'
+            || getenv('GALLERY_WORKFLOW_BROWSER_REQUIRED') === '1';
         check(
             !$workflowBrowserRequired
                 || (string) getenv('GALLERY_WORKFLOW_BROWSER') !== ''

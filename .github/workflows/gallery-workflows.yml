@@ -1127,6 +1127,17 @@ jobs:
           node-version: '22'
           package-manager-cache: false
 
+      # The flight overlay fixture serves the real WinApp profile store,
+      # whose raster and archive owner imports the existing Pillow runtime.
+      - name: Select Python for the WinApp browser fixture
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.10'
+
+      - name: Install the pinned WinApp raster dependency
+        run: python -m pip install --disable-pip-version-check -c winapp/constraints.txt Pillow
+
       # Find and execute the installed Chromium binary, exporting its path
       # through GITHUB_ENV for later steps. Absence is a mandatory failure.
       - name: Discover and verify required Chromium
@@ -1149,6 +1160,8 @@ jobs:
       # The browser-map suite owns fixture discovery and pass/fail policy;
       # YAML does not maintain another list of browser tests.
       - name: Central required browser audit
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
         run: php scripts/audit.php --suite=browser-map
 
       # Keep the central browser log and per-fixture diagnostics on every outcome.

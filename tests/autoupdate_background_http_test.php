@@ -27,15 +27,14 @@ function update_chain_http_assert(bool $condition, string $message): void
     }
 }
 
-if (getenv('GITHUB_ACTIONS') !== 'true' || DIRECTORY_SEPARATOR === '\\') {
-    echo
-        "SKIP hosted multi-worker updater HTTP fixture requires Linux PHP workers.\n";
+if (PHP_OS_FAMILY === 'Windows') {
+    echo "SKIP the PHP CLI server supports multiple workers only on non-Windows systems.\n";
     exit(0);
 }
 
 /**
  * Bound complete real-worker observation including server startup.
- * Type: int. Units: seconds. Scope: this disposable hosted server only.
+ * Type: int. Units: seconds. Scope: this disposable fixture server only.
  * Consumers: startup/completion polling and HTTP request timeout.
  * Rationale: twenty seconds exceeds the few expected cleanup hops without
  *   borrowing production limits or permitting an indefinitely stuck test.
@@ -44,7 +43,7 @@ const UPDATE_CHAIN_HTTP_DEADLINE_SECONDS = 20;
 
 /**
  * Avoid busy polling while observing independent server processes.
- * Type: int. Units: microseconds. Scope: this hosted fixture's passive polling.
+ * Type: int. Units: microseconds. Scope: this disposable fixture's passive polling.
  * Consumers: startup and durable completion loops.
  * Rationale: fifty milliseconds permits prompt evidence with bounded CPU use.
  */

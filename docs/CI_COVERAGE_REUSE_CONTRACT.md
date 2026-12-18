@@ -10,10 +10,10 @@ unchanged for inherited evidence readers. Failure or incomplete coverage in
 either command fails the hosted BASIC job. `scripts/audit.php` and its registries
 remain the sole test orchestrator. BASIC does not replace complete integration.
 
-Run [authoring preflight and affected suites](../TESTING.md#agent-execution-rule)
-in the agent workspace before pushing. Its report covers the tested worktree
-against the feature comparison base. Only the authenticated hosted owners below
-qualify the exact candidate for protected publication.
+Run the [authoring preflight and complete local integration audit](../TESTING.md#agent-execution-rule)
+in the agent workspace before pushing. Record both reports for the tested
+candidate. Protected publication requires the authenticated hosted qualification
+below for the exact prepared SHA.
 
 Before the reusable ordinary matrix starts, read-only `candidate-preflight`
 checks the exact checkout, generated-state freshness, workflow integrity and

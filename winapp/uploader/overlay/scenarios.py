@@ -17,10 +17,18 @@ from ..models import JsonValue
 from .analysis import Position, distance_nm
 from .projection import STATE_VERSION, _telemetry
 
-SCENARIOS = (
+FLIGHT_PHASES = (
     "preflight", "taxi", "takeoff", "climb", "cruise", "descent",
-    "approach", "landing", "parked", "missing_data", "stale",
+    "approach", "landing", "parked",
 )
+SCENARIOS = (*FLIGHT_PHASES, "missing_data", "stale")
+TEST_FLIGHT = "flight"
+
+# Give each phase time to settle on screen in the automatic flight.
+# Type: float. Units: seconds per phase. Scope: one synthetic test flight.
+# Consumers: synthetic_state. Rationale: exercise every existing phase
+# example in a short flight while allowing time to inspect its layout.
+TEST_PHASE_SECONDS = 8.0
 
 # Deterministic simulator clock and flight path for a sample light-aircraft trip.
 # Type: datetime and tuple[Position, ...]. Units: UTC and geodetic degrees.
@@ -130,10 +138,10 @@ def _landing(age: float) -> dict[str, JsonValue]:
 
 
 def synthetic_state(phase: str, elapsed: float) -> dict[str, JsonValue]:
-    """Produce an isolated state driven by a user-selected synthetic scenario.
+    """Produce an isolated state from the phase examples or a full test flight.
 
     Args:
-        phase (str): Requested scenario from SCENARIOS.
+        phase (str): Fixed scenario from SCENARIOS or TEST_FLIGHT.
         elapsed (float): Seconds since activation of this scenario. Invalid clocks
             are treated as the beginning of the example.
     Returns:
@@ -142,9 +150,13 @@ def synthetic_state(phase: str, elapsed: float) -> dict[str, JsonValue]:
     Raises:
         ValueError: The requested scenario is unknown.
     """
-    if phase not in SCENARIOS:
+    if phase != TEST_FLIGHT and phase not in SCENARIOS:
         raise ValueError("Unknown overlay test scenario.")
     elapsed = max(0.0, elapsed) if isfinite(elapsed) else 0.0
+    if phase == TEST_FLIGHT:
+        step = min(int(elapsed // TEST_PHASE_SECONDS), len(FLIGHT_PHASES) - 1)
+        phase = FLIGHT_PHASES[step]
+        elapsed -= step * TEST_PHASE_SECONDS
     sample_time = min(elapsed, _SCENARIO_SEGMENT_SECONDS)
     stale = phase == "stale"
     missing = phase == "missing_data"
