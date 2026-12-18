@@ -1,5 +1,42 @@
 # Patch notes
 
+## Version 1.14.1
+
+WinApp 2.4.1 fixed an early updater exit after temporary Windows process
+verification failures and redesigned the standalone PySide6 update dialog.
+
+### Highlights
+
+- The update keeps the verified installer and starts Setup automatically when
+  Windows confirms that the old uploader processes have exited.
+  [#553](https://github.com/klusik/PHP_gallery/issues/553)
+  [PR #554](https://github.com/klusik/PHP_gallery/pull/554)
+- The dialog shows the current phase, elapsed time, and measured progress
+  during file copy. After 30 seconds it offers Force Quit and explains the
+  impact on work still in progress.
+  [#553](https://github.com/klusik/PHP_gallery/issues/553)
+
+### Technical Details
+
+- The helper retains verified Windows process handles and limits termination
+  to processes from the registered installation and the same Windows account
+  and session. Setup independently checks that the runtime can be replaced.
+  Support diagnostics retain bounded shutdown and installer events.
+- The one-use Watcher continuation resumes a previously active session only
+  when its checkpoint authorizes it. An idle Watcher stays idle.
+  [#458](https://github.com/klusik/PHP_gallery/issues/458)
+- Windows qualification exercised the published 2.4.0 first hop and graceful
+  and forced upgrades between corrected builds. It verified automatic restart,
+  profile preservation, and a second uploader surviving Force Quit.
+  [#553](https://github.com/klusik/PHP_gallery/issues/553)
+
+### User Impact
+
+- If an older updater stops before Setup opens, quit the uploader, including
+  its tray icon. Run the verified WinApp 2.4.1 installer from this release over
+  the existing installation to keep the current profile.
+  [#553](https://github.com/klusik/PHP_gallery/issues/553)
+
 ## Version 1.14.0
 
 PHP Gallery streamlines Admin Settings saves and public Smart Gallery reads.
