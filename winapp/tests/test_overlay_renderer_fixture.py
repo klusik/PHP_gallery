@@ -15,6 +15,8 @@ import sys
 import threading
 
 from uploader.models import JsonValue
+from uploader.overlay.profile_templates import DEFAULT_STARTER_TEMPLATE, starter_profile
+from uploader.overlay.scenarios import synthetic_state
 from uploader.overlay.transport import OverlayTransport
 
 RESOURCES = Path(__file__).resolve().parents[1] / "uploader" / "resources" / "overlay"
@@ -96,6 +98,7 @@ class BrowserFixture:
         """
         self._lock = threading.Lock()
         self._input = {"phase": "preflight", "altitude": 3048, "freshness": "live"}
+        self._starter = starter_profile(DEFAULT_STARTER_TEMPLATE, DEFAULT_STARTER_TEMPLATE, None)
 
     def publish(self, update: dict[str, JsonValue]) -> None:
         """Apply an explicit test-only input change outside the HTTP API.
@@ -103,6 +106,7 @@ class BrowserFixture:
         Args:
             update (dict[str, JsonValue]): Fixture scalar changes for phase,
                 altitude, freshness, landing, statistics or asset admission.
+                The test source can also select a factory scenario.
         Returns:
             None: Subsequent snapshots see the new input coherently.
         """
@@ -126,6 +130,11 @@ class BrowserFixture:
             return None
         if selector.get("widget", ALTITUDE_ID) != ALTITUDE_ID:
             return None
+        if "test" in selector and state.get("starter"):
+            scenario = synthetic_state(str(state["scenario"]), 0.0)
+            if state.get("recent_contact"):
+                scenario["landing"] = synthetic_state("landing", 0.0)["landing"]
+            return {**scenario, "profile": self._starter, "language": "en"}
         draft = "preview" in selector
         literal = "Unpublished edit" if draft else "<strong>Airborne & safe</strong>"
         asset = "https://example.invalid/never-load.png" if state.get("invalid_asset") else RASTER_ID

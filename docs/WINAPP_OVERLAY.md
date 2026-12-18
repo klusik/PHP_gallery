@@ -67,6 +67,22 @@ phase-specific position or size, place the widget in a composed source. Update
 the dimensions in OBS after changing the respective base canvas or widget
 dimensions. [OBS Browser Source documentation](https://obsproject.com/kb/browser-source)
 
+Choose **New profile** and **Full Flight** for a general-purpose composition.
+New libraries start with this profile selected. To switch the composed source
+to a new copy, select **Use for OBS**, or copy its pinned profile URL. With the
+Watcher recording, the published source follows the confirmed flight phase.
+Existing profiles retain their saved layouts, IDs and private drafts. To use
+updated factory layouts, create an independent copy from **New profile**.
+
+| Starter | Composition |
+| --- | --- |
+| Full Flight | Stable aircraft and phase header, planned and cruise maps, compact approach instruments and a contact card. |
+| Minimal | Aircraft and flight identity with a few relevant readings, route progress and a contact card. |
+| IFR Airliner | Route overview, cruise estimates, and arrival distance, wind and height AGL during approach. |
+| VFR General Aviation | Planned overview before departure, a track-up moving map en route, and heading and altitude during flight. |
+| Landing Only | A single contact card during the applicable ground phases when confirmed evidence is available. |
+| Empty | A blank canvas for a custom composition. |
+
 **Draft** is the initial edit mode. Drafts are recovered locally and remain
 private until **Apply** publishes a complete revision. **Discard draft**
 recovers the published generation. **Live** publishes each completed edit as
@@ -114,6 +130,15 @@ steady. The default motion and fades take 500 ms. Browser transitions update
 only when the effective properties change, starting an interrupted transition
 from its current rendered state.
 
+Preflight emphasizes aircraft and route planning. The shared Taxi layout shows
+ground speed and can display a recent contact during taxi-in. Takeoff presents
+indicated airspeed and departure context where available. Climb and Descent
+prioritize vertical motion. Cruise emphasizes route progress and valid
+estimates. Approach uses a small instrument cluster through flare. The Landing
+layout starts after confirmed contact and continues through rollout. Parked is
+available in synthetic scenarios, and the real session summary can be shown
+from OBS setup when measured totals are available.
+
 Each profile stores one base layout with sparse overrides keyed by phase and
 element UUID. A widget uses profile defaults, then ancestor-group style, then
 its own style, including each element's applicable overrides. Effective
@@ -130,7 +155,10 @@ rewrites references. Drafts stay with the original profiles. Import and
 backup archives carry sanitized, content-addressed PNG assets. Restore
 preserves identities and published history while the local machine retains its
 own port and explicit opt-in. Factory profiles are copied into independent
-editable layouts.
+editable layouts. Built-in data cards hide when their inputs are unavailable.
+Aircraft identity and available live readings still work without a SimBrief
+plan. The map can use the measured track alone, and stale positions lose the
+live aircraft marker.
 
 ## Route, contact and final statistics
 
@@ -151,7 +179,9 @@ available. Its pre-contact vertical trend is an estimate based on sampled
 motion. Verified touchdown rate, impact load, runway deviation and related
 measurements stay unavailable unless the input establishes their semantics.
 The default display lasts 45 seconds. Repeated samples and bounces retain the
-same event identity and timer.
+same event identity and timer. Confirmed renewed flight ends the live contact
+display. The last confirmed event remains available for an explicit session
+summary until the next session takes over.
 
 When measured session totals are available, **Show flight statistics** in OBS
 setup reveals the configured statistics widgets. The duration, distance,

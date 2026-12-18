@@ -15,6 +15,7 @@ import unittest
 import warnings
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from itertools import combinations
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -24,10 +25,11 @@ from PIL import Image, PngImagePlugin
 from uploader.overlay import profiles
 from uploader.overlay.profile_archive import content_digest, export_archive
 from uploader.overlay.profile_schema import (
-    HISTORY_LIMIT, SCHEMA_VERSION, JsonObject, ProfileDocument, blank_profile,
+    HISTORY_LIMIT, PHASES, SCHEMA_VERSION, JsonObject, ProfileDocument, blank_profile,
     normalize_profile,
 )
 from uploader.overlay.profiles import OverlayProfileStore
+from uploader.qt_overlay_layout import effective_profile
 
 
 def widget(kind: str = "text", group_id: str | None = None) -> JsonObject:
@@ -70,6 +72,7 @@ class OverlayProfilesTests(unittest.TestCase):
             "Minimal", "IFR Airliner", "VFR General Aviation",
             "Full Flight", "Landing Only", "Empty",
         ))
+        self.assertEqual(self.store.published()["name"], "Full Flight")
         for template in self.store.starter_templates():
             first = self.store.create_from_template(template)
             second = self.store.create_from_template(template)
@@ -83,6 +86,95 @@ class OverlayProfilesTests(unittest.TestCase):
         self.assertEqual(reopened.selected_profile_id, second["id"])
         self.assertEqual(reopened.settings()["enabled"], False)
 
+    def test_factory_views_resolve_phase_visibility(self) -> None:
+        """Check effective factory layouts against the viewer's flight context.
+
+        Returns:
+            None: Asserts contact eligibility, takeoff withdrawal, useful
+                phase content, and bounds and separation at OBS canvas size.
+        """
+        live_metrics = {"altitude", "agl", "ias", "vertical_speed", "ground_speed"}
+        for template in self.store.starter_templates():
+            with self.subTest(template=template):
+                profile = self.store.create_from_template(template)
+                views = {
+                    phase: {
+                        item["kind"]: item
+                        for item in effective_profile(profile, phase)["widgets"]
+                        if item["visible"]
+                    }
+                    for phase in PHASES
+                }
+                for phase, visible in views.items():
+                    self.assertEqual(
+                        "landing" in visible,
+                        template != "Empty" and phase in {"landing", "taxi", "parked"},
+                    )
+                    for item in visible.values():
+                        self.assertGreaterEqual(item["x"], 0)
+                        self.assertGreaterEqual(item["y"], 0)
+                        self.assertLessEqual(item["x"] + item["width"], profile["width"])
+                        self.assertLessEqual(item["y"] + item["height"], profile["height"])
+                    for first, second in combinations(visible.values(), 2):
+                        self.assertTrue(
+                            first["x"] + first["width"] <= second["x"]
+                            or second["x"] + second["width"] <= first["x"]
+                            or first["y"] + first["height"] <= second["y"]
+                            or second["y"] + second["height"] <= first["y"],
+                            (template, phase, first["kind"], second["kind"]),
+                        )
+                if template in {"Empty", "Landing Only"}:
+                    self.assertTrue(all(visible.keys() <= {"landing"} for visible in views.values()))
+                    continue
+                self.assertIn("aircraft", views["preflight"])
+                self.assertIn("flight", views["preflight"])
+                self.assertFalse(live_metrics & views["preflight"].keys())
+                self.assertIn("ground_speed", views["taxi"])
+                self.assertNotIn("departure", views["taxi"])
+                self.assertIn("ias", views["takeoff"])
+                self.assertTrue({"departure", "agl"}.isdisjoint(views["climb"]))
+                self.assertTrue({"altitude", "progress"} <= views["cruise"].keys())
+                self.assertNotIn("vertical_speed", views["cruise"])
+                self.assertIn("destination", views["descent"])
+                self.assertTrue({"destination", "ias"} <= views["approach"].keys())
+                self.assertNotIn("map", views["approach"])
+                self.assertIn("statistics", views["parked"])
+                self.assertFalse(live_metrics & views["parked"].keys())
+                self.assertTrue(all(item["settings"]["hide_unavailable"] for item in profile["widgets"]))
+                if template != "Minimal":
+                    self.assertIn("departure", views["takeoff"])
+                    self.assertIn("vertical_speed", views["climb"])
+                    planned = views["preflight"]["map"]
+                    cruise = views["cruise"]["map"]
+                    self.assertEqual(planned["id"], cruise["id"])
+                    self.assertFalse(planned["settings"]["show_aircraft"])
+                    self.assertNotIn("show_aircraft", cruise["settings"])
+
+    def test_new_factory_copy_preserves_saved_profiles_and_drafts(self) -> None:
+        """Load existing layouts independently of the current starter data.
+
+        Returns:
+            None: Asserts selection, saved template copies, published revisions,
+                unpublished work and standalone widget IDs survive a new copy.
+        """
+        older = self.store.create_profile("Minimal")
+        previous = self.store.publish(older["id"], {**older, "widgets": [widget("altitude")]})
+        user = self.store.create_profile("Full Flight")
+        live = self.store.publish(user["id"], {**user, "widgets": [widget()]})
+        draft = self.store.save_draft(user["id"], {**live, "theme": {"color": "#223344"}})
+        self.store.select_profile(user["id"])
+
+        reopened = OverlayProfileStore(self.store.root)
+        newer = reopened.create_from_template("Full Flight")
+        self.assertIn("progress", {
+            entry["kind"] for entry in effective_profile(newer, "cruise")["widgets"]
+            if entry["visible"]
+        })
+        self.assertEqual(reopened.published(older["id"]), previous)
+        self.assertEqual(reopened.published(), live)
+        self.assertEqual(reopened.get_draft(user["id"]), draft)
+        self.assertEqual(reopened.published_widget(live["widgets"][0]["id"]), (live, live["widgets"][0]))
+
     def test_draft_history_and_restore_preserve_publication(self) -> None:
         """Recover drafts independently and inspect and stage earlier revisions.
 
@@ -91,7 +183,7 @@ class OverlayProfilesTests(unittest.TestCase):
         """
         initial = self.store.get_profile()
         key = initial["id"]
-        draft = {**initial, "theme": {"color": "#2df"}, "widgets": [widget()]}
+        draft = {**initial, "theme": {"color": "#2df"}, "widgets": [*initial["widgets"], widget()]}
         self.store.save_draft(key, draft)
         self.assertEqual(self.store.published(), initial)
         reopened = OverlayProfileStore(self.store.root)
@@ -277,7 +369,9 @@ class OverlayProfilesTests(unittest.TestCase):
 
         with patch.object(profiles, "atomic_write_bytes", failing_write):
             with self.assertRaisesRegex(OSError, "Injected"):
-                self.store.publish(initial["id"], {**initial, "widgets": [widget()]})
+                self.store.publish(
+                    initial["id"], {**initial, "widgets": [*initial["widgets"], widget()]},
+                )
         self.assertEqual(self.store.published(), initial)
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(OverlayProfileStore(self.store.root).get_profile(), initial)
@@ -407,7 +501,7 @@ class OverlayProfilesTests(unittest.TestCase):
         profile = self.store.get_profile()
         data = b"<html>not an image</html>"
         reference = content_digest(data)
-        profile["widgets"] = [{**widget("image"), "settings": {"asset": reference}}]
+        profile["widgets"].append({**widget("image"), "settings": {"asset": reference}})
         profile = normalize_profile(profile)
         fake = self.root / "fake.zip"
         export_archive(

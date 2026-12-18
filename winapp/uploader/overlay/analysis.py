@@ -361,6 +361,7 @@ class ContactTracker:
         self._pending: _Contact | None = None
         self._ground_frames = 0
         self._latest: _Contact | None = None
+        self._latest_is_live = False
         self._last_contact_number = 0
 
     def suspend(self) -> None:
@@ -407,6 +408,7 @@ class ContactTracker:
         # The report's independent ground frames confirm contact. A bounce
         # remains the same event until the aircraft establishes clear flight again.
         self._latest = self._pending
+        self._latest_is_live = True
         self._last_contact_number = self._latest.index
         self.suspend()
         return True
@@ -441,6 +443,9 @@ class ContactTracker:
         )
         if outside_bounce and self._airborne_frames >= AIRBORNE_CONFIRM_SAMPLES:
             self._armed = True
+            # The next attempt needs its own contact. Keep the prior result
+            # for a requested session summary while the phase settles.
+            self._latest_is_live = False
         self._context.append(sample)
 
     def _capture(self, sample: FlightSample, received_at: float) -> _Contact:
@@ -467,17 +472,21 @@ class ContactTracker:
             finite_value(_descent_rate_fpm(context, sample.simulator_elapsed_seconds)),
         )
 
-    def reading(self, now: float) -> dict[str, JsonValue] | None:
-        """Expose measured contact readings and the original event age.
+    def reading(
+        self, now: float, *, include_previous: bool = False,
+    ) -> dict[str, JsonValue] | None:
+        """Expose the current contact or the last confirmed contact for a summary.
 
         Args:
             now (float): Current host monotonic evaluation time.
+            include_previous (bool): Include the last contact after a new
+                airborne leg has begun. Defaults to false for live output.
         Returns:
-            dict[str, JsonValue] | None: Measured contact and preceding trace,
-                with unsupported touchdown variables explicitly unavailable.
+            dict[str, JsonValue] | None: Identified contact readings and their
+                original age and trace, or None without eligible evidence.
         """
         evidence = self._latest
-        if evidence is None:
+        if evidence is None or not (self._latest_is_live or include_previous):
             return None
         sample = evidence.sample
         return {

@@ -14,7 +14,6 @@ from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
-from ..localization import gettext_noop
 from ..state_store import atomic_write_bytes
 from .profile_archive import (
     MAX_ASSET_BYTES, MAX_SOURCE_IMAGE_BYTES, content_digest, export_archive,
@@ -22,86 +21,11 @@ from .profile_archive import (
 )
 from .profile_schema import (
     DIGEST, HISTORY_LIMIT, MAX_DOCUMENT_BYTES, MAX_NAME_LENGTH, SCHEMA_VERSION,
-    JsonObject, ProfileDocument, asset_references, blank_profile, clone_profile,
+    JsonObject, ProfileDocument, asset_references, clone_profile,
     identity, json_bytes, name_field, normalize_profile, normalize_service_settings,
     object_fields, optional_identity, parse_json, revision_field,
 )
-
-# Factory examples use a consistent compact scale on a 1080p output.
-# Type: int. Units: virtual pixels. Scope: starter layout geometry.
-# Consumers: _starter_profile. Rationale: place sample widgets in a readable grid.
-STARTER_MARGIN = 24
-STARTER_GAP = 12
-STARTER_COLUMNS = 4
-STARTER_CELL_WIDTH = 260
-STARTER_CELL_HEIGHT = 64
-STARTER_LARGE_WIDTH = 420
-STARTER_LARGE_HEIGHT = 250
-STARTER_FONT_SIZE = 24
-STARTER_PADDING = 10
-STARTER_CORNER_RADIUS = 12
-STARTER_LAYOUTS = {
-    gettext_noop("Minimal"): ("flight", "aircraft", "altitude", "ground_speed"),
-    gettext_noop("IFR Airliner"): (
-        "flight", "departure", "destination", "eta", "aircraft", "altitude",
-        "ias", "mach", "wind", "progress", "remaining_time", "remaining_distance",
-    ),
-    gettext_noop("VFR General Aviation"): ("aircraft", "altitude", "ias", "heading", "map"),
-    gettext_noop("Full Flight"): (
-        "flight", "departure", "destination", "phase", "altitude", "vertical_speed",
-        "ground_speed", "flight_time", "map", "landing", "statistics",
-    ),
-    gettext_noop("Landing Only"): ("landing",),
-    gettext_noop("Empty"): (),
-}
-LARGE_WIDGETS = frozenset({"map", "landing", "statistics"})
-
-
-def _starter_profile(template: str, name: str, folder_id: str | None) -> JsonObject:
-    """Construct a factory layout with completely independent element identities.
-
-    Args:
-        template (str): Exact factory template key.
-        name (str): Display name for the new user copy.
-        folder_id (str | None): Destination folder UUID or root.
-    Returns:
-        JsonObject: Validated profile with new identities and appropriate widgets.
-    """
-    if template not in STARTER_LAYOUTS:
-        raise ValueError("This overlay starter profile is unavailable.")
-    profile = blank_profile(name, folder_id)
-    if template == "Empty":
-        return profile
-    profile["theme"] = {
-        "font_family": "Segoe UI, sans-serif", "font_size": STARTER_FONT_SIZE,
-        "color": "#f8fafc", "background": "#111827d9", "padding": STARTER_PADDING,
-        "radius": STARTER_CORNER_RADIUS,
-    }
-    widgets: list[JsonObject] = []
-    small_index = 0
-    large_index = 0
-    overrides: JsonObject = {}
-    for kind in STARTER_LAYOUTS[template]:
-        widget_id = str(uuid4())
-        if kind in LARGE_WIDGETS:
-            x = STARTER_MARGIN + large_index * (STARTER_LARGE_WIDTH + STARTER_GAP)
-            y = int(profile["height"]) - STARTER_LARGE_HEIGHT - STARTER_MARGIN
-            width, height = STARTER_LARGE_WIDTH, STARTER_LARGE_HEIGHT
-            large_index += 1
-        else:
-            row, column = divmod(small_index, STARTER_COLUMNS)
-            x = STARTER_MARGIN + column * (STARTER_CELL_WIDTH + STARTER_GAP)
-            y = STARTER_MARGIN + row * (STARTER_CELL_HEIGHT + STARTER_GAP)
-            width, height = STARTER_CELL_WIDTH, STARTER_CELL_HEIGHT
-            small_index += 1
-        widgets.append({
-            "id": widget_id, "kind": kind, "name": kind.replace("_", " ").title(),
-            "x": x, "y": y, "width": width, "height": height,
-        })
-        if template == "Full Flight" and kind == "vertical_speed":
-            overrides.setdefault("cruise", {})[widget_id] = {"visible": False}
-    profile.update(widgets=widgets, overrides=overrides)
-    return normalize_profile(profile)
+from .profile_templates import DEFAULT_STARTER_TEMPLATE, starter_profile, starter_templates
 
 
 def _copy_name(name: str) -> str:
@@ -278,9 +202,9 @@ class OverlayProfileStore:
             raw = parse_json(read_bounded(self._previous, MAX_DOCUMENT_BYTES, owned=True))
             previous = ProfileDocument.from_json(raw)
         except (FileNotFoundError, ValueError):
-            minimal = _starter_profile("Minimal", "Minimal", None)
-            key = identity(minimal["id"])
-            return ProfileDocument(profiles={key: minimal}, selected=key)
+            starter = starter_profile(DEFAULT_STARTER_TEMPLATE, DEFAULT_STARTER_TEMPLATE, None)
+            key = identity(starter["id"])
+            return ProfileDocument(profiles={key: starter}, selected=key)
         previous.settings["enabled"] = False
         return previous
 
@@ -435,7 +359,7 @@ class OverlayProfileStore:
         Returns:
             tuple[str, ...]: Stable English template keys suitable for gettext.
         """
-        return tuple(STARTER_LAYOUTS)
+        return starter_templates()
 
     def create_from_template(
         self, template: str, name: str | None = None, folder_id: str | None = None,
@@ -449,7 +373,7 @@ class OverlayProfileStore:
         Returns:
             JsonObject: Detached new publication with its own element identities.
         """
-        profile = _starter_profile(template, template if name is None else name, folder_id)
+        profile = starter_profile(template, template if name is None else name, folder_id)
         key = identity(profile["id"])
         with self._lock:
             candidate = deepcopy(self._data)

@@ -273,6 +273,50 @@ try {
             await evaluate('location.assign("/test")');
             await checkpoint(readPage, 'document.querySelector("#test-indicator")?.textContent === "TEST DATA"');
             assert.equal(await evaluate('document.querySelector("#test-indicator").hidden'), false);
+
+            const factoryPhase = 'document.querySelector(".widget-phase .widget-value")';
+            const factoryLanding = 'document.querySelector(".widget-landing")';
+            const factoryDeparture = 'document.querySelector(".widget-departure")';
+            const factoryProgress = 'document.querySelector(".widget-progress")';
+            publish({starter: true, scenario: 'preflight'});
+            await checkpoint(evaluate, factoryPhase + '?.textContent === "Preflight" && !' + alt);
+            assert.equal(await evaluate(factoryDeparture + '.style.opacity'), '1');
+            assert.equal(await evaluate('getComputedStyle(' + factoryLanding + ').opacity'), '0');
+            assert.equal(await evaluate('getComputedStyle(' + factoryProgress + ').opacity'), '0');
+            publish({scenario: 'takeoff'});
+            await checkpoint(evaluate, factoryPhase + '.textContent === "Takeoff"');
+            assert.equal(await evaluate('document.querySelector(".widget-ias").style.opacity'), '1');
+            publish({scenario: 'climb'});
+            await checkpoint(evaluate, factoryPhase + '.textContent === "Climb"');
+            assert.equal(await evaluate(factoryDeparture + '.style.opacity'), '0');
+            publish({scenario: 'cruise'});
+            await checkpoint(evaluate, factoryProgress + '.style.opacity === "1"');
+            assert.equal(await evaluate('document.querySelector(".widget-vertical_speed").style.opacity'), '0');
+
+            publish({scenario: 'approach'});
+            await checkpoint(evaluate, factoryPhase + '.textContent === "Approach"');
+            assert.equal(await evaluate('getComputedStyle(' + factoryLanding + ').opacity'), '0');
+            publish({scenario: 'landing', recent_contact: true});
+            await checkpoint(evaluate, factoryLanding + '.style.opacity === "1"');
+            await evaluate('window.starterLanding = ' + factoryLanding);
+            publish({scenario: 'taxi'});
+            await checkpoint(evaluate, factoryPhase + '.textContent === "Taxi"');
+            assert.equal(await evaluate('window.starterLanding === ' + factoryLanding), true);
+            assert.equal(await evaluate(factoryLanding + '.style.opacity'), '1');
+
+            publish({scenario: 'approach'});
+            await checkpoint(evaluate, factoryLanding + '.style.opacity === "0"');
+            publish({scenario: 'missing_data', recent_contact: false});
+            await checkpoint(evaluate, factoryPhase + '.textContent === "Cruise"');
+            assert.equal(await evaluate(factoryProgress + '.style.opacity'), '0');
+            assert.equal(await evaluate('document.querySelector(".widget-eta").style.opacity'), '0');
+            assert.equal(await evaluate('document.querySelector(".widget-ias").style.opacity'), '1');
+            publish({scenario: 'stale'});
+            await checkpoint(evaluate, 'document.querySelector(".widget-ias").style.opacity === "0"');
+            assert.equal(await evaluate('document.querySelector(".widget-aircraft").style.opacity'), '1');
+            publish({scenario: 'parked'});
+            await checkpoint(evaluate, 'document.querySelector(".widget-statistics").style.opacity === "1"');
+            assert.equal(await evaluate(factoryLanding + '.style.opacity'), '0');
         },
     });
     assert.match(result.result, /^BROWSER PASS/);

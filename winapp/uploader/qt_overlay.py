@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from .localization import gettext, gettext_noop
 from .overlay.profile_schema import DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, MAX_NAME_LENGTH
+from .overlay.profile_templates import DEFAULT_STARTER_TEMPLATE
 from .overlay.profiles import OverlayProfileStore
 from .qt_overlay_canvas import OverlayCanvas
 from .qt_overlay_layout import (
@@ -1096,15 +1097,16 @@ class OverlayDesigner(QDialog):
         return result
 
     def _create_profile(self) -> None:
-        """Copy an independently editable starter layout into the chosen folder.
+        """Offer the general-purpose starter first and copy the chosen layout.
 
         Returns:
             None: Focuses the new profile without switching existing OBS output.
         """
         templates = {gettext(name): name for name in self.store.starter_templates()}
+        default = list(templates.values()).index(DEFAULT_STARTER_TEMPLATE)
         title, ok = QInputDialog.getItem(
             self, gettext("New profile"), gettext("Start with"),
-            list(templates), editable=False,
+            list(templates), current=default, editable=False,
         )
         if not ok:
             return

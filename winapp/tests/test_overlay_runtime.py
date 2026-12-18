@@ -214,7 +214,7 @@ class OverlayRuntimeTests(unittest.TestCase):
         Image.new("RGBA", (12, 12), (32, 100, 120, 128)).save(asset)
         digest = self.runtime.store.add_asset(asset)
         widget = {**self.profile["widgets"][0], "kind": "image", "settings": {"asset": digest}}
-        draft = {**self.profile, "widgets": [widget]}
+        draft = {**self.profile, "widgets": [widget], "overrides": {}}
         self.runtime.set_scenario("preflight")
         preview = self.runtime.new_preview(draft)
         self.runtime.preview_url(preview)

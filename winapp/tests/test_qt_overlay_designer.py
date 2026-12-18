@@ -413,6 +413,25 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         self.assertEqual(self.store.selected_profile_id, clone_id)
         self.assertEqual(len(self.store.get_draft(self.profile_id)["widgets"]), 1)
 
+    def test_new_profile_offers_full_flight_without_switching_obs(self) -> None:
+        """Create the recommended starter through the designer's normal action.
+
+        Returns:
+            None: Checks the choice, effective layout and independent OBS selection.
+        """
+        with (
+            patch("uploader.qt_overlay.QInputDialog.getItem", return_value=("Full Flight", True)) as choose,
+            patch.object(self.editor, "_name", return_value="Stream"),
+        ):
+            self.editor._create_profile()
+        names = choose.call_args.args[3]
+        self.assertEqual(names[choose.call_args.kwargs["current"]], "Full Flight")
+        draft = self.editor._draft
+        self.assertEqual(draft["name"], "Stream")
+        cruise = effective_profile(draft, "cruise")
+        self.assertIn("progress", {row["kind"] for row in cruise["widgets"] if row["visible"]})
+        self.assertEqual(self.store.selected_profile_id, self.profile_id)
+
     def test_ctrl_drop_creates_an_independent_profile(self) -> None:
         """Use the native tree drop handler to copy the source into a folder.
 

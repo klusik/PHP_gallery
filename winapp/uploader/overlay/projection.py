@@ -299,7 +299,7 @@ class OverlayProjection:
         }
 
     def summary(self, now: float | None = None) -> dict[str, JsonValue] | None:
-        """Read supported session totals without inferring a parking event.
+        """Read measured totals and the last confirmed contact for the session.
 
         Args:
             now (float | None): Optional evaluation time for the contact age.
@@ -309,7 +309,9 @@ class OverlayProjection:
         """
         summary = self._flight.summary()
         if summary is not None:
-            summary["landing"] = self._contacts.reading(monotonic() if now is None else now)
+            summary["landing"] = self._contacts.reading(
+                monotonic() if now is None else now, include_previous=True,
+            )
             summary["route"] = self._route_view()
             summary["origin"] = self._dispatch.origin if self._dispatch else None
             summary["destination"] = self._dispatch.destination if self._dispatch else None

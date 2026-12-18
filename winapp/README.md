@@ -604,6 +604,10 @@ Browser Source URL and use the displayed dimensions in OBS. Layer the source
 above the simulator capture. Use **Start test source** to get a temporary
 test URL. Switch OBS back to the live URL when ready.
 
+**Full Flight** is the starter for a new library or profile. Its cards follow
+the confirmed phases from preparation to rollout. Use **New profile** to copy
+an updated starter and **Use for OBS** to select it for the composed source.
+
 Layouts, folders, images and published revisions are stored in the local
 WinApp profile. Draft changes publish when you apply them. Resize the editor
 and drag the splitters to adjust the canvas, layers and properties. OBS setup

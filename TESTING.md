@@ -2245,6 +2245,13 @@ the WinApp theme. Use actual logical work areas for desktop and notebook
 sizes. Repeat critical views with `QT_SCALE_FACTOR=1.5` and check resize,
 splitter allocation, the visible actions and the reopened geometry.
 
+Factory profile tests resolve inherited layout visibility for every supported
+phase and verify that a new copy preserves existing publications and drafts.
+Chromium exercises the factory default with simulated phase changes, verified
+contact through taxi, missing plan values and stale telemetry. Projection
+regressions cover contact identity across bounce, renewed flight and a new
+session.
+
 Record actual OBS Browser Source acceptance separately from Chromium coverage.
 In OBS, verify true transparency over a simulator capture, configured
 dimensions, a source reappearing after scene changes, WinApp restart and the
