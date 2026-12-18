@@ -482,47 +482,64 @@ begin
 end;
 
 { PrepareToInstall runs before application files are written, including silent
-  setup. Poll up to three seconds for the installed runtime to disappear. A nonempty result prevents
-  installation; raw COM/WMI exceptions stay out of the user-facing message.
+  setup. Poll up to three seconds for the installed runtime to disappear. A
+  transient WMI failure leaves the state unknown and can recover on the next
+  observation. A nonempty result prevents installation.
   File locks remain a secondary safeguard. [Run] owns direct-install relaunch. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Locator, Services: Variant;
   TargetPath, LegacyQtPath: String;
   Attempt: Integer;
-  ShutdownVerified: Boolean;
+  ShutdownVerified, ProbeUnavailable, Connected: Boolean;
 begin
   Result := CustomMessage('UploaderShutdownFailed');
   ShutdownVerified := False;
-  try
-    TargetPath := ExpandFileName(ExpandConstant('{app}\PHPGalleryUploader.exe'));
-    LegacyQtPath := ExpandFileName(ExpandConstant('{app}') + LegacyQtDirectory + '\PHPGalleryUploader.exe');
-    Locator := CreateOleObject('WbemScripting.SWbemLocator');
-    Services := Locator.ConnectServer('', 'root\CIMV2');
-    WriteUpdateStatus(1, 0);
-    for Attempt := 0 to 30 do
-    begin
+  ProbeUnavailable := False;
+  Connected := False;
+  TargetPath := ExpandFileName(ExpandConstant('{app}\PHPGalleryUploader.exe'));
+  LegacyQtPath := ExpandFileName(ExpandConstant('{app}') + LegacyQtDirectory + '\PHPGalleryUploader.exe');
+  WriteUpdateStatus(1, 0);
+  for Attempt := 0 to 30 do
+  begin
+    try
+      if not Connected then
+      begin
+        Locator := CreateOleObject('WbemScripting.SWbemLocator');
+        Services := Locator.ConnectServer('', 'root\CIMV2');
+        Connected := True;
+      end;
+      ProbeUnavailable := False;
       if InspectUploaderProcesses(Services, TargetPath, LegacyQtPath) = 0 then
       begin
         ShutdownVerified := True;
-        Result := CustomMessage('UploaderRuntimeUnverified');
-        if not RuntimeLayoutIsOwned(ExpandConstant('{app}')) then Exit;
-        if not LauncherAllowsReplacement(TargetPath) or not LauncherAllowsReplacement(LegacyQtPath) then
-        begin
-          Log('WinApp preflight rejected: launcher-replacement-blocked');
-          Exit;
-        end;
-        Result := '';
-        Exit;
+        Break;
       end;
-      if Attempt < 30 then
-        Sleep(100);
+    except
+      ProbeUnavailable := True;
+      Connected := False;
     end;
-    Log('WinApp preflight rejected: uploader-shutdown-timeout');
-  except
-    if ShutdownVerified then
-      Log('WinApp preflight rejected: runtime-preflight-unavailable')
+    if Attempt < 30 then
+      Sleep(100);
+  end;
+  if not ShutdownVerified then
+  begin
+    if ProbeUnavailable then
+      Log('WinApp preflight rejected: uploader-shutdown-unavailable')
     else
-      Log('WinApp preflight rejected: uploader-shutdown-unavailable');
+      Log('WinApp preflight rejected: uploader-shutdown-timeout');
+    Exit;
+  end;
+  Result := CustomMessage('UploaderRuntimeUnverified');
+  try
+    if not RuntimeLayoutIsOwned(ExpandConstant('{app}')) then Exit;
+    if not LauncherAllowsReplacement(TargetPath) or not LauncherAllowsReplacement(LegacyQtPath) then
+    begin
+      Log('WinApp preflight rejected: launcher-replacement-blocked');
+      Exit;
+    end;
+    Result := '';
+  except
+    Log('WinApp preflight rejected: runtime-preflight-unavailable');
   end;
 end;

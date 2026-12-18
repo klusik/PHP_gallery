@@ -1150,9 +1150,6 @@ msgstr ""
 "En uppdatering pågår. Vänta tills den är klar innan du försöker med den här "
 "Watcher-åtgärden igen."
 
-msgid "Waiting for uploader to close…"
-msgstr "Väntar på att uppladdaren ska avslutas…"
-
 msgid "Warnings: {details}"
 msgstr "Varningar: {details}"
 
@@ -2994,3 +2991,56 @@ msgstr "Minimal"
 
 msgid "VFR General Aviation"
 msgstr "VFR allmänflyg"
+
+msgid "Administrator approval was cancelled. Open the uploader to try again."
+msgstr ""
+"Administratörsgodkännandet avbröts. Öppna uppladdaren för att försöka igen."
+
+msgid "Closing the uploader…"
+msgstr "Avslutar uppladdaren…"
+
+msgid "Elapsed time: {time}"
+msgstr "Förfluten tid: {time}"
+
+msgid "Force Quit"
+msgstr "Tvångsavsluta"
+
+msgid "Force Quit can interrupt work that is still in progress."
+msgstr "Ett tvångsavslut kan avbryta pågående arbete."
+
+msgid "Installation progress"
+msgstr "Installationsförlopp"
+
+msgid "Installation starts automatically when the uploader closes."
+msgstr "Installationen startar automatiskt när uppladdaren stängs."
+
+msgid "Preparing update…"
+msgstr "Förbereder uppdateringen…"
+
+msgid "Restart required"
+msgstr "Omstart krävs"
+
+msgid ""
+"The update could not be completed. Check Support diagnostics for details."
+msgstr ""
+"Uppdateringen kunde inte slutföras. Mer information finns i "
+"supportdiagnostiken."
+
+msgid "The update was cancelled before the uploader closed."
+msgstr "Uppdateringen avbröts innan uppladdaren stängdes."
+
+msgid "Update stopped"
+msgstr "Uppdateringen stoppades"
+
+msgid "Waiting for Windows to release the uploader process…"
+msgstr "Väntar på att Windows ska frigöra uppladdarens process…"
+
+msgid "Waiting for the uploader to close…"
+msgstr "Väntar på att uppladdaren ska stängas…"
+
+msgid ""
+"Windows could not close the uploader. Close it from its window or tray, or "
+"try Force Quit again."
+msgstr ""
+"Windows kunde inte stänga uppladdaren. Stäng den via fönstret eller "
+"meddelandefältet, eller försök tvångsavsluta igen."

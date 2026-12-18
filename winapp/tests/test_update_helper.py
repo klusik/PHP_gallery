@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -24,22 +25,24 @@ from typing import Any, BinaryIO, TextIO
 from unittest import mock
 
 try:
-    from PySide6.QtCore import QTimer, Qt
-    from PySide6.QtWidgets import (
-        QApplication, QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout,
-    )
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication, QDialog, QLabel, QProgressBar, QPushButton
 except ImportError:
     QTimer = None
-    Qt = None
     QApplication = None
     QDialog = None
     QLabel = None
     QProgressBar = None
     QPushButton = None
-    QVBoxLayout = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uploader import update_helper as helper
+from uploader.update_incidents import read_update_incidents
+
+if QApplication is not None:
+    from uploader.qt_update_progress import UpdateProgressDialog
+else:
+    UpdateProgressDialog = None
 
 # ctypes does not export the byref argument carrier as a named public type.
 NativeByReference = type(ctypes.byref(ctypes.c_int()))
@@ -54,6 +57,36 @@ SOURCE_MTIME_ADVANCE_NS = 1_000_000_000
 # Consumers: UpdateHelperTests. Rationale: ERROR_ACCESS_DENIED (5) models a
 # refused launch and follows the original-runtime restart path.
 ERROR_ACCESS_DENIED = 5
+
+
+class ShutdownClock:
+    """Advance monotonic time only through a requested polling sleep."""
+
+    def __init__(self) -> None:
+        """Start at an arbitrary monotonic origin.
+
+        Returns:
+            None: Initializes the simulated clock.
+        """
+        self.seconds = 0.0
+
+    def now(self) -> float:
+        """Read the controlled monotonic clock.
+
+        Returns:
+            float: Mock elapsed seconds since the test started.
+        """
+        return self.seconds
+
+    def sleep(self, seconds: float) -> None:
+        """Advance the clock without using wall time.
+
+        Args:
+            seconds (float): Simulated sleep interval to add.
+        Returns:
+            None: The next clock observation returns the updated time.
+        """
+        self.seconds += seconds
 
 
 class FakeBackend:
@@ -76,6 +109,7 @@ class FakeBackend:
         self.installed_version = version
         self.cancelled = cancelled
         self.installs = 0
+        self.force_attempts = 0
         self.restarts: list[tuple[str, str]] = []
 
     def target_running(self, executable: str) -> bool:
@@ -87,6 +121,16 @@ class FakeBackend:
             bool: Configured target-running observation for this test.
         """
         return self.running
+
+    def force_quit(self, executable: str) -> None:
+        """Record one force request without interpreting it as process exit.
+
+        Args:
+            executable (str): Verified executable path returned by the fixture.
+        Returns:
+            None: Counts one request for later assertions.
+        """
+        self.force_attempts += 1
 
     def install(self, ticket: helper.UpdateTicket, progress: helper.Progress) -> int:
         """Report controlled UAC cancellation or installer completion.
@@ -251,9 +295,12 @@ class UpdateHelperTests(unittest.TestCase):
             WaitForSingleObject=mock.Mock(side_effect=wait_results),
             QueryFullProcessImageNameW=mock.Mock(side_effect=query_image),
             CloseHandle=mock.Mock(return_value=True),
+            GetExitCodeProcess=mock.Mock(), TerminateProcess=mock.Mock(),
+            CompareObjectHandles=mock.Mock(), GetCurrentProcessId=mock.Mock(),
+            ProcessIdToSessionId=mock.Mock(),
         )
-        backend = object.__new__(helper.WindowsBackend)
-        backend.kernel = kernel
+        with mock.patch.object(helper.ctypes, 'WinDLL', return_value=kernel, create=True):
+            backend = helper.WindowsBackend()
         return backend, kernel
 
     def test_stage_update_helper_runtime_copies_complete_onedir_tree(self) -> None:
@@ -716,20 +763,38 @@ class UpdateHelperTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "registered installation"):
                 helper.installed_identity(copied)
 
-    def test_running_target_refuses_setup_without_force_killing(self) -> None:
-        """Require the exact shared executable to exit before setup begins.
+    def test_running_target_waits_past_the_budget_until_graceful_exit(self) -> None:
+        """Continue observing after offering Force Quit, then install automatically.
 
         Returns:
-            None: Confirms a running target causes refusal without forced termination.
+            None: One extension makes Force Quit available. Only verified
+                exit advances Setup, without needing a click.
         """
-        backend = FakeBackend(running=True)
-        with self.assertRaisesRegex(RuntimeError, "still running"):
-            helper.perform_update(
-                self.ticket, backend, mock.Mock(), timeout=0,
+        backend = FakeBackend()
+        observer = mock.Mock()
+        clock = ShutdownClock()
+        with (
+            mock.patch.object(backend, 'target_running', side_effect=(True, True, False)),
+            mock.patch.object(helper.time, 'monotonic', clock.now),
+            mock.patch.object(helper.time, 'sleep', wraps=clock.sleep) as sleep,
+        ):
+            result = helper.perform_update(
+                self.ticket, backend, mock.Mock(), timeout=helper.SHUTDOWN_POLL_SECONDS,
+                shutdown_observer=observer, force_request=threading.Event(),
                 incident_profile=self.profile,
             )
-        self.assertEqual(0, backend.installs)
-        self.assertEqual([], backend.restarts)
+        self.assertTrue(result.verified)
+        self.assertEqual([
+            mock.call(helper.ShutdownStatus(helper.ShutdownState.EXITING)),
+            mock.call(helper.ShutdownStatus(helper.ShutdownState.EXITING, force_available=True)),
+            mock.call(helper.ShutdownStatus(helper.ShutdownState.EXITED)),
+        ], observer.call_args_list)
+        self.assertEqual(0, backend.force_attempts)
+        self.assertEqual(1, backend.installs)
+        self.assertEqual(2, sleep.call_count)
+        rows = read_update_incidents(self.profile)
+        self.assertIn('shutdown_extended', [row['reason'] for row in rows])
+        self.assertIn('force_available', [row['reason'] for row in rows])
 
     def test_native_probe_allows_same_handle_proven_exit_during_path_query(self) -> None:
         """Treat a signaled exact handle as proof that its owner exited.
@@ -773,15 +838,16 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertEqual(2, kernel.CreateToolhelp32Snapshot.call_count)
         self.assertEqual([100, 101], [call.args[0] for call in kernel.CloseHandle.call_args_list])
 
-    def test_native_live_target_path_remains_a_fail_closed_setup_refusal(self) -> None:
-        """Never enter setup while the exact matching process handle is live.
+    def test_shutdown_recovers_after_live_process_path_query_failure(self) -> None:
+        """Keep the verified update when a live process loses its image path.
 
         Returns:
-            None: A live image match remains a shutdown blocker and setup is untouched.
+            None: One unresolved probe is followed by a confirmed exit and
+                the same ticket installs and restarts without another command.
         """
-        probe, _kernel = self._make_process_probe_backend(
-            entries=((433, 'PHPGalleryUploader.exe'),),
-            open_results=(703,), query_succeeds=True,
+        probe, kernel = self._make_process_probe_backend(
+            entries=((431, 'PHPGalleryUploader.exe'), None),
+            open_results=(701,), query_succeeds=False,
             image_path=str(self.installed),
             wait_results=(helper.WAIT_TIMEOUT, helper.WAIT_TIMEOUT),
         )
@@ -790,15 +856,221 @@ class UpdateHelperTests(unittest.TestCase):
             mock.patch.object(
                 backend, 'target_running', side_effect=probe.target_running,
             ),
-            mock.patch.object(helper, '_record_update_incident'),
-            self.assertRaisesRegex(RuntimeError, 'still running'),
+            mock.patch.object(
+                helper.ctypes, 'get_last_error',
+                side_effect=(ERROR_ACCESS_DENIED, helper.ERROR_NO_MORE_FILES),
+                create=True,
+            ),
+            mock.patch.object(helper.time, 'sleep') as sleep,
         ):
-            helper.perform_update(
+            outcome = helper.perform_update(self.ticket, backend, mock.Mock())
+        self.assertTrue(outcome.verified)
+        self.assertEqual(2, kernel.CreateToolhelp32Snapshot.call_count)
+        sleep.assert_called_once_with(helper.SHUTDOWN_POLL_SECONDS)
+        self.assertEqual(1, backend.installs)
+        self.assertEqual([(str(self.installed), self.ticket.session_id)], backend.restarts)
+
+    def test_native_verified_handle_survives_path_lookup_and_snapshot_changes(self) -> None:
+        """Keep observing the same process object until the handle signals exit.
+
+        Returns:
+            None: A later poll can confirm the exact handle without an image
+                query or reopen, including a snapshot that omits its PID.
+        """
+        probe, kernel = self._make_process_probe_backend(
+            entries=((433, 'PHPGalleryUploader.exe'), None, None),
+            open_results=(703,), query_succeeds=True,
+            image_path=str(self.installed),
+            wait_results=(
+                helper.WAIT_TIMEOUT, helper.WAIT_TIMEOUT,
+                helper.WAIT_TIMEOUT, helper.WAIT_OBJECT_0,
+            ),
+        )
+        with mock.patch.object(
+            helper.ctypes, 'get_last_error', return_value=helper.ERROR_NO_MORE_FILES,
+            create=True,
+        ):
+            self.assertTrue(probe.target_running(str(self.installed)))
+            self.assertTrue(probe.target_running(str(self.installed)))
+            self.assertFalse(probe.target_running(str(self.installed)))
+        self.assertEqual(1, kernel.QueryFullProcessImageNameW.call_count)
+        self.assertEqual(1, kernel.OpenProcess.call_count)
+        self.assertIn(mock.call(703), kernel.CloseHandle.call_args_list)
+
+    def test_multiple_unknown_probes_recover_without_a_second_install_command(self) -> None:
+        """Keep the same ticket through path, snapshot and OpenProcess faults.
+
+        Returns:
+            None: One coalesced unknown state, verified exit, and one install.
+        """
+        backend = FakeBackend()
+        clock = ShutdownClock()
+        observer = mock.Mock()
+        failures = (
+            helper.UpdateProcessProbeError('shutdown_snapshot_failed', 'private', 5),
+            helper.UpdateProcessProbeError('shutdown_path_query_failed', 'private', 6),
+            helper.UpdateProcessProbeError('shutdown_path_query_failed', 'private', 6),
+            helper.UpdateProcessProbeError('shutdown_open_process_failed', 'private', 5),
+        )
+        with (
+            mock.patch.object(backend, 'target_running', side_effect=(*failures, False)),
+            mock.patch.object(helper.time, 'monotonic', clock.now),
+            mock.patch.object(helper.time, 'sleep', clock.sleep),
+        ):
+            result = helper.perform_update(
+                self.ticket, backend, mock.Mock(), incident_profile=self.profile,
+                shutdown_observer=observer,
+            )
+        self.assertTrue(result.verified)
+        self.assertEqual(1, backend.installs)
+        self.assertEqual([
+            mock.call(helper.ShutdownStatus(helper.ShutdownState.UNKNOWN)),
+            mock.call(helper.ShutdownStatus(helper.ShutdownState.EXITED)),
+        ], observer.call_args_list)
+        history = read_update_incidents(self.profile)
+        probes = [row for row in history if row['phase'] == 'shutdown_probe']
+        self.assertEqual([1, 5], [row['shutdown_attempts'] for row in probes])
+        self.assertEqual([5, 5], [row['winerror'] for row in probes])
+        self.assertNotIn('private', repr(history))
+
+    def test_force_quit_coalesces_clicks_and_waits_for_confirmed_exit(self) -> None:
+        """Acknowledge one force action while native termination settles.
+
+        Returns:
+            None: Native request issuance cannot authorize premature Setup.
+        """
+        backend = FakeBackend()
+        clock = ShutdownClock()
+        request = threading.Event()
+
+        def observe(status: helper.ShutdownStatus) -> None:
+            """Exercise the available action and a stale repeated click.
+
+            Args:
+                status (helper.ShutdownStatus): Current updater projection.
+            Returns:
+                None: Simulates multiple presses without calling the backend.
+            """
+            if status.force_available or status.forcing:
+                self.assertEqual(0, backend.installs)
+                request.set()
+                request.set()
+
+        with (
+            mock.patch.object(backend, 'target_running', side_effect=(True, True, False)) as probe,
+            mock.patch.object(helper.time, 'monotonic', clock.now),
+            mock.patch.object(helper.time, 'sleep', clock.sleep),
+        ):
+            result = helper.perform_update(
                 self.ticket, backend, mock.Mock(), timeout=0,
+                shutdown_observer=observe, force_request=request,
                 incident_profile=self.profile,
             )
-        self.assertEqual(0, backend.installs)
-        self.assertEqual([], backend.restarts)
+        self.assertTrue(result.verified)
+        self.assertEqual(3, probe.call_count)
+        self.assertEqual(1, backend.force_attempts)
+        self.assertEqual(1, backend.installs)
+        reasons = [row['reason'] for row in read_update_incidents(self.profile)]
+        self.assertEqual(1, reasons.count('force_requested'))
+        self.assertLess(reasons.index('force_termination_issued'), reasons.index('installer_starting'))
+
+    def test_force_refusal_can_retry_without_starting_setup(self) -> None:
+        """Report a recoverable Windows refusal and accept another force request.
+
+        Returns:
+            None: The same session remains safe until the final verified exit.
+        """
+        backend = FakeBackend()
+        clock = ShutdownClock()
+        request = threading.Event()
+        request.set()
+        seen: list[helper.ShutdownStatus] = []
+
+        def observe(status: helper.ShutdownStatus) -> None:
+            """Retry only after the refusal has been made visible.
+
+            Args:
+                status (helper.ShutdownStatus): Current updater projection.
+            Returns:
+                None: Queues one additional safe force request.
+            """
+            seen.append(status)
+            if status.force_failed:
+                self.assertTrue(status.force_available)
+                self.assertEqual(0, backend.installs)
+                request.set()
+
+        with (
+            mock.patch.object(backend, 'target_running', side_effect=(True, True, False)),
+            mock.patch.object(backend, 'force_quit', side_effect=(
+                helper.UpdateProcessProbeError('force_terminate_failed', 'denied', 5), None,
+            )) as force,
+            mock.patch.object(helper.time, 'monotonic', clock.now),
+            mock.patch.object(helper.time, 'sleep', clock.sleep),
+        ):
+            result = helper.perform_update(
+                self.ticket, backend, mock.Mock(), timeout=0,
+                shutdown_observer=observe, force_request=request,
+                incident_profile=self.profile,
+            )
+        self.assertTrue(result.verified)
+        self.assertEqual(2, force.call_count)
+        self.assertEqual(1, backend.installs)
+        self.assertEqual(1, sum(status.force_failed for status in seen))
+
+    def test_force_uses_exact_held_object_when_termination_rights_change(self) -> None:
+        """Reopen termination access without ever targeting a reused PID.
+
+        Returns:
+            None: Objects that compare unequal are untouched. A matching
+                reopened object receives the request without a new path query.
+        """
+        process = helper._ShutdownProcess(701, can_terminate=False)
+        for same_object in (False, True):
+            with self.subTest(same_object=same_object):
+                probe, kernel = self._make_process_probe_backend(
+                    entries=(), open_results=(702,), query_succeeds=False,
+                    image_path=str(self.installed), wait_results=(),
+                )
+                kernel.CompareObjectHandles.return_value = same_object
+                kernel.TerminateProcess.return_value = True
+                with mock.patch.object(
+                    helper.ctypes, 'WinDLL', return_value=kernel, create=True,
+                ) as load_library:
+                    if same_object:
+                        probe._terminate_process(431, process)
+                        kernel.TerminateProcess.assert_called_once_with(702, helper.FORCE_QUIT_EXIT_CODE)
+                    else:
+                        with self.assertRaises(helper.UpdateProcessProbeError):
+                            probe._terminate_process(431, process)
+                        kernel.TerminateProcess.assert_not_called()
+                load_library.assert_called_once_with(
+                    'KernelBase.dll', use_last_error=True, winmode=helper.LOAD_LIBRARY_SEARCH_SYSTEM32,
+                )
+                kernel.CompareObjectHandles.assert_called_once_with(701, 702)
+                kernel.QueryFullProcessImageNameW.assert_not_called()
+                kernel.CloseHandle.assert_called_once_with(702)
+
+    def test_force_does_not_target_same_named_process_at_another_installation(self) -> None:
+        """Exclude an independently installed executable before requesting access.
+
+        Returns:
+            None: No unrelated native process can be force-quit by this session.
+        """
+        probe, kernel = self._make_process_probe_backend(
+            entries=((431, 'PHPGalleryUploader.exe'),), open_results=(701,),
+            query_succeeds=True, image_path=str(self.root / 'other' / self.installed.name),
+            wait_results=(helper.WAIT_TIMEOUT, helper.WAIT_TIMEOUT),
+        )
+        with (
+            mock.patch.object(helper.ctypes, 'get_last_error', return_value=helper.ERROR_NO_MORE_FILES, create=True),
+            mock.patch.object(probe, '_check_installation'),
+        ):
+            self.assertFalse(probe.target_running(str(self.installed)))
+            with self.assertRaises(helper.UpdateProcessProbeError):
+                probe.force_quit(str(self.installed))
+        kernel.TerminateProcess.assert_not_called()
+        self.assertIn(mock.call(701), kernel.CloseHandle.call_args_list)
 
     def test_installer_is_reverified_after_shutdown(self) -> None:
         """Refuse a cached setup whose bytes changed before elevation.
@@ -1064,6 +1336,70 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertIn("/UPDATESTATUS=" + self.ticket.session_id, arguments)
         self.assertIn("/RESTARTEXITCODE=3010", arguments)
 
+    def test_helper_dialog_waits_passively_and_exposes_one_contextual_force_action(self) -> None:
+        """Exercise the normal, unknown, extended, active and terminal Qt states.
+
+        Returns:
+            None: Observes real Qt control visibility, click coalescing, and
+                actual setup progress at a narrow dialog width.
+        """
+        if UpdateProgressDialog is None:
+            self.skipTest("PySide6 is unavailable")
+        app = QApplication.instance() or QApplication([])
+        request = mock.Mock()
+        helper.configure_language('en')
+        dialog = UpdateProgressDialog(request)
+        dialog.resize(dialog.minimumWidth(), dialog.sizeHint().height())
+        dialog.show()
+        self.addCleanup(dialog.finish)
+        heading = dialog.findChild(QLabel, 'updateHeading')
+        duration = dialog.findChild(QLabel, 'updateDuration')
+        force = dialog.findChild(QPushButton, 'forceQuitButton')
+        notice = dialog.findChild(QLabel, 'forceQuitNotice')
+        bar = dialog.findChild(QProgressBar, 'updateProgress')
+        percent = dialog.findChild(QLabel, 'updatePercent')
+
+        dialog.show_shutdown('EXITING', False, False, False)
+        self.assertIn('close', heading.text())
+        self.assertFalse(force.isVisible())
+        self.assertEqual((0, 0), (bar.minimum(), bar.maximum()))
+        self.assertFalse(dialog.close())
+        dialog.reject()
+        self.assertTrue(dialog.isVisible())
+
+        dialog.show_shutdown('UNKNOWN', False, False, False)
+        self.assertIn('Windows', heading.text())
+        self.assertFalse(percent.isVisible())
+        elapsed = mock.Mock()
+        elapsed.elapsed.return_value = 65_000
+        with mock.patch.object(dialog, '_elapsed', elapsed):
+            dialog._show_elapsed()
+        self.assertIn('1:05', duration.text())
+
+        dialog.show_shutdown('UNKNOWN', True, False, False)
+        self.assertTrue(force.isVisible())
+        self.assertTrue(notice.isVisible())
+        self.assertIn('interrupt', notice.text())
+        force.click()
+        force.click()
+        request.assert_called_once_with()
+        dialog.show_shutdown('EXITING', True, False, True)
+        self.assertTrue(force.isEnabled())
+        self.assertIn('window or tray', notice.text())
+
+        dialog.show_shutdown('EXITED', False, False, False)
+        self.assertFalse(force.isVisible())
+        dialog.show_progress((2, 67))
+        self.assertEqual(67, bar.value())
+        self.assertEqual('67%', percent.text())
+        dialog.show_progress((4, 100))
+        self.assertFalse(percent.isVisible())
+        self.assertEqual((0, 0), (bar.minimum(), bar.maximum()))
+        dialog.show_result('Close this message.')
+        self.assertFalse(bar.isVisible())
+        self.assertTrue(dialog.close())
+        app.processEvents()
+
 
     def test_helper_progress_window_uses_qt_and_closes_only_on_success(self) -> None:
         """Exercise the real Qt terminal dialog with a controlled update result.
@@ -1075,9 +1411,8 @@ class UpdateHelperTests(unittest.TestCase):
         if QTimer is None or QApplication is None or QDialog is None or QPushButton is None:
             self.skipTest("PySide6 is unavailable")
         helper_qt = mock.patch.multiple(
-            helper, QTimer=QTimer, Qt=Qt, QApplication=QApplication,
-            QDialog=QDialog, QLabel=QLabel, QProgressBar=QProgressBar,
-            QPushButton=QPushButton, QVBoxLayout=QVBoxLayout,
+            helper, QTimer=QTimer, QApplication=QApplication,
+            UpdateProgressDialog=UpdateProgressDialog,
         )
         helper_qt.start()
         self.addCleanup(helper_qt.stop)
@@ -1092,6 +1427,7 @@ class UpdateHelperTests(unittest.TestCase):
             with self.subTest(outcome=outcome):
                 (self.session / "proceed").write_text("1", encoding="ascii")
                 (self.session / "completed").unlink(missing_ok=True)
+                (self.session / "ready").unlink(missing_ok=True)
                 result_options = ({"side_effect": outcome} if isinstance(outcome, Exception)
                                   else {"return_value": outcome})
                 progress_dialog: list[QDialog] = []
@@ -1117,12 +1453,12 @@ class UpdateHelperTests(unittest.TestCase):
                     """
                     if progress_dialog:
                         dialog = progress_dialog[-1]
-                        buttons = dialog.findChildren(QPushButton)
-                        if buttons and buttons[-1].isEnabled():
+                        close = dialog.findChild(QPushButton, "updateCloseButton")
+                        if close is not None and close.isVisible() and close.isEnabled():
                             failure_dismissal.append((
-                                dialog.isVisible(), buttons[-1].isEnabled(),
+                                dialog.isVisible(), close.isEnabled(),
                             ))
-                            buttons[-1].click()
+                            close.click()
                             return
                     QTimer.singleShot(10, close_after_failure)
 

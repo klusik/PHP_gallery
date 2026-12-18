@@ -51,16 +51,30 @@ if __name__ == "__main__":
                 print("Runtime check failed: " + str(exc), file=sys.stderr)
             raise SystemExit(1)
         raise SystemExit(0)
-    if sys.argv[1:] == ["--self-update-smoke"]:
+    if sys.argv[1:2] == ["--self-update-smoke"] and len(sys.argv) in (2, 3):
+        phase = "load_backend"
         try:
             from uploader.update_helper import WindowsBackend
+
+            backend = WindowsBackend()
+            phase = "read_version"
             expected_version = (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip()
-            if WindowsBackend().version(sys.executable) != expected_version:
+            actual_version = backend.version(sys.executable)
+            phase = "check_version"
+            if actual_version != expected_version:
                 raise RuntimeError("Frozen executable version does not match bundled VERSION")
         except Exception as exc:
-            # Windowed builds may have no stderr; the exit code remains authoritative.
+            # Windowed builds may have no stderr. Retain only safe, fixed-shape
+            # failure context for the builder's private smoke-test stage.
+            evidence = {"phase": phase, "error_type": type(exc).__name__,
+                        "winerror": getattr(exc, "winerror", None)}
             if sys.stderr is not None:
-                print("Frozen update smoke failed: " + str(exc)[:500], file=sys.stderr)
+                print("Frozen update smoke failed: " + json.dumps(evidence), file=sys.stderr)
+            if len(sys.argv) == 3:
+                try:
+                    Path(sys.argv[2]).write_text(json.dumps(evidence), encoding="utf-8")
+                except OSError:
+                    pass
             raise SystemExit(1)
         raise SystemExit(0)
     if sys.argv[1:] == ["--version"]:

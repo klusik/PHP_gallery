@@ -9,7 +9,7 @@
 #   - Parse only allowlisted refusal markers from a bounded Setup log tail.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
-"""Persist bounded updater outcomes without retaining raw failure text."""
+"""Persist bounded updater events without retaining raw failure text."""
 
 import json
 import os
@@ -22,8 +22,8 @@ from typing import TypedDict
 
 from .models import JsonValue
 
-# Purpose: Bound retained terminal update attempts per app profile.
-# Type: int. Units: attempts. Scope: one updater incident document.
+# Purpose: Bound retained updater lifecycle events per app profile.
+# Type: int. Units: events. Scope: one updater incident document.
 # Consumers: record_update_incident and read_update_incidents.
 # Rationale: Keep useful recent history small across repeated failed updates.
 UPDATE_INCIDENT_LIMIT = 12
@@ -51,6 +51,11 @@ UPDATE_SETUP_EXIT_CODE_MAX = 4_294_967_295
 # Rationale: Win32 error values are unsigned 32-bit integers.
 UPDATE_WINERROR_MAX = 4_294_967_295
 
+# Purpose: Bound recorded poll counts and elapsed durations from untrusted JSON.
+# Type: int. Units: attempts or seconds. Scope: one shutdown history event.
+# Consumers: _make_record. Rationale: Signed 32-bit range exceeds any normal wait.
+UPDATE_SHUTDOWN_METRIC_MAX = 2_147_483_647
+
 # Purpose: Bound refusal marker tokens considered from Setup log lines.
 # Type: int. Units: characters. Scope: one exact preflight marker.
 # Consumers: _SETUP_REFUSAL_RE. Rationale: Known refusal codes are short tokens.
@@ -64,17 +69,19 @@ UPDATE_TARGET_VERSION_LENGTH_MAX = 32
 
 
 class UpdateIncidentRecord(TypedDict):
-    """Describe one validated terminal updater attempt stored in the profile.
+    """Describe one validated updater event stored in the profile.
 
     Fields:
         recorded_at: UTC ISO timestamp assigned when recorded.
         phase: Fixed updater stage label.
-        reason: Fixed terminal outcome label.
+        reason: Fixed outcome or transition label.
         target_version: Canonical dotted numeric target or None.
         setup_exit_code: Unsigned process result or None.
         winerror: Unsigned Win32 code or None.
         installer_verified: Verified installer-byte state or None.
         setup_reason: Allowlisted refusal marker or None.
+        shutdown_attempts: Number of observed polls or None for other phases.
+        wait_seconds: Elapsed monotonic seconds or None for other phases.
     """
 
     recorded_at: str
@@ -85,12 +92,15 @@ class UpdateIncidentRecord(TypedDict):
     winerror: int | None
     installer_verified: bool | None
     setup_reason: str | None
+    shutdown_attempts: int | None
+    wait_seconds: int | None
 
 _UPDATE_INCIDENT_FILE = 'update-incidents.json'
 _SCHEMA_VERSION = 1
 _PHASES = frozenset({
     'shutdown_probe', 'installer_verification', 'setup_launch',
     'setup_status', 'post_install_verification', 'restart', 'completed',
+    'shutdown_wait', 'force_quit',
 })
 _REASONS = frozenset({
     'target_still_running', 'shutdown_probe_failed',
@@ -101,6 +111,10 @@ _REASONS = frozenset({
     'setup_launch_refused', 'setup_failed', 'reboot_required',
     'installed_version_mismatch', 'installed_version_unavailable',
     'restart_failed', 'updated',
+    'shutdown_started', 'shutdown_extended', 'shutdown_processes_exited',
+    'force_available', 'force_requested', 'force_termination_issued',
+    'force_identity_unverified', 'force_terminate_failed', 'force_exit_unconfirmed',
+    'installer_starting',
 })
 _SETUP_REFUSAL_MARKERS = frozenset({
     'redirected-runtime-path', 'occupied-runtime-slot',
@@ -128,32 +142,37 @@ _REQUIRED_FIELDS = frozenset({
     'winerror', 'installer_verified', 'setup_reason',
 })
 
+_SHUTDOWN_FIELDS = frozenset({'shutdown_attempts', 'wait_seconds'})
+
 
 def record_update_incident(
     profile: Path, phase: str, reason: str, *,
     target_version: str | None = None, setup_exit_code: int | None = None,
     winerror: int | None = None, installer_verified: bool | None = None,
-    setup_reason: str | None = None,
+    setup_reason: str | None = None, shutdown_attempts: int | None = None,
+    wait_seconds: int | None = None,
 ) -> None:
-    """Append a validated terminal updater outcome to profile history.
+    """Append a validated updater event to profile history.
 
     Args:
         profile (Path): Existing private WinApp profile directory.
         phase (str): Fixed updater phase from the updater incident schema.
-        reason (str): Fixed terminal reason from the updater incident schema.
+        reason (str): Fixed outcome or transition from the updater incident schema.
         target_version (str | None): Optional canonical dotted numeric version.
         setup_exit_code (int | None): Optional unsigned Setup process result.
         winerror (int | None): Optional unsigned Windows error code.
         installer_verified (bool | None): Whether installer bytes were verified.
         setup_reason (str | None): Optional exact allowlisted refusal code.
+        shutdown_attempts (int | None): Number of polls performed so far.
+        wait_seconds (int | None): Monotonic whole seconds spent in shutdown.
 
     Returns:
-        None: Atomically retains the newest valid attempts; invalid input or
+        None: Atomically retains the newest valid events; invalid input or
             optional persistence failure leaves the existing file untouched.
     """
     candidate = _make_record(
         phase, reason, target_version, setup_exit_code, winerror,
-        installer_verified, setup_reason,
+        installer_verified, setup_reason, shutdown_attempts, wait_seconds,
     )
     if candidate is None or not _is_plain_directory(profile):
         return
@@ -279,7 +298,7 @@ def format_update_incident_support(profile: Path) -> str:
     rows = read_update_incidents(profile)
     if not rows:
         return 'Updater incident history: none retained'
-    lines = ['Recent updater attempts']
+    lines = ['Recent updater attempts and events']
     for index, row in enumerate(rows, start=1):
         lines.append(
             f'attempt {index}: {row["recorded_at"]}; phase={row["phase"]}; '
@@ -288,6 +307,7 @@ def format_update_incident_support(profile: Path) -> str:
         for key in (
             'target_version', 'setup_exit_code', 'winerror',
             'installer_verified', 'setup_reason',
+            'shutdown_attempts', 'wait_seconds',
         ):
             value = row[key]
             if value is not None:
@@ -299,6 +319,7 @@ def _make_record(
     phase: str, reason: str, target_version: str | None,
     setup_exit_code: int | None, winerror: int | None,
     installer_verified: bool | None, setup_reason: str | None,
+    shutdown_attempts: int | None, wait_seconds: int | None,
 ) -> UpdateIncidentRecord | None:
     """Create a timestamped fixed-schema row after strict scalar checks.
 
@@ -310,6 +331,8 @@ def _make_record(
         winerror (int | None): Candidate Windows error code.
         installer_verified (bool | None): Candidate byte verification state.
         setup_reason (str | None): Candidate allowlisted refusal marker.
+        shutdown_attempts (int | None): Candidate bounded shutdown poll count.
+        wait_seconds (int | None): Candidate bounded shutdown duration in seconds.
 
     Returns:
         UpdateIncidentRecord | None: Safe record with exact schema or None on invalid
@@ -338,11 +361,17 @@ def _make_record(
             type(setup_reason) is not str
             or setup_reason not in _SETUP_REFUSAL_MARKERS):
         return None
+    for metric in (shutdown_attempts, wait_seconds):
+        if metric is not None and (
+            type(metric) is not int or not 0 <= metric <= UPDATE_SHUTDOWN_METRIC_MAX
+        ):
+            return None
     return {
         'recorded_at': datetime.now(timezone.utc).isoformat(),
         'phase': phase, 'reason': reason, 'target_version': target_version,
         'setup_exit_code': setup_exit_code, 'winerror': winerror,
         'installer_verified': installer_verified, 'setup_reason': setup_reason,
+        'shutdown_attempts': shutdown_attempts, 'wait_seconds': wait_seconds,
     }
 
 
@@ -358,7 +387,8 @@ def _validate_record(value: JsonValue) -> UpdateIncidentRecord | None:
         UpdateIncidentRecord | None: Fresh exact-schema copy or None when
             malformed.
     """
-    if type(value) is not dict or set(value) != _REQUIRED_FIELDS:
+    if (type(value) is not dict or not _REQUIRED_FIELDS <= set(value)
+            or not set(value) <= _REQUIRED_FIELDS | _SHUTDOWN_FIELDS):
         return None
     timestamp = value['recorded_at']
     if (type(timestamp) is not str
@@ -368,6 +398,7 @@ def _validate_record(value: JsonValue) -> UpdateIncidentRecord | None:
         value['phase'], value['reason'], value['target_version'],
         value['setup_exit_code'], value['winerror'],
         value['installer_verified'], value['setup_reason'],
+        value.get('shutdown_attempts'), value.get('wait_seconds'),
     )
     if safe is None:
         return None

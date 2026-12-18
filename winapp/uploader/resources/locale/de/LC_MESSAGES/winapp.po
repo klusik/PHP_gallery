@@ -1178,9 +1178,6 @@ msgstr ""
 "Ein Update läuft. Warten Sie, bis es abgeschlossen ist, bevor Sie diese "
 "Watcher-Aktion erneut ausführen."
 
-msgid "Waiting for uploader to close…"
-msgstr "Warten auf das Ende des Uploads…"
-
 msgid "Warnings: {details}"
 msgstr "Warnungen: {details}"
 
@@ -3079,3 +3076,59 @@ msgstr "Minimal"
 
 msgid "VFR General Aviation"
 msgstr "VFR-Allgemeine Luftfahrt"
+
+msgid "Administrator approval was cancelled. Open the uploader to try again."
+msgstr ""
+"Die Administratorfreigabe wurde abgebrochen. Öffnen Sie den Uploader für "
+"einen neuen Versuch."
+
+msgid "Closing the uploader…"
+msgstr "Uploader wird beendet…"
+
+msgid "Elapsed time: {time}"
+msgstr "Verstrichene Zeit: {time}"
+
+msgid "Force Quit"
+msgstr "Beenden erzwingen"
+
+msgid "Force Quit can interrupt work that is still in progress."
+msgstr ""
+"Beim erzwungenen Beenden können laufende Vorgänge unterbrochen werden."
+
+msgid "Installation progress"
+msgstr "Installationsfortschritt"
+
+msgid "Installation starts automatically when the uploader closes."
+msgstr ""
+"Die Installation beginnt automatisch, sobald der Uploader geschlossen ist."
+
+msgid "Preparing update…"
+msgstr "Update wird vorbereitet…"
+
+msgid "Restart required"
+msgstr "Neustart erforderlich"
+
+msgid ""
+"The update could not be completed. Check Support diagnostics for details."
+msgstr ""
+"Das Update konnte nicht abgeschlossen werden. Details stehen in der Support-"
+"Diagnose."
+
+msgid "The update was cancelled before the uploader closed."
+msgstr "Das Update wurde abgebrochen, bevor der Uploader geschlossen wurde."
+
+msgid "Update stopped"
+msgstr "Update gestoppt"
+
+msgid "Waiting for Windows to release the uploader process…"
+msgstr "Warte, bis Windows den Uploader-Prozess freigibt…"
+
+msgid "Waiting for the uploader to close…"
+msgstr "Warte, bis der Uploader geschlossen ist…"
+
+msgid ""
+"Windows could not close the uploader. Close it from its window or tray, or "
+"try Force Quit again."
+msgstr ""
+"Windows konnte den Uploader nicht schließen. Schließen Sie ihn im Fenster "
+"oder Infobereich, oder versuchen Sie „Beenden erzwingen“ erneut."

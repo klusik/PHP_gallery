@@ -3128,6 +3128,21 @@ i~po restartu WinAppu. Uvádí, zda se podařilo ověřit instalátor, ve které
 pokus skončil a~jaký kód vrátil Setup nebo Windows, pokud je k~dispozici.
 Jakmile se WinApp ukončí a~Setup ověří stávající instalaci, může před
 aktualizací zachovat zbylou složku ze starší verze pod jiným názvem.
+WinApp~2.4.1 čeká, až~Windows potvrdí ukončení aplikace. Samostatné
+aktualizační okno ukazuje aktuální fázi a~uplynulý čas. Po~30~sekundách
+nabídne \ui{Vynutit ukončení}. Pokud se~aplikace mezitím ukončí sama,
+instalace začne automaticky. Vynucené ukončení může přerušit rozpracované
+úlohy. Pokud jej Windows odmítne, zavřete aplikaci v~jejím okně nebo
+z~oznamovací oblasti, případně akci zopakujte. Instalátor před přepsáním
+souborů ověří uvolnění nainstalovaného prostředí.
+
+Pokud starší aktualizace skončí před otevřením instalátoru, ukončete WinApp
+včetně ikony v~oznamovací oblasti. Z~vydání~1.14.1 na~GitHubu stáhněte
+\filepath{PHPGalleryUploader-2.4.1-Setup.exe} a~ověřte SHA-256 podle
+\filepath{winapp-update.json} ze~stejného vydání. Spusťte instalátor
+ve~stávající instalační složce. Profil a~uložená práce zůstanou dostupné.
+Automatické pokračování Watcheru vyžaduje ověřený kontrolní bod z~aplikace.
+
 Pokud se aktualizace z~WinApp 2.2.1 zastaví před otevřením instalátoru,
 ukončete WinApp i~v~oznamovací oblasti a~spusťte ověřený instalátor novější verze
 do~stávající instalační složky.

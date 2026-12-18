@@ -3273,6 +3273,22 @@ verifierades, var försöket stannade och tillgängliga felkoder från Setup
 eller Windows. När WinApp har stängts och den aktuella installationen
 verifierats kan Setup spara en äldre körmiljö under ett separat namn före
 uppdateringen.
+WinApp~2.4.1 väntar tills Windows har bekräftat att uppladdaren stängts.
+Det separata uppdateringsfönstret visar aktuell fas och förfluten tid.
+Efter 30~sekunder visas \ui{Tvångsavsluta}. Om uppladdaren stängs normalt
+startar installationen automatiskt. Ett tvångsavslut kan avbryta pågående
+arbete. Om Windows nekar kan du stänga uppladdaren via fönstret eller
+meddelandefältet, eller försöka igen. Installationsprogrammet kontrollerar
+att den installerade körmiljön har frigjorts innan filer ersätts.
+
+Avsluta WinApp, inklusive ikonen i meddelandefältet, om en äldre
+uppdaterare stannar innan installationsprogrammet öppnas. Hämta
+\filepath{PHPGalleryUploader-2.4.1-Setup.exe} från GitHub-utgåva~1.14.1.
+Kontrollera SHA-256 mot \filepath{winapp-update.json} i samma utgåva.
+Installera i den befintliga installationsmappen. Profilen och sparat arbete
+finns kvar. Automatisk fortsättning för Watcher kräver den verifierade
+kontrollpunkten från appen.
+
 Om uppdateringen från WinApp 2.2.1 stannar innan installationsprogrammet
 öppnas, avsluta WinApp även i meddelandefältet. Kör det verifierade
 installationsprogrammet för den nyare versionen i den befintliga mappen.

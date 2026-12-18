@@ -13,6 +13,7 @@ from uploader.config import APP_PROFILE_NAME, load_ui_language
 from uploader.localization import configure_language, gettext, gettext_noop
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
+from enum import Enum
 import hashlib
 import json
 import os
@@ -33,8 +34,10 @@ from uploader.qt_startup import public_executable
 from uploader.models import JsonValue
 from uploader.windows_file_identity import (
     FILE_ATTRIBUTE_REPARSE_POINT as UPDATE_REPARSE_POINT_ATTRIBUTE,
+    WindowsDirectoryAnchor,
     reject_reparse_path,
 )
+from uploader.windows_game_processes import ProcessEntry, WindowsGameProcesses
 from uploader.update_incidents import (
     read_setup_refusal,
     record_update_incident as persist_update_incident,
@@ -46,25 +49,18 @@ except ImportError:
     winreg = None
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QCloseEvent
     from uploader.self_update import ReleaseAsset
 
 # Loading the normal uploader imports this module for its update helpers.
 # Keep Qt out of that parent process; only the independent UI helper imports it.
 QTimer = None
-Qt = None
 QApplication = None
-QDialog = None
-QLabel = None
-QProgressBar = None
-QPushButton = None
-QVBoxLayout = None
+UpdateProgressDialog = None
 if len(sys.argv) > 1 and sys.argv[1] == "--self-update-helper":
     try:
-        from PySide6.QtCore import QTimer, Qt
-        from PySide6.QtWidgets import (
-            QApplication, QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout,
-        )
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        from uploader.qt_update_progress import UpdateProgressDialog
     except ImportError:
         pass
 
@@ -76,6 +72,11 @@ SHUTDOWN_TIMEOUT_SECONDS = 30.0
 # Type: float; Units: seconds; Scope: shutdown observation.
 # Consumers: perform_update. Rationale: 0.1 seconds retains responsive handoff.
 SHUTDOWN_POLL_SECONDS = 0.1
+# Purpose: Keep polling after native asynchronous termination is requested.
+# Type: float. Units: seconds. Scope: one user-approved attempt.
+# Consumers: wait_for_shutdown. Rationale: Offer a retry if Windows holds an
+# issued termination longer than ordinary process cleanup.
+FORCE_EXIT_CONFIRM_SECONDS = 5.0
 # Purpose: Bound the uploader-to-helper proceed handshake before installation.
 # Type: float; Units: seconds; Scope: one update session.
 # Consumers: main worker. Rationale: preserve the existing 25-second handshake.
@@ -146,6 +147,26 @@ class UpdateTicket:
 
 Progress = Callable[[tuple[int, int] | None], None]
 
+
+class ShutdownState(str, Enum):
+    """Represent verified liveness, graceful teardown, exit or missing evidence."""
+
+    RUNNING = 'RUNNING'
+    EXITING = 'EXITING'
+    EXITED = 'EXITED'
+    UNKNOWN = 'UNKNOWN'
+
+
+@dataclass(frozen=True)
+class ShutdownStatus:
+    """Project one immutable shutdown state and its currently admitted action."""
+
+    state: ShutdownState
+    force_available: bool = False
+    forcing: bool = False
+    force_failed: bool = False
+
+
 # Load native Windows libraries only from System32, never the helper extraction directory.
 LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x00000800
 # Purpose: Take a bounded fresh snapshot after a candidate PID vanishes at OpenProcess.
@@ -159,6 +180,15 @@ PROCESS_SNAPSHOT_RACE_RETRIES = 2
 # documented rights for image-path query and zero-time termination observation.
 PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
 SYNCHRONIZE_ACCESS = 0x00100000
+# Purpose: Terminate an exact process object after user consent and identity checks.
+# Type: int. Units: process access bit. Scope: shutdown process handles.
+# Consumers: WindowsBackend. Rationale: Win32 requires PROCESS_TERMINATE (0x1).
+PROCESS_TERMINATE = 0x00000001
+# Purpose: Distinguish an intentional updater termination from graceful completion.
+# Type: int. Units: unsigned process exit code. Scope: Force Quit targets.
+# Consumers: WindowsBackend._terminate_process. Rationale: Win32 ERROR_CANCELLED
+# describes an interruption. Only the signaled lifetime gates Setup.
+FORCE_QUIT_EXIT_CODE = 1223
 # Purpose: Name documented process snapshot, wait, and enumeration outcomes.
 # Type: int. Units: Win32 flags/status/error codes. Scope: target process probing.
 # Consumers: WindowsBackend.target_running. Rationale: Distinguish an ended handle,
@@ -169,6 +199,7 @@ WAIT_TIMEOUT = 0x00000102
 WAIT_FAILED = 0xFFFFFFFF
 ERROR_NO_MORE_FILES = 18
 ERROR_INVALID_PARAMETER = 87
+ERROR_ACCESS_DENIED = 5
 # Purpose: Recognize Windows cancelling the setup elevation request.
 # Type: int. Units: Win32 error code. Scope: ShellExecuteExW failure.
 # Consumers: WindowsBackend.install. Rationale: ERROR_CANCELLED (1223) retains
@@ -194,6 +225,18 @@ class Backend(Protocol):
             executable (str): Verified registered launcher path.
         Returns:
             bool: Whether a process for this exact installation remains active.
+        """
+        ...
+
+    def force_quit(self, executable: str) -> None:
+        """Request termination of the exact verified process objects.
+
+        Args:
+            executable (str): Verified registered launcher path.
+        Returns:
+            None: Issued native requests still require confirmed process exit.
+        Raises:
+            OSError: One or more targets could not be safely terminated.
         """
         ...
 
@@ -240,6 +283,7 @@ UpdateProbeReason = Literal[
     'shutdown_snapshot_failed', 'shutdown_enumeration_failed',
     'shutdown_open_process_failed', 'shutdown_wait_failed',
     'shutdown_path_query_failed', 'shutdown_pid_unverified',
+    'force_identity_unverified', 'force_terminate_failed',
 ]
 
 
@@ -247,14 +291,14 @@ class UpdateProcessProbeError(OSError):
     """Carry a fixed process-probe stage and native code without raw context."""
 
     def __init__(
-        self, reason: UpdateProbeReason, message: str, winerror: int,
+        self, reason: UpdateProbeReason, message: str, winerror: int | None,
     ) -> None:
         """Initialize an updater refusal with safe native evidence.
 
         Args:
             reason (UpdateProbeReason): Fixed native probe stage identifier.
             message (str): Operator-safe exception text.
-            winerror (int): Native Windows error or wait status.
+            winerror (int | None): Native Windows error or wait status if known.
         Returns:
             None: Records the stage and native result on the exception.
         """
@@ -313,7 +357,9 @@ def installed_identity(executable_path: Path | None = None) -> Path:
     """
     if sys.platform != "win32" or winreg is None or not getattr(sys, "frozen", False):
         raise RuntimeError("Self-update requires the installed Windows application")
-    executable = (executable_path or public_executable()).resolve()
+    candidate = executable_path or public_executable()
+    reject_reparse_path(candidate)
+    executable = candidate.resolve()
     if executable.name != "PHPGalleryUploader.exe":
         raise RuntimeError("Self-update requires the registered installed executable")
     key_name = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
@@ -324,8 +370,9 @@ def installed_identity(executable_path: Path | None = None) -> Path:
             directory, kind = winreg.QueryValueEx(key, "InstallLocation")
         if kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(directory, str):
             raise RuntimeError("Invalid registered install location")
-        registered = Path(os.path.expandvars(directory)).resolve() / "PHPGalleryUploader.exe"
-        reject_reparse_path(registered)
+        candidate = Path(os.path.expandvars(directory)) / "PHPGalleryUploader.exe"
+        reject_reparse_path(candidate)
+        registered = candidate.resolve()
         if os.path.normcase(str(registered)) != os.path.normcase(str(executable)):
             raise RuntimeError("This executable is not the registered installation")
     except OSError as exc:
@@ -648,16 +695,26 @@ def verify_ticket_installer(ticket: UpdateTicket) -> None:
         OSError: The installer cannot be inspected or read.
     """
     path = Path(ticket.installer_path)
-    if path.stat().st_size != ticket.expected_size:
-        raise ValueError("Installer size changed")
+    reject_reparse_path(path)
+    before = path.lstat()
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+            or before.st_size != ticket.expected_size):
+        raise ValueError("Installer identity or size changed")
     digest = hashlib.sha256()
     counted = 0
     with path.open("rb") as source:
+        if not os.path.samestat(before, os.fstat(source.fileno())):
+            raise ValueError("Installer changed before verification")
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
             counted += len(chunk)
             if counted > ticket.expected_size:
                 raise ValueError("Installer size changed")
+    reject_reparse_path(path)
+    after = path.lstat()
+    if (not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns
+            or before.st_size != after.st_size or after.st_nlink != 1):
+        raise ValueError("Installer changed during verification")
     if counted != ticket.expected_size or digest.hexdigest() != ticket.expected_sha256:
         raise ValueError("Installer verification failed")
 
@@ -1005,151 +1062,374 @@ def parse_status(data: bytes) -> tuple[int, int] | None:
         return None
 
 
+@dataclass(frozen=True)
+class _ShutdownProcess:
+    """Hold a verified image's process handle and the access granted on open."""
+
+    handle: int
+    can_terminate: bool
+
+
 class WindowsBackend:
-    """Windows process APIs loaded only when the standalone helper runs."""
+    """Observe the registered runtime and run the verified Setup on Windows."""
+
     def __init__(self) -> None:
-        """Declare native argument widths before using process handles.
+        """Bind Windows APIs with their native handle widths.
 
         Returns:
-            None: System32 Windows APIs are loaded and their signatures set.
+            None: Initializes a backend with no acquired shutdown handles.
         """
-        self.kernel = ctypes.WinDLL("kernel32.dll", use_last_error=True, winmode=LOAD_LIBRARY_SEARCH_SYSTEM32)
-        self.kernel.OpenProcess.restype = wintypes.HANDLE
-        self.kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        self.kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-        self.kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
-        self.kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
-        self.kernel.WaitForSingleObject.restype = wintypes.DWORD
-        self.kernel.CloseHandle.restype = wintypes.BOOL
-        self.kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-        self.kernel.GetExitCodeProcess.restype = wintypes.BOOL
+        self.kernel = ctypes.WinDLL(
+            "kernel32.dll", use_last_error=True,
+            winmode=LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+        self._processes: dict[int, _ShutdownProcess] = {}
+        self._target: str | None = None
+        self._directory: WindowsDirectoryAnchor | None = None
+        self._launcher: os.stat_result | None = None
+        signatures = (
+            (self.kernel.OpenProcess, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
+            (self.kernel.CloseHandle, [wintypes.HANDLE], wintypes.BOOL),
+            (self.kernel.WaitForSingleObject, [wintypes.HANDLE, wintypes.DWORD], wintypes.DWORD),
+            (
+                self.kernel.QueryFullProcessImageNameW,
+                [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)],
+                wintypes.BOOL,
+            ),
+            (
+                self.kernel.GetExitCodeProcess,
+                [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL,
+            ),
+            (
+                self.kernel.CreateToolhelp32Snapshot,
+                [wintypes.DWORD, wintypes.DWORD], wintypes.HANDLE,
+            ),
+            (
+                self.kernel.Process32FirstW,
+                [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)], wintypes.BOOL,
+            ),
+            (
+                self.kernel.Process32NextW,
+                [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)], wintypes.BOOL,
+            ),
+            (self.kernel.TerminateProcess, [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
+            (self.kernel.GetCurrentProcessId, [], wintypes.DWORD),
+            (
+                self.kernel.ProcessIdToSessionId,
+                [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL,
+            ),
+        )
+        for function, arguments, result in signatures:
+            function.argtypes = arguments
+            function.restype = result
+
+    def bind_installation(self, executable: str) -> None:
+        """Pin the registered installation before the old processes shut down.
+
+        Args:
+            executable (str): Exact executable from the accepted update ticket.
+        Returns:
+            None: Retains a root directory handle and original launcher identity.
+        Raises:
+            OSError: The target directory or launcher could not be pinned.
+            ValueError: The launcher is linked, substituted or not canonical.
+            RuntimeError: Install registration does not authorize this target.
+        """
+        path = installed_identity(Path(executable))
+        if path != Path(executable):
+            raise ValueError("Update installation target changed.")
+        self._directory = WindowsDirectoryAnchor(path.parent)
+        self._launcher = path.lstat()
+        self._check_installation(executable)
+
+    def _check_installation(self, executable: str) -> None:
+        """Require the registered directory and original launcher to still match.
+
+        Args:
+            executable (str): Exact executable from the accepted update ticket.
+        Returns:
+            None: The pinned root and original unlinked file still match.
+        Raises:
+            OSError: The pinned directory or file could not be observed.
+            ValueError: The file is missing, replaced, redirected or unbound.
+            RuntimeError: Install registration changed or became unavailable.
+        """
+        if self._directory is None or self._launcher is None:
+            raise ValueError("Update installation identity is unavailable.")
+        path = installed_identity(Path(executable))
+        self._directory.verify()
+        current = path.lstat()
+        if (path.parent != self._directory.path or path != Path(executable)
+                or not stat.S_ISREG(current.st_mode) or current.st_nlink != 1
+                or not os.path.samestat(current, self._launcher)
+                or current.st_size != self._launcher.st_size
+                or current.st_mtime_ns != self._launcher.st_mtime_ns):
+            raise ValueError("Update installation target changed.")
 
     def target_running(self, executable: str) -> bool:
-        """Check the exact single installed launcher process path.
+        """Check already verified handles and enumerate additional runtime owners.
 
         Args:
             executable (str): Verified registered stable launcher path.
         Returns:
-            bool: A process belonging to this installation still holds its runtime.
+            bool: Whether at least one exact installation process is still live.
+        Raises:
+            UpdateProcessProbeError: One or more potential owners are unverified.
+            ValueError: This backend already observes a different installation.
         """
         target = os.path.normcase(os.path.abspath(executable))
-        wait_for_handle = self.kernel.WaitForSingleObject
-
-        class Entry(ctypes.Structure):
-            """Native PROCESSENTRY32W with pointer-width heap identity."""
-            _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
-                        ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
-                        ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD), ("exe", wintypes.WCHAR * 260)]
-
-        self.kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        self.kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-        self.kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
-        self.kernel.Process32FirstW.restype = wintypes.BOOL
-        self.kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
-        self.kernel.Process32NextW.restype = wintypes.BOOL
+        if self._target is not None and self._target != target:
+            raise ValueError("Update process observation target changed.")
+        self._target = target
+        for pid, process in tuple(self._processes.items()):
+            if _process_has_exited(self.kernel.WaitForSingleObject, process.handle):
+                self.kernel.CloseHandle(process.handle)
+                del self._processes[pid]
         for snapshot_number in range(PROCESS_SNAPSHOT_RACE_RETRIES):
-            snapshot = self.kernel.CreateToolhelp32Snapshot(
-                TH32CS_SNAPPROCESS, 0,
-            )
-            if snapshot == ctypes.c_void_p(-1).value:
-                error = ctypes.get_last_error()
-                raise UpdateProcessProbeError(
-                    'shutdown_snapshot_failed',
-                    'Cannot inspect running uploader processes.', error,
-                )
-            entry = Entry()
-            entry.size = ctypes.sizeof(entry)
-            retry_snapshot = False
             try:
-                more = self.kernel.Process32FirstW(
-                    snapshot, ctypes.byref(entry),
+                self._refresh_processes(target)
+            except UpdateProcessProbeError as failure:
+                if (failure.probe_reason == 'shutdown_pid_unverified'
+                        and failure.winerror == ERROR_INVALID_PARAMETER
+                        and snapshot_number + 1 < PROCESS_SNAPSHOT_RACE_RETRIES):
+                    continue
+                raise
+            return bool(self._processes)
+        raise AssertionError("Process snapshot retry budget must be positive.")
+
+    def _refresh_processes(self, target: str) -> None:
+        """Inspect a complete Tool Help snapshot without losing verified handles.
+
+        Args:
+            target (str): Normalized path of the authorized installed executable.
+        Returns:
+            None: All snapshot candidates were considered for handle retention.
+        Raises:
+            UpdateProcessProbeError: An incomplete or uncertain snapshot.
+        """
+        snapshot = self.kernel.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if snapshot == ctypes.c_void_p(-1).value:
+            raise UpdateProcessProbeError(
+                'shutdown_snapshot_failed',
+                'Cannot inspect running uploader processes.', ctypes.get_last_error(),
+            )
+        entry = ProcessEntry()
+        entry.size = ctypes.sizeof(entry)
+        failure = None
+        try:
+            more = self.kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            while more:
+                if entry.exe.casefold() == 'phpgalleryuploader.exe':
+                    try:
+                        self._retain_process(entry.pid, target)
+                    except UpdateProcessProbeError as error:
+                        # Keep scanning for independently verifiable siblings.
+                        # Any uncertainty still blocks Setup on this observation.
+                        failure = failure or error
+                more = self.kernel.Process32NextW(snapshot, ctypes.byref(entry))
+            if failure is not None:
+                raise failure
+            code = ctypes.get_last_error()
+            if code != ERROR_NO_MORE_FILES:
+                raise UpdateProcessProbeError(
+                    'shutdown_enumeration_failed',
+                    'Cannot enumerate uploader processes.', code,
                 )
-                if not more:
-                    error = ctypes.get_last_error()
-                    if error == ERROR_NO_MORE_FILES:
-                        return False
+        finally:
+            self.kernel.CloseHandle(snapshot)
+
+    def _retain_process(self, pid: int, target: str) -> None:
+        """Acquire and retain a live handle only after checking its image path.
+
+        Args:
+            pid (int): Candidate returned by the current snapshot.
+            target (str): Normalized path of the authorized installed executable.
+        Returns:
+            None: A matching live process stays pinned to its original handle.
+        Raises:
+            UpdateProcessProbeError: A potentially matching process is uncertain.
+        """
+        if not pid:
+            raise UpdateProcessProbeError(
+                'shutdown_pid_unverified',
+                'Uploader process enumeration returned an invalid PID.', None,
+            )
+        wait = self.kernel.WaitForSingleObject
+        process = self._processes.get(pid)
+        if process is not None:
+            if not _process_has_exited(wait, process.handle):
+                return
+            self.kernel.CloseHandle(process.handle)
+            del self._processes[pid]
+        rights = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE_ACCESS
+        handle = self.kernel.OpenProcess(rights | PROCESS_TERMINATE, False, pid)
+        can_terminate = bool(handle)
+        if not handle:
+            code = ctypes.get_last_error()
+            if code == ERROR_ACCESS_DENIED:
+                handle = self.kernel.OpenProcess(rights, False, pid)
+                if not handle:
+                    code = ctypes.get_last_error()
+            if not handle:
+                reason = (
+                    'shutdown_pid_unverified' if code == ERROR_INVALID_PARAMETER
+                    else 'shutdown_open_process_failed'
+                )
+                raise UpdateProcessProbeError(
+                    reason, 'Cannot verify uploader process identity.', code,
+                )
+        retained = False
+        try:
+            if _process_has_exited(wait, handle):
+                return
+            # QueryFullProcessImageNameW expects a length in UTF-16 code units.
+            image = ctypes.create_unicode_buffer(32768)
+            length = wintypes.DWORD(len(image))
+            queried = self.kernel.QueryFullProcessImageNameW(
+                handle, 0, image, ctypes.byref(length),
+            )
+            code = None if queried else ctypes.get_last_error()
+            if _process_has_exited(wait, handle):
+                # The exact handle can prove exit even when the path query did
+                # not complete. A later snapshot will discover any new process.
+                return
+            if not queried:
+                raise UpdateProcessProbeError(
+                    'shutdown_path_query_failed',
+                    'Cannot verify uploader executable path.', code,
+                )
+            if os.path.normcase(os.path.abspath(image.value)) == target:
+                self._processes[pid] = _ShutdownProcess(handle, can_terminate)
+                retained = True
+        finally:
+            if not retained:
+                self.kernel.CloseHandle(handle)
+
+    def _session_id(self, pid: int) -> int:
+        """Read the Windows session for an exact, currently inspected process.
+
+        Args:
+            pid (int): Current helper PID or PID with a retained process handle.
+        Returns:
+            int: Native Windows session number.
+        Raises:
+            UpdateProcessProbeError: Windows cannot verify the session.
+        """
+        session = wintypes.DWORD()
+        if not self.kernel.ProcessIdToSessionId(pid, ctypes.byref(session)):
+            raise UpdateProcessProbeError(
+                'force_identity_unverified', 'Cannot verify uploader session.',
+                ctypes.get_last_error(),
+            )
+        return session.value
+
+    def force_quit(self, executable: str) -> None:
+        """Force only verified installation processes in this user's session.
+
+        Args:
+            executable (str): Verified registered stable launcher path.
+        Returns:
+            None: Sends native termination requests for safely owned targets.
+        Raises:
+            OSError: A target could not be verified or terminated safely.
+            ValueError: The installation changed or could not be pinned.
+            RuntimeError: Registration no longer authorizes the target.
+        """
+        self._check_installation(executable)
+        if self._target != os.path.normcase(os.path.abspath(executable)) or not self._processes:
+            raise UpdateProcessProbeError(
+                'force_identity_unverified', 'No verified uploader process.', None,
+            )
+
+        identity = WindowsGameProcesses()
+        sid = identity.user_sid(identity.kernel.GetCurrentProcess())
+        if sid is None:
+            raise UpdateProcessProbeError(
+                'force_identity_unverified', 'Cannot verify the uploader account.', None,
+            )
+        session = self._session_id(self.kernel.GetCurrentProcessId())
+        failure = None
+        wait = self.kernel.WaitForSingleObject
+        for pid, process in self._processes.items():
+            try:
+                if _process_has_exited(wait, process.handle):
+                    continue
+                if (identity.user_sid(process.handle) != sid
+                        or self._session_id(pid) != session):
                     raise UpdateProcessProbeError(
-                        'shutdown_enumeration_failed',
-                        'Cannot enumerate uploader processes.', error,
+                        'force_identity_unverified',
+                        'Uploader belongs to another or unknown Windows session.', None,
                     )
-                while more:
-                    if entry.exe.lower() == 'phpgalleryuploader.exe':
-                        if entry.pid == 0:
-                            raise UpdateProcessProbeError(
-                                'shutdown_pid_unverified',
-                                'Uploader process enumeration returned an invalid PID.',
-                                ERROR_INVALID_PARAMETER,
-                            )
-                        handle = self.kernel.OpenProcess(
-                            PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE_ACCESS,
-                            False, entry.pid,
-                        )
-                        if not handle:
-                            error = ctypes.get_last_error()
-                            if error == ERROR_INVALID_PARAMETER:
-                                retry_snapshot = True
-                                break
-                            raise UpdateProcessProbeError(
-                                'shutdown_open_process_failed',
-                                'Cannot verify uploader process identity.', error,
-                            )
-                        try:
-                            if _process_has_exited(wait_for_handle, handle):
-                                # This exact process handle proves the owner exited.
-                                pass
-                            else:
-                                buffer = ctypes.create_unicode_buffer(32768)
-                                length = wintypes.DWORD(len(buffer))
-                                queried = self.kernel.QueryFullProcessImageNameW(
-                                    handle, 0, buffer, ctypes.byref(length),
-                                )
-                                if not queried:
-                                    error = ctypes.get_last_error()
-                                    if _process_has_exited(wait_for_handle, handle):
-                                        # Query raced with termination; this handle
-                                        # proves the process no longer owns the files.
-                                        pass
-                                    else:
-                                        raise UpdateProcessProbeError(
-                                            'shutdown_path_query_failed',
-                                            'Cannot verify uploader executable path.',
-                                            error,
-                                        )
-                                elif (os.path.normcase(os.path.abspath(buffer.value))
-                                      == target):
-                                    if _process_has_exited(wait_for_handle, handle):
-                                        # The matching process ended during the query.
-                                        pass
-                                    else:
-                                        return True
-                        finally:
-                            self.kernel.CloseHandle(handle)
-                    more = self.kernel.Process32NextW(
-                        snapshot, ctypes.byref(entry),
-                    )
-                if retry_snapshot:
-                    if snapshot_number + 1 < PROCESS_SNAPSHOT_RACE_RETRIES:
-                        continue
+                self._terminate_process(pid, process)
+            except UpdateProcessProbeError as error:
+                failure = failure or error
+        if failure is not None:
+            raise failure
+
+    def _terminate_process(self, pid: int, process: _ShutdownProcess) -> None:
+        """Use an authorized handle or prove a reopened handle is the same object.
+
+        Args:
+            pid (int): PID indexed by the retained, verified process handle.
+            process (_ShutdownProcess): Verified process with granted access.
+        Returns:
+            None: The exact process received a termination request or exited.
+        Raises:
+            UpdateProcessProbeError: Identity, access or termination is unverified.
+        """
+        handle = process.handle
+        reopened = None
+        wait = self.kernel.WaitForSingleObject
+        try:
+            if not process.can_terminate:
+                reopened = self.kernel.OpenProcess(PROCESS_TERMINATE, False, pid)
+                if not reopened:
+                    code = ctypes.get_last_error()
+                    if _process_has_exited(wait, handle):
+                        return
                     raise UpdateProcessProbeError(
-                        'shutdown_pid_unverified',
-                        'Cannot verify uploader process after refreshing the snapshot.',
-                        ERROR_INVALID_PARAMETER,
+                        'force_terminate_failed', 'Windows refused termination access.', code,
                     )
-                error = ctypes.get_last_error()
-                if error != ERROR_NO_MORE_FILES:
+                try:
+                    kernelbase = ctypes.WinDLL(
+                        "KernelBase.dll", use_last_error=True,
+                        winmode=LOAD_LIBRARY_SEARCH_SYSTEM32,
+                    )
+                    compare = kernelbase.CompareObjectHandles
+                    compare.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+                    compare.restype = wintypes.BOOL
+                except (AttributeError, OSError) as failure:
                     raise UpdateProcessProbeError(
-                        'shutdown_enumeration_failed',
-                        'Cannot enumerate uploader processes.', error,
+                        'force_identity_unverified',
+                        'Windows cannot compare the uploader process handles.',
+                        getattr(failure, 'winerror', None),
+                    ) from None
+                if not compare(handle, reopened):
+                    raise UpdateProcessProbeError(
+                        'force_identity_unverified', 'The uploader process object changed.', None,
                     )
-                return False
-            finally:
-                self.kernel.CloseHandle(snapshot)
-        raise UpdateProcessProbeError(
-            'shutdown_pid_unverified',
-            'Uploader process state could not be verified.',
-            ERROR_INVALID_PARAMETER,
-        )
+            if not self.kernel.TerminateProcess(reopened or handle, FORCE_QUIT_EXIT_CODE):
+                code = ctypes.get_last_error()
+                if not _process_has_exited(wait, handle):
+                    raise UpdateProcessProbeError(
+                        'force_terminate_failed', 'Windows refused to terminate the uploader.', code,
+                    )
+        finally:
+            if reopened:
+                self.kernel.CloseHandle(reopened)
+
+    def close(self) -> None:
+        """Release the helper's retained native process and directory handles.
+
+        Returns:
+            None: Drops all shutdown observations, including partial admission.
+        """
+        for process in self._processes.values():
+            self.kernel.CloseHandle(process.handle)
+        self._processes.clear()
+        if self._directory is not None:
+            self._directory.close()
+            self._directory = None
 
     def install(self, ticket: UpdateTicket, progress: Progress) -> int:
         """Elevate setup alone and observe its actual process exit status.
@@ -1164,6 +1444,9 @@ class WindowsBackend:
             SetupLaunchError: Windows rejected the setup launch.
             OSError: The launched process result could not be observed.
         """
+        if self._directory is not None:
+            self._check_installation(ticket.installed_executable)
+
         class ShellInfo(ctypes.Structure):
             """Native SHELLEXECUTEINFOW including the returned process handle."""
             _fields_ = [("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND),
@@ -1186,9 +1469,12 @@ class WindowsBackend:
             error = ctypes.get_last_error()
             if pipe:
                 self.kernel.CloseHandle(pipe)
-            if error == ERROR_CANCELLED:
-                raise InterruptedError("Administrator permission was cancelled")
-            raise SetupLaunchError("Unable to start setup")
+            failure = (
+                InterruptedError("Administrator permission was cancelled")
+                if error == ERROR_CANCELLED else SetupLaunchError("Unable to start setup")
+            )
+            failure.winerror = error
+            raise failure
         try:
             while True:
                 wait = self.kernel.WaitForSingleObject(info.hProcess, 200)
@@ -1196,8 +1482,8 @@ class WindowsBackend:
                     break
                 if wait != 258:
                     raise OSError("Cannot observe setup completion")
-                if pipe:
-                    progress(self.poll_status_pipe(pipe))
+                if pipe and (sample := self.poll_status_pipe(pipe)) is not None:
+                    progress(sample)
             code = wintypes.DWORD()
             if not self.kernel.GetExitCodeProcess(info.hProcess, ctypes.byref(code)):
                 raise OSError("Unable to read setup result")
@@ -1432,6 +1718,8 @@ def _record_update_incident(
     winerror: int | None = None,
     installer_verified: bool | None = None,
     setup_reason: str | None = None,
+    shutdown_attempts: int | None = None,
+    wait_seconds: int | None = None,
 ) -> None:
     """Persist bounded updater context without changing the update outcome.
 
@@ -1444,6 +1732,8 @@ def _record_update_incident(
         winerror (int | None): Safe native Windows code, if reported.
         installer_verified (bool | None): Whether ticket bytes were reverified.
         setup_reason (str | None): Allowlisted Setup-log refusal reason.
+        shutdown_attempts (int | None): Number of polls performed so far.
+        wait_seconds (int | None): Whole monotonic seconds spent in shutdown.
     Returns:
         None: Appends one incident to the app's local Support history when possible.
     """
@@ -1454,65 +1744,177 @@ def _record_update_incident(
             profile, phase, reason, target_version=target_version,
             setup_exit_code=setup_exit_code, winerror=winerror,
             installer_verified=installer_verified, setup_reason=setup_reason,
+            shutdown_attempts=shutdown_attempts, wait_seconds=wait_seconds,
         )
     except Exception:  # noqa: BLE001
         # Optional diagnostics never replace the exact update result.
         return
 
 
+def wait_for_shutdown(
+    ticket: UpdateTicket,
+    backend: Backend,
+    timeout: float,
+    incident_profile: Path | None,
+    observer: Callable[[ShutdownStatus], None] | None,
+    force_request: threading.Event | None,
+) -> None:
+    """Observe graceful exit, treating incomplete native evidence as recoverable.
+
+    Args:
+        ticket (UpdateTicket): Owned session and verified update destination.
+        backend (Backend): Exact-process observation and termination boundary.
+        timeout (float): Monotonic seconds before showing the force action.
+        incident_profile (Path | None): Private profile, if history is enabled.
+        observer (Callable[[ShutdownStatus], None] | None): Optional sink for
+            immutable, distinct shutdown transitions.
+        force_request (threading.Event | None): Optional coalesced Qt action.
+    Returns:
+        None: The exact installation's processes have been confirmed absent.
+    """
+    started = time.monotonic()
+    extended = False
+    attempts = 0
+    probe_failures = 0
+    last_probe_failure: tuple[str, int | None] | None = None
+    force_deadline = None
+    force_failed = False
+    last_status = None
+
+    def record(phase: str, reason: str, winerror: int | None = None) -> None:
+        """Record one safe shutdown transition with cumulative timing.
+
+        Args:
+            phase (str): Allowlisted updater event phase.
+            reason (str): Allowlisted transition or native probe stage.
+            winerror (int | None): Optional native Windows code.
+        Returns:
+            None: Appends a bounded event to local Support history.
+        """
+        _record_update_incident(
+            phase, reason, profile=incident_profile,
+            target_version=ticket.target_version,
+            shutdown_attempts=attempts, wait_seconds=int(time.monotonic() - started),
+            winerror=winerror,
+        )
+
+    def notify(status: ShutdownStatus) -> None:
+        """Coalesce identical shutdown states before publishing to Qt.
+
+        Args:
+            status (ShutdownStatus): New state and force-action availability.
+        Returns:
+            None: Publishes only changed user-facing values.
+        """
+        nonlocal last_status
+        if observer is not None and status != last_status:
+            observer(status)
+            last_status = status
+
+    record('shutdown_wait', 'shutdown_started')
+    executable = ticket.installed_executable
+    while True:
+        attempts += 1
+        try:
+            state = (ShutdownState.EXITING if backend.target_running(executable)
+                     else ShutdownState.EXITED)
+        except OSError as failure:
+            state = ShutdownState.UNKNOWN
+            native_error = getattr(failure, 'winerror', None)
+            reason = (failure.probe_reason if isinstance(failure, UpdateProcessProbeError)
+                      else 'shutdown_probe_failed')
+            last_probe_failure = (reason, native_error if type(native_error) is int else None)
+            if not probe_failures:
+                record('shutdown_probe', *last_probe_failure)
+            probe_failures += 1
+
+        if state is ShutdownState.EXITED:
+            notify(ShutdownStatus(state))
+            if probe_failures > 1 and last_probe_failure is not None:
+                # A single summary captures prolonged probing without flooding
+                # or crowding the durable history during an open-ended wait.
+                record('shutdown_probe', *last_probe_failure)
+            record('shutdown_wait', 'shutdown_processes_exited')
+            return
+
+        now = time.monotonic()
+        if not extended and now - started >= timeout:
+            extended = True
+            record('shutdown_wait', 'shutdown_extended')
+            if force_request is not None:
+                record('force_quit', 'force_available')
+        if force_deadline is not None and now >= force_deadline:
+            force_deadline = None
+            force_failed = True
+            record('force_quit', 'force_exit_unconfirmed')
+
+        can_force = extended and force_request is not None and force_deadline is None
+        notify(ShutdownStatus(state, can_force, force_deadline is not None, force_failed))
+        if force_request is not None and force_request.is_set():
+            force_request.clear()
+            if can_force:
+                force_failed = False
+                notify(ShutdownStatus(state, forcing=True))
+                record('force_quit', 'force_requested')
+                try:
+                    verify_ticket_installer(ticket)
+                except (OSError, ValueError):
+                    # Only Force Quit is refused here. If the app exits on its
+                    # own, the normal pre-Setup hash check still owns admission.
+                    force_failed = True
+                    record('installer_verification', 'installer_verification_failed')
+                else:
+                    try:
+                        backend.force_quit(executable)
+                    except (OSError, RuntimeError, ValueError) as failure:
+                        force_failed = True
+                        native_error = getattr(failure, 'winerror', None)
+                        reason = (failure.probe_reason if isinstance(failure, UpdateProcessProbeError)
+                                  else 'force_identity_unverified')
+                        record(
+                            'force_quit', reason,
+                            native_error if type(native_error) is int else None,
+                        )
+                    else:
+                        force_deadline = time.monotonic() + FORCE_EXIT_CONFIRM_SECONDS
+                        record('force_quit', 'force_termination_issued')
+                # A repeated click while this request was in flight has no
+                # authority to start a second native termination operation.
+                force_request.clear()
+        time.sleep(SHUTDOWN_POLL_SECONDS)
+
+
 def perform_update(ticket: UpdateTicket, backend: Backend, progress: Progress,
                    timeout: float = SHUTDOWN_TIMEOUT_SECONDS,
-                   incident_profile: Path | None = None) -> UpdateOutcome:
-    """Wait for graceful shutdown, run setup, and verify its resulting version.
+                   incident_profile: Path | None = None, *,
+                   shutdown_observer: Callable[[ShutdownStatus], None] | None = None,
+                   force_request: threading.Event | None = None) -> UpdateOutcome:
+    """Wait for verified shutdown, run Setup, and verify its resulting version.
 
     Args:
         ticket (UpdateTicket): Validated local installer and target identity.
         backend (Backend): Native process, installation and version adapter.
         progress (Progress): Callback receiving phase/percent pairs or None.
-        timeout (float): Seconds allowed for the uploader to exit gracefully.
+        timeout (float): Graceful shutdown budget before offering Force Quit.
         incident_profile (Path | None): Explicit private profile for durable
             diagnostics; ``None`` disables persistence for standalone callers.
+        shutdown_observer (Callable[[ShutdownStatus], None] | None): Optional
+            sink receiving distinct shutdown states and available actions.
+        force_request (threading.Event | None): Coalesced user request from the
+            helper dialog, or None when no force action is provided.
     Returns:
         UpdateOutcome: Verified success after matching version and submitting restart;
             a reboot requirement is returned with verified False.
     Raises:
-        RuntimeError: Shutdown, installation or resulting version was not verified.
+        RuntimeError: Installation or the resulting version was not verified.
             An unmodified installed runtime may resume an exact capture after
             setup has definitively exited with an error.
         InterruptedError: Administrator approval was cancelled.
         SetupLaunchError: Windows definitively refused to start setup; an unchanged
             installed runtime may resume its exact capture before the error is shown.
     """
-    deadline = time.monotonic() + timeout
-    while True:
-        try:
-            target_is_running = backend.target_running(
-                ticket.installed_executable,
-            )
-        except OSError as failure:
-            native_error = getattr(failure, 'winerror', None)
-            reason = (
-                failure.probe_reason
-                if isinstance(failure, UpdateProcessProbeError)
-                else 'shutdown_probe_failed'
-            )
-            _record_update_incident(
-                'shutdown_probe', reason,
-                profile=incident_profile,
-                target_version=ticket.target_version,
-                winerror=native_error if type(native_error) is int else None,
-            )
-            raise
-        if not target_is_running:
-            break
-        if time.monotonic() >= deadline:
-            _record_update_incident(
-                'shutdown_probe', 'target_still_running',
-                profile=incident_profile,
-                target_version=ticket.target_version,
-            )
-            raise RuntimeError("Uploader is still running. No update was started.")
-        time.sleep(SHUTDOWN_POLL_SECONDS)
+    wait_for_shutdown(ticket, backend, timeout, incident_profile, shutdown_observer, force_request)
+    progress(None)
     try:
         verify_ticket_installer(ticket)
     except (OSError, ValueError) as failure:
@@ -1526,6 +1928,10 @@ def perform_update(ticket: UpdateTicket, backend: Backend, progress: Progress,
         raise
     installer_verified = True
     original_runtime = _installed_runtime_fingerprint(Path(ticket.installed_executable))
+    _record_update_incident(
+        'setup_launch', 'installer_starting', profile=incident_profile,
+        target_version=ticket.target_version, installer_verified=installer_verified,
+    )
     try:
         code = backend.install(ticket, progress)
     except (InterruptedError, SetupLaunchError) as failure:
@@ -1623,7 +2029,7 @@ def perform_update(ticket: UpdateTicket, backend: Backend, progress: Progress,
 
 
 def main(ticket_path: str) -> int:
-    """Show Qt progress while a verified update is installed.
+    """Show the standalone Qt dialog while a verified update is installed.
 
     Args:
         ticket_path (str): Owned session's validated local update-ticket path.
@@ -1631,7 +2037,7 @@ def main(ticket_path: str) -> int:
         int: Zero after installation or a required reboot; one after failure.
             Errors and reboot instructions remain visible until dismissed.
     """
-    if QApplication is None:
+    if QApplication is None or QTimer is None or UpdateProgressDialog is None:
         raise ImportError("PySide6 is required to run the update helper UI.")
 
     profile = Path(os.environ.get("APPDATA", str(Path.home()))) / APP_PROFILE_NAME
@@ -1639,139 +2045,123 @@ def main(ticket_path: str) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(gettext("PHP Gallery Uploader update"))
     path = Path(ticket_path)
-
-    class UpdateProgressDialog(QDialog):
-        """Keep the helper visible until its owned update reaches a result."""
-
-        def __init__(self) -> None:
-            """Create the disabled-close status window and progress controls.
-
-            Returns:
-                None: Initializes the dialog and its progress controls.
-            """
-            super().__init__()
-            self.terminal = False
-            self.setWindowTitle(gettext("PHP Gallery Uploader update"))
-            self.setMinimumWidth(520)
-            layout = QVBoxLayout(self)
-            self.status = QLabel(gettext("Waiting for uploader to close…"))
-            self.status.setWordWrap(True)
-            layout.addWidget(self.status)
-            self.progress = QProgressBar()
-            self.progress.setRange(0, 100)
-            layout.addWidget(self.progress)
-            self.close_button = QPushButton(gettext("Close"))
-            self.close_button.setEnabled(False)
-            self.close_button.clicked.connect(self.accept)
-            layout.addWidget(self.close_button, alignment=Qt.AlignmentFlag.AlignRight)
-
-        def closeEvent(self, event: "QCloseEvent") -> None:  # noqa: N802
-            """Prevent a close request before update verification completes.
-
-            Args:
-                event (QCloseEvent): Native window close request.
-            Returns:
-                None: Accepts only after the helper has reached a terminal state.
-            """
-            if self.terminal:
-                event.accept()
-            else:
-                event.ignore()
-
-        def allow_close(self) -> None:
-            """Enable dismissal after an update result is known.
-
-            Returns:
-                None: Marks the dialog terminal and enables its Close button.
-            """
-            self.terminal = True
-            self.close_button.setEnabled(True)
-
-    window = UpdateProgressDialog()
-    events: queue.Queue[tuple[str, str | tuple[int, int] | UpdateOutcome | None]] = queue.Queue()
-    try:
-        ticket = load_ticket(path)
-        # Compare the same canonical representation on both sides; Windows
-        # can expose the owned session via an 8.3 short-path alias.
-        if Path(sys.executable).resolve() != (path.parent / "helper.exe").resolve():
-            raise ValueError("Helper is not running from its owned session")
-        installed_identity(Path(ticket.installed_executable))
-        backend = WindowsBackend()
-        (path.parent / "ready").write_text("1", encoding="ascii")
-    except Exception as exc:
-        window.status.setText(str(exc))
-        window.allow_close()
-        window.show()
-        return app.exec()
-
+    session = path.parent
+    force_request = threading.Event()
+    window = UpdateProgressDialog(force_request.set)
+    events: queue.Queue[ShutdownStatus | tuple[int, int] | UpdateOutcome | str | None] = queue.Queue()
     exit_status = 1
 
-    def forward_progress(value: tuple[int, int] | None) -> None:
-        """Queue update progress without touching Qt widgets from the worker.
-
-        Args:
-            value (tuple[int, int] | None): Current phase and percentage.
-        Returns:
-            None: Progress is consumed by the dialog's Qt timer.
-        """
-        events.put(("progress", value))
-
     def worker() -> None:
-        """Wait for consent and publish only a completed update result.
+        """Capture process handles before ready and retain them through Setup.
 
         Returns:
-            None: Queues the terminal result after writing its completion marker.
+            None: Queues shutdown observations, Setup progress and the terminal result.
         """
         nonlocal exit_status
+        backend = None
+        owns_handoff = False
+        failure_message = gettext_noop(
+            "The update could not be completed. Check Support diagnostics for details."
+        )
+        result: UpdateOutcome | str = failure_message
         try:
+            ticket = load_ticket(path)
+            # Windows may expose the owned session via an 8.3 short-path alias.
+            if Path(sys.executable).resolve() != (session / "helper.exe").resolve():
+                raise ValueError("Helper is not running from its owned session")
+            backend = WindowsBackend()
+            backend.bind_installation(ticket.installed_executable)
+            try:
+                running = backend.target_running(ticket.installed_executable)
+            except OSError as failure:
+                error = getattr(failure, 'winerror', None)
+                reason = (failure.probe_reason if isinstance(failure, UpdateProcessProbeError)
+                          else 'shutdown_probe_failed')
+                _record_update_incident(
+                    'shutdown_probe', reason, profile=profile,
+                    target_version=ticket.target_version,
+                    winerror=error if type(error) is int else None,
+                    shutdown_attempts=1,
+                )
+                events.put(ShutdownStatus(ShutdownState.UNKNOWN))
+            else:
+                if running:
+                    events.put(ShutdownStatus(ShutdownState.RUNNING))
+
+            ready = session / "ready"
+            reject_reparse_path(ready)
+            with ready.open("x", encoding="ascii") as marker:
+                marker.write("1")
+            owns_handoff = True
             deadline = time.monotonic() + HANDSHAKE_TIMEOUT_SECONDS
-            while not (path.parent / "proceed").is_file():
-                if (path.parent / "cancel").is_file() or time.monotonic() >= deadline:
-                    raise RuntimeError("Update cancelled before uploader shutdown")
+            proceed = session / "proceed"
+            cancel = session / "cancel"
+            while not cancel.exists() and time.monotonic() < deadline:
+                if proceed.is_file():
+                    reject_reparse_path(proceed)
+                    with proceed.open("rb") as marker:
+                        if marker.read(LEGACY_UPDATE_MARKER_MAX_BYTES + 1) == b"1":
+                            break
                 time.sleep(HANDSHAKE_POLL_SECONDS)
+            else:
+                failure_message = gettext_noop("The update was cancelled before the uploader closed.")
+                raise RuntimeError("Update cancelled before uploader shutdown")
+            if cancel.exists():
+                failure_message = gettext_noop("The update was cancelled before the uploader closed.")
+                raise RuntimeError("Update cancelled before uploader shutdown")
             result = perform_update(
-                ticket, backend, forward_progress, incident_profile=profile,
+                ticket, backend, events.put, incident_profile=profile,
+                shutdown_observer=events.put, force_request=force_request,
             )
             exit_status = 0
-        except Exception as exc:
-            result = str(exc)
-        try:
-            (path.parent / "completed").write_text("1", encoding="ascii")
-        except OSError as exc:
-            exit_status = 1
-            result = str(exc)
-        events.put(("done", result))
+        except InterruptedError:
+            result = gettext_noop(
+                "Administrator approval was cancelled. Open the uploader to try again."
+            )
+        except Exception:  # noqa: BLE001
+            # Errors are rendered as localized actions. Raw native and
+            # filesystem exception messages can contain private paths.
+            result = failure_message
+        finally:
+            if backend is not None:
+                try:
+                    backend.close()
+                except OSError:
+                    pass
+            if owns_handoff:
+                try:
+                    (session / "completed").write_text("1", encoding="ascii")
+                except OSError:
+                    # A new attempt can still prove its own install identity.
+                    # Failure to retire the session can't undo a verified update.
+                    pass
+            events.put(result)
 
     def poll() -> None:
-        """Apply queued progress and display terminal update results.
+        """Apply queued snapshots on the dialog's Qt thread.
 
         Returns:
-            None: Continues at the configured interval until the worker finishes.
+            None: Updates Qt and stops polling after the worker's terminal result.
         """
         while not events.empty():
-            kind, value = events.get_nowait()
-            if kind == "done":
-                if isinstance(value, UpdateOutcome) and value.verified:
-                    window.terminal = True
-                    window.accept()
-                    return
-                window.status.setText(
-                    gettext(value.message if isinstance(value, UpdateOutcome) else str(value)),
-                )
-                window.allow_close()
+            value = events.get_nowait()
+            if isinstance(value, UpdateOutcome):
+                if value.verified:
+                    window.finish()
+                else:
+                    window.show_result(gettext(value.message), needs_restart=True)
                 return
-            if isinstance(value, tuple):
-                phase, percent = value
-                phases = (
-                    gettext("Preparing setup…"), gettext("Preparing installation…"),
-                    gettext("Installing…"), gettext("Finishing setup…"),
-                    gettext("Verifying installation…"),
+            if isinstance(value, str):
+                window.show_result(gettext(value))
+                return
+            if isinstance(value, ShutdownStatus):
+                window.show_shutdown(
+                    value.state.value, value.force_available, value.forcing, value.force_failed,
                 )
-                window.progress.setValue(max(0, min(100, percent)))
-                window.status.setText(phases[max(0, min(len(phases) - 1, phase))])
+            else:
+                window.show_progress(value)
         QTimer.singleShot(HELPER_POLL_MS, poll)
 
-    window.show()
     threading.Thread(target=worker, daemon=True).start()
     QTimer.singleShot(0, poll)
     window.exec()
