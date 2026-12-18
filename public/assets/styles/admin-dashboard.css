@@ -28,14 +28,6 @@
 
 /* Keep the dashboard shell and Overview dense without altering other Admin pages. */
 .admin-dashboard-page { min-width: 0; }
-.admin-dashboard-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-}
-.admin-dashboard-toolbar h1 { margin: 0; font-size: 1.4rem; }
 .admin-dashboard-toolbar .nav { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-dashboard-page .admin-tabs { margin: 10px 0; }
 .admin-dashboard-page .admin-tab-panel:not(.is-active) { display: none; }
@@ -112,7 +104,6 @@
     .admin-dashboard-page #admin-tab-overview .admin-action-card > button { grid-column: 2; grid-row: 1 / 3; }
 }
 @media (max-width: 560px) {
-    .admin-dashboard-toolbar h1 { font-size: 1.25rem; }
     .admin-dashboard-page #admin-tab-overview .admin-metric-card strong { font-size: 1.2rem; }
     .admin-dashboard-page #admin-tab-overview .admin-action-card { grid-template-columns: minmax(0, 1fr); gap: 6px; }
     .admin-dashboard-page #admin-tab-overview .admin-action-card > .nav,

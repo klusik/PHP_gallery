@@ -66,7 +66,7 @@ function renderState(settings, post = null) {
 
 let settings = {};
 const initial = renderState(settings);
-const html = String.raw`<!doctype html><html><head><meta charset="utf-8">
+const html = String.raw`<!doctype html><html class="admin-document"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 ${initial.stylesheet_files.map(file => '<link rel="stylesheet" href="/public/' + file + '">').join('\n')}
 </head><body class="admin-page"><pre id="results"></pre>

@@ -430,6 +430,18 @@ namespace {
             'installed CSS, generated Theme, mobile and trusted extras must precede manual overrides',
         );
     }
+    $standaloneAdmin = cascade_styles('admin-page', $authenticatedUser, false, $overrideUrl);
+    cascade_require(
+        $adminXPath->query('/html[@class="admin-document"]')->length === 1
+            && $publicHeaderXPath->query('/html[@class="admin-document"]')->length === 0
+            && !array_filter($standaloneAdmin, static fn(string $url): bool => (
+                str_contains($url, 'page=theme_css')
+                || str_contains($url, '/assets/custom.css')
+                || str_contains($url, '/assets/custom-overrides.css')
+                || str_contains($url, 'assets/styles/mobile-gallery.css')
+            )),
+        'standalone Admin owns its palette and excludes every configured public stylesheet',
+    );
     $_SERVER['SCRIPT_NAME'] = '/sub/index.php';
     $_SERVER['HTTP_HOST'] = 'gallery.example';
     $previewStyles = \Gallery\Controllers\shared_layout_stylesheet_urls(

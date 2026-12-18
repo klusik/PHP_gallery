@@ -32,7 +32,6 @@
 
 .maintenance-center-tabs { margin-block: .3rem .5rem; }
 
-.admin-maintenance-center-hero,
 .maintenance-center-section-heading {
     display: flex;
     align-items: center;
@@ -43,14 +42,6 @@
 .admin-maintenance-center-hero {
     position: relative;
     z-index: 2;
-    margin-bottom: .3rem;
-    padding: .4rem .6rem;
-}
-
-.admin-maintenance-center-hero h1 {
-    margin: 0;
-    font-size: 1.08rem;
-    line-height: 1.25;
 }
 
 .maintenance-center-title-row {

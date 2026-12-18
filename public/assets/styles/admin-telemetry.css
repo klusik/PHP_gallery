@@ -20,7 +20,6 @@
     display: none;
 }
 
-.telemetry-toolbar,
 .telemetry-section-heading,
 .telemetry-group-heading {
     display: flex;
@@ -30,7 +29,6 @@
     min-inline-size: 0;
 }
 
-.telemetry-toolbar h1,
 .telemetry-section-heading h2,
 .telemetry-group-heading h2 {
     margin: 0;

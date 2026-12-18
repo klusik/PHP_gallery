@@ -42,6 +42,14 @@ history, and notice-token lifecycle checks. Browser contracts also cover the
 semantic profile/property controls; none of these assertions claim manual
 device testing.
 
+The live browser journey also checks standalone Admin appearance in Settings
+and Create Gallery. It saves public colors and type, uploads installed CSS,
+saves final overrides and compares resolved styles across the Admin shell,
+navigation, surfaces, fields and actions. It checks the public document and
+the sandboxed visual editor, the real Settings AJAX form replacement, a new
+Admin login and recovery through Theme. The appearance changes use the same
+disposable installation and mutation endpoints as the rest of the workflow.
+
 ## Entry points
 
 The central audit remains the test orchestrator. The full and release profiles,

@@ -144,7 +144,6 @@ function view_render_admin_upload_settings_page(array $model): void
             'admin.upload_settings.description',
             'Configure upload preferences separately from the upload workflow. Browser-side preparation is the default when enabled, and the upload form can still be unchecked to use the normal server fallback.',
         ),
-        'class' => 'ui-surface ui-surface--translucent',
         'actions' => [
             [
                 'label' => t(

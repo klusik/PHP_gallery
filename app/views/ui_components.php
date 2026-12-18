@@ -92,7 +92,7 @@ function view_ui_component_registry(): array
                 '--ui-surface-subtle', '--ui-surface-translucent', '--ui-text',
             ],
             'states' => [],
-            'variants' => ['Flat', 'Subtle', 'Translucent', 'Elevated', 'Media'],
+            'variants' => ['Standard', 'Flat', 'Subtle', 'Translucent', 'Elevated', 'Media'],
             'semantic_markup' => 'Neutral wrapper; variant changes surface treatment only.',
             'renderers' => ['view_ui_surface'],
             'js_responsibilities' => [],
@@ -101,6 +101,8 @@ function view_ui_component_registry(): array
                 'app/views/admin_settings.php' => ['data-admin-settings-savebar' => 'ui-surface ui-surface--elevated'],
                 'app/views/admin_gallery_edit_tabs.php' => ['.admin-gallery-identity-card' => 'ui-surface ui-surface--subtle'],
                 'app/views/admin_gallery_forms.php' => [
+                    '.gallery-create-content' => 'ui-surface',
+                    '.gallery-create-settings' => 'ui-surface',
                     'data-content-translation-language' => 'ui-surface ui-surface--flat',
                     'data-simbrief-description-tool' => 'ui-surface',
                 ],
@@ -115,7 +117,6 @@ function view_ui_component_registry(): array
                 ],
                 'app/views/smart_galleries.php' => [
                     'data-smart-gallery-editor-workspace' => 'ui-surface',
-                    '.admin-smart-galleries-toolbar' => 'ui-surface',
                     '.admin-smart-gallery-save-bar' => 'ui-surface',
                 ],
                 'app/views/upload_automation.php' => [

@@ -97,7 +97,7 @@ function view_render_admin_tags(array $viewModel): void
     }
 
     render_header(t('admin.tags.title', 'Edit tags'));
-    echo '<div class="admin-tags-page" id="admin-tags-workspace"><header class="admin-tags-toolbar">'
+    echo '<div class="admin-tags-page" id="admin-tags-workspace"><header class="admin-workspace-header admin-tags-toolbar">'
         . '<div class="admin-tags-title"><h1>'
         . e(t('admin.tags.title', 'Edit tags')) . '</h1>';
     view_render_admin_tag_help(
@@ -123,7 +123,7 @@ function view_render_admin_tags(array $viewModel): void
     }
 
     echo '<div class="admin-tags-layout">';
-    echo '<section class="admin-content-group admin-tags-list-panel ui-surface ui-surface--translucent">';
+    echo '<section class="admin-content-group admin-tags-list-panel ui-surface">';
     echo '<div class="admin-tags-list-heading"><h2>'
         . e(t('admin.tags.existing_tags', 'Existing tags')) . '</h2>';
     view_render_admin_tag_help(
@@ -240,7 +240,7 @@ function view_render_admin_tags(array $viewModel): void
     echo '<div class="admin-tags-edit-panel" id="admin-tags-editor">';
     if (!$selectedTag) {
         echo
-            '<section class="admin-content-group ui-surface ui-surface--translucent"><h2>'
+            '<section class="admin-content-group ui-surface"><h2>'
                 . e(t('admin.tags.no_selection', 'No tag selected'))
                 . '</h2>';
         echo
@@ -253,7 +253,7 @@ function view_render_admin_tags(array $viewModel): void
     } else {
         view_render_admin_tag_form((array) ($viewModel['form'] ?? []));
         echo
-            '<section class="admin-content-group admin-tags-usage-panel ui-surface ui-surface--translucent"><h3>'
+            '<section class="admin-content-group admin-tags-usage-panel ui-surface ui-surface--flat"><h3>'
                 . e(t('admin.tags.used_where', 'Used in'))
                 . '</h3>';
         $usage = (array) ($viewModel['usage'] ?? []);
@@ -346,7 +346,7 @@ function view_render_admin_tag_form(
     $tag = (array) ($viewModel['tag'] ?? []);
     $isMusic = (string) ($viewModel['media_type'] ?? 'image') === 'music';
     $idPrefix = 'admin-tag-' . $context . '-' . (int) ($tag['id'] ?? 0);
-    echo '<section class="admin-content-group admin-tags-editor-group ui-surface ui-surface--translucent"><h2>'
+    echo '<section class="admin-content-group admin-tags-editor-group ui-surface"><h2>'
         . e(t('admin.tags.edit_heading', 'Edit tag')) . '</h2>';
     echo
         '<form method="post" action="'

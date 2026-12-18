@@ -144,6 +144,196 @@ async () => {
             throw failure;
         }
     }
+
+    /**
+     * Exercise Admin recovery and the public cascade in the real migrated browser fixture.
+     * @param {HTMLIFrameElement} frame Owned application document used for all navigation.
+     * @param {{username:string,password:string}} credentials Disposable administrator credentials.
+     * @returns {Promise<void>} Verifies rendered isolation, restores the fixture appearance, and retains sign-in.
+     */
+    async function verifyStandaloneAdminAppearance(frame, credentials) {
+        const themeUrl = '/index.php?page=admin_theme&css_editor=1#admin-theme-tab-custom-css';
+        const settingsUrl = '/index.php?page=admin_settings&section=general';
+        const createUrl = '/index.php?page=admin_new_gallery';
+        const homeUrl = '/index.php?page=home';
+        const loginUrl = '/index.php?page=admin_login';
+        const formSelectors = ['body', 'main h1', 'aside.admin-sidebar a', '.gallery-create-content',
+            '.gallery-create-form', '.gallery-create-form input[name="title"]', '.gallery-create-form button[type="submit"]'];
+        const settingsSelectors = ['body', 'main h1', '.admin-settings-toolbar',
+            '[data-settings-edit-group]', '[name="settings[site_name]"]'];
+
+        /**
+         * Load a fresh application document, including when revisiting the current editor URL.
+         * @param {string} url Fixture route.
+         * @returns {Promise<Document>} Fully loaded replacement document.
+         */
+        async function open(url) {
+            const previous = frame.contentDocument;
+            const target = new URL(url, location.href);
+            if (frame.contentWindow.location.href === target.href) {
+                frame.contentWindow.location.reload();
+            } else {
+                frame.src = target.href;
+            }
+            return await until(() => {
+                const current = frame.contentDocument;
+                return current !== previous && current?.readyState === 'complete' && current;
+            });
+        }
+
+        /**
+         * Collect the visible roles exercised by this route.
+         * @param {Document} doc Rendered application document.
+         * @param {string[]} selectors Ordered sample elements.
+         * @returns {string} Comparable computed component styles.
+         */
+        function snapshot(doc, selectors) {
+            expect(doc.body.classList.contains('admin-page'), 'standalone Admin document');
+            return JSON.stringify(selectors.map(/**
+             * Read the actual resolved styles on a representative element.
+             * @param {string} selector Sample selector.
+             * @returns {string[]} Computed style evidence.
+             */ (selector) => {
+                const node = doc.querySelector(selector);
+                expect(node, 'Admin sample exists ' + selector);
+                const css = doc.defaultView.getComputedStyle(node);
+                return [css.backgroundColor, css.color, css.fontFamily, css.fontSize, css.lineHeight,
+                    css.borderColor, css.borderRadius, css.outlineColor, css.display, css.visibility, css.opacity];
+            }));
+        }
+
+        /**
+         * Send the actual Theme form with its own CSRF value.
+         * @param {FormData} fields Owned Theme form values including CSRF.
+         * @returns {Promise<Response>} Actual Theme save response.
+         */
+        function saveTheme(fields) {
+            return fetch('/index.php?page=admin_theme', {method: 'POST', body: fields});
+        }
+
+        stage = 'Admin appearance baseline in Settings and Create Gallery';
+        const settingsBaseline = snapshot(await open(settingsUrl), settingsSelectors);
+        const formBaseline = snapshot(await open(createUrl), formSelectors);
+        const theme = await open(themeUrl);
+        const themeForm = theme.querySelector('[data-theme-form]');
+        expect(themeForm, 'Theme form is available');
+        const changes = new FormData(themeForm);
+        const original = new Map();
+        for (const [name, value] of Object.entries({theme_paper: '#202124', theme_panel: '#252629',
+            theme_accent: '#e945a3', theme_accent_dark: '#350f29', theme_font: 'sans', theme_radius: '29',
+            theme_header_text: '#202124', theme_hero_text: '#202124'})) {
+            original.set(name, changes.get(name));
+            changes.set(name, value);
+        }
+        changes.set('theme_controls_changed', '1');
+        stage = 'saving public Theme leaves computed Admin appearance invariant';
+        expect((await saveTheme(changes)).ok, 'public Theme save returns successfully');
+        const publicTheme = await open(homeUrl);
+        const body = publicTheme.defaultView.getComputedStyle(publicTheme.body);
+        expect(body.backgroundColor === 'rgb(32, 33, 36)' && body.fontFamily.includes('sans-serif'),
+            'public document receives the saved palette and font');
+        expect(snapshot(await open(createUrl), formSelectors) === formBaseline, 'Admin form palette and geometry roles are stable');
+        expect(snapshot(await open(settingsUrl), settingsSelectors) === settingsBaseline, 'Admin Settings palette and type are stable');
+
+        stage = 'installing global public CSS while keeping Admin controls available';
+        const themeForCss = await open(themeUrl);
+        const upload = new FormData(themeForCss.querySelector('[data-theme-form]'));
+        upload.set('custom_css', new File([
+            ':root{--ink:#6b3289!important} html{font-size:23px!important} body{opacity:.85!important} form{display:none!important} :is(input,textarea){visibility:hidden!important}',
+        ], 'appearance-fixture.css', {type: 'text/css'}));
+        expect((await saveTheme(upload)).ok, 'installed stylesheet upload completes');
+        const cssEditor = await open(themeUrl);
+        const override = new FormData(cssEditor.querySelector('[data-css-override-form]'));
+        override.set('css_override_action', 'save');
+        override.set('css_override_text', 'body { background:#151644!important; } h1 { font-family:monospace!important; }');
+        expect((await saveTheme(override)).ok, 'saved public overrides complete');
+        const styledPublic = await open(homeUrl);
+        const styledWindow = styledPublic.defaultView;
+        expect(styledWindow.getComputedStyle(styledPublic.body).backgroundColor === 'rgb(21, 22, 68)'
+            && styledWindow.getComputedStyle(styledPublic.documentElement).fontSize === '23px'
+            && styledWindow.getComputedStyle(styledPublic.querySelector('main h1')).fontFamily === 'monospace',
+        'public rendering uses both installed CSS and final overrides');
+        const styledAdmin = await open(createUrl);
+        expect(snapshot(styledAdmin, formSelectors) === formBaseline, 'global CSS leaves Admin forms and navigation intact');
+        expect([...styledAdmin.querySelectorAll('link[rel="stylesheet"]')].every(/**
+         * Recognize an asset that belongs to the standalone Admin document.
+         * @param {HTMLLinkElement} link Loaded stylesheet.
+         * @returns {boolean} True for an Admin-safe asset.
+         */ (link) => {
+            const url = new URL(link.href);
+            return !/\/assets\/custom(?:-overrides)?\.css$/.test(url.pathname) && url.searchParams.get('page') !== 'theme_css';
+        }), 'standalone Admin has no Theme or public Custom CSS links');
+
+        stage = 'Settings AJAX replacement under hostile public styling';
+        const settings = await open(settingsUrl);
+        const settingsForm = settings.querySelector('[data-admin-settings-form="general"]');
+        const siteName = settingsForm?.elements.namedItem('settings[site_name]');
+        expect(siteName, 'Settings form contains the editable site name');
+        const originalSiteName = siteName.value;
+        siteName.value = originalSiteName + ' QA';
+        siteName.dispatchEvent(new settings.defaultView.Event('input', {bubbles: true}));
+        settingsForm.requestSubmit();
+        const refreshed = await until(() => !settingsForm.isConnected && settings.querySelector('[data-admin-settings-form="general"]'));
+        expect(frame.contentDocument === settings && refreshed.elements.namedItem(siteName.name).value === siteName.value
+            && snapshot(settings, settingsSelectors) === settingsBaseline, 'AJAX refresh retains Admin styling and the saved value');
+        const refreshedSiteName = refreshed.elements.namedItem(siteName.name);
+        refreshedSiteName.value = originalSiteName;
+        refreshedSiteName.dispatchEvent(new settings.defaultView.Event('input', {bubbles: true}));
+        refreshed.requestSubmit();
+        await until(() => !refreshed.isConnected);
+
+        stage = 'public Theme and CSS remain inside the visual preview document';
+        const previewHost = await open(themeUrl);
+        const launch = await until(() => previewHost.querySelector('[data-visual-editor-launch][data-visual-editor-ready="1"]:not([disabled])'));
+        launch.click();
+        const preview = await until(() => {
+            const target = previewHost.querySelector('iframe.theme-visual-editor-frame');
+            return target?.contentDocument?.readyState === 'complete' && target.contentDocument.body.classList.contains('public-page') && target;
+        });
+        expect(preview.getAttribute('sandbox') === 'allow-same-origin'
+            && preview.contentWindow.getComputedStyle(preview.contentDocument.body).backgroundColor === 'rgb(21, 22, 68)'
+            && previewHost.defaultView.getComputedStyle(previewHost.body).backgroundColor !== 'rgb(21, 22, 68)',
+        'sandboxed preview uses saved public styles without changing its host');
+
+        stage = 'new Admin login and Theme recovery while visitor styling is unreadable';
+        await fetch('/index.php?page=admin_logout');
+        const login = await open(loginUrl);
+        const loginForm = login.querySelector('form[method="post"]');
+        expect(loginForm?.getClientRects().length > 0 && login.defaultView.getComputedStyle(loginForm.elements.identifier).visibility === 'visible',
+            'malformed public appearance leaves Admin sign-in usable');
+        loginForm.elements.identifier.value = credentials.username;
+        loginForm.elements.password.value = credentials.password;
+        loginForm.requestSubmit();
+        await until(() => frame.contentDocument !== login && frame.contentDocument?.querySelector('aside.admin-sidebar'));
+        const recovery = await open(themeUrl);
+        const restoredOverride = new FormData(recovery.querySelector('[data-css-override-form]'));
+        restoredOverride.set('css_override_action', 'clear');
+        restoredOverride.set('css_override_clear_confirm', '1');
+        expect((await saveTheme(restoredOverride)).ok, 'clear saved public overrides');
+        const reset = new FormData(recovery.querySelector('[data-theme-form]'));
+        reset.set('reset_custom_css', '1');
+        expect((await saveTheme(reset)).ok, 'remove installed public stylesheet');
+        const restored = await open(themeUrl);
+        const restore = new FormData(restored.querySelector('[data-theme-form]'));
+        for (const [name, value] of original) restore.set(name, value);
+        restore.set('theme_controls_changed', '1');
+        expect((await saveTheme(restore)).ok, 'restore previous public colors and font');
+        const restoredHome = await open(homeUrl);
+        expect(restoredHome.defaultView.getComputedStyle(restoredHome.body).backgroundColor !== 'rgb(21, 22, 68)'
+            && restoredHome.defaultView.getComputedStyle(restoredHome.documentElement).fontSize !== '23px'
+            && snapshot(await open(createUrl), formSelectors) === formBaseline, 'public recovery leaves the Admin workspace stable');
+
+        stage = 'narrow gallery table scroll stays inside the workspace';
+        const previousWidth = frame.style.width;
+        // Use the narrow application width shared by the public Smart Gallery case.
+        frame.style.width = '390px';
+        const galleries = await open('/index.php?page=admin&dashboard_tab=galleries');
+        const table = await until(() => galleries.querySelector('.admin-gallery-table-shell:has(tbody tr)'));
+        expect(table.scrollWidth > table.clientWidth
+            && galleries.documentElement.scrollWidth <= galleries.defaultView.innerWidth, 'gallery table can scroll without widening Admin');
+        frame.style.width = previousWidth;
+    }
+
     let savedPublicFrame = null;
     try {
         const safeRoute = value => {
@@ -209,6 +399,7 @@ async () => {
             + ' login-form ' + Boolean(afterLoginDocument.querySelector('input[name="password"]'));
         expect(new URL(frame.contentWindow.location.href).searchParams.get('page') === 'admin'
             && !afterLoginDocument.querySelector('input[name="password"]'));
+        await verifyStandaloneAdminAppearance(frame, credentials);
         stage = 'desktop Smart Gallery Admin photo overlay';
         const smartReadUrl = '/index.php?page=smart_gallery&slug=browser-smart-read';
         frame.src = smartReadUrl;

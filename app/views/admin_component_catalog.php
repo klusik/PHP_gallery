@@ -8,7 +8,7 @@
  * Purpose: Render the read-only library of production UI components.
  * Responsibilities:
  *   - Show real controls, accessible states and escaped markup examples.
- *   - Display the active Theme or a local light or dark sample palette.
+ *   - Display the built-in Admin palette or a local light or dark sample.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
@@ -26,7 +26,7 @@ use function Gallery\Services\t;
 
 /**
  * Render the component library inside the normal Admin Theme layout.
- * @param string $palette Prepared active, light or dark sample identifier.
+ * @param string $palette Prepared Admin, light or dark sample identifier.
  * @return void Emits interactive samples and source references without persistence.
  */
 function view_render_admin_component_catalog(string $palette = 'active'): void
@@ -34,14 +34,14 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
     $title = t('admin.components.title', 'Component Library');
     render_header($title);
     echo '<div class="admin-component-catalog" data-component-catalog>';
-    echo '<header class="component-catalog-header"><h1>' . e($title)
+    echo '<header class="admin-workspace-header component-catalog-header"><h1>' . e($title)
         . '</h1><a class="ui-button ui-button--quiet" href="'
         . e(url_for('admin_theme')) . '">'
         . e(t('admin.components.back', 'Back to Theme')) . '</a></header>';
     echo '<nav class="component-catalog-row" aria-label="'
         . e(t('admin.components.palette', 'Example palette')) . '">';
     foreach ([
-        'active' => t('admin.components.active_theme', 'Active Theme'),
+        'active' => t('admin.components.active_theme', 'Admin palette'),
         'light' => t('admin.components.light_sample', 'Light sample'),
         'dark' => t('admin.components.dark_sample', 'Dark sample'),
     ] as $value => $label) {

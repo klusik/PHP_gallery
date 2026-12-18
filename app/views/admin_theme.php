@@ -68,7 +68,7 @@ function view_render_admin_theme_page(array $viewModel): void
     view_render_admin_hero([
         'title' => (string) ($labels['title'] ?? 'Theme'),
         'description' => (string) ($labels['description'] ?? ''),
-        'class' => 'admin-theme-hero ui-surface ui-surface--translucent',
+        'class' => 'admin-theme-hero',
         'actions_html' =>
             '<a class="ui-button ui-button--secondary" href="'
                 . e((string) ($viewModel['settings_url'] ?? ''))
@@ -90,7 +90,7 @@ function view_render_admin_theme_page(array $viewModel): void
     render_admin_tabs($tabs, 'admin-theme-tab-appearance');
 
     echo
-        '<form id="admin-theme-form" method="post" enctype="multipart/form-data" class="form-grid admin-theme-form" data-theme-form>'
+        '<form id="admin-theme-form" method="post" enctype="multipart/form-data" class="form-grid admin-theme-form admin-workspace--settings" data-theme-form>'
             . (string) ($viewModel['csrf_html'] ?? '');
     echo
         '<input type="hidden" name="theme_controls_changed" value="0" data-theme-controls-changed>';
@@ -527,7 +527,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<div class="theme-custom-css-resets"><section class="theme-custom-css-reset-row ui-surface ui-surface--translucent"><div><h3>'
+        '<div class="theme-custom-css-resets"><section class="theme-custom-css-reset-row ui-surface ui-surface--flat"><div><h3>'
             . e(t(
                 'admin.theme.custom_css.reset_appearance_title',
                 'Clear saved appearance overrides',
@@ -541,7 +541,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
             . e((string) ($labels['reset_to_css'] ?? 'Reset to CSS'))
             . '</button></section>';
     echo
-        '<section class="theme-custom-css-reset-row ui-surface ui-surface--translucent"><div><h3>'
+        '<section class="theme-custom-css-reset-row ui-surface ui-surface--flat"><div><h3>'
             . e(t(
                 'admin.theme.custom_css.reset_stylesheet_title',
                 'Remove custom stylesheet',
@@ -1495,7 +1495,7 @@ function view_render_admin_theme_advanced_appearance(array $model): void
     $values = $model['values'] ?? [];
     $switchDefaults = (array) ($model['switch_defaults'] ?? []);
     echo
-        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-advanced-appearance"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface theme-advanced-appearance"><legend>'
             . e(t('admin.theme.advanced.title', 'Advanced appearance'))
             . '</legend><input type="hidden" name="theme_advanced_present" value="1">';
     echo
@@ -2927,7 +2927,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
     );
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-identity"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface theme-appearance-identity"><legend>'
             . e(t('admin.theme.appearance.identity_legend', 'Site identity'))
             . '</legend>';
     echo
@@ -3057,7 +3057,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
     echo '<div class="theme-appearance-palettes">';
     foreach ($palettes as $palette) {
         echo
-            '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-palette"><legend>'
+            '<fieldset class="theme-appearance-group ui-surface theme-appearance-palette"><legend>'
                 . e($palette['label'])
                 . '</legend>';
         foreach ($palette['colors'] as $color) {
@@ -3081,7 +3081,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-width-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface theme-appearance-width-settings"><legend>'
             . e(t('admin.theme.appearance.page_width', 'Page width'))
             . '</legend>';
     $pageWidthLabel = t('admin.theme.appearance.page_width', 'Page width');
@@ -3131,7 +3131,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             . 'px</output></div></fieldset>';
     if ($gpsMapsFeatureEnabled) {
         echo
-            '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-gps-pin-settings"><legend>'
+            '<fieldset class="theme-appearance-group ui-surface theme-gps-pin-settings"><legend>'
                 . e(t('admin.theme.appearance.gps_pin_legend', 'GPS pin'))
                 . '</legend>';
         echo
@@ -3195,7 +3195,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-card-layout-settings" id="admin-gallery-description-layout"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface theme-appearance-card-layout-settings" id="admin-gallery-description-layout"><legend>'
             . e(t(
                 'admin.theme.appearance.preview_scope_galleries',
                 'Gallery cards',
@@ -3228,7 +3228,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
     );
     echo '</fieldset>';
     echo
-        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent admin-theme-tag-page-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface admin-theme-tag-page-settings"><legend>'
             . e(t(
                 'admin.theme.appearance.tag_page_compact_legend',
                 'Tag-page layout',
@@ -3278,7 +3278,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
             . '</span>';
     echo '</fieldset>';
     echo
-        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent admin-theme-hero-tag-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface admin-theme-hero-tag-settings"><legend>'
             . e(t(
                 'admin.theme.appearance.hero_tags_compact_legend',
                 'Gallery tags',
@@ -3412,7 +3412,7 @@ function view_render_admin_theme_appearance_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-appearance-group ui-surface ui-surface--translucent theme-appearance-motion-settings"><legend>'
+        '<fieldset class="theme-appearance-group ui-surface theme-appearance-motion-settings"><legend>'
             . e(t(
                 'admin.theme.appearance.motion_legend',
                 'Interface animations',

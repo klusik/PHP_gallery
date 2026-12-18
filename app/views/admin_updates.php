@@ -983,9 +983,7 @@ function view_render_admin_update_page(array $viewModel): void
     }
     echo '>';
     echo
-        '<header class="admin-update-hero"><div><p class="admin-kicker">'
-            . e(t('admin.updates.kicker', 'Application maintenance'))
-            . '</p><h1>'
+        '<header class="admin-workspace-header"><div><h1>'
             . e(t('admin.updates.title'))
             . '</h1><p class="muted">'
             . e(t(
@@ -1032,7 +1030,7 @@ function view_render_admin_update_page(array $viewModel): void
     ], 'admin-update-tab-status');
 
     ob_start();
-    echo '<div class="admin-update-workspace ui-surface ui-surface--translucent">';
+    echo '<div class="admin-update-workspace ui-surface">';
     echo
         '<div data-update-release-summary data-update-status-url="'
             . e((string) ($urls['status_fragment'] ?? ''))

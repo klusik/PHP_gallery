@@ -66,10 +66,10 @@ function view_render_admin_music(array $model): void
         echo '<p class="admin-music-error ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
             . e((string) $model['error']) . '</p>';
     }
-    echo '<div class="admin-music-header"><h1 class="admin-music-heading">' . view_admin_menu_icon('music')
+    echo '<header class="admin-workspace-header admin-music-header"><h1 class="admin-music-heading">' . view_admin_menu_icon('music')
         . e(t('admin.music.title', 'Music Manager')) . '</h1>';
     view_admin_music_settings($model);
-    echo '</div>';
+    echo '</header>';
     $tabs = [
         [
             'id' => 'admin-music-tab-songs',
@@ -89,7 +89,7 @@ function view_render_admin_music(array $model): void
         useDestinationUrls: true,
     );
     ob_start();
-    echo '<section class="admin-music-catalog ui-surface ui-surface--translucent" data-gallery-music'
+    echo '<section class="admin-music-catalog ui-surface" data-gallery-music'
         . ' data-music-gallery="0" aria-label="'
         . e(t('admin.music.catalog', 'Song catalog')) . '">';
     if ($model['playback']['allowed']) {
@@ -106,7 +106,7 @@ function view_render_admin_music(array $model): void
     );
     ob_start();
     echo '<div class="admin-music-albums-layout"><section'
-        . ' class="admin-music-album-sidebar ui-surface ui-surface--translucent" aria-label="'
+        . ' class="admin-music-album-sidebar ui-surface" aria-label="'
         . e(t('admin.music.tab_albums', 'Albums & playlists')) . '">';
     view_admin_music_album_tree($model);
     echo '</section><section class="admin-music-album-content" aria-label="'
@@ -244,7 +244,7 @@ function view_admin_music_songs(array $model): void
         . e((string) $model['action_url'])
         . '" data-admin-music-form data-merge-minimum="'
         . (int) $model['merge_minimum']
-        . '" class="admin-music-bulk ui-surface ui-surface--translucent">' . $model['csrf_html']
+        . '" class="admin-music-bulk ui-surface ui-surface--flat">' . $model['csrf_html']
         . '<input type="hidden" name="revision" value="'
         . e((string) $model['revision']) . '"><input type="hidden" name="action"'
         . ' value="merge"><label class="ui-field"><span class="ui-field__label">' . e(t('admin.music.survivor', 'Keep metadata from')) . '</span>'
@@ -819,7 +819,7 @@ function view_admin_music_album_detail(
     if ($album === null) {
         return;
     }
-    echo '<section class="admin-music-album-detail ui-surface ui-surface--translucent" data-gallery-music'
+    echo '<section class="admin-music-album-detail ui-surface" data-gallery-music'
         . ' data-music-gallery="' . -$albumId . '"><nav aria-label="'
         . e(t('admin.music.album_path', 'Album path')) . '">'
         . view_admin_music_album_breadcrumbs($albums, $albumId)

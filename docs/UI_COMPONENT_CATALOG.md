@@ -3,7 +3,7 @@
 Catalog version 1.2.0
 
 Open **Admin → Theme → Component Library** to inspect production controls on the
-active Theme or disposable light and dark palettes. The route is
+built-in Admin palette or disposable light and dark samples. The route is
 `/?page=admin_theme&components=1`. It uses the regular Admin authorization and
 accepts GET. The catalog has no save form, fixture upload, or domain action.
 Expandable usage notes contain the rendered HTML, owner and token references.
@@ -11,11 +11,11 @@ Use [ADMIN_DESIGN.md](ADMIN_DESIGN.md) for visual requirements.
 
 ## Ownership and precedence
 
-Existing Theme settings and the generated Theme stylesheet supply `--ink`,
-`--muted`, `--paper`, `--panel`, `--field`, `--line`, `--accent` and `--radius`.
-`ui-tokens.css` maps those settings to semantic roles. Canonical component CSS
-consumes the roles. PHP views choose semantic elements and variants, while each
-feature owns its layout, domain state and requests.
+`ui-tokens.css` owns the built-in canvas, ink, panel, controls and typography on
+the Admin document root. On public documents, `base.css`, the generated Theme
+stylesheet and public Custom CSS supply the palette inputs. Both contexts use
+the same semantic roles and canonical component CSS. PHP views choose semantic
+elements and variants. Each feature owns its layout, domain state and requests.
 
 | Role | Token and source |
 | --- | --- |
@@ -34,20 +34,43 @@ host. Lists start with `base.css`, `ui-tokens.css`, and the shared family owners
 They then load context CSS, including `public.css`, the existing button owner,
 Admin and side-panel rules where applicable, and the late switch owner.
 
-The URL builder appends installed `custom.css`, generated `theme_css`, then the
-optional mobile stylesheet. Public rendering appends the final Custom CSS
-overrides after those URLs. Theme and mobile URLs retain visual preview context.
-Generated CSS uses zero-specificity opt-out guards so generic field and panel
-rules continue applying to legacy markup. Installed styles and final overrides
-can still target shared components. The project keeps its unlayered cascade.
+The public URL builder appends installed `custom.css`, generated `theme_css`
+and the mobile stylesheet. The public view appends the digest-versioned
+`custom-overrides.css` last. Public preview URLs retain their authorized
+preview and audience context. Standalone Admin receives the built-in stylesheet
+list and `admin-document` root. The layout controller admits neither public CSS
+source to that document. The shared header supplies the separately configured
+Admin side-panel animation duration from its bounded preference.
 
-The cinematic Admin aliases still read the Theme inputs. A preview scope with
-its own palette rebinds those aliases and the semantic palette roles on
-`data-ui-theme-scope`, while inherited geometry stays shared. The Component
-Library uses this scope for its sample palettes only. The previous
-`view_render_admin_design_spec_panel()` has no caller in the shipped app.
-Its historical fixed palette is superseded by this document and the live
-catalog. The legacy symbols remain available to source consumers.
+The cinematic Admin aliases resolve against the active document palette.
+The Component Library rebinds those aliases and shared semantic roles on
+`data-ui-theme-scope` for its built-in examples. Keep arbitrary public CSS in
+the existing sandboxed public visual editor or isolated draft iframe. The
+miniature Appearance preview uses the prepared public Theme values. An editor
+mounted in a public gallery keeps that host's document context and assets.
+
+### Admin workspace composition
+
+Use the shared `admin-workspace-header` layout for the title, a short useful
+description and contextual actions. Actions wrap beside the title as space
+allows. Use one standard `ui-surface` for a content boundary, a quiet divider
+or flat treatment for ordinary groups, and a subtle surface when a nested
+section needs its own boundary. Canonical controls own field fills and focus.
+Use elevation for overlays and persistent floating actions. Reserve accent and
+feedback colors for their semantic states. Tables keep neutral ordinary rows,
+a subtle heading/hover treatment and a focus-colored selection marker.
+
+| Workspace | Composition |
+| --- | --- |
+| Dashboard | Fluid metrics and task summaries with one main heading. |
+| Management | Fluid filters, table and bulk actions. Scroll wide data inside the table region. |
+| Form | Use `admin-workspace--form` for a centered form up to 74 rem. Let related fields wrap naturally. |
+| Settings | Use `admin-workspace--settings` where the preference grid benefits from a 90 rem limit. Dense Features tables use the working width for up to three columns. Give each related group one frame and use dividers between rows. |
+| Operational | Fluid status, reports and diagnostics, with actions near the relevant job. |
+| Focused task | Use `admin-workspace--focused` for a task up to 42 rem. Keep any existing disclosure and confirmation in the task flow. |
+
+Choose widths for the work. Preserve prepared markup, keyboard focus,
+localized labels and the feature's existing action and fragment contracts.
 
 ## Families and examples
 

@@ -50,7 +50,7 @@ function view_render_admin_integrity_summary(array $viewModel): void
     $checkedAt = (string) ($viewModel['checked_at'] ?? '');
 
     echo
-        '<section class="ui-surface ui-surface--translucent admin-integrity-panel"><h2>'
+        '<section class="ui-surface admin-integrity-panel"><h2>'
             . e(t('admin.integrity.title', 'System integrity'))
             . '</h2><p><strong>'
             . e(t('admin.integrity.status', 'Status'))
@@ -155,7 +155,7 @@ function view_render_admin_integrity_page(array $viewModel): void
     $status = (array) ($viewModel['status'] ?? []);
     render_header(t('admin.integrity.title', 'System integrity'));
     echo
-        '<section class="ui-surface ui-surface--flat admin-operational-hero"><h1>'
+        '<header class="admin-workspace-header"><h1>'
             . e(t('admin.integrity.title', 'System integrity'))
             . '</h1><nav class="nav"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['dashboard_url'] ?? ''))
@@ -169,7 +169,7 @@ function view_render_admin_integrity_page(array $viewModel): void
             . (string) ($viewModel['csrf_html'] ?? '')
             . '<button type="submit" class="ui-button">'
             . e(t('admin.integrity.check_now', 'Check now'))
-            . '</button></form></nav></section>';
+            . '</button></form></nav></header>';
     if (!empty($viewModel['checked'])) {
         echo
             '<div class="ui-feedback ui-feedback--notice" data-ui-state="success" role="status">'
@@ -180,7 +180,7 @@ function view_render_admin_integrity_page(array $viewModel): void
                 . '</div>';
     }
     echo
-        '<section class="ui-surface ui-surface--translucent admin-integrity-panel"><h2>'
+        '<section class="ui-surface admin-integrity-panel"><h2>'
             . e(t('admin.integrity.status_value', 'Status: {status}', [
                 'status' => (string) ($viewModel['status_label'] ?? ''),
             ]))

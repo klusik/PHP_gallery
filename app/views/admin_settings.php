@@ -60,9 +60,9 @@ function view_render_admin_settings_page(array $model): void
     $sections = is_array($model['sections'] ?? null) ? $model['sections'] : [];
 
     render_header(t('admin.settings.page_title', 'Settings'));
-    echo '<div class="admin-settings-page" data-admin-settings-workspace>';
+    echo '<div class="admin-settings-page admin-workspace--settings" data-admin-settings-workspace>';
     echo
-        '<header class="admin-settings-toolbar ui-surface ui-surface--translucent"><h1>'
+        '<header class="admin-workspace-header admin-settings-toolbar ui-surface"><h1>'
             . e(t('admin.settings.title', 'Settings'))
             . '</h1>';
     view_render_admin_settings_search($sections, $registry);
@@ -453,7 +453,7 @@ function view_render_admin_settings_section(
                 }
                 echo
                     '<fieldset class="form-grid'
-                        . ($groupDisclosure ? '' : ' ui-surface ui-surface--translucent')
+                        . ($groupDisclosure ? '' : ' ui-surface')
                         . '" data-settings-edit-group="'
                         . e($editGroup)
                         . '"><legend>'

@@ -464,13 +464,13 @@ function view_render_admin_maintenance_center_page(array $model): void
     );
     render_header($pageTitle);
     echo
-        '<section class="ui-surface ui-surface--translucent admin-maintenance-center-hero"><div><div class="maintenance-center-title-row"><h1>'
+        '<header class="admin-workspace-header admin-maintenance-center-hero"><div class="maintenance-center-title-row"><h1>'
             . e($pageTitle)
             . '</h1><details class="ui-help" data-maintenance-help><summary class="ui-help__trigger" aria-label="'
             . e($pageTitle)
             . '"><span aria-hidden="true">?</span></summary><div class="ui-help__panel">'
             . e($pageHelp)
-            . '</div></details></div></div>';
+            . '</div></details></div>';
     echo
         '<nav class="nav maintenance-center-navigation"><a class="ui-button ui-button--icon ui-button--quiet" title="'
             . e(t('admin.storage.tab_database_maintenance', 'DB maintenance'))
@@ -488,7 +488,7 @@ function view_render_admin_maintenance_center_page(array $model): void
             . e((string) ($model['dashboard_url'] ?? ''))
             . '">'
             . view_admin_menu_icon('overview')
-            . '</a></nav></section>';
+            . '</a></nav></header>';
 
     view_render_maintenance_center_tabs([
         'installation_url' => (string) ($model['installation_url'] ?? ''),
@@ -582,7 +582,7 @@ function view_render_admin_maintenance_center_page(array $model): void
             . view_maintenance_center_json($strings)
             . '</script>';
 
-    echo '<section class="ui-surface ui-surface--translucent maintenance-center-status-card">';
+    echo '<section class="ui-surface maintenance-center-status-card">';
     echo
         '<div class="maintenance-center-status-heading"><div><h2 id="maintenance-center-status" data-maintenance-status-title>'
             . e(
