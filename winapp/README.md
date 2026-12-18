@@ -597,16 +597,18 @@ uses a different redirect, configure its final gallery URL directly.
 
 ### Flight overlay for OBS
 
-Open **Overlay designer** under Settings. During a detected flight, **Overlay**
-is also available next to SimBrief. In **OBS setup**, enable live output, save
-the port, then copy the Browser Source URL and dimensions into OBS. Layer the
-source above the simulator capture. **Start test source** lets you configure
-OBS before starting the simulator.
+The **Flight overlay** card at the top of Settings opens **Overlay designer**
+and **OBS setup**. During a detected flight, **Overlay** is also available
+next to SimBrief. In OBS setup, save the live-output settings, then copy the
+Browser Source URL and use the displayed dimensions in OBS. Layer the source
+above the simulator capture. Use **Start test source** to get a temporary
+test URL. Switch OBS back to the live URL when ready.
 
 Layouts, folders, images and published revisions are stored in the local
-WinApp profile. Preview changes publish only when you apply them. OBS can use
-a composed layout or individual widget sources. Setup and implementation
-details are in the [WinApp flight overlay guide](../docs/WINAPP_OVERLAY.md).
+WinApp profile. Draft changes publish when you apply them. Resize the editor
+and drag the splitters to adjust the canvas, layers and properties. OBS setup
+has **Source types** and **Troubleshooting** tabs for additional guidance.
+[WinApp flight overlay guide](../docs/WINAPP_OVERLAY.md)
 
 The uploader supports a shared, read-only flight-recording/reporting workflow
 for

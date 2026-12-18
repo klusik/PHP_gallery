@@ -2237,9 +2237,13 @@ php scripts/audit.php --suite=browser-map
 The required Chromium fixture opens composed, pinned, standalone and private
 preview targets through the shipped HTTP transport. It compares geometry and
 widget identity across telemetry, phase transitions and a listener restart,
-and verifies offline map, landing and statistics output. For native designer
-geometry, repeat with `QT_SCALE_FACTOR=1.5` and inspect the editor at desktop
-and narrow sizes.
+and verifies offline map, landing and statistics output. Native tests check
+the first OBS setup view in English, Czech, German and Swedish, the source
+URL and keyboard copy, and recovery of displaced windows. Inspect the
+Settings and flight entry points, the designer and its companion dialogs in
+the WinApp theme. Use actual logical work areas for desktop and notebook
+sizes. Repeat critical views with `QT_SCALE_FACTOR=1.5` and check resize,
+splitter allocation, the visible actions and the reopened geometry.
 
 Record actual OBS Browser Source acceptance separately from Chromium coverage.
 In OBS, verify true transparency over a simulator capture, configured

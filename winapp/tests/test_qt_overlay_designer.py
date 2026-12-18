@@ -4,7 +4,7 @@
 # Module Type: Qt overlay designer regression
 # Purpose: Verify durable preview and publication through native editor commands.
 # Responsibilities: Cover runtime preview isolation, editing history, phase
-#   inheritance, grouping and profile tree identity.
+#   inheritance, grouping, profile tree identity and responsive workspace layout.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
@@ -22,13 +22,18 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 try:
-    from PySide6.QtCore import QMimeData, QPointF, Qt
+    from PySide6.QtCore import QMimeData, QPoint, QPointF, QSize, Qt, QTimer
     from PySide6.QtGui import QDropEvent
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QPlainTextEdit, QPushButton, QScrollArea
+    from uploader.localization import LANGUAGE_NAMES, configure_language, current_language
+    from uploader.overlay.profile_schema import MAX_NAME_LENGTH
     from uploader.overlay.runtime import OverlayRuntime
     from uploader.qt_overlay import OverlayDesigner
+    from uploader.qt_overlay_guide import QtOverlayGuide
     from uploader.qt_overlay_layout import effective_profile, elements
     from uploader.qt_overlay_panels import PROFILE_MIME
+    from uploader.qt_theme import apply_qt_theme
 except (ImportError, OSError):
     if os.environ.get("PHP_GALLERY_REQUIRE_QT") == "1":
         raise
@@ -43,6 +48,13 @@ BASE_X = 32.125
 BASE_Y = 48.5
 CRUISE_X = 200.25
 NEW_BASE_Y = 136.5
+
+# Retain a meaningful resize step between the test workspace and its first size.
+# Type: tuple[int, int]. Units: device-independent pixels. Scope: Qt dialog regression.
+# Consumers: test_designer_and_guide_recover_displaced_window_geometry.
+# Rationale: exercise a measurable valid user adjustment without invoking Qt's
+# platform-dependent minimum-size correction in the normal reopen case.
+USER_RESIZE_STEP = (24, 24)
 
 
 @unittest.skipIf(QApplication is None, "Optional Qt dependencies are absent.")
@@ -59,6 +71,7 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         if cls.delegate_native_cases():
             return
         cls.application = QApplication.instance() or QApplication([])
+        apply_qt_theme(cls.application)
 
     def setUp(self) -> None:
         """Open an actual designer over a fresh local profile library.
@@ -115,6 +128,151 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         index = self.editor.mode.findData(live)
         self.editor.mode.setCurrentIndex(index)
         self.editor.mode.activated.emit(index)
+
+    def test_setup_actions_fit_in_the_first_view_in_every_language(self) -> None:
+        """Check the visible setup flow and scroll boundaries in all translations.
+
+        Returns:
+            None: Verifies the URL and scenario controls fit before any scroll.
+        """
+        self.addCleanup(configure_language, current_language())
+        for language in LANGUAGE_NAMES:
+            with self.subTest(language=language):
+                configure_language(language)
+                guide = QtOverlayGuide(self.runtime)
+                self.addCleanup(guide.release)
+                guide.show()
+                self.application.processEvents()
+                setup = next(area for area in guide.findChildren(QScrollArea) if area.isVisible())
+                self.assertTrue(guide.screen().availableGeometry().contains(guide.frameGeometry()))
+                for control in (guide.enabled, guide.source, guide.copy, guide.run_test):
+                    self.assertTrue(control.isVisible())
+                    viewport = setup.viewport()
+                    self.assertTrue(
+                        viewport.rect().contains(control.mapTo(viewport, control.rect().bottomRight())),
+                        f'{control.accessibleName() or control.objectName()} is outside setup.',
+                    )
+                guide.resize(guide.minimumSizeHint())
+                self.application.processEvents()
+                for index in range(guide.tabs.count()):
+                    guide.tabs.setCurrentIndex(index)
+                    self.application.processEvents()
+                    content = guide.tabs.widget(index)
+                    self.assertEqual(content.horizontalScrollBar().maximum(), 0)
+                    close = guide.findChild(QPushButton, "overlayGuideClose")
+                    self.assertTrue(close.isVisible())
+                    self.assertTrue(guide.rect().contains(close.mapTo(guide, close.rect().bottomRight())))
+                guide.close()
+
+    def test_copy_and_source_selection_survive_long_names_and_resizing(self) -> None:
+        """Keep the live source identity and copy the full URL from the keyboard.
+
+        Returns:
+            None: Verifies exact widget URL, selectable dimensions and retained selection.
+        """
+        identity = self.add_widget()
+        name = "W" * MAX_NAME_LENGTH
+        self.editor._modify_property("element", "name", name, False)
+        self.editor.apply_button.click()
+        guide = QtOverlayGuide(self.runtime)
+        self.addCleanup(guide.release)
+        guide.show()
+        self.application.processEvents()
+        source = f"/overlay/widget/{identity}"
+        index = next(
+            index for index in range(guide.source.count())
+            if guide.source.itemData(index)[0] == source
+        )
+        guide.source.setCurrentIndex(index)
+        self.assertIn(name, guide.source.toolTip())
+        self.assertEqual(0, guide.address.cursorPosition())
+        guide.address.setFocus()
+        QTest.keyClick(guide.address, Qt.Key.Key_Tab)
+        self.assertIs(guide.focusWidget(), guide.copy)
+        QTest.keyClick(guide.copy, Qt.Key.Key_Space)
+        self.assertEqual(self.runtime.base_url + source, self.application.clipboard().text())
+
+        _, width, height = guide.source.currentData()
+        resized_width = width + height
+        self.editor._modify_property("element", "width", resized_width, False)
+        self.editor.apply_button.click()
+        guide.refresh()
+        self.assertEqual(source, guide.source.currentData()[0])
+        self.assertEqual(round(resized_width), int(guide.dimensions.text().split(" × ")[0]))
+        guide.dimensions.setSelection(0, len(guide.dimensions.text()))
+        self.assertEqual(guide.dimensions.selectedText(), guide.dimensions.text())
+
+    def test_designer_and_guide_recover_displaced_window_geometry(self) -> None:
+        """Keep user resizing and bring displaced windows back onto the screen.
+
+        Returns:
+            None: Verifies restoration, first canvas priority and reachable actions.
+        """
+        guide = QtOverlayGuide(self.runtime)
+        self.addCleanup(guide.release)
+        self.add_widget()
+        self.assertGreater(self.editor.canvas.width(), self.editor.profiles.width())
+        self.assertGreater(self.editor.canvas.width(), self.editor.inspector.width())
+        for window in (self.editor, guide):
+            with self.subTest(window=window.windowTitle()):
+                window.show()
+                self.application.processEvents()
+                area = window.screen().availableGeometry()
+                self.assertTrue(area.contains(window.frameGeometry()))
+                smaller = window.size() - QSize(*USER_RESIZE_STEP)
+                normal = smaller.expandedTo(window.minimumSizeHint())
+                window.resize(normal)
+                window.close()
+                window.show()
+                self.application.processEvents()
+                self.assertEqual(normal, window.size())
+                window.close()
+                window.move(area.bottomRight() + QPoint(1, 1))
+                window.show()
+                self.application.processEvents()
+                self.assertTrue(area.contains(window.frameGeometry()))
+                self.assertEqual(normal, window.size())
+        self.editor.resize(self.editor.minimumSizeHint())
+        self.application.processEvents()
+        for button in (self.editor.apply_button, self.editor.preview_button,
+                       self.editor.findChild(QPushButton, "overlayObsSetup")):
+            self.assertTrue(button.isVisible())
+            self.assertTrue(self.editor.rect().contains(button.mapTo(self.editor, button.rect().bottomRight())))
+
+    def test_static_text_dialog_shows_a_complete_line_and_preserves_whitespace(self) -> None:
+        """Check the real multiline dialog's viewport and accepted draft text.
+
+        Returns:
+            None: Verifies a readable first width and wrapping at minimum size.
+        """
+        identity = self.add_widget("text")
+        line = "Welcome aboard. We will depart as soon as the runway is clear."
+        replacement = f"{line}\n\n  Flight deck"
+        line_fits: list[bool] = []
+        horizontal_ranges: list[int] = []
+
+        def finish_edit() -> None:
+            """Record the native input width and commit the sample text.
+
+            Returns:
+                None: Accepts the modal after replacing its plain text value.
+            """
+            dialog = self.application.activeModalWidget()
+            text = dialog.findChild(QPlainTextEdit)
+            line_fits.append(text.fontMetrics().horizontalAdvance(line) < text.viewport().width())
+            text.setPlainText(replacement)
+            dialog.resize(dialog.minimumSizeHint())
+            horizontal_ranges.append(text.horizontalScrollBar().maximum())
+            dialog.accept()
+
+        button = next(control.editor for control in self.editor.inspector._controls
+                      if control.spec.key == "text")
+        QTimer.singleShot(0, finish_edit)
+        button.click()
+        self.assertEqual([True], line_fits)
+        self.assertEqual([0], horizontal_ranges)
+        draft = self.store.get_draft(self.profile_id)
+        self.assertEqual(replacement, elements(draft)[identity]["settings"]["text"])
 
     def test_apply_and_discard_preserve_published_layout(self) -> None:
         """Preview edits leave the current OBS revision until coherent Apply.

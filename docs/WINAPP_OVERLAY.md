@@ -52,18 +52,22 @@ security and cross-origin policies. All admitted operations are read-only.
 
 ## Setup and editing
 
-Open **Overlay designer** from Settings or **Overlay** beside SimBrief in a
-detected flight. Open **OBS setup**, enable live output and save the desired
-port. Add a Browser Source in OBS, copy the address and enter the shown
-dimensions. Place that source above the simulator capture in the scene. The
-master source follows the profile marked **Use for OBS**. A profile URL remains
+Open **Overlay designer** from the **Flight overlay** card at the top of
+Settings or **Overlay** beside SimBrief in a detected flight. Open **OBS setup**
+from that card or the designer toolbar. In **Setup**, save the live-output
+settings, then copy the Browser Source URL and enter the shown dimensions in
+OBS. Place the source above the simulator capture in the scene. **Source types**
+explains each destination. **Troubleshooting** covers an empty source, a
+restart or scene change and a port conflict.
+
+The composed source follows the profile marked **Use for OBS**. A profile URL remains
 pinned through renames and folder moves. A standalone URL uses the widget's
 base dimensions and follows its phase visibility and appearance. To use
 phase-specific position or size, place the widget in a composed source. Update
 the dimensions in OBS after changing the respective base canvas or widget
 dimensions. [OBS Browser Source documentation](https://obsproject.com/kb/browser-source)
 
-**Preview** is the initial edit mode. Drafts are recovered locally and remain
+**Draft** is the initial edit mode. Drafts are recovered locally and remain
 private until **Apply** publishes a complete revision. **Discard draft**
 recovers the published generation. **Live** publishes each completed edit as
 one revision. Continuous geometry gestures commit at release. Undo and redo
@@ -71,8 +75,9 @@ track editor actions, and the published history retains ten prior revisions
 per profile. A historical layout opens as a draft for inspection and can be
 published through the same controls.
 
-The designer uses the existing Qt Widgets toolkit. Its canvas edits virtual
-pixels, with independent grid visibility, grid snapping, smart-guide
+The designer allocates the most workspace to the canvas. Drag the splitters
+to adjust the space for profiles, layers or properties. Its canvas edits
+virtual pixels, with independent grid visibility, grid snapping, smart-guide
 visibility and object snapping. The same browser renderer backs the private
 preview and the OBS output. Qt Essentials has no embedded QtWebEngine. The
 PySide6 6.10.3 Addons wheels add downloads of about 165 MB on Windows x64 and
@@ -83,8 +88,9 @@ a second HTML renderer.
 **Start test source** provides the separate `/test` address, with phase
 scenarios and explicit missing and stale data. Starting a new scenario
 creates a fresh synthetic session. The source carries a synthetic label.
-Stopping it withdraws that address. The selected published profile controls
-its layout. Synthetic updates remain in the overlay runtime. Use **Open
+Stopping it withdraws that address. Switch OBS to the live URL for an actual
+flight. The selected published profile controls the test layout. Synthetic
+updates remain in the overlay runtime. Use **Open
 transparent preview** to inspect the shared renderer and `/test` to validate
 the OBS Browser Source. If a source started while WinApp was offline, refresh
 the current page from its OBS properties after the listener starts.

@@ -15,12 +15,12 @@ from pathlib import Path
 from threading import Event
 from typing import TYPE_CHECKING, Callable
 
-from PySide6.QtCore import QSignalBlocker, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QSize, QSignalBlocker, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices, QKeySequence, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog,
-    QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QSplitter, QTabWidget,
-    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QListWidget, QMenu, QMessageBox, QSizePolicy, QSplitter,
+    QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .localization import gettext, gettext_noop
@@ -34,7 +34,7 @@ from .qt_overlay_layout import (
 )
 from .qt_overlay_panels import (
     PANEL_SPACING, ROLE_ID, ROLE_TYPE, WIDGETS, OverlayInspector, ProfileTree,
-    Value, WidgetLibrary,
+    Value, WidgetLibrary, fit_overlay_dialog,
 )
 from .qt_read_lane import QtReadLane
 from .qt_theme import ActionButton, qt_icon
@@ -43,12 +43,20 @@ if TYPE_CHECKING:
     from .overlay.runtime import OverlayRuntime
 
 # Keep the canvas central while letting both sidebars contract on small windows.
-# Type: tuple[int, int, int] and tuple[int, int]. Units: logical pixels.
+# Type: QSize, tuple[int, int, int] and tuple[int, int]. Units: logical pixels.
 # Scope: initial Overlay Designer placement. Consumers: splitters and dialog.
-# Rationale: maintain room for the tool and profile labels without fixing sizes.
-DESIGNER_SIZE = (1120, 670)
-PANE_WIDTHS = (200, 660, 260)
-LAYER_HEIGHTS = (200, 450)
+# Rationale: make room for a wider canvas and localized inspector fields,
+# with the layers and inspector independently adjustable.
+DESIGNER_SIZE = QSize(1480, 850)
+PANE_WIDTHS = (218, 920, 330)
+LAYER_HEIGHTS = (215, 605)
+
+# Give names and choices a readable line and revision history a useful list.
+# Type: QSize. Units: logical pixels. Scope: Overlay profile dialogs.
+# Consumers: name, destination, archive identity and published history.
+# Rationale: keep short forms compact and show several historical layers.
+PROFILE_INPUT_SIZE = QSize(420, 0)
+HISTORY_SIZE = QSize(580, 420)
 # Use symmetric zoom steps and keep controls reachable after extreme scrolling.
 # Type: float. Units: viewport scale factor. Scope: preview editor zoom.
 # Consumers: OverlayDesigner._zoom. Rationale: match one canvas wheel step.
@@ -97,8 +105,8 @@ class OverlayDesigner(QDialog):
         """
         super().__init__(parent)
         self.setWindowTitle(gettext("Overlay Designer"))
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint)
         self.setModal(False)
-        self.resize(*DESIGNER_SIZE)
         self.store = store
         self.runtime = runtime
         self._draft: Profile | None = None
@@ -110,6 +118,7 @@ class OverlayDesigner(QDialog):
         self._profile_nodes: dict[str, QTreeWidgetItem] = {}
         self._layer_nodes: dict[str, QTreeWidgetItem] = {}
         self._fit_pending = True
+        self._opened = False
         self._live = False
         self._archive = QtReadLane[_ArchiveResult](
             self._receive_archive, self._finish_archive, self,
@@ -153,7 +162,7 @@ class OverlayDesigner(QDialog):
         mode_label = QLabel(gettext("Mode"))
         self.mode = QComboBox()
         self.mode.setObjectName("overlayEditMode")
-        self.mode.addItem(gettext("Preview"), False)
+        self.mode.addItem(gettext("Draft"), False)
         self.mode.addItem(gettext("Live"), True)
         mode_label.setBuddy(self.mode)
         self.mode.activated.connect(self._change_mode)
@@ -172,8 +181,11 @@ class OverlayDesigner(QDialog):
         tools.addWidget(self.redo_button)
         tools.addStretch(1)
         self.preview_button = ActionButton(gettext("Browser preview"), self._open_preview, icon="external")
+        self.preview_button.setObjectName("overlayBrowserPreview")
         tools.addWidget(self.preview_button)
-        tools.addWidget(ActionButton(gettext("OBS setup"), self.guide_requested.emit, icon="help"))
+        guide_button = ActionButton(gettext("OBS setup"), self.guide_requested.emit, icon="help")
+        guide_button.setObjectName("overlayObsSetup")
+        tools.addWidget(guide_button)
         editor.addLayout(tools)
 
     def _left_pane(self) -> QTabWidget:
@@ -233,7 +245,7 @@ class OverlayDesigner(QDialog):
         return tabs
 
     def _layout_pane(self) -> QWidget:
-        """Place the virtual-pixel canvas beneath phase and zoom controls.
+        """Give the virtual-pixel canvas its own title, phase and zoom controls.
 
         Returns:
             QWidget: Native geometry editor with editor-only snapping aids.
@@ -242,22 +254,29 @@ class OverlayDesigner(QDialog):
         column = QVBoxLayout(panel)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(PANEL_SPACING)
-        row = QHBoxLayout()
         self.profile_title = QLabel()
         self.profile_title.setTextFormat(Qt.TextFormat.PlainText)
-        self.profile_title.setObjectName("overlayProfileTitle")
-        row.addWidget(self.profile_title, 1)
+        self.profile_title.setObjectName("heading")
+        self.profile_title.setWordWrap(True)
+        self.profile_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        column.addWidget(self.profile_title)
+        row = QHBoxLayout()
+        row.setSpacing(PANEL_SPACING)
         self.phase = QComboBox()
         self.phase.setAccessibleName(gettext("Layout phase"))
         for value, label in PHASES:
             self.phase.addItem(gettext(label), value)
         self.phase.activated.connect(self._select_phase)
         row.addWidget(self.phase)
+        row.addStretch(1)
         row.addWidget(ActionButton(gettext("Zoom out"), lambda: self._zoom(1 / ZOOM_STEP), icon="remove", icon_only=True))
         row.addWidget(ActionButton(gettext("Zoom in"), lambda: self._zoom(ZOOM_STEP), icon="zoom_in", icon_only=True))
         row.addWidget(ActionButton(gettext("Fit canvas"), self._fit_canvas, icon="fit", icon_only=True))
         self.canvas = OverlayCanvas()
         self.canvas.setObjectName("overlayLayoutCanvas")
+        # A virtual scene can be larger than any work area. The splitter
+        # allocates the viewport independently of the scene's natural size.
+        self.canvas.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.canvas.selectionChanged.connect(self._canvas_selected)
         self.canvas.geometryChanged.connect(self.commit_geometry)
         self.canvas.itemDropped.connect(self.add_library_widget)
@@ -1061,10 +1080,16 @@ class OverlayDesigner(QDialog):
         Returns:
             str | None: Accepted nonblank name, or None without a valid edit.
         """
-        name, ok = QInputDialog.getText(self, title, gettext("Name"), text=initial)
-        result = name.strip()
-        if not ok:
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle(title)
+        dialog.setLabelText(gettext("Name"))
+        dialog.setOkButtonText(gettext("Save"))
+        dialog.setCancelButtonText(gettext("Cancel"))
+        dialog.setTextValue(initial)
+        fit_overlay_dialog(dialog, PROFILE_INPUT_SIZE)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
+        result = dialog.textValue().strip()
         if not result or len(result) > MAX_NAME_LENGTH:
             self._tell(gettext("Enter a short, nonempty name."), error=True)
             return None
@@ -1165,12 +1190,43 @@ class OverlayDesigner(QDialog):
             if path in destinations:
                 path = gettext("{path} ({identity})").format(path=path, identity=folder["id"])
             destinations[path] = folder["id"]
-        label, ok = QInputDialog.getItem(
-            self, gettext("Move to folder"), gettext("Destination folder"),
-            list(destinations), editable=False,
+        label = self._choose_option(
+            gettext("Move to folder"), gettext("Destination folder"), list(destinations),
+            gettext("Move to folder"),
         )
-        if ok:
+        if label is not None:
             self._move_item(identity, destinations[label], False)
+
+    def _choose_option(
+        self, title: str, prompt: str, options: list[str], action: str,
+    ) -> str | None:
+        """Offer a native choice whose contents can include long folder paths.
+
+        Args:
+            title (str): Localized operation caption.
+            prompt (str): Field label naming the offered choice.
+            options (list[str]): Visible, mutually exclusive choices.
+            action (str): Localized button caption describing the next operation.
+        Returns:
+            str | None: Selected caption, or None when canceled.
+        """
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle(title)
+        dialog.setLabelText(prompt)
+        dialog.setOkButtonText(action)
+        dialog.setCancelButtonText(gettext("Cancel"))
+        dialog.setComboBoxItems(options)
+        dialog.setComboBoxEditable(False)
+        combo = dialog.findChild(QComboBox)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        for index, option in enumerate(options):
+            combo.setItemData(index, option, Qt.ItemDataRole.ToolTipRole)
+        combo.currentTextChanged.connect(combo.setToolTip)
+        combo.setToolTip(combo.currentText())
+        fit_overlay_dialog(dialog, PROFILE_INPUT_SIZE)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return dialog.textValue()
 
     def _move_item(self, identity: str, folder: str | None, copying: bool) -> None:
         """Submit one hierarchy transaction from a drag, copy or move action.
@@ -1210,7 +1266,7 @@ class OverlayDesigner(QDialog):
             gettext("Delete this folder, its subfolders and all profiles inside?")
             if folder else gettext("Delete this profile and its saved revisions?")
         )
-        if not self._confirm(gettext("Delete overlay item"), prompt):
+        if not self._confirm(gettext("Delete overlay item"), prompt, gettext("Delete")):
             return
         identity = item.data(0, ROLE_ID)
         try:
@@ -1224,19 +1280,24 @@ class OverlayDesigner(QDialog):
         self._reload_library()
         self._tell(gettext("Overlay item deleted."))
 
-    def _confirm(self, title: str, detail: str) -> bool:
+    def _confirm(self, title: str, detail: str, action: str) -> bool:
         """Resolve an explicitly selected destructive library operation.
 
         Args:
             title (str): Native dialog caption naming the operation.
             detail (str): Localized consequence tied to the selection.
+            action (str): Explicit localized label for the destructive action.
         Returns:
-            bool: True when the operator chooses Yes.
+            bool: True when the operator chooses the named action.
         """
-        return QMessageBox.question(
-            self, title, detail, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        ) == QMessageBox.StandardButton.Yes
+        dialog = QMessageBox(
+            QMessageBox.Icon.Question, title, detail, QMessageBox.StandardButton.Cancel, self,
+        )
+        confirm = dialog.addButton(action, QMessageBox.ButtonRole.DestructiveRole)
+        dialog.button(QMessageBox.StandardButton.Cancel).setText(gettext("Cancel"))
+        dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        dialog.exec()
+        return dialog.clickedButton() is confirm
 
     def _activate_profile(self) -> None:
         """Select the chosen profile for the stable composed OBS endpoint.
@@ -1305,6 +1366,7 @@ class OverlayDesigner(QDialog):
         panel.addWidget(ActionButton(action, dialog.accept, primary=True))
         panel.addWidget(ActionButton(gettext("Close"), dialog.reject))
         layout.addLayout(panel)
+        fit_overlay_dialog(dialog, HISTORY_SIZE)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             try:
                 candidate = self.store.revision(identity, options.currentData())
@@ -1361,6 +1423,7 @@ class OverlayDesigner(QDialog):
         policy = "copy"
         if operation == "restore" and not self._confirm(
             caption, gettext("Replace the current overlay library with this backup?"),
+            gettext("Restore backup"),
         ):
             return
         if operation == "import":
@@ -1388,11 +1451,11 @@ class OverlayDesigner(QDialog):
             gettext("Skip items with conflicting identities"): "skip",
             gettext("Replace items with matching identities"): "replace",
         }
-        label, ok = QInputDialog.getItem(
-            self, gettext("Import overlays"), gettext("Profile identity"),
-            list(choices), editable=False,
+        label = self._choose_option(
+            gettext("Import overlays"), gettext("Profile identity"), list(choices),
+            gettext("Import"),
         )
-        return choices[label] if ok else None
+        return choices.get(label) if label is not None else None
 
     def _run_archive(
         self, operation: str, path: Path, identity: str | None, folder: bool, policy: str,
@@ -1486,16 +1549,17 @@ class OverlayDesigner(QDialog):
             self.runtime.remove_preview(token)
 
     def showEvent(self, event: QShowEvent) -> None:
-        """Fit the canvas once the first native viewport is present.
+        """Give the workspace room on its screen and fit its first viewport.
 
         Args:
             event (QShowEvent): Native window visibility event.
         Returns:
-            None: Keeps subsequent zoom choices across ordinary hiding.
+            None: Keeps subsequent zoom and normal geometry when reopening.
         """
         super().showEvent(event)
-        if not self.property("overlayOpened"):
-            self.setProperty("overlayOpened", True)
+        fit_overlay_dialog(self, None if self._opened else DESIGNER_SIZE)
+        if not self._opened:
+            self._opened = True
             QTimer.singleShot(0, self._fit_canvas)
 
     def reject(self) -> None:

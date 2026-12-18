@@ -2182,17 +2182,6 @@ msgstr "Bevakningsmålet ändrades. Öppna gallerimenyn igen."
 msgid " (inherited)"
 msgstr " (ärvt)"
 
-msgid ""
-"A composed source follows the selected profile. Choose a pinned profile to "
-"keep its own layout, or add a source for each widget you want to position "
-"and layer in OBS. Changing canvas dimensions requires updating the "
-"dimensions in OBS."
-msgstr ""
-"En sammansatt källa följer den valda profilen. En fäst profil behåller sin "
-"egen layout. Lägg till en källa för varje widget som du vill placera och "
-"ordna separat i OBS. Uppdatera måtten i OBS när du ändrar arbetsytans "
-"storlek."
-
 msgid "Active OBS profile"
 msgstr "Aktiv OBS-profil"
 
@@ -2261,12 +2250,6 @@ msgstr "Flytta framåt"
 
 msgid "Browser preview"
 msgstr "Förhandsvisning i webbläsaren"
-
-msgid "Browser Source"
-msgstr "Webbläsarkälla"
-
-msgid "Browser Source · Flight overlay"
-msgstr "Webbläsare · Flygöverlägg"
 
 msgid "Canvas height"
 msgstr "Arbetsytans höjd"
@@ -2477,9 +2460,6 @@ msgstr "Kartutsnitt"
 msgid "Full route"
 msgstr "Hela rutten"
 
-msgid "Game Capture · Simulator"
-msgstr "Spelinspelning · Simulator"
-
 msgid "Geometry locked"
 msgstr "Geometrin är låst"
 
@@ -2513,19 +2493,6 @@ msgstr "Dölj flygstatistik"
 msgid "Hide when unavailable"
 msgstr "Dölj när värdet saknas"
 
-msgid ""
-"If a source is empty, check that WinApp is running, live output is enabled, "
-"and OBS has the matching URL and dimensions. For a connection failure after "
-"a restart or scene change, open the Browser Source properties and refresh "
-"the cache of the current page. If the port is occupied, close the other "
-"service or set a free port above and update your OBS URLs."
-msgstr ""
-"Om en källa är tom, kontrollera att WinApp körs, att direktutdata är "
-"aktiverade och att URL och mått stämmer i OBS. Om anslutningen misslyckas "
-"efter en omstart eller ett scenbyte, öppna webbläsarkällans egenskaper och "
-"uppdatera cachen för den aktuella sidan. Om porten är upptagen, stäng den "
-"andra tjänsten eller välj en ledig port ovan och uppdatera adresserna i OBS."
-
 msgid "Image or logo"
 msgstr "Bild eller logotyp"
 
@@ -2537,15 +2504,6 @@ msgstr "Importera profil eller mapp…"
 
 msgid "Import overlays"
 msgstr "Importera överlägg"
-
-msgid ""
-"In OBS, add a Browser Source. Paste the URL and set the width and height "
-"shown above. Place the Browser Source above the simulator capture in "
-"Sources. The simulator should show through the empty areas."
-msgstr ""
-"Lägg till en webbläsarkälla i OBS. Klistra in URL:en och ange bredden och "
-"höjden som visas ovan. Placera webbläsarkällan ovanför simulatorbilden i "
-"källistan. Simulatorn ska synas genom de tomma områdena."
 
 msgid "Indicated airspeed"
 msgstr "Indikerad fart"
@@ -2732,9 +2690,6 @@ msgstr "Stående"
 
 msgid "Preflight"
 msgstr "Före flygning"
-
-msgid "Preview"
-msgstr "Förhandsvisning"
 
 msgid "Preview edits stay private until you apply them."
 msgstr "Ändringarna stannar i förhandsvisningen tills du verkställer dem."
@@ -3044,3 +2999,116 @@ msgid ""
 msgstr ""
 "Windows kunde inte stänga uppladdaren. Stäng den via fönstret eller "
 "meddelandefältet, eller försök tvångsavsluta igen."
+
+msgid "Draft"
+msgstr "Utkast"
+
+msgid "Delete"
+msgstr "Ta bort"
+
+msgid "Restore backup"
+msgstr "Återställ säkerhetskopia"
+
+msgid "1. Enable live output"
+msgstr "1. Aktivera liveutdata"
+
+msgid "2. Add a Browser Source"
+msgstr "2. Lägg till en webbläsarkälla"
+
+msgid ""
+"In OBS, add a Browser Source above the simulator capture. Paste this URL and"
+" enter the width and height shown here."
+msgstr ""
+"Lägg till en webbläsarkälla ovanför simulatorbilden i OBS. Klistra in "
+"webbadressen och ange bredden och höjden som visas här."
+
+msgid "3. Test in OBS"
+msgstr "3. Testa i OBS"
+
+msgid ""
+"Start a test and copy its URL above. When done, stop the test and use the "
+"live URL in OBS."
+msgstr ""
+"Starta ett test och kopiera webbadressen ovan. Stoppa sedan testet och "
+"använd webbadressen för livekällan i OBS."
+
+msgid "Follows the profile marked ‘Use for OBS’ in the designer."
+msgstr "Följer den profil som markerats med ”Använd för OBS” i designern."
+
+msgid "Keeps the same profile when you select a different one for OBS."
+msgstr "Behåller samma profil när du väljer en annan för OBS."
+
+msgid "Single widget"
+msgstr "Enskild widget"
+
+msgid ""
+"Add one source per widget to arrange them in OBS. Update the OBS dimensions "
+"when you resize a widget or the composed canvas."
+msgstr ""
+"Lägg till en källa per widget för att placera dem i OBS. Uppdatera måtten i "
+"OBS när du ändrar storlek på en widget eller hela arbetsytan."
+
+msgid "Draft preview"
+msgstr "Förhandsvisning av utkast"
+
+msgid ""
+"Use Browser preview in the designer to check private edits. Apply the draft "
+"when it is ready for OBS."
+msgstr ""
+"Kontrollera privata ändringar med webbläsarförhandsvisningen i designern. "
+"Verkställ utkastet när det är redo för OBS."
+
+msgid ""
+"Uses a separate URL with simulated data. Use a live source URL for actual "
+"flights."
+msgstr ""
+"Använder en separat webbadress med simulerade data. Använd en livekälla för "
+"faktiska flygningar."
+
+msgid "Empty source"
+msgstr "Tom källa"
+
+msgid ""
+"Keep WinApp running and enable live output. Check the URL, width and height "
+"in OBS. Empty areas should show the simulator beneath."
+msgstr ""
+"Låt WinApp vara igång och aktivera liveutdata. Kontrollera webbadress, bredd"
+" och höjd i OBS. Simulatorbilden ska synas genom tomma områden."
+
+msgid "Stopped after restart or scene change"
+msgstr "Avbrott efter omstart eller scenbyte"
+
+msgid ""
+"Open the Browser Source properties in OBS and refresh the cache of the "
+"current page."
+msgstr ""
+"Öppna webbläsarkällans egenskaper i OBS och uppdatera cachen för den "
+"aktuella sidan."
+
+msgid "Local port in use"
+msgstr "Lokal port används redan"
+
+msgid ""
+"Close the service using the port or save a free port in Setup. Update the "
+"URL in OBS."
+msgstr ""
+"Stäng tjänsten som använder porten eller spara en ledig port under "
+"Inställning. Uppdatera webbadressen i OBS."
+
+msgid "Setup"
+msgstr "Inställning"
+
+msgid "Source types"
+msgstr "Källtyper"
+
+msgid "Troubleshooting"
+msgstr "Felsökning"
+
+msgid "Widget · {name}"
+msgstr "Widget · {name}"
+
+msgid "FLIGHT OVERLAY"
+msgstr "FLYGÖVERLÄGG"
+
+msgid "Could not open OBS setup."
+msgstr "Det gick inte att öppna OBS-inställningen."
