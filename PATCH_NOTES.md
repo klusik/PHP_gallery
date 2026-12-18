@@ -1,5 +1,46 @@
 # Patch notes
 
+## Version 1.14.4
+
+PHP Gallery gives the standalone Admin area a built-in appearance and makes
+its main workspaces easier to scan and use. Administrators can repair the public
+theme even when its colors or custom styles make the gallery hard to use.
+
+### Highlights
+
+#### Admin appearance and Theme recovery
+
+- Fixed public theme colors, typography and Custom CSS leaking into Admin and
+  sign-in. The Theme editor stays readable while its separate preview displays
+  the configured gallery appearance.
+  [#549](https://github.com/klusik/PHP_gallery/issues/549)
+  [PR #564](https://github.com/klusik/PHP_gallery/pull/564)
+- Aligned page headings, actions and surfaces across Settings, Galleries,
+  Smart Galleries, Music, Tags, Widgets, Theme, Features and maintenance
+  workspaces. Editing forms have a comfortable reading width, and wide data
+  tables have room for their columns.
+- Kept the wide gallery management table horizontally scrollable within its
+  own area on narrow screens so the rest of the page fits the viewport.
+
+### Technical Details
+
+- Scoped public stylesheet loading in `app/controllers/shared_layout.php`.
+  The shared component roles in `public/assets/styles/ui-tokens.css` resolve
+  against a built-in palette and font stack in standalone Admin documents.
+- Reused the canonical Admin surfaces and controls for forms, tables, dialogs
+  and status feedback. Documented the shared layout and preview boundary in
+  the component catalog and the English, Czech, German and Swedish manuals.
+- Added live Chromium coverage for computed styles, AJAX Settings updates,
+  sign-in and recovery after saving aggressive public CSS. The test also
+  verifies that the isolated preview renders the configured public styling.
+
+### User Impact
+
+- Administrators can open Theme, correct unreadable colors or remove disruptive
+  CSS, and check the result in the gallery preview.
+- Visitors see the gallery's configured theme, typography and custom styling
+  on public pages, including the mobile gallery.
+
 ## Version 1.14.3
 
 WinApp 2.4.3 fixed a mismatch between the Overlay Designer's selected profile,
