@@ -975,7 +975,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.13.1';
+const CMS_VERSION = '1.14.0';
 ```
 
 Update-related code uses:
@@ -2420,6 +2420,28 @@ focused setters used elsewhere, including `set_site_name()`,
 `public_thumbnail_rendering_mode_save()`, `set_exif_gps_default_enabled()`, and
 `set_dev_mode_enabled()`. Unknown IDs and specialized-only entries are rejected.
 No generic submitted key can be written directly to `app_settings`.
+
+`admin_settings_registry_projection()` selects the normalized POST section from
+those same declarations before resolving entry values. General includes the
+Website address fields. The historical Website address POST accepts that group
+alone. The editable projection evaluates availability for the selected group,
+including the public search capability and EXIF/GPS schema checks. Current
+values are read when comparing the website address, the Admin language or the
+legacy uploads menu preference. The normalizers and setters retain their own
+validation and persistence responsibilities.
+
+Browser upload limits are validated together against the current tuning. The
+browser upload owner supplies omitted preferences and persists the resulting
+batch. Language persistence and cookie intents, sidebar refresh and the
+last-write website address continuation keep their established order.
+
+The saved JSON response resolves the visible section again after persistence.
+That projection reads the values, defaults and inherited dependencies used by
+the section. Related work such as mobile upload details and the legacy menu
+refresh follows its existing owner. A validated direct POST redirects to the
+edited section or the new address. JSON validation errors return field errors
+without preparing a page. The Settings hub, its cross-section search, a
+server-rendered validation response and the Setup Wizard use the full registry.
 
 The central page starts from a read-only ownership model and enables editing
 only for the narrow safe set above. Complex Theme persistence, upload pipeline
@@ -6386,6 +6408,16 @@ then create a new migration instead of editing historical migrations.
 After any structural change, update these docs in the same patch.
 
 ## Smart Gallery Architecture
+
+The published Smart Gallery controller passes its authorized definition and
+requested source and page to `smart_gallery_read_public_page()`. The service
+resolves rule, audience and source semantics for one synchronous read. The
+model shares the compiled rule predicate across the unfiltered grouped
+projection and the ordered, optionally filtered photo page. The service
+consumes the grouped count proof inside the same call and returns prepared
+results. The request cache still owns source rows and access lookups. Media,
+lazy lightbox, maps and downloads retain their own authorization boundaries.
+[Smart Gallery scope and count proof](docs/performance/smart-count-scope.md)
 
 `app/services/smart_galleries.php` owns the versioned rule format, allowlisted
 catalog, limits, parameterized SQL compiler, persistence, presentation

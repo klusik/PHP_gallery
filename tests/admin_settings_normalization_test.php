@@ -217,7 +217,11 @@ $controllerSource = file_get_contents(__DIR__
     . '/../app/controllers/admin_settings.php');
 if (
     !is_string($controllerSource)
-    || !str_contains($controllerSource, "!empty(\$entry['central_editable'])")
+    || preg_match(
+        '/\$allowedEntries\s*=\s*admin_settings_registry_projection\(\s*true,\s*\$section,\s*editableOnly:\s*true,?\s*\)/',
+        $controllerSource,
+    ) !== 1
+    || !str_contains($controllerSource, '!isset($allowedEntries[$id])')
 ) {
     throw new RuntimeException(
         'Central controller does not restrict writes to registry-whitelisted editable settings.',

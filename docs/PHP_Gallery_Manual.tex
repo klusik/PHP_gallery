@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.13.1}
-\newcommand{\manualdate}{16 December 2026}
+\newcommand{\version}{1.14.0}
+\newcommand{\manualdate}{17 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -3582,6 +3582,22 @@ inherit gallery visibility, and~contain no~raw telemetry.
 \index{photo workflow}
 \index{image metadata}
 \index{photo organization}
+
+\subsubsection{Streaming a flight overlay in OBS}
+
+Open \ui{Overlay designer} in Settings, or choose \ui{Overlay} beside
+SimBrief in a detected flight. In \ui{OBS setup}, enable live output and save
+the port. Add a Browser Source in OBS, paste the copied address, set the
+shown dimensions and place the source above the simulator capture. Use the
+composed source for the selected profile, or add stable profile and individual
+widget sources. Use \ui{Start test source} for an isolated scenario before
+starting the simulator.
+
+Draft edits stay in Preview until \ui{Apply}. Live mode publishes completed
+edits as they are made. Profile files, folders and custom images are stored
+locally and can travel together in a profile archive. When a source fails at
+WinApp startup, refresh it from the OBS Browser Source properties after
+WinApp opens the configured port.
 
 \subsection{Choose an~upload method}
 \index{upload methods}

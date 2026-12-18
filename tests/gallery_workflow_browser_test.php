@@ -47,27 +47,67 @@ try {
         $token,
     );
     check(is_file($browser), 'Browser unavailable.');
-    $process = proc_open(
-        [
-            (string) (getenv('GALLERY_WORKFLOW_NODE') ?: 'node'),
-            __DIR__ . '/gallery_workflow_browser.mjs',
-            $directory,
-            $token,
-            $browser,
-        ],
-        [
-            0 => ['pipe', 'r'],
-            1 => STDOUT,
-            2 => ['file', $directory . '/node.log', 'w'],
-        ],
-        $pipes,
-        dirname(__DIR__),
-        null,
-        ['bypass_shell' => true],
+    $pdo = fixtureDatabase($directory, $token);
+    $seed = json_decode(
+        (string) file_get_contents($directory . '/seed.json'),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
     );
-    check(is_resource($process), 'Browser runner unavailable.');
-    fclose($pipes[0]);
-    $browserStatus = proc_close($process);
+    // Own one unlisted definition over the fixture's real public and gated
+    // media. A one-photo grid exposes the native second page of either source.
+    $pdo->prepare(
+        "INSERT INTO smart_galleries
+            (title, slug, rules_json, enabled, visibility, placement_mode,
+             presentation_json, created_at, updated_at)
+         VALUES ('Browser Smart read', 'browser-smart-read', ?, 1, 'public',
+                 'unlisted', ?, NOW(), NOW())",
+    )->execute([
+        json_encode([
+            'version' => 1,
+            'root' => [
+                'type' => 'group',
+                'operator' => 'OR',
+                'children' => array_map(
+                    static fn(int $id): array => [
+                        'type' => 'condition', 'field' => 'gallery',
+                        'operator' => 'equals', 'value' => $id,
+                    ],
+                    [(int) $seed['root_id'], (int) $seed['protected_id']],
+                ),
+            ],
+        ], JSON_THROW_ON_ERROR),
+        json_encode([
+            'version' => 1, 'grid_columns' => 1, 'grid_rows' => 1,
+            'pagination_enabled' => true, 'lightbox_enabled' => true,
+        ], JSON_THROW_ON_ERROR),
+    ]);
+    $smartId = (int) $pdo->lastInsertId();
+    try {
+        $process = proc_open(
+            [
+                (string) (getenv('GALLERY_WORKFLOW_NODE') ?: 'node'),
+                __DIR__ . '/gallery_workflow_browser.mjs',
+                $directory,
+                $token,
+                $browser,
+            ],
+            [
+                0 => ['pipe', 'r'],
+                1 => STDOUT,
+                2 => ['file', $directory . '/node.log', 'w'],
+            ],
+            $pipes,
+            dirname(__DIR__),
+            null,
+            ['bypass_shell' => true],
+        );
+        check(is_resource($process), 'Browser runner unavailable.');
+        fclose($pipes[0]);
+        $browserStatus = proc_close($process);
+    } finally {
+        $pdo->prepare('DELETE FROM smart_galleries WHERE id = ?')->execute([$smartId]);
+    }
     if ($browserStatus !== 0) {
         // The Node runner emits only safe categorized fixture records; preserve
         // those in the central PHP child log before its temporary owner cleans up.
@@ -87,7 +127,6 @@ try {
         $browserStatus === 0,
         'Browser journey failed; see the categorized browser fixture record.',
     );
-    $pdo = fixtureDatabase($directory, $token);
     $rows = $pdo->query(
         'SELECT id, title, folder_path, visibility FROM galleries '
             . "WHERE folder_path LIKE 'browser-%'",
@@ -171,12 +210,6 @@ try {
 
     // Own a small anonymous tag result set after the authenticated workflow has
     // completed. Browser edited 2 sorts before the seeded Seed gallery.
-    $seed = json_decode(
-        (string) file_get_contents($directory . '/seed.json'),
-        true,
-        512,
-        JSON_THROW_ON_ERROR,
-    );
     $tagSlug = 'seo-tag-' . $token;
     $pdo->prepare(
         'INSERT INTO tags (name, slug, media_type, created_at, updated_at) '

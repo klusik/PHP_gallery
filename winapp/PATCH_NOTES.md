@@ -1,5 +1,12 @@
 # PHP Gallery Uploader Patch Notes
 
+## Version 2.4.0
+
+- Added an opt-in OBS flight overlay with transparent composed and widget
+  Browser Sources, an Overlay designer, reusable profiles, phase layouts,
+  offline maps, landing measurements and an integrated synthetic test source.
+  [Issue #521](https://github.com/klusik/PHP_gallery/issues/521)
+
 ## Version 2.2.0
 
 WinApp now ships Qt / PySide6 as its only desktop runtime. Upgrades preserve

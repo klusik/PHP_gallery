@@ -51,6 +51,8 @@ from .qt_command_help import QtCommandHelp
 from .qt_flight_reports import QtFlightReports
 from .qt_import import QtImport
 from .qt_operator_views import QtOperatorViews
+from .qt_overlay import OverlayDesigner
+from .qt_overlay_guide import QtOverlayGuide
 from .qt_photos import QtPhotos
 from .photos.qt.support import LinkWriteOwner
 from .qt_read_lane import QtReadLane
@@ -58,6 +60,7 @@ from .qt_settings import QtSettings
 from .qt_shell import QtAppHeader
 from .qt_theme import ActionButton, apply_qt_theme, qt_icon
 from .qt_update import QtUpdater
+from .overlay.runtime import OverlayRuntime
 from .state_store import ActivityWriter, JobStateStore
 from .support_report import (
     build_support_report, format_live_support_snapshot,
@@ -482,6 +485,10 @@ class QtWindow(QMainWindow):
         self._connections = connections
         self.capture: QtCapture | None = None
         self._game_presence: GamePresence | None = None
+        self._overlay = OverlayRuntime(profile / "overlay", current_language())
+        self._overlay_designer: OverlayDesigner | None = None
+        self._overlay_guide: QtOverlayGuide | None = None
+        self._overlay_restore_lane: QtReadLane[bool] | None = None
         self._edit_focus: QWidget | None = None
         self._support_dialog: QDialog | None = None
         self._saved_reports_dialog: QDialog | None = None
@@ -654,6 +661,7 @@ class QtWindow(QMainWindow):
         self.settings = QtSettings(
             profile, self.restart, runtime_settings, self.settings_protected, connections=connections,
         )
+        self.settings.add_overlay_action(self.open_overlay)
         self.settings.interface_preference_blocked = lambda: (
             self.updater.gate.active or self._exiting or self._deferred_close is not None
             or self._exit_after_ai or self._layout_close_deadline is not None
@@ -745,6 +753,74 @@ class QtWindow(QMainWindow):
         self._restore_layout()
         self._refresh_capture_context()
         self.operator.refresh()
+        if (self._overlay.root / "profiles.json").is_file():
+            self._overlay_restore_lane = QtReadLane[bool](
+                lambda _value: None, self._overlay_restore_finished, self,
+            )
+            self._overlay_restore_lane.submit(self._restore_overlay)
+
+    def _restore_overlay(
+        self, cancelled: Event, publish: Callable[[bool], None],
+    ) -> None:
+        """Restore explicitly saved output on the desktop read lane.
+
+        Args:
+            cancelled (Event): Cancellation fence for the outgoing window.
+            publish (Callable[[bool], None]): Publishes restore completion.
+        Returns:
+            None: Loads any saved consent and binds the configured port.
+        """
+        if not cancelled.is_set():
+            self._overlay.restore()
+            publish(True)
+
+    def _overlay_restore_finished(self, failure: str) -> None:
+        """Surface failed saved enablement in the shared status area.
+
+        Args:
+            failure (str): Safe error class from the startup read lane.
+        Returns:
+            None: Reports a startup problem without gating Watcher.
+        """
+        port = self._overlay.fault_port
+        if port is not None:
+            self._show_operation_status(
+                gettext("Overlay port {port} is unavailable.").format(port=port),
+            )
+        elif failure:
+            self._show_operation_status(gettext("Could not restore the overlay source."))
+
+    def open_overlay(self) -> None:
+        """Open one reusable native overlay designer for this desktop profile.
+
+        Returns:
+            None: Presents the designer independently of Watcher admission.
+        """
+        if self._overlay_designer is None:
+            try:
+                self._overlay_designer = OverlayDesigner(
+                    self._overlay.store, self._overlay, self,
+                )
+            except (OSError, ValueError):
+                self._show_operation_status(gettext("Could not open the overlay designer."))
+                return
+            self._overlay_designer.guide_requested.connect(self._open_overlay_guide)
+        self._overlay_designer.show()
+        self._overlay_designer.raise_()
+        self._overlay_designer.activateWindow()
+
+    def _open_overlay_guide(self) -> None:
+        """Show the current Browser Source addresses beside the designer.
+
+        Returns:
+            None: Reuses the profile-owned guide and its explicit test action.
+        """
+        if self._overlay_guide is None:
+            self._overlay_guide = QtOverlayGuide(self._overlay, self)
+        self._overlay_guide.refresh()
+        self._overlay_guide.show()
+        self._overlay_guide.raise_()
+        self._overlay_guide.activateWindow()
 
     def _attach_import(self, actions: ImportActions) -> None:
         """Install the verified Import owner into the existing workspace.
@@ -832,6 +908,8 @@ class QtWindow(QMainWindow):
             preferences=preferences,
         )
         self.capture = panel
+        self._overlay.set_source(getattr(commands, "overlay_input", None))
+        panel.overlay_requested.connect(self.open_overlay)
         self.flight_reports.attach_capture(commands)
         self.photos.start_contextual = commands.start_contextual
         panel.header_changed.connect(self._update_watcher_header)
@@ -3352,6 +3430,13 @@ class QtWindow(QMainWindow):
         self.photos.shutdown()
         self._support_lane.close()
         self._capture_presentation_lane.close()
+        if self._overlay_restore_lane is not None:
+            self._overlay_restore_lane.close()
+        if self._overlay_guide is not None:
+            self._overlay_guide.release()
+        if self._overlay_designer is not None:
+            self._overlay_designer.shutdown()
+        self._overlay.close()
         self.operator.close()
         if self.capture is not None:
             self.capture.close_view()

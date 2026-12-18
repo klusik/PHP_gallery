@@ -67,6 +67,7 @@ from uploader.http_transport import (
     post_json_resolved,
     revoke_upload_key,
 )
+from uploader.overlay.input import OverlayInput
 from uploader.linked_upload import (
     LinkingError,
     LinkedUploadTarget,
@@ -512,6 +513,7 @@ class DesktopCapture:
         self.utc = UtcSyncManager(self.emit)
         self.dispatch: DispatchPlan | None = None
         self.active_dispatch: DispatchPlan | None = None
+        self._overlay_dispatch_session: str | None = None
         self.capture_closed = False
         self.more_retained = False
         self._worker_transition = threading.Lock()
@@ -1192,6 +1194,7 @@ class DesktopCapture:
                     self.active_dispatch = load_dispatch(plan.directory)
                 except (OSError, RuntimeError, ValueError):
                     self.active_dispatch = None
+            self._overlay_dispatch_session = plan.session_id
         self.refresh_utc_sync()
 
     @staticmethod
@@ -2457,6 +2460,7 @@ class DesktopCapture:
             if not FlightPreferences.load(lease.root).recording:
                 recorder.pause()
             self.active_dispatch = load_dispatch(plan.directory)
+            self._overlay_dispatch_session = plan.session_id
             self.worker, self.recorder, self.finalizer = worker, recorder, None
             recorder.start()
             worker.start()
@@ -3101,6 +3105,27 @@ class DesktopCapture:
         else:
             raise ValueError('Unknown Watcher review decision.')
         worker.apply_recovery_decision()
+
+    def overlay_input(self) -> OverlayInput:
+        """Read the currently owned flight cache without requesting telemetry.
+
+        Returns:
+            OverlayInput: A read-only session view with fresh telemetry and
+                optional SimBrief enrichment matched to that recorder.
+        """
+        recorder = self.recorder
+        if recorder is None or not recorder.is_alive() or recorder.stop_event.is_set():
+            return OverlayInput()
+        frame = recorder.latest_observation()
+        session_id = recorder.session_id
+        dispatch = (
+            self.active_dispatch if self._overlay_dispatch_session == session_id
+            else None
+        )
+        if recorder is not self.recorder or recorder.stop_event.is_set():
+            return OverlayInput()
+        sample, received = frame if frame is not None else (None, None)
+        return OverlayInput(session_id, sample, received, recorder.aircraft, dispatch)
 
     def snapshot(self) -> CaptureStatus:
         """Read worker, terminal and sensor state for the current repaint.

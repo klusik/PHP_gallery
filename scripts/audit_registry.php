@@ -508,6 +508,12 @@ $registry = [
             'timeout' => 60,
         ],
         'simbrief_legacy_dispatch_browser_test.mjs' => [],
+        // Purpose: Qualify the actual transparent flight overlay in Chromium.
+        // Type: integer. Units: seconds. Scope: one isolated loopback browser fixture.
+        // Consumers: central browser-map child watchdog.
+        // Rationale: Covers fixture startup, rendering, SSE restart and cleanup
+        // within one bounded functional regression.
+        'winapp_overlay_browser_test.mjs' => ['browser' => true, 'timeout' => 60],
         'admin_setup_wizard_browser_test.mjs' => [],
         'cooperative_gallery_browser_test.mjs' => [
             'browser' => true,

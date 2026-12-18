@@ -366,9 +366,9 @@ reference or viewer identity as gallery permission.
 | Path | Responsibility |
 | --- | --- |
 | `app/services/site_url.php` | Validates the public installation URL and updates only the literal `base_url` in local `config.php`, with locked atomic replacement and no database settings write. |
-| `app/controllers/admin_settings.php` | Admin-authenticated Settings hub controller, per-section validation, delegated saves, flash/redirect handling and safe audit metadata. |
+| `app/controllers/admin_settings.php` | Admin authentication and CSRF, section-scoped writes, fresh JSON fragments, full hub rendering, flash/redirect handling and safe audit metadata. |
 | `app/services/admin_settings_registry.php`, `app/views/admin_settings.php`, `public/assets/gallery-modules/admin-settings-search.js` | Canonical Settings ownership plus complete global-control discovery, Spotlight-style local search, keyboard navigation, section activation, and specialist deep links. |
-| `app/services/admin_settings_registry.php` | Stable section taxonomy, setting ownership metadata, current/default/source resolution, central-edit whitelist, canonical normalizers/save delegation and deep-link helpers. |
+| `app/services/admin_settings_registry.php` | Authoritative setting declarations, scoped editable and presentation projections, complete discovery, canonical normalizers and save delegation. |
 | `app/views/admin_settings.php` | Accessible Settings overview, tab/section navigation, scoped fieldsets, error summary, current-source labels, redacted summaries and specialized-page links. |
 | `app/views/admin_chrome.php` | Persistent Admin navigation entry for Settings. |
 | `public/assets/gallery-modules/admin-tabs.js` | Shared Admin tab behavior; Settings opts into fragment-free href-history mode so the active section query is preserved. |
@@ -635,6 +635,7 @@ so mock seams stay beside the behavior under test.
 | Watcher workers and Qt event presentation | `winapp/uploader/watcher/workers/` owns worker execution; `winapp/uploader/qt_shell.py`, `winapp/uploader/qt_application.py`, and `winapp/uploader/watcher/desktop.py` own shell and event delivery | `winapp/tests/test_flight_watch_drain.py`, `winapp/tests/test_qt_backend.py` |
 | SimConnect UTC write admission, physical drain and latest capture demand | `winapp/uploader/simconnect_time.py` owns the native worker. `watcher/utc_preference.py` owns live intent and separate local persistence. `winapp/uploader/qt_capture.py` and `watcher/desktop.py` bind it to the admitted capture. | `winapp/tests/test_simconnect_time.py`, `winapp/tests/test_watcher_utc_preference.py`, `winapp/tests/test_watcher_continuation.py`, `winapp/tests/test_qt_backend.py` |
 | Native recorder close and terminal session checkpoint | `winapp/uploader/simconnect_flight.py` keeps unconfirmed native release attached to its handle; `flight_recorder.py` owns close retry and terminal readback | `winapp/tests/test_simconnect_flight.py`, `winapp/tests/test_flight_recorder.py` |
+| Local flight overlay Browser Sources | `winapp/uploader/overlay/` owns loopback transport, passive flight projection and profiles. `winapp/uploader/resources/overlay/` provides the shared renderer. `qt_overlay*.py` owns the native designer and setup. [WinApp flight overlay](docs/WINAPP_OVERLAY.md) | `winapp/tests/test_overlay_*.py`, `winapp/tests/test_qt_overlay_*.py`, `tests/winapp_overlay_browser_test.mjs` |
 | Manual Import and Activity | `winapp/uploader/imports/{policy,preflight,manual_upload}.py`; `qt_import.py` owns presentation. `state_store.py` keeps accepted Import work and optional Activity under separate persistence owners. `launcher.py` records run intent and verifies the saved connection and FIFO before startup recovery. | `winapp/tests/test_import_destination_admission.py`, `winapp/tests/test_qt_import_startup_recovery.py`, `winapp/tests/test_import_pause_native.py`, `winapp/tests/test_import_history_reader.py`, `winapp/tests/test_import_ui_snapshot.py`, `winapp/tests/test_import_progress_presentation.py`, `winapp/tests/test_activity_writer.py` |
 | Retry timing and Import diagnostics | `winapp/uploader/retry_timing.py` bounds spread for `gallery_thumbnail_retry.py` and the Watcher/Import FIFO. `support_report.py` renders cached transport, phase and retry time for Qt. | `winapp/tests/test_recovery_retry_owners.py`, `winapp/tests/test_import_pause_endurance.py`, `winapp/tests/test_import_pause_native.py` |
 | Desktop placement | `winapp/uploader/ui_layout.py` validates Qt geometry and owns a coalescing background writer with a dedicated profile lease; the Qt close controller seals the outgoing writer. | `winapp/tests/test_ui_layout_writer.py`, `winapp/tests/test_import_pause_native.py` |
@@ -1034,11 +1035,17 @@ source-review mode; source archives remain a separate Git distribution surface.
 - `database/migrations/202608170002_smart_gallery_attachment_ordering.php`:
   per-parent top/bottom placement plus deterministic attachment ordering.
 - `app/services/smart_galleries.php`: schema capability, rule
-  validation/compiler, request-cached mixed relationship graph, cycle
+  validation, request-cached mixed relationship graph, cycle
   validation, attachment persistence, access intersection, pagination queries,
   search conversion, and rating writer.
+- `smart_gallery_read_public_page()` in the same service owns the synchronous
+  public summary, count proof and photo window. It projects one authorized
+  semantic scope into the full source summary and the selected photo source.
+- `app/models/smart_galleries.php`: rule-to-SQL compiler, model-owned
+  compiled predicate, grouped source counts, count fallback and ordered page
+  reads. [Read scope and measurement](docs/performance/smart-count-scope.md)
 - `app/controllers/smart_galleries.php`: Admin management/preview, per-parent
-  attachment editing, and published route.
+  attachment editing, public admission, request parameters and view models.
 - `app/controllers/public_gallery_page.php`: physical-gallery boundary that
   renders top Smart Gallery attachments, normal gallery content, then bottom
   attachments.
@@ -1350,7 +1357,7 @@ complete after Phase 4.4.
 | Responsibility | Owner |
 | --- | --- |
 | Settings request/fragment/mutation view models | `app/controllers/admin_settings.php` |
-| Registry ownership and General alias | `app/services/admin_settings_registry.php` |
+| Registry ownership, selective resolution and General address alias | `app/services/admin_settings_registry.php` |
 | Settings draft/save/revert and search | `public/assets/gallery-modules/admin-settings-workspace.js`, `public/assets/gallery-modules/admin-settings-search.js` |
 | Deferred dashboard fragments | `app/controllers/admin_dashboard.php`, `app/services/admin_dashboard.php`, `app/models/admin_dashboard.php` |
 | Dashboard surface loading/retry | `public/assets/gallery-modules/admin-dashboard-workspace.js` |

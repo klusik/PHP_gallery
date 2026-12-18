@@ -54,7 +54,7 @@ foreach ([
     if (
         !str_contains(
             $registry,
-            "'{$languageSettingId}' => admin_settings_entry",
+            "'{$languageSettingId}' => \$selectEntry(",
         )
         || !str_contains($languageSettings, $languageSettingId)
     ) {
@@ -67,7 +67,7 @@ foreach ([
 if (
     !str_contains(
         $registry,
-        "'public_language_selector_design' => admin_settings_entry",
+        "'public_language_selector_design' => \$selectEntry(",
     )
     || !str_contains($languageSettings, 'data-language-design-preview')
 ) {

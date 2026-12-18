@@ -57,6 +57,7 @@ $controllerSource = (string) file_get_contents(__DIR__
 $databaseSource = (string) file_get_contents(__DIR__ . '/../app/database.php');
 $smartSource = (string) file_get_contents(__DIR__
     . '/../app/controllers/smart_galleries.php');
+$smartReadSource = module_source(__DIR__ . '/../app/services/smart_galleries.php');
 $browserSource = (string) file_get_contents(__DIR__
     . '/../public/assets/gallery-modules/admin-test-run.js');
 
@@ -138,7 +139,7 @@ assert_admin_test_run_feature(
         "admin_test_run_record_component('smart_gallery'",
     )
         && str_contains(
-            $smartSource,
+            $smartReadSource,
             "admin_test_run_mark('smart_gallery_image_query_begin'",
         )
         && str_contains(

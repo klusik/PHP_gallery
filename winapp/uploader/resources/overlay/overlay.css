@@ -1,0 +1,221 @@
+/*
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: winapp/uploader/resources/overlay/overlay.css
+ * Module Type: Overlay stylesheet
+ * Purpose: Render transparent, pixel-addressed Browser Source layouts.
+ * Responsibilities: Apply widget typography, maps, and measured flight charts.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+
+* { box-sizing: border-box; }
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    margin: 0;
+    background: transparent;
+}
+
+[hidden] { display: none !important; }
+
+#canvas {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    transform-origin: top left;
+    pointer-events: none;
+    color: #fff;
+    font: 600 24px system-ui, sans-serif;
+}
+
+#test-indicator {
+    position: absolute;
+    z-index: 2147483647;
+    inset: 0 auto auto 0;
+    padding: .3em .6em;
+    background: #eab656;
+    color: #141c25;
+    font: 700 12px system-ui, sans-serif;
+    letter-spacing: .04em;
+}
+
+.overlay-widget {
+    position: absolute;
+    inset: 0 auto auto 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    border-style: solid;
+    opacity: 0;
+    transition-property: transform, width, height;
+    transition-duration: var(--move-duration, 0ms);
+    transition-timing-function: var(--move-easing, ease-out);
+}
+
+.widget-label {
+    flex: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .58em;
+    font-weight: 600;
+    letter-spacing: .06em;
+    opacity: .8;
+}
+
+.widget-value {
+    flex: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.widget-text .widget-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.widget-image img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+
+.widget-separator { justify-content: center; }
+
+.widget-rule {
+    width: 100%;
+    height: var(--rule-width, 1px);
+    background-color: currentColor;
+}
+
+.widget-shape { color: transparent; }
+
+.widget-map svg, .summary-chart svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.widget-map svg { flex: 1 1 0; }
+
+.map-plan, .map-flown, .summary-series {
+    fill: none;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.map-plan {
+    stroke: var(--plan-color, #65d8ff);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+}
+
+.map-flown { stroke: var(--flown-color, #ffe9ab); stroke-width: 2; }
+
+.map-marker {
+    fill: var(--aircraft-color, #fff);
+    stroke: #172431;
+    stroke-width: 1;
+    paint-order: stroke fill;
+}
+
+.map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6em;
+    margin: 0;
+    font-size: .56em;
+    line-height: 1.15;
+}
+
+.map-legend > span { display: inline-flex; align-items: center; gap: .3em; }
+
+.map-legend > span::before {
+    width: 1.1em;
+    border-top: 2px solid var(--flown-color, #ffe9ab);
+    content: "";
+}
+
+.map-legend > span:first-child::before {
+    border-top: 2px dashed var(--plan-color, #65d8ff);
+}
+
+.widget-landing, .widget-statistics {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    font-variant-numeric: tabular-nums;
+}
+
+.widget-landing .widget-label, .widget-statistics .widget-label {
+    grid-column: 1 / -1;
+}
+
+.summary-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.4em), 1fr));
+    grid-template-rows: auto;
+    grid-column: 1;
+    align-content: start;
+    gap: inherit;
+    margin: 0;
+}
+
+.summary-item { min-width: 0; }
+
+.summary-item dt {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .52em;
+    opacity: .8;
+}
+
+.summary-item dd {
+    overflow: hidden;
+    margin: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: .78em;
+}
+
+.summary-charts {
+    display: flex;
+    flex-direction: column;
+    grid-column: 2;
+    min-height: 0;
+    gap: inherit;
+}
+
+.summary-chart {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+}
+
+.summary-chart figcaption {
+    flex: none;
+    font-size: .52em;
+    opacity: .8;
+}
+
+.summary-chart svg { flex: 1 1 0; }
+
+.summary-series { stroke: currentColor; stroke-width: 1.5; }
+
+@media (prefers-reduced-motion: reduce) {
+    .overlay-widget { transition-duration: 0ms; }
+}

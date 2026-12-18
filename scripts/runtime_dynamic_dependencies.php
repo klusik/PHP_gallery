@@ -105,6 +105,9 @@ function runtime_dynamic_dependency_reviewed_sites(): array
     // Core's passive PDO hook accepts only a proven Closure registered by the
     // trusted native service after server-side opt-in. The scanner excludes
     // this typed local invocation from its unresolved dynamic-site inventory.
+    // Settings projections select source-declared entries. Their lexical
+    // closures resolve availability and read the statically referenced owners
+    // within one projection. Request data supplies no callable targets.
     // Browser original staging invokes only lexical callbacks defined by the
     // authenticated controller and staging service. The checkpoint closure
     // persists bounded evidence and the client never supplies a callable.
@@ -158,6 +161,17 @@ function runtime_dynamic_dependency_reviewed_sites(): array
     Gallery\Services\admin_render_profile_span|variable_callable|$callback()
     Gallery\Services\admin_setup_wizard_apply|dynamic_callback_argument|is_callable($restoreUrl)
     Gallery\Services\admin_setup_wizard_apply|variable_callable|$restoreUrl()
+    Gallery\Services\admin_settings_entry|variable_callable|$centralEditable()
+    Gallery\Services\admin_settings_entry|variable_callable|$current()
+    Gallery\Services\admin_settings_entry|variable_callable|$default()
+    Gallery\Services\admin_settings_entry|variable_callable|$key()
+    Gallery\Services\admin_settings_entry|variable_callable|$migrationRequired()
+    Gallery\Services\admin_settings_entry|variable_callable|$validation()
+    Gallery\Services\admin_settings_registry_projection|variable_callable|$browserDefinitions()
+    Gallery\Services\admin_settings_registry_projection|variable_callable|$homeGrid()
+    Gallery\Services\admin_settings_registry_projection|variable_callable|$pagination()
+    Gallery\Services\admin_settings_registry_projection|variable_callable|$selectEntry()
+    Gallery\Services\admin_settings_registry_projection|variable_callable|$tagGrid()
     Gallery\Services\admin_storage_refresh_with_lock|variable_callable|$operation()
     Gallery\Services\admin_storage_refresh_measure|variable_callable|$callback()
     Gallery\Services\admin_test_run_clear_safe_caches|dynamic_function_exists|function_exists(dynamic)

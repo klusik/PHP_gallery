@@ -25,6 +25,20 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
+    /** Read the isolated availability policy. @param string $capability Capability identity. @return bool Whether the fixture enables the capability. */
+    function feature_capability_effective_enabled(string $capability): bool
+    {
+        $GLOBALS['settings_fixture_availability'][] = $capability;
+        return $GLOBALS['settings_fixture_public_search'];
+    }
+
+    /** Read GPS schema readiness. @return bool Whether the fixture supports the inherited GPS policy. */
+    function exif_gps_override_schema_ready(): bool
+    {
+        $GLOBALS['settings_fixture_availability'][] = 'exif_gps';
+        return $GLOBALS['settings_fixture_gps'];
+    }
+
     /**
      * Return defaults without reading or writing the installation database.
      * @param string $key Requested persisted setting key.
@@ -62,10 +76,25 @@ namespace {
         throw new \ErrorException($message, 0, $severity, $file, $line);
     }, E_ALL);
     try {
+        foreach ([false, true] as $available) {
+            $GLOBALS['settings_fixture_public_search'] = $GLOBALS['settings_fixture_gps'] = $available;
+            $GLOBALS['settings_fixture_availability'] = [];
+            $general = \Gallery\Services\admin_settings_registry_projection(true, 'general', editableOnly: true);
+            $media = \Gallery\Services\admin_settings_registry_projection(true, 'media', editableOnly: true);
+            if (
+                isset($general['public_home_search_enabled']) !== $available
+                || isset($media['exif_gps_maps_default_enabled']) !== $available
+                || !isset($general['base_url'], $general['admin_language'], $media['gallery_pdf_render_dpi'])
+                || isset($general['gallery_pdf_render_dpi'])
+                || $GLOBALS['settings_fixture_availability'] !== ['public_search', 'exif_gps']
+            ) {
+                throw new \RuntimeException('The scoped write allowlists must honor live feature and schema availability.');
+            }
+        }
         $source = (string) file_get_contents(__DIR__
             . '/../app/services/admin_settings_registry.php');
         preg_match_all(
-            "/admin_settings_entry\\(\\s*'([^']+)'/",
+            '/(?:admin_settings_entry|\$selectEntry)\(\s*\'([^\']+)\'/',
             $source,
             $matches,
         );

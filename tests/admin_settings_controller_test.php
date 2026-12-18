@@ -67,6 +67,29 @@ namespace Gallery\Services {
     /** Build a small canonical registry seam. @param bool $includeSessionSettings Whether the Admin preference belongs in this surface. @return array<string,array<string,mixed>> Entries. */
     function admin_settings_registry(bool $includeSessionSettings = false): array
     {
+        $GLOBALS['settings_registry_reads'][] = 'full';
+        return settings_fixture_entries($includeSessionSettings);
+    }
+
+    /** Simulate a scoped registry response and count the controller's reads. @param bool $includeSessionSettings Include the Admin language control. @param ?string $section Known target section. @param bool $editableOnly Select the save allowlist. @return array<string,array<string,mixed>> Scoped fixture entries. */
+    function admin_settings_registry_projection(
+        bool $includeSessionSettings,
+        ?string $section = null,
+        bool $editableOnly = false,
+    ): array {
+        $GLOBALS['settings_registry_reads'][] = ($editableOnly ? 'edit:' : 'view:') . $section;
+        return array_filter(
+            settings_fixture_entries($includeSessionSettings),
+            static fn(array $entry): bool => (
+                $entry['group'] === $section
+                || ($section === 'general' && $entry['group'] === 'site')
+            ) && (!$editableOnly || $entry['central_editable']),
+        );
+    }
+
+    /** Supply disposable fixture declarations for both catalogue paths. @param bool $includeSessionSettings Include the Admin language control. @return array<string,array<string,mixed>> Fixture entries. */
+    function settings_fixture_entries(bool $includeSessionSettings): array
+    {
         $entries = [];
         foreach ([
             'base_url' => 'site',
@@ -79,6 +102,7 @@ namespace Gallery\Services {
                 'id' => $id,
                 'group' => $group,
                 'current' => $GLOBALS['settings_values'][$id],
+                'current_resolver' => static fn(): string => $GLOBALS['settings_values'][$id],
                 'central_editable' => true,
                 'input_type' => $id === 'url_rewrite_enabled'
                     ? 'checkbox'
@@ -90,6 +114,7 @@ namespace Gallery\Services {
                 'id' => 'admin_language',
                 'group' => 'general',
                 'current' => $GLOBALS['settings_values']['admin_language'],
+                'current_resolver' => static fn(): string => $GLOBALS['settings_values']['admin_language'],
                 'central_editable' => true,
                 'input_type' => 'select',
                 'validation' => ['allowed' => ['en', 'cs']],
@@ -218,6 +243,7 @@ namespace Gallery\Views {
         array $submitted,
         array $model,
     ): void {
+        $GLOBALS['settings_fragment'] = $entries;
         echo '<form data-fixture-section="' . $section . '"></form>';
     }
 }
@@ -245,6 +271,7 @@ namespace {
         ];
         $GLOBALS['settings_writes'] =
             $GLOBALS['settings_cookies'] = $GLOBALS['settings_log'] = [];
+        $GLOBALS['settings_registry_reads'] = $GLOBALS['settings_fragment'] = [];
         $GLOBALS['settings_denied'] = $GLOBALS['settings_fail'] = '';
         $GLOBALS['settings_method'] = 'POST';
         $_GET = ['section' => 'general'];
@@ -288,6 +315,12 @@ namespace {
         'An unchanged URL must not rewrite config',
     );
     settings_check(
+        $GLOBALS['settings_registry_reads'] === ['edit:general', 'view:general']
+            && ($GLOBALS['settings_fragment']['site_name']['current'] ?? null) === 'Updated'
+            && !isset($GLOBALS['settings_fragment']['thumbnail']),
+        'The successful fragment must be section-scoped and read after persistence',
+    );
+    settings_check(
         !in_array('thumbnail', $GLOBALS['settings_writes'], true)
             && !in_array('secret', $GLOBALS['settings_writes'], true)
             && !in_array('unknown', $GLOBALS['settings_writes'], true),
@@ -324,8 +357,9 @@ namespace {
         } catch (\RuntimeException $exception) {
             settings_check(
                 $exception->getMessage() === $boundary
-                    && $GLOBALS['settings_writes'] === [],
-                'Authentication and CSRF must precede writes',
+                    && $GLOBALS['settings_writes'] === []
+                    && $GLOBALS['settings_registry_reads'] === [],
+                'Authentication and CSRF must precede reads for a save and writes',
             );
         }
     }
@@ -337,7 +371,8 @@ namespace {
             && http_response_code() === 422
             && isset($result['errors']['site_name'])
             && $GLOBALS['settings_writes'] === []
-            && !isset($result['html']),
+            && !isset($result['html'])
+            && $GLOBALS['settings_registry_reads'] === ['edit:general'],
         'Validation must complete before the first write and keep the client draft',
     );
     settings_reset();
@@ -377,7 +412,8 @@ namespace {
     settings_check(
         $result['ok']
             && $result['section'] === 'general'
-            && $GLOBALS['settings_writes'] === ['base_url'],
+            && $GLOBALS['settings_writes'] === ['base_url']
+            && $GLOBALS['settings_registry_reads'] === ['edit:site', 'view:general'],
         'Historical site POSTs must keep their narrow whitelist',
     );
     settings_reset();
@@ -388,9 +424,28 @@ namespace {
     } catch (\LogicException $exception) {
         settings_check(
             $exception->getMessage()
-                === 'redirect:/index.php?page=admin_settings&section=general',
+                === 'redirect:/index.php?page=admin_settings&section=general'
+                && $GLOBALS['settings_registry_reads'] === ['edit:general'],
             'No-JavaScript saves must preserve the ordinary redirect fallback',
         );
     }
+    settings_reset();
+    $_GET['section'] = 'unregistered';
+    $_POST['settings']['thumbnail'] = 'responsive';
+    $result = settings_request();
+    settings_check(
+        $result['section'] === 'general' && isset($result['errors']['thumbnail'])
+            && $GLOBALS['settings_writes'] === [],
+        'The unknown-section fallback must enforce the General write allowlist',
+    );
+    settings_reset();
+    $GLOBALS['settings_method'] = 'GET';
+    \Gallery\Controllers\cms_admin_settings();
+    settings_check(
+        $GLOBALS['settings_registry_reads'] === ['full']
+            && isset($GLOBALS['settings_model']['registry']['thumbnail'])
+            && isset($GLOBALS['settings_model']['setup_wizard']),
+        'A full Settings page must prepare cross-section entries and the Setup Wizard',
+    );
     echo "Admin Settings controller tests passed.\n";
 }

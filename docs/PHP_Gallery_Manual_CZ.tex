@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.13.1}
-\newcommand{\manualdate}{16.~prosince~2026}
+\newcommand{\version}{1.14.0}
+\newcommand{\manualdate}{17.~prosince~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -3570,6 +3570,21 @@ telemetrii.
 \index{p00157@práce s fotografiemi}
 \index{m00085@metadata obrázků}
 \index{u00245@uspořádání fotografií}
+
+\subsubsection{Letový overlay v OBS}
+
+V~Nastavení otevřete \ui{Návrhář overlaye} nebo při zjištěném letu zvolte
+\ui{Overlay} vedle SimBriefu. V~\ui{Nastavení OBS} zapněte živý výstup a uložte
+port. V~OBS přidejte zdroj prohlížeče, vložte zkopírovanou adresu, nastavte
+zobrazené rozměry a zdroj umístěte nad záznam simulátoru. Můžete použít celou
+kompozici vybraného profilu nebo samostatné zdroje pro profily a widgety.
+Testovací zdroj umožňuje vyzkoušet letové scénáře i bez spuštění simulátoru.
+
+Rozpracované úpravy v~režimu Náhled se projeví v~OBS po zvolení \ui{Použít}.
+Živý režim zveřejňuje dokončené úpravy průběžně. Profily, složky a vlastní
+obrázky jsou uložené místně a lze je přenášet společně v~archivu. Pokud se
+zdroj při startu nepřipojí, obnovte stránku ve vlastnostech zdroje OBS,
+jakmile WinApp otevře nastavený port.
 
 \subsection{Výběr způsobu nahrávání}
 \index{z00283@způsoby nahrávání}

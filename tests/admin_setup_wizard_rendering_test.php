@@ -105,8 +105,8 @@ namespace {
     require_once $root . '/app/views/admin_setup_wizard.php';
 
     /**
-     * Assert every registry-owned Wizard label, hint, and example is translated.
-     * Sources mirror the three extraction patterns used by the translation owner.
+     * Check the Wizard's labels, hints and authored localized examples.
+     * A primary setting without a setting-specific example uses the Wizard fallback.
      * @return void
      */
     function admin_setup_wizard_assert_translation_coverage(): void
@@ -118,7 +118,7 @@ namespace {
             . '/app/services/feature_flags/registry.php');
         $ids = [];
         preg_match_all(
-            "~^\\s*'[^']+'\\s*=>\\s*admin_settings_entry\\('([^']+)'~m",
+            '~^\s*\'[^\']+\'\s*=>\s*\$selectEntry\(\s*\'([^\']+)\'~m',
             $registry,
             $primary,
         );
@@ -127,7 +127,9 @@ namespace {
             $registry,
             $specialized,
         );
-        foreach (array_merge($primary[1] ?? [], $specialized[1] ?? []) as $id)
+        foreach ($primary[1] ?? [] as $id)
+            $ids[(string) $id] = false;
+        foreach ($specialized[1] ?? [] as $id)
             $ids[(string) $id] = true;
         $start = strpos($features, 'function feature_capability_definitions');
         $end = strpos(
@@ -147,6 +149,7 @@ namespace {
         );
         foreach ($featureIds[1] ?? [] as $id)
             $ids['feature_' . $id] = true;
+        $catalogs = [];
         foreach (['en', 'cs', 'de', 'sv'] as $language) {
             $catalog = json_decode(
                 (string) file_get_contents(
@@ -158,8 +161,17 @@ namespace {
                 is_array($catalog),
                 'Unable to load ' . $language . ' catalog.',
             );
-            foreach (array_keys($ids) as $id) {
-                foreach (['', '.hint', '.example'] as $suffix) {
+            $catalogs[$language] = $catalog;
+        }
+        foreach ($ids as $id => $requiresExample) {
+            $exampleKey = 'admin.settings.item.' . $id . '.example';
+            $hasExample = array_filter(
+                $catalogs,
+                static fn(array $catalog): bool => array_key_exists($exampleKey, $catalog),
+            ) !== [];
+            $suffixes = $requiresExample || $hasExample ? ['', '.hint', '.example'] : ['', '.hint'];
+            foreach ($catalogs as $language => $catalog) {
+                foreach ($suffixes as $suffix) {
                     $key = 'admin.settings.item.' . $id . $suffix;
                     admin_setup_wizard_render_assert(
                         isset($catalog[$key])

@@ -170,6 +170,16 @@ function public_presentation_restore(string $kind, array $gallery): bool
 }
 
 /**
+ * Identify the explicit presentation-share submission on a gallery route.
+ * @return bool True when this request asks to create a short presentation link.
+ */
+function public_presentation_create_requested(): bool
+{
+    return request_method() === 'POST'
+        && ($_POST['action'] ?? '') === 'presentation_share';
+}
+
+/**
  * Handle explicit short-link creation inside an already authorized gallery.
  * @param string $kind Gallery namespace, gallery or smart.
  * @param array{id:int|string,slug?:string,url_path?:string|null,
@@ -185,8 +195,7 @@ function public_presentation_create(
     bool $allowed,
     int $sourceGalleryId = 0,
 ): bool {
-    if (request_method() !== 'POST'
-        || ($_POST['action'] ?? '') !== 'presentation_share') return false;
+    if (!public_presentation_create_requested()) return false;
     verify_csrf();
     header('Content-Type: application/json; charset=UTF-8');
     header('Cache-Control: private, no-store, max-age=0');

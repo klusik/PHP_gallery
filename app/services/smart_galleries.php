@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Gallery\Services;
 
 use InvalidArgumentException;
+use Gallery\Models\SmartGalleryCompiledRules;
 use function Gallery\Core\admin_anonymous_preview_active;
 use function Gallery\Models\tag_model_ids_match_image_category;
 use function Gallery\Core\db;
@@ -2496,25 +2497,32 @@ function smart_gallery_all_source_gallery_rows(): array
  *     parent_id?:int|string|null,access_mode?:string|null,access_token_hash?:string|null,
  *     access_token_expires_at?:string|null,nsfw_enabled?:int|string|null,...} $sourceGallery
  *     Physical source row needed by listing and inherited access policy.
+ * @param bool|null $anonymousPreview Verified preview mode for an enclosing
+ *     synchronous read, or null to resolve the current mode.
  * @return bool True if this public Smart result may disclose the source.
  */
-function smart_gallery_public_source_access_allowed(array $sourceGallery): bool
-{
+function smart_gallery_public_source_access_allowed(
+    array $sourceGallery,
+    ?bool $anonymousPreview = null,
+): bool {
     return gallery_is_public_listed($sourceGallery)
-        && (admin_anonymous_preview_active()
+        && (($anonymousPreview ?? admin_anonymous_preview_active())
             ? visitor_can_access_gallery_without_admin_bypass($sourceGallery)
             : visitor_can_access_gallery($sourceGallery));
 }
 
 /**
  * Resolve Smart Gallery NSFW authorization for the current public audience.
+ * @param bool|null $anonymousPreview Verified preview mode for an enclosing
+ *     synchronous read, or null to resolve the current mode.
  * @return bool True if the existing NSFW guard permits restricted results,
  *     including confirmed legacy installations without NSFW support.
  */
-function smart_gallery_public_nsfw_allowed(): bool
-{
+function smart_gallery_public_nsfw_allowed(
+    ?bool $anonymousPreview = null,
+): bool {
     return !nsfw_guard_schema_ready()
-        || (admin_anonymous_preview_active()
+        || (($anonymousPreview ?? admin_anonymous_preview_active())
             ? visitor_can_access_nsfw_content_without_admin_bypass()
             : visitor_can_access_nsfw_content());
 }
@@ -2522,13 +2530,19 @@ function smart_gallery_public_nsfw_allowed(): bool
 /** Return source gallery IDs accessible in the current Admin or public context.
  *
  * @param bool $publicOnly Whether to retain only publicly listed galleries accessible to the visitor.
+ * @param bool|null $anonymousPreview Verified preview mode for an enclosing
+ *     synchronous read, or null to resolve the current mode.
  * @return list<int> Accessible physical source gallery IDs.
  */
-function smart_gallery_accessible_gallery_ids(bool $publicOnly): array
-{
+function smart_gallery_accessible_gallery_ids(
+    bool $publicOnly,
+    ?bool $anonymousPreview = null,
+): array {
+    $anonymousPreview = $publicOnly
+        && ($anonymousPreview ?? admin_anonymous_preview_active());
     $cache = &smart_gallery_graph_request_cache();
     $cacheKey = $publicOnly
-        ? (admin_anonymous_preview_active()
+        ? ($anonymousPreview
             ? 'accessible_gallery_ids_preview' : 'accessible_gallery_ids_public')
         : 'accessible_gallery_ids_admin';
     if (isset($cache[$cacheKey]) && is_array($cache[$cacheKey]))
@@ -2538,7 +2552,9 @@ function smart_gallery_accessible_gallery_ids(bool $publicOnly): array
     foreach (smart_gallery_all_source_gallery_rows() as $sourceGallery) {
         if (
             $publicOnly
-            && !smart_gallery_public_source_access_allowed($sourceGallery)
+            && !smart_gallery_public_source_access_allowed(
+                $sourceGallery, $anonymousPreview,
+            )
         )
             continue;
         $ids[] = (int) $sourceGallery['id'];
@@ -2599,7 +2615,12 @@ function smart_gallery_music_sources(array $sourceIds): array
  * @param bool $publicOnly Whether to apply public visibility and visitor-access filtering.
  * @param list<int>|null $accessibleGalleryIds Accessible physical gallery IDs to use.
  * @param int $sourceGalleryId Optional physical source gallery filter; zero means no filter.
- * @return array{rules:array<string,scalar|null|array<array-key,scalar|null>>,accessible_gallery_ids:list<int>,allow_nsfw:bool,sort_mode:string,sort_direction:string} Validated rules, accessible gallery IDs, NSFW policy and canonical sorting inputs.
+ * @return array{smart_gallery_id:int,anonymous_preview:bool,
+ *     rules:array{version:int,root:array<string,mixed>,
+ *         _photo_tag_media_type_ready?:bool},
+ *     accessible_gallery_ids:list<int>,allow_nsfw:bool,sort_mode:string,
+ *     sort_direction:string} Definition identity, verified audience, validated
+ *     rules, accessible gallery IDs, NSFW policy and canonical sorting inputs.
  */
 function smart_gallery_query_semantics(
     array $gallery,
@@ -2611,7 +2632,8 @@ function smart_gallery_query_semantics(
         throw new InvalidArgumentException(
             'Smart Gallery storage is unavailable.',
         );
-    smart_gallery_assert_runtime_safe($gallery);
+    // This parser already performs the flat result safety check. In
+    // particular, photo-tag rules validate their tag IDs against the database.
     $rules = smart_gallery_rules_from_json(
         (string) ($gallery['rules_json'] ?? ''),
     );
@@ -2625,25 +2647,42 @@ function smart_gallery_query_semantics(
         $rules['_photo_tag_media_type_ready'] =
             $photoTagMediaTypeReady;
     }
+    $anonymousPreview = $publicOnly && admin_anonymous_preview_active();
     $ids = $accessibleGalleryIds ?? smart_gallery_accessible_gallery_ids(
-        $publicOnly,
+        $publicOnly, $anonymousPreview,
     );
     $ids = array_values(array_unique(array_filter(
         array_map('intval', $ids),
         static fn(int $id): bool => $id > 0,
     )));
-    if ($sourceGalleryId > 0) {
-        $ids = in_array($sourceGalleryId, $ids, true) ? [$sourceGalleryId] : [];
-    }
-    $allowNsfw =
-        !$publicOnly || smart_gallery_public_nsfw_allowed();
     return [
+        'smart_gallery_id' => (int) ($gallery['id'] ?? 0),
+        'anonymous_preview' => $anonymousPreview,
         'rules' => $rules,
-        'accessible_gallery_ids' => $ids,
-        'allow_nsfw' => $allowNsfw,
+        'accessible_gallery_ids' => smart_gallery_filter_source_ids(
+            $ids, $sourceGalleryId,
+        ),
+        'allow_nsfw' => !$publicOnly
+            || smart_gallery_public_nsfw_allowed($anonymousPreview),
         'sort_mode' => (string) ($gallery['sort_mode'] ?? ''),
         'sort_direction' => (string) ($gallery['sort_direction'] ?? 'desc'),
     ];
+}
+
+/**
+ * Narrow an authorized source set for a single-source result projection.
+ *
+ * @param list<int> $ids Authorized physical gallery IDs.
+ * @param int $sourceGalleryId Requested source; zero means all sources.
+ * @return list<int> The full scope, the authorized selected source, or an
+ *     empty scope for an unauthorized positive ID.
+ */
+function smart_gallery_filter_source_ids(array $ids, int $sourceGalleryId): array
+{
+    if ($sourceGalleryId > 0) {
+        return in_array($sourceGalleryId, $ids, true) ? [$sourceGalleryId] : [];
+    }
+    return $ids;
 }
 
 /** Return whether one image remains a member of the canonical Smart Gallery result set.
@@ -2677,15 +2716,24 @@ function smart_gallery_contains_image_for_accessible_ids(
 /**
  * Identify the complete resolved count scope without retaining authorization data.
  *
- * @param array{rules:array<string,scalar|null|array<array-key,scalar|null>>,accessible_gallery_ids:list<int>,allow_nsfw:bool,sort_mode:string,sort_direction:string} $semantic Resolved canonical query inputs before source filtering.
+ * @param array{smart_gallery_id:int,anonymous_preview:bool,
+ *     rules:array{version:int,root:array<string,mixed>,
+ *         _photo_tag_media_type_ready?:bool},
+ *     accessible_gallery_ids:list<int>,allow_nsfw:bool,...} $semantic
+ *     Resolved canonical inputs before source filtering.
  * @param bool $publicOnly Whether public image visibility applies.
+ * @param int $sourceGalleryId Source filter; zero means all sources.
  * @return string|null Exact scope digest, or null when JSON cannot encode inputs.
  */
-function smart_gallery_count_scope_key(array $semantic, bool $publicOnly): ?string
-{
+function smart_gallery_count_scope_key(
+    array $semantic,
+    bool $publicOnly,
+    int $sourceGalleryId,
+): ?string {
     $encoded = json_encode([
+        $semantic['smart_gallery_id'], $semantic['anonymous_preview'],
         $semantic['rules'], $semantic['accessible_gallery_ids'],
-        $publicOnly, $semantic['allow_nsfw'],
+        $publicOnly, $semantic['allow_nsfw'], $sourceGalleryId,
     ]);
     return is_string($encoded) ? hash('sha256', $encoded) : null;
 }
@@ -2696,27 +2744,24 @@ function smart_gallery_count_scope_key(array $semantic, bool $publicOnly): ?stri
  * The proof is synchronous call-local data, never a reusable cache or authority.
  * Callers must not carry it across mutations. Localization and source-context
  * availability deliberately do not enter these raw image counts.
- * @param array{rules:array<string,scalar|null|array<array-key,scalar|null>>,accessible_gallery_ids:list<int>,allow_nsfw:bool,sort_mode:string,sort_direction:string} $semantic Fresh unfiltered canonical query inputs.
- * @param bool $publicOnly Whether public image visibility applies.
+ * @param string|null $scope Digest of this read's canonical query inputs and
+ *     source filter, or null when the exact scope could not be encoded.
  * @param int $sourceGalleryId Source filter; zero means the complete result.
+ * @param list<int> $filteredSourceIds Authorized projection already derived
+ *     from the complete source IDs and the same filter.
  * @param array{scope:?string,rows:list<array{gallery_id:int|string,image_count:int|string}>}|null $proof Immediate raw grouped result, or null for ordinary count callers.
  * @return int|null Exact grouped count, or null when the normal SQL count is needed.
  */
 function smart_gallery_count_from_source_proof(
-    array $semantic,
-    bool $publicOnly,
+    ?string $scope,
     int $sourceGalleryId,
+    array $filteredSourceIds,
     ?array $proof,
 ): ?int {
-    if ($proof === null) {
+    if ($scope === null || ($proof['scope'] ?? null) !== $scope) {
         return null;
     }
-    $scope = smart_gallery_count_scope_key($semantic, $publicOnly);
-    if ($scope === null || $proof['scope'] !== $scope) {
-        return null;
-    }
-    if ($sourceGalleryId > 0
-        && !in_array($sourceGalleryId, $semantic['accessible_gallery_ids'], true)) {
+    if ($sourceGalleryId > 0 && $filteredSourceIds !== [$sourceGalleryId]) {
         return null;
     }
     $total = 0;
@@ -2733,30 +2778,19 @@ function smart_gallery_count_from_source_proof(
  * @param array<string,scalar|null|array<array-key,scalar|null>> $gallery Smart Gallery definition used for rule evaluation and ordering.
  * @param bool $publicOnly Whether to apply public visibility and visitor-access filtering.
  * @param int $sourceGalleryId Optional physical source gallery filter; zero means no filter.
- * @param array{scope:?string,rows:list<array{gallery_id:int|string,image_count:int|string}>}|null $sourceCountProof Immediate raw source-summary count proof; never retain across mutations.
  * @return int Count of matching accessible images.
  */
 function smart_gallery_count_images(
     array $gallery,
     bool $publicOnly,
     int $sourceGalleryId = 0,
-    ?array $sourceCountProof = null,
 ): int {
     $semantic = smart_gallery_query_semantics(
         $gallery,
         $publicOnly,
+        null,
+        $sourceGalleryId,
     );
-    $groupedCount = smart_gallery_count_from_source_proof(
-        $semantic, $publicOnly, $sourceGalleryId, $sourceCountProof,
-    );
-    if ($groupedCount !== null) {
-        return $groupedCount;
-    }
-    if ($sourceGalleryId > 0) {
-        $semantic['accessible_gallery_ids'] = in_array(
-            $sourceGalleryId, $semantic['accessible_gallery_ids'], true,
-        ) ? [$sourceGalleryId] : [];
-    }
     return \Gallery\Models\smart_gallery_model_count_images(
         $semantic['rules'],
         $semantic['accessible_gallery_ids'],
@@ -2864,25 +2898,19 @@ function smart_gallery_image_position(
  * change the grouped projection, allowing the visitor to switch source filters without
  * losing the complete provenance overview.
  *
- * @param array<string,scalar|null|array<array-key,scalar|null>> $gallery Smart Gallery definition used for rule evaluation and ordering.
- * @param bool $publicOnly Whether to apply public visibility and visitor-access filtering.
+ * @param list<array{gallery_id:int|string,image_count:int|string}> $rows
+ *     Raw groups returned for the authorized unfiltered scope.
  * @param int $selectedSourceGalleryId Source gallery selected in view state; zero means none.
-
- * @return array{total_images:int,gallery_count:int,selected_gallery_id:int,selected_valid:bool,items:list<array{gallery_id:int,title:string,breadcrumb:string,breadcrumb_compact:string,source_url:string,image_count:int,selected:bool}>,count_proof:array{scope:?string,rows:list<array{gallery_id:int|string,image_count:int|string}>}} Canonical source counts and localized provenance items, with selected-source validity and private synchronous count proof.
+ * @return array{total_images:int,gallery_count:int,selected_gallery_id:int,
+ *     selected_valid:bool,items:list<array{gallery_id:int,title:string,
+ *         breadcrumb:string,breadcrumb_compact:string,source_url:string,
+ *         image_count:int,selected:bool}>} Display counts and localized source
+ *     items, including whether the selected source is available in the summary.
  */
 function smart_gallery_source_summary(
-    array $gallery,
-    bool $publicOnly,
+    array $rows,
     int $selectedSourceGalleryId = 0,
 ): array {
-    $semantic = smart_gallery_query_semantics($gallery, $publicOnly);
-    $rows = \Gallery\Models\smart_gallery_model_source_summary_rows(
-        $semantic['rules'],
-        $semantic['accessible_gallery_ids'],
-        $publicOnly,
-        (bool) $semantic['allow_nsfw'],
-    );
-
     $allSourceGalleries = smart_gallery_all_source_gallery_rows();
     $contentLanguage = translation_active_language();
     $summarySourceRows = [];
@@ -2953,10 +2981,139 @@ function smart_gallery_source_summary(
         'selected_gallery_id' => max(0, $selectedSourceGalleryId),
         'selected_valid' => $selectedValid,
         'items' => $items,
-        'count_proof' => [
-            'scope' => smart_gallery_count_scope_key($semantic, $publicOnly),
-            'rows' => $rows,
-        ],
+    ];
+}
+
+/**
+ * Read the grouped source summary, count and image window of one public page.
+ *
+ * This function owns the entire synchronous read scope. It keeps semantic
+ * inputs, the model's compiled rules and raw count proof on this stack.
+ * Only prepared results return to the controller. No caller-supplied proof,
+ * callback or deferred operation can reuse the scope after this call.
+ *
+ * @param array{id:int|string,rules_json?:string|null,sort_mode?:string|null,
+ *     sort_direction?:string|null,presentation_json?:string|null,...} $gallery
+ *     Published Smart Gallery resolved by the route's existing admission check.
+ * @param int $sourceGalleryId Selected physical source; zero means all sources.
+ * @param int|null $requestedPage Requested HTML page, or null when the
+ *     presentation-share action only needs to check whether there are photos.
+ * @param array<string,int|string> $paginationQuery Validated route, audience
+ *     and source selectors to preserve in native pagination URLs.
+ * @param bool $testRunActive Whether the existing Admin Test profiler is active.
+ * @return array{source_summary:array{total_images:int,gallery_count:int,
+ *     selected_gallery_id:int,selected_valid:bool,items:list<array{
+ *         gallery_id:int,title:string,breadcrumb:string,
+ *         breadcrumb_compact:string,source_url:string,image_count:int,
+ *         selected:bool}>},total:int,presentation:array<string,mixed>,
+ *     images:list<array<string,scalar|null>>,limit:int,offset:int,
+ *     pagination:array{parameter:string,current_page:int,total_pages:int,
+ *         offset:int,limit:int,pagination_needed:bool,previous_url:string,
+ *         next_url:string,page_urls:list<array{page:int,url:string,current:bool}>}|null,
+ *     use_pagination:bool,pagination_required_for_safety:bool}|null Prepared
+ *     page or count-only result, or null for a source outside the display scope.
+ * @throws InvalidArgumentException When the persisted rules are unavailable or invalid.
+ */
+function smart_gallery_read_public_page(
+    array $gallery,
+    int $sourceGalleryId,
+    ?int $requestedPage,
+    array $paginationQuery,
+    bool $testRunActive,
+): ?array {
+    if ($testRunActive) {
+        admin_test_run_mark('smart_gallery_source_summary_begin', [
+            'smart_gallery_id' => (int) $gallery['id'],
+        ]);
+    }
+    $semantic = smart_gallery_query_semantics($gallery, true);
+    $rules = new SmartGalleryCompiledRules($semantic['rules']);
+    $sourceIds = $semantic['accessible_gallery_ids'];
+    $allowNsfw = $semantic['allow_nsfw'];
+    $groups = \Gallery\Models\smart_gallery_model_source_summary_rows(
+        $rules, $sourceIds, true, $allowNsfw,
+    );
+    $sourceSummary = smart_gallery_source_summary($groups, $sourceGalleryId);
+    if ($testRunActive) {
+        admin_test_run_mark('smart_gallery_source_summary_end', [
+            'source_galleries' => $sourceSummary['gallery_count'],
+        ]);
+    }
+    if (!$sourceSummary['selected_valid']) {
+        return null;
+    }
+
+    $filteredIds = smart_gallery_filter_source_ids($sourceIds, $sourceGalleryId);
+    if ($testRunActive) {
+        admin_test_run_mark('smart_gallery_count_begin', [
+            'smart_gallery_id' => (int) $gallery['id'],
+            'source_gallery_id' => $sourceGalleryId,
+        ]);
+    }
+    $scope = smart_gallery_count_scope_key($semantic, true, $sourceGalleryId);
+    $total = smart_gallery_count_from_source_proof(
+        $scope, $sourceGalleryId, $filteredIds,
+        ['scope' => $scope, 'rows' => $groups],
+    ) ?? \Gallery\Models\smart_gallery_model_count_images(
+        $rules, $filteredIds, true, $allowNsfw,
+    );
+    if ($testRunActive) {
+        admin_test_run_mark('smart_gallery_count_end', ['total' => $total]);
+        admin_test_run_mark('smart_gallery_presentation_begin');
+    }
+    $presentation = smart_gallery_effective_presentation($gallery);
+    if ($testRunActive) {
+        admin_test_run_mark('smart_gallery_presentation_end');
+    }
+
+    $paginationRequiredForSafety = $total > SMART_GALLERY_QUERY_MAX_PAGE_SIZE;
+    $usePagination = $presentation['pagination_enabled']
+        || $paginationRequiredForSafety;
+    $pagination = $requestedPage !== null && $usePagination
+        ? pagination_model(
+            $total,
+            $requestedPage,
+            $presentation['grid_columns'],
+            $presentation['grid_rows'],
+            'photo_page',
+            $paginationQuery,
+        )
+        : null;
+    $limit = $pagination['limit']
+        ?? max(1, min(SMART_GALLERY_QUERY_MAX_PAGE_SIZE, $total));
+    $offset = $pagination['offset'] ?? 0;
+    $images = [];
+    if ($requestedPage !== null) {
+        if ($testRunActive) {
+            admin_test_run_mark('smart_gallery_image_query_begin', [
+                'limit' => $limit,
+                'offset' => $offset,
+            ]);
+        }
+        if ($total > 0) {
+            $images = \Gallery\Models\smart_gallery_model_query_images(
+                $rules, $filteredIds, true, $allowNsfw,
+                $semantic['sort_mode'], $semantic['sort_direction'],
+                min(SMART_GALLERY_QUERY_MAX_PAGE_SIZE, $limit), $offset,
+            );
+        }
+        if ($testRunActive) {
+            admin_test_run_mark('smart_gallery_image_query_end', [
+                'images' => count($images),
+            ]);
+        }
+    }
+
+    return [
+        'source_summary' => $sourceSummary,
+        'total' => $total,
+        'presentation' => $presentation,
+        'images' => $images,
+        'limit' => $limit,
+        'offset' => $offset,
+        'pagination' => $pagination,
+        'use_pagination' => $usePagination,
+        'pagination_required_for_safety' => $paginationRequiredForSafety,
     ];
 }
 

@@ -1,0 +1,568 @@
+# Project: PHP Gallery
+# Repository: https://github.com/klusik/PHP_gallery
+# File: winapp/uploader/overlay/runtime.py
+# Module Type: Optional overlay composition and lifecycle
+# Purpose: Join the canonical flight view, publication store and local listener.
+# Responsibilities: Own opt-in disclosure, preview capabilities, synthetic
+#   isolation, the passive projection worker and restart recovery.
+# Author: Rudolf Klusal
+# License: MIT License (see LICENSE file in repository)
+
+from copy import deepcopy
+from dataclasses import dataclass
+import logging
+from pathlib import Path
+import secrets
+import threading
+import time
+from typing import Callable
+from uuid import uuid4
+
+from ..models import JsonValue
+from .input import OverlayInput
+from .profiles import OverlayProfileStore
+from .profile_schema import MAX_TCP_PORT, asset_references
+from .projection import OverlayProjection
+from .scenarios import SCENARIOS, synthetic_state
+from .transport import DEFAULT_PORT, LOOPBACK, OverlayTransport
+
+# Project at the transport cadence from an existing recorder cache.
+# Type: float. Units: seconds. Scope: one enabled overlay runtime.
+# Consumers: OverlayRuntime._project. Rationale: update up to five times per
+# second while keeping all work off the recorder and UI threads.
+PROJECTION_INTERVAL = 0.2
+# Bound the editor capability set and use a high-entropy private identifier.
+# Type: int. Units: open previews and random bytes, respectively.
+# Scope: one running application. Consumers: OverlayRuntime.new_preview.
+# Rationale: retain only the small number of open editor projections.
+MAX_PREVIEWS = 8
+PREVIEW_TOKEN_BYTES = 24
+# Limit synthetic state to the same cadence as the shared renderer.
+# Type: int. Units: ticks per second. Scope: one synthetic scenario.
+# Consumers: OverlayRuntime._snapshot. Rationale: align parallel test sources.
+SCENARIO_HZ = 5
+
+ASSETS = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/overlay.css": ("overlay.css", "text/css; charset=utf-8"),
+    "/overlay.js": ("overlay.js", "text/javascript; charset=utf-8"),
+}
+Document = dict[str, JsonValue]
+ReadCapture = Callable[[], OverlayInput]
+
+
+@dataclass(frozen=True)
+class _Preview:
+    """Keep immutable renderer configuration and raster access for one draft."""
+
+    profile: Document | None
+    phase: str | None
+    widget_id: str | None
+    assets: frozenset[str]
+
+
+class OverlayPortError(OSError):
+    """Report a failure to activate the exact configured local listener."""
+
+    def __init__(self, port: int) -> None:
+        """Hold the affected port for the native diagnostic.
+
+        Args:
+            port (int): Requested TCP port that could not be opened.
+        Returns:
+            None: Carries the port and a credential-free exception message.
+        """
+        super().__init__(f"Could not listen on {LOOPBACK}:{port}.")
+        self.port = port
+
+
+class OverlayRuntime:
+    """Own public, draft and test output for one WinApp profile."""
+
+    def __init__(self, root: Path, language: str = "en") -> None:
+        """Create an inactive owner without reading files or opening sockets.
+
+        Args:
+            root (Path): Dedicated profile directory for overlay documents.
+            language (str): Current WinApp locale used for renderer labels.
+        Returns:
+            None: Defers store and transport setup until explicit use or restore.
+        """
+        self.root = root
+        self.language = language
+        self._lifecycle = threading.RLock()
+        self._state_lock = threading.Lock()
+        self._store: OverlayProfileStore | None = None
+        self._transport: OverlayTransport | None = None
+        self._port = DEFAULT_PORT
+        self._enabled = False
+        self._closed = False
+        self._source: ReadCapture | None = None
+        self._projector_thread: threading.Thread | None = None
+        self._projector_stop = threading.Event()
+        self._empty = OverlayProjection().update(None, None, None, None, None)
+        self._live = self._empty
+        self._summary: Document | None = None
+        self._summary_visible = False
+        self._previews: dict[str, _Preview] = {}
+        self._preview_listening = False
+        self._scenario: tuple[str, float, str] | None = None
+        self._packaged: dict[str, tuple[bytes, str]] = {}
+        self._fault_port: int | None = None
+
+    @property
+    def store(self) -> OverlayProfileStore:
+        """Return the single profile owner, opening it on first use.
+
+        Returns:
+            OverlayProfileStore: Local owner of atomic profile generations.
+        """
+        with self._lifecycle:
+            if self._store is None:
+                self._store = OverlayProfileStore(self.root)
+            return self._store
+
+    @property
+    def base_url(self) -> str:
+        """Return the reusable address of this profile's listener.
+
+        Returns:
+            str: HTTP loopback origin containing the configured port.
+        """
+        with self._lifecycle:
+            port = self._port if self._transport is not None else self.store.settings()["port"]
+            return f"http://{LOOPBACK}:{port}"
+
+    @property
+    def status(self) -> str:
+        """Describe the observed listener state for native controls.
+
+        Returns:
+            str: Current live, disabled or port-unavailable description.
+        """
+        with self._state_lock:
+            if self._fault_port is not None:
+                return f"Port {self._fault_port} unavailable"
+            return "Live" if self._enabled else "Disabled"
+
+    @property
+    def fault_port(self) -> int | None:
+        """Return the last unavailable TCP port.
+
+        Returns:
+            int | None: Port at the last failed bind, or None without a fault.
+        """
+        with self._state_lock:
+            return self._fault_port
+
+    def settings(self) -> Document:
+        """Read the persistent consent and port rather than a draft.
+
+        Returns:
+            Document: Verified enabled flag and configured TCP port.
+        """
+        return self.store.settings()
+
+    def set_source(self, source: ReadCapture | None) -> None:
+        """Attach the existing capture owner without requesting new data.
+
+        Args:
+            source (ReadCapture | None): A passive view of the current recorder,
+                or None if no Watcher command owner is available.
+        Returns:
+            None: The next projection reads the newly attached owner.
+        """
+        with self._state_lock:
+            self._source = source
+
+    def restore(self) -> None:
+        """Restore explicitly saved enablement and the exact port on startup.
+
+        Returns:
+            None: Starts eligible live output or retains an actionable port fault.
+        """
+        with self._lifecycle:
+            if self._closed or not (self.root / "profiles.json").is_file():
+                return
+            settings = self.settings()
+            if settings["enabled"] is True:
+                try:
+                    self._listen(int(settings["port"]))
+                    self._set_live(True)
+                except OverlayPortError as error:
+                    logging.warning("Flight overlay port %d is unavailable.", error.port)
+
+    def configure(self, enabled: bool, port: int) -> None:
+        """Save consent and an exact port with recoverable bind failure.
+
+        Args:
+            enabled (bool): Explicit consent for published flight output.
+            port (int): Requested loopback TCP port.
+        Returns:
+            None: Commits the setting and updates running output coherently.
+        Raises:
+            OverlayPortError: The requested port cannot be reserved.
+            ValueError: Port or configuration is invalid.
+            OSError: Profile preferences could not be saved.
+        """
+        if not isinstance(enabled, bool) or type(port) is not int or not 1 <= port <= MAX_TCP_PORT:
+            raise ValueError("Invalid overlay port or enablement.")
+        with self._lifecycle:
+            if self._closed:
+                raise RuntimeError("The overlay has closed.")
+            previous, old_port = self._transport, self._port
+            with self._state_lock:
+                self._fault_port = None
+                needs_listener = enabled or self._preview_listening or self._scenario is not None
+            replacement = None
+            if needs_listener and (previous is None or old_port != port):
+                replacement = self._bind(port)
+            try:
+                self.store.set_settings(enabled, port)
+            except (OSError, ValueError):
+                if replacement is not None:
+                    replacement.stop()
+                raise
+            self._set_live(enabled)
+            if replacement is not None:
+                self._transport, self._port = replacement, port
+            elif not needs_listener:
+                self._transport, self._port = None, port
+            if previous is not None and previous is not self._transport:
+                previous.stop()
+
+    def _bind(self, port: int) -> OverlayTransport:
+        """Reserve a listener and read the bundled renderer once.
+
+        Args:
+            port (int): Configured loopback TCP port.
+        Returns:
+            OverlayTransport: Running transport for this exact port.
+        Raises:
+            OverlayPortError: The port cannot be bound.
+            OSError: A required packaged resource is unreadable.
+        """
+        if not self._packaged:
+            resource = Path(__file__).parent.parent / "resources" / "overlay"
+            self._packaged = {
+                path: ((resource / filename).read_bytes(), mime)
+                for path, (filename, mime) in ASSETS.items()
+            }
+        transport = OverlayTransport(self._snapshot, self._assets, port=port)
+        try:
+            transport.start()
+        except OSError as error:
+            with self._state_lock:
+                self._fault_port = port
+            raise OverlayPortError(port) from error
+        return transport
+
+    def _listen(self, port: int) -> None:
+        """Start the one listener for explicit preview, synthetic or saved live use.
+
+        Args:
+            port (int): Requested TCP port.
+        Returns:
+            None: Listener is ready on the exact address.
+        """
+        if self._transport is None:
+            self._transport = self._bind(port)
+            self._port = port
+
+    def _set_live(self, enabled: bool) -> None:
+        """Start or stop the passive projection of the canonical recorder cache.
+
+        Args:
+            enabled (bool): Verified persisted opt-in flag.
+        Returns:
+            None: Publishes the consent boundary before starting or retiring work.
+        """
+        with self._state_lock:
+            if enabled == self._enabled:
+                return
+            self._enabled = enabled
+            self._fault_port = None
+            self._live = self._empty
+            self._summary = None
+            self._summary_visible = False
+        if enabled:
+            self._projector_stop = threading.Event()
+            self._projector_thread = threading.Thread(
+                target=self._project,
+                args=(self._projector_stop,),
+                name="FlightOverlayProjection",
+                daemon=True,
+            )
+            self._projector_thread.start()
+        elif self._projector_thread is not None:
+            self._projector_stop.set()
+            self._projector_thread.join(PROJECTION_INTERVAL)
+            self._projector_thread = None
+
+    def _project(self, stop: threading.Event) -> None:
+        """Project latest immutable canonical observations without queuing work.
+
+        Args:
+            stop (threading.Event): Cancellation token for this exact projection.
+        Returns:
+            None: Exits on disable or application shutdown.
+        """
+        projector = OverlayProjection()
+        last_good_summary = None
+        last_session = None
+        while not stop.is_set():
+            with self._state_lock:
+                source = self._source
+            try:
+                view = source() if source is not None else OverlayInput()
+                if not isinstance(view, OverlayInput):
+                    view = OverlayInput()
+                state = projector.update(
+                    view.session_id, view.sample, view.received_at,
+                    view.aircraft, view.dispatch,
+                )
+                if view.session_id is not None:
+                    last_good_summary = projector.summary()
+            except (RuntimeError, ValueError, TypeError, OSError):
+                logging.debug("Flight overlay projection could not read current data.")
+                state, view = self._empty, OverlayInput()
+            with self._state_lock:
+                if stop.is_set() or not self._enabled:
+                    return
+                if view.session_id is not None and view.session_id != last_session:
+                    self._summary_visible = False
+                    last_session = view.session_id
+                self._live, self._summary = state, last_good_summary
+                if source is not self._source:
+                    self._live, self._summary = self._empty, None
+                    last_good_summary = None
+                    last_session = None
+            stop.wait(PROJECTION_INTERVAL)
+
+    def show_summary(self, visible: bool) -> bool:
+        """Select measured statistics through an explicit native action.
+
+        Args:
+            visible (bool): Whether to show the current or just finished summary.
+        Returns:
+            bool: True if the runtime can currently display a measured summary.
+        """
+        with self._state_lock:
+            self._summary_visible = visible and self._summary is not None and self._enabled
+            return self._summary_visible
+
+    def new_preview(
+        self, profile: Document | None = None, *, widget_id: str | None = None,
+    ) -> str:
+        """Create one private editor capability without starting the listener.
+
+        Args:
+            profile (Document | None): Initial validated draft profile.
+            widget_id (str | None): Optional standalone instance in the profile.
+        Returns:
+            str: Random preview identity valid for this application lifetime.
+        """
+        token = secrets.token_urlsafe(PREVIEW_TOKEN_BYTES)
+        copy = deepcopy(profile)
+        assets = frozenset(asset_references(copy)) if copy is not None else frozenset()
+        with self._state_lock:
+            if self._closed or len(self._previews) >= MAX_PREVIEWS:
+                raise ValueError("Too many overlay previews are open.")
+            self._previews[token] = _Preview(copy, None, widget_id, assets)
+        return token
+
+    def set_preview(
+        self, token: str, profile: Document | None, phase: str | None = None,
+    ) -> None:
+        """Replace one private draft and its optional editor phase audition.
+
+        Args:
+            token (str): Capability issued to the local designer.
+            profile (Document | None): Complete isolated editor configuration.
+            phase (str | None): Explicit editor-only phase, or live phase.
+        Returns:
+            None: The renderer receives the next coherent draft state.
+        """
+        copy = deepcopy(profile)
+        assets = frozenset(asset_references(copy)) if copy is not None else frozenset()
+        with self._state_lock:
+            previous = self._previews.get(token)
+            if previous is not None:
+                self._previews[token] = _Preview(copy, phase, previous.widget_id, assets)
+
+    def preview_url(self, token: str) -> str:
+        """Start local rendering for a live editor capability.
+
+        Args:
+            token (str): Private capability assigned to the open designer.
+        Returns:
+            str: Exact local URL used by the shared renderer.
+        Raises:
+            ValueError: The preview was closed.
+            OverlayPortError: The configured local port is unavailable.
+        """
+        with self._lifecycle:
+            if self._closed:
+                raise ValueError("The overlay has closed.")
+            with self._state_lock:
+                if token not in self._previews:
+                    raise ValueError("This overlay preview has closed.")
+            self._listen(int(self.settings()["port"]))
+            with self._state_lock:
+                self._preview_listening = True
+            return f"{self.base_url}/preview/{token}"
+
+    def remove_preview(self, token: str) -> None:
+        """Withdraw a draft capability and retire a preview-only listener.
+
+        Args:
+            token (str): Exact capability owned by the closing editor.
+        Returns:
+            None: Its state and URL are withdrawn.
+        """
+        with self._lifecycle:
+            with self._state_lock:
+                self._previews.pop(token, None)
+                if not self._previews:
+                    self._preview_listening = False
+            self._stop_if_idle()
+
+    def set_scenario(self, phase: str | None) -> None:
+        """Explicitly activate, replace or exit the dedicated synthetic output.
+
+        Args:
+            phase (str | None): Scenario from the overlay fixture catalog, or
+                None to remove test output.
+        Returns:
+            None: Leaves the live projector and published state independent.
+        Raises:
+            ValueError: No scenario with this identifier exists.
+            OverlayPortError: The configured local port cannot start.
+        """
+        if phase is not None and phase not in SCENARIOS:
+            raise ValueError("Unknown overlay scenario.")
+        with self._lifecycle:
+            if self._closed:
+                raise ValueError("The overlay has closed.")
+            if phase is not None:
+                self._listen(int(self.settings()["port"]))
+            with self._state_lock:
+                self._scenario = (
+                    None if phase is None else (phase, time.monotonic(), f"test-{uuid4().hex}")
+                )
+            self._stop_if_idle()
+
+    def test_url(self) -> str:
+        """Return the separate synthetic source address.
+
+        Returns:
+            str: URL available to OBS while the user has selected a test scenario.
+        """
+        return f"{self.base_url}/test"
+
+    def _stop_if_idle(self) -> None:
+        """Release preview and test listeners when their last use has ended.
+
+        Returns:
+            None: Retains an enabled published listener.
+        """
+        with self._state_lock:
+            idle = not (self._enabled or self._preview_listening or self._scenario)
+        if idle and self._transport is not None:
+            self._transport.stop()
+            self._transport = None
+
+    def _snapshot(self, selector: dict[str, str]) -> Document | None:
+        """Resolve a single admitted output without accessing capture or disk.
+
+        Args:
+            selector (dict[str, str]): Validated HTTP selection such as
+                profile UUID, widget UUID, draft token or test.
+        Returns:
+            Document | None: Complete versioned state and its configuration,
+                or None if this output is disabled or absent.
+        """
+        store = self._store
+        if store is None:
+            return None
+        with self._state_lock:
+            enabled, live, scenario = self._enabled, self._live, self._scenario
+            preview = self._previews.get(selector.get("preview", ""))
+            summary = self._summary if self._summary_visible else None
+        widget_id = selector.get("widget")
+        if "preview" in selector:
+            if preview is None:
+                return None
+            profile, phase, widget_id = preview.profile, preview.phase, preview.widget_id
+            state = live if enabled else self._empty
+            if phase is not None:
+                state = {**state, "phase": phase}
+        elif "test" in selector:
+            if scenario is None:
+                return None
+            phase, started, session_id = scenario
+            elapsed = int((time.monotonic() - started) * SCENARIO_HZ) / SCENARIO_HZ
+            state, profile = synthetic_state(phase, elapsed), store.published()
+            state = {**state, "session_id": session_id}
+        elif not enabled:
+            return None
+        else:
+            state = {**live, "statistics": summary} if summary is not None else live
+            if widget_id is not None:
+                match = store.published_widget(widget_id)
+                if match is None:
+                    return None
+                profile, _widget = match
+            else:
+                profile = store.published(selector.get("profile"))
+        if profile is None:
+            return None
+        return {
+            **state, "profile": profile, "widget_id": widget_id,
+            "language": self.language,
+        }
+
+    def _assets(self, path: str) -> tuple[bytes, str] | None:
+        """Resolve packaged resources or sanitized content-addressed PNG data.
+
+        Args:
+            path (str): Asset route already confined by transport.
+        Returns:
+            tuple[bytes, str] | None: Resource and media type, or missing asset.
+        """
+        if path in self._packaged:
+            return self._packaged[path]
+        store = self._store
+        if store is None:
+            return None
+        digest = path.removeprefix("/assets/")
+        if digest == path:
+            return None
+        with self._state_lock:
+            preview_asset = any(digest in preview.assets for preview in self._previews.values())
+            public_assets = self._enabled or self._scenario is not None
+        if not preview_asset and not (public_assets and store.asset_published(digest)):
+            return None
+        try:
+            content = store.asset_bytes(digest)
+        except (OSError, ValueError):
+            return None
+        return None if content is None else (content, "image/png")
+
+    def close(self) -> None:
+        """Release application-owned output without changing saved preferences.
+
+        Returns:
+            None: Cleans up listener, streams, preview capabilities and worker.
+        """
+        with self._lifecycle:
+            if self._closed:
+                return
+            self._closed = True
+            self._set_live(False)
+            with self._state_lock:
+                self._source = None
+                self._scenario = None
+                self._previews.clear()
+                self._preview_listening = False
+            self._stop_if_idle()

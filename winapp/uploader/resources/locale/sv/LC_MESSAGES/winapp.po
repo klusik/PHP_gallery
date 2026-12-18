@@ -2181,3 +2181,816 @@ msgstr ""
 
 msgid "The Watcher target changed. Reopen this gallery menu."
 msgstr "Bevakningsmålet ändrades. Öppna gallerimenyn igen."
+
+msgid " (inherited)"
+msgstr " (ärvt)"
+
+msgid ""
+"A composed source follows the selected profile. Choose a pinned profile to "
+"keep its own layout, or add a source for each widget you want to position "
+"and layer in OBS. Changing canvas dimensions requires updating the "
+"dimensions in OBS."
+msgstr ""
+"En sammansatt källa följer den valda profilen. En fäst profil behåller sin "
+"egen layout. Lägg till en källa för varje widget som du vill placera och "
+"ordna separat i OBS. Uppdatera måtten i OBS när du ändrar arbetsytans "
+"storlek."
+
+msgid "Active OBS profile"
+msgstr "Aktiv OBS-profil"
+
+msgid "Active OBS profile changed."
+msgstr "Den aktiva OBS-profilen har ändrats."
+
+msgid "Add widget"
+msgstr "Lägg till widget"
+
+msgid "Aircraft"
+msgstr "Flygplan"
+
+msgid "Aircraft color"
+msgstr "Färg på flygplanet"
+
+msgid "Airline"
+msgstr "Flygbolag"
+
+msgid "Alignment controls"
+msgstr "Justering"
+
+msgid "Altitude"
+msgstr "Höjd över havet"
+
+msgid "Ambient temperature"
+msgstr "Utetemperatur"
+
+msgid "Appearance"
+msgstr "Utseende"
+
+msgid "Apply"
+msgstr "Verkställ"
+
+msgid "Apply or discard this draft before switching to Live."
+msgstr "Verkställ eller kassera utkastet innan du växlar till liveläget."
+
+msgid "Approach"
+msgstr "Inflygning"
+
+msgid "Automatic"
+msgstr "Automatiskt"
+
+msgid "Aviation"
+msgstr "Flygenheter"
+
+msgid "Back up all profiles…"
+msgstr "Säkerhetskopiera alla profiler…"
+
+msgid "Background"
+msgstr "Bakgrund"
+
+msgid "Base Layout"
+msgstr "Grundlayout"
+
+msgid "Bold"
+msgstr "Fet"
+
+msgid "Border color"
+msgstr "Ramfärg"
+
+msgid "Border width"
+msgstr "Rambredd"
+
+msgid "Bring forward"
+msgstr "Flytta framåt"
+
+msgid "Browser preview"
+msgstr "Förhandsvisning i webbläsaren"
+
+msgid "Browser Source"
+msgstr "Webbläsarkälla"
+
+msgid "Browser Source · Flight overlay"
+msgstr "Webbläsare · Flygöverlägg"
+
+msgid "Canvas height"
+msgstr "Arbetsytans höjd"
+
+msgid "Canvas preset"
+msgstr "Förinställd arbetsyta"
+
+msgid "Canvas width"
+msgstr "Arbetsytans bredd"
+
+msgid "Change redone."
+msgstr "Ändringen har gjorts om."
+
+msgid "Change undone."
+msgstr "Ändringen har ångrats."
+
+msgid "Choose image…"
+msgstr "Välj bild…"
+
+msgid "Choose overlay image…"
+msgstr "Välj bild för överlägget…"
+
+msgid "Climb"
+msgstr "Stigning"
+
+msgid "Collapse all"
+msgstr "Dölj alla undernivåer"
+
+msgid "Composed overlay"
+msgstr "Sammansatt överlägg"
+
+msgid "Content"
+msgstr "Innehåll"
+
+msgid "Copy created."
+msgstr "Kopian har skapats."
+
+msgid "Copy URL"
+msgstr "Kopiera URL"
+
+msgid "Corner radius"
+msgstr "Hörnradie"
+
+msgid "Could not open the overlay designer."
+msgstr "Det gick inte att öppna överläggsredigeraren."
+
+msgid "Could not open the overlay preview."
+msgstr "Det gick inte att öppna förhandsvisningen av överlägget."
+
+msgid "Could not restore the overlay source."
+msgstr "Det gick inte att återställa överläggskällan."
+
+msgid "Could not save overlay output settings."
+msgstr "Det gick inte att spara överläggets utdatainställningar."
+
+msgid "Could not start the overlay source."
+msgstr "Det gick inte att starta överläggskällan."
+
+msgid "Create a profile to begin."
+msgstr "Börja med att skapa en profil."
+
+msgid "Create independent copies"
+msgstr "Skapa fristående kopior"
+
+msgid "Cruise"
+msgstr "Marschflygning"
+
+msgid "Custom"
+msgstr "Anpassad"
+
+msgid "Delete overlay item"
+msgstr "Ta bort överläggsobjekt"
+
+msgid "Delete selected"
+msgstr "Ta bort markerade"
+
+msgid "Delete this folder, its subfolders and all profiles inside?"
+msgstr "Ta bort den här mappen, undermapparna och alla profiler i dem?"
+
+msgid "Delete this profile and its saved revisions?"
+msgstr "Ta bort den här profilen och dess sparade versioner?"
+
+msgid "Delete…"
+msgstr "Ta bort…"
+
+msgid "Departure"
+msgstr "Avgång"
+
+msgid "Descent"
+msgstr "Nedstigning"
+
+msgid "Destination"
+msgstr "Destination"
+
+msgid "Destination folder"
+msgstr "Målmapp"
+
+msgid "Discard draft"
+msgstr "Kassera utkast"
+
+msgid "Display time (seconds)"
+msgstr "Visningstid (sekunder)"
+
+msgid "Distance remaining"
+msgstr "Återstående sträcka"
+
+msgid "Draft discarded."
+msgstr "Utkastet har kasserats."
+
+msgid "Draft saved to preview. Apply to update OBS."
+msgstr ""
+"Utkastet har sparats för förhandsvisning. Välj Verkställ för att uppdatera "
+"OBS."
+
+msgid "Drag to move. Hold Ctrl while dropping to copy."
+msgstr "Dra för att flytta. Håll ned Ctrl när du släpper för att kopiera."
+
+msgid "Duplicate"
+msgstr "Duplicera"
+
+msgid "Each completed change is published in Live mode."
+msgstr "I liveläget publiceras varje färdig ändring."
+
+msgid "Ease"
+msgstr "Mjuk"
+
+msgid "Ease in"
+msgstr "Mjuk start"
+
+msgid "Ease in and out"
+msgstr "Mjuk start och inbromsning"
+
+msgid "Ease out"
+msgstr "Mjuk inbromsning"
+
+msgid "Edit text…"
+msgstr "Redigera text…"
+
+msgid "Enable live overlay output"
+msgstr "Aktivera direktutdata för överlägget"
+
+msgid "Enter a short, nonempty name."
+msgstr "Ange ett kort namn."
+
+msgid "Estimated arrival"
+msgstr "Beräknad ankomst"
+
+msgid "Expand all"
+msgstr "Visa alla undernivåer"
+
+msgid "Export selected…"
+msgstr "Exportera markerade…"
+
+msgid "Fade in (ms)"
+msgstr "Tona in (ms)"
+
+msgid "Fade out (ms)"
+msgstr "Tona ut (ms)"
+
+msgid "Fit canvas"
+msgstr "Anpassa arbetsytan"
+
+msgid "Fixed"
+msgstr "Fast"
+
+msgid "Flight information"
+msgstr "Flyginformation"
+
+msgid "Flight number and callsign"
+msgstr "Flightnummer och anropssignal"
+
+msgid "Flight phase"
+msgstr "Flygfas"
+
+msgid "Flight statistics"
+msgstr "Flygstatistik"
+
+msgid "Flight statistics are not available yet."
+msgstr "Flygstatistiken är inte tillgänglig än."
+
+msgid "Flight statistics are visible in configured widgets."
+msgstr "Flygstatistiken visas i de konfigurerade widgetarna."
+
+msgid "Flight statistics hidden."
+msgstr "Flygstatistiken har dolts."
+
+msgid "Flight time"
+msgstr "Flygtid"
+
+msgid "Flown track color"
+msgstr "Färg på flugen sträcka"
+
+msgid "Follow aircraft"
+msgstr "Följ flygplanet"
+
+msgid "Font family"
+msgstr "Teckensnittsfamilj"
+
+msgid "Font size"
+msgstr "Teckenstorlek"
+
+msgid "Font weight"
+msgstr "Teckenvikt"
+
+msgid "Framing"
+msgstr "Kartutsnitt"
+
+msgid "Full route"
+msgstr "Hela rutten"
+
+msgid "Game Capture · Simulator"
+msgstr "Spelinspelning · Simulator"
+
+msgid "Geometry locked"
+msgstr "Geometrin är låst"
+
+msgid "Ground speed"
+msgstr "Fart över marken"
+
+msgid "Group"
+msgstr "Grupp"
+
+msgid "Group selected"
+msgstr "Gruppera markerade"
+
+msgid "Heading"
+msgstr "Kurs"
+
+msgid "Heavy"
+msgstr "Extra fet"
+
+msgid "Height"
+msgstr "Höjd"
+
+msgid "Height above ground"
+msgstr "Höjd över marken"
+
+msgid "Hidden"
+msgstr "Dold"
+
+msgid "Hide flight statistics"
+msgstr "Dölj flygstatistik"
+
+msgid "Hide when unavailable"
+msgstr "Dölj när värdet saknas"
+
+msgid ""
+"If a source is empty, check that WinApp is running, live output is enabled, "
+"and OBS has the matching URL and dimensions. For a connection failure after "
+"a restart or scene change, open the Browser Source properties and refresh "
+"the cache of the current page. If the port is occupied, close the other "
+"service or set a free port above and update your OBS URLs."
+msgstr ""
+"Om en källa är tom, kontrollera att WinApp körs, att direktutdata är "
+"aktiverade och att URL och mått stämmer i OBS. Om anslutningen misslyckas "
+"efter en omstart eller ett scenbyte, öppna webbläsarkällans egenskaper och "
+"uppdatera cachen för den aktuella sidan. Om porten är upptagen, stäng den "
+"andra tjänsten eller välj en ledig port ovan och uppdatera adresserna i OBS."
+
+msgid "Image or logo"
+msgstr "Bild eller logotyp"
+
+msgid "Images (*.png *.jpg *.jpeg *.webp)"
+msgstr "Bilder (*.png *.jpg *.jpeg *.webp)"
+
+msgid "Import a profile or folder…"
+msgstr "Importera profil eller mapp…"
+
+msgid "Import overlays"
+msgstr "Importera överlägg"
+
+msgid ""
+"In OBS, add a Browser Source. Paste the URL and set the width and height "
+"shown above. Place the Browser Source above the simulator capture in "
+"Sources. The simulator should show through the empty areas."
+msgstr ""
+"Lägg till en webbläsarkälla i OBS. Klistra in URL:en och ange bredden och "
+"höjden som visas ovan. Placera webbläsarkällan ovanför simulatorbilden i "
+"källistan. Simulatorn ska synas genom de tomma områdena."
+
+msgid "Indicated airspeed"
+msgstr "Indikerad fart"
+
+msgid "Item moved."
+msgstr "Objektet har flyttats."
+
+msgid "Keep original identities if available"
+msgstr "Behåll ursprungliga identifierare om de är lediga"
+
+msgid "Label"
+msgstr "Etikett"
+
+msgid "Landing"
+msgstr "Landning"
+
+msgid "Landing analysis"
+msgstr "Landningsanalys"
+
+msgid "Layer actions"
+msgstr "Lageråtgärder"
+
+msgid "Layers"
+msgstr "Lager"
+
+msgid "Layout"
+msgstr "Layout"
+
+msgid "Layout phase"
+msgstr "Layoutfas"
+
+msgid "Linear"
+msgstr "Linjär"
+
+msgid "Live"
+msgstr "Live"
+
+msgid "Live change published."
+msgstr "Liveändringen har publicerats."
+
+msgid "Live overlay output disabled."
+msgstr "Direktutdata för överlägget är inaktiverade."
+
+msgid "Live overlay output enabled."
+msgstr "Direktutdata för överlägget är aktiverade."
+
+msgid "Local port"
+msgstr "Lokal port"
+
+msgid "Lock geometry"
+msgstr "Lås geometrin"
+
+msgid "Mach"
+msgstr "Mach"
+
+msgid "Map"
+msgstr "Karta"
+
+msgid "Map zoom"
+msgstr "Kartzoom"
+
+msgid "Medium"
+msgstr "Medel"
+
+msgid "Metric"
+msgstr "Metriska"
+
+msgid "Missing data"
+msgstr "Data saknas"
+
+msgid "Mode"
+msgstr "Läge"
+
+msgid "Move to folder"
+msgstr "Flytta till mapp"
+
+msgid "Move to folder…"
+msgstr "Flytta till mapp…"
+
+msgid "Movement (ms)"
+msgstr "Rörelse (ms)"
+
+msgid "Movement easing"
+msgstr "Rörelsekurva"
+
+msgid "Movement overshoot"
+msgstr "Översvängning"
+
+msgid "Name"
+msgstr "Namn"
+
+msgid "New folder"
+msgstr "Ny mapp"
+
+msgid "New folder…"
+msgstr "Ny mapp…"
+
+msgid "New profile"
+msgstr "Ny profil"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "North Up"
+msgstr "Norr upp"
+
+msgid "OBS Browser Source documentation"
+msgstr "OBS-dokumentation för webbläsarkällan"
+
+msgid "OBS setup"
+msgstr "Konfigurera OBS"
+
+msgid "Opacity"
+msgstr "Opacitet"
+
+msgid "Open this preview URL in your browser. {url}"
+msgstr "Öppna den här förhandsvisningsadressen i webbläsaren. {url}"
+
+msgid "Open transparent preview"
+msgstr "Öppna genomskinlig förhandsvisning"
+
+msgid "Orientation"
+msgstr "Orientering"
+
+msgid "Overlay"
+msgstr "Överlägg"
+
+msgid "Overlay action could not be completed. {detail}"
+msgstr "Det gick inte att slutföra överläggsåtgärden. {detail}"
+
+msgid "Overlay archive operation completed."
+msgstr "Åtgärden för överläggsarkivet har slutförts."
+
+msgid "Overlay archive operation could not be completed."
+msgstr "Det gick inte att slutföra åtgärden för överläggsarkivet."
+
+msgid "Overlay archives (*.zip)"
+msgstr "Överläggsarkiv (*.zip)"
+
+msgid "Overlay designer"
+msgstr "Överläggsredigerare"
+
+msgid "Overlay Designer"
+msgstr "Överläggsredigerare"
+
+msgid "Overlay item deleted."
+msgstr "Överläggsobjektet har tagits bort."
+
+msgid "Overlay layers"
+msgstr "Överläggslager"
+
+msgid "Overlay port {port} is unavailable."
+msgstr "Överläggets port {port} är inte tillgänglig."
+
+msgid "Overlay profiles"
+msgstr "Överläggsprofiler"
+
+msgid "Overlay properties"
+msgstr "Överläggsegenskaper"
+
+msgid "Overlay revision published."
+msgstr "Överläggsversionen har publicerats."
+
+msgid "Overlay URL"
+msgstr "Överläggets URL"
+
+msgid "Overlay widgets"
+msgstr "Överläggswidgetar"
+
+msgid "Padding"
+msgstr "Inre marginal"
+
+msgid "Parked"
+msgstr "Parkerat"
+
+msgid "Pinned profile"
+msgstr "Fäst profil"
+
+msgid "Planned route color"
+msgstr "Färg på planerad rutt"
+
+msgid "Portrait"
+msgstr "Stående"
+
+msgid "Preflight"
+msgstr "Före flygning"
+
+msgid "Preview"
+msgstr "Förhandsvisning"
+
+msgid "Preview edits stay private until you apply them."
+msgstr "Ändringarna stannar i förhandsvisningen tills du verkställer dem."
+
+msgid "Profile actions"
+msgstr "Profilåtgärder"
+
+msgid "Profile defaults"
+msgstr "Profilens standardvärden"
+
+msgid "Profile identity"
+msgstr "Profilidentifierare"
+
+msgid "Profiles"
+msgstr "Profiler"
+
+msgid "Published history…"
+msgstr "Publiceringshistorik…"
+
+msgid "Published overlay history"
+msgstr "Överläggets publiceringshistorik"
+
+msgid "Published revision"
+msgstr "Publicerad version"
+
+msgid "Recovered unpublished draft."
+msgstr "Det opublicerade utkastet har återställts."
+
+msgid "Redo"
+msgstr "Gör om"
+
+msgid "Rename"
+msgstr "Byt namn"
+
+msgid "Rename…"
+msgstr "Byt namn…"
+
+msgid "Replace items with matching identities"
+msgstr "Ersätt objekt med samma identifierare"
+
+msgid "Replace the current overlay library with this backup?"
+msgstr ""
+"Ersätta det aktuella överläggsbiblioteket med den här säkerhetskopian?"
+
+msgid "Reset image"
+msgstr "Återställ bilden"
+
+msgid "Reset phase overrides"
+msgstr "Återställ fasinställningar"
+
+msgid "Reset to inherited value"
+msgstr "Återgå till ärvt värde"
+
+msgid "Restore a backup…"
+msgstr "Återställ en säkerhetskopia…"
+
+msgid "Restore and publish"
+msgstr "Återställ och publicera"
+
+msgid "Restore into draft"
+msgstr "Återställ som utkast"
+
+msgid "Revision layers"
+msgstr "Versionens lager"
+
+msgid "Revision {number} · {width} × {height}"
+msgstr "Version {number} · {width} × {height}"
+
+msgid "Route progress"
+msgstr "Förlopp längs rutten"
+
+msgid "Save output settings"
+msgstr "Spara utdatainställningar"
+
+msgid "Search widgets"
+msgstr "Sök widgetar"
+
+msgid "Select a profile or folder to export."
+msgstr "Välj en profil eller mapp att exportera."
+
+msgid "Semibold"
+msgstr "Halvfet"
+
+msgid "Send backward"
+msgstr "Flytta bakåt"
+
+msgid "Separator"
+msgstr "Avskiljare"
+
+msgid "Shape"
+msgstr "Form"
+
+msgid "Show aircraft"
+msgstr "Visa flygplanet"
+
+msgid "Show flight statistics"
+msgstr "Visa flygstatistik"
+
+msgid "Show flown track"
+msgstr "Visa flugen sträcka"
+
+msgid "Show Grid"
+msgstr "Visa rutnät"
+
+msgid "Show planned route"
+msgstr "Visa planerad rutt"
+
+msgid "Show Smart Guides"
+msgstr "Visa smarta stödlinjer"
+
+msgid "Skip items with conflicting identities"
+msgstr "Hoppa över objekt med identifierarkonflikter"
+
+msgid "Snap to Grid"
+msgstr "Fäst mot rutnät"
+
+msgid "Snap to Objects"
+msgstr "Fäst mot objekt"
+
+msgid "Spacing"
+msgstr "Mellanrum"
+
+msgid "Spring"
+msgstr "Fjäder"
+
+msgid "Stale data"
+msgstr "Inaktuella data"
+
+msgid "Start test source"
+msgstr "Starta testkällan"
+
+msgid "Start with"
+msgstr "Välj utgångspunkt"
+
+msgid "Static text"
+msgstr "Statisk text"
+
+msgid "Stop test source"
+msgstr "Stoppa testkällan"
+
+msgid "Synthetic data is available at the test URL."
+msgstr "Syntetiska data är tillgängliga på testadressen."
+
+msgid "Synthetic scenario"
+msgstr "Syntetiskt scenario"
+
+msgid "Takeoff"
+msgstr "Start"
+
+msgid "Taxi"
+msgstr "Taxning"
+
+msgid "Test overlay"
+msgstr "Testöverlägg"
+
+msgid "Test source stopped."
+msgstr "Testkällan har stoppats."
+
+msgid "Text"
+msgstr "Text"
+
+msgid "Text color"
+msgstr "Textfärg"
+
+msgid "This profile has no previous published revisions."
+msgstr "Den här profilen har inga tidigare publicerade versioner."
+
+msgid "Time remaining"
+msgstr "Återstående tid"
+
+msgid "Top level"
+msgstr "Översta nivån"
+
+msgid "Track"
+msgstr "Färdriktning"
+
+msgid "Track Up"
+msgstr "Färdriktningen uppåt"
+
+msgid "Transparent"
+msgstr "Genomskinlig"
+
+msgid "Undo"
+msgstr "Ångra"
+
+msgid "Ungroup selected"
+msgstr "Dela upp markerade grupper"
+
+msgid "Units"
+msgstr "Enheter"
+
+msgid "Unknown"
+msgstr "Okänd"
+
+msgid "Unlock selected layers before grouping them."
+msgstr "Lås upp de markerade lagren innan du grupperar dem."
+
+msgid "URL"
+msgstr "URL"
+
+msgid "URL copied."
+msgstr "URL:en har kopierats."
+
+msgid "Use for OBS"
+msgstr "Använd för OBS"
+
+msgid "Vertical speed"
+msgstr "Vertikalhastighet"
+
+msgid "Visible"
+msgstr "Synlig"
+
+msgid "Widgets"
+msgstr "Widgetar"
+
+msgid "Width"
+msgstr "Bredd"
+
+msgid "Width × height"
+msgstr "Bredd × höjd"
+
+msgid "Wind"
+msgstr "Vind"
+
+msgid "Working with overlay archive…"
+msgstr "Överläggsarkivet bearbetas…"
+
+msgid "Zoom factor"
+msgstr "Zoomfaktor"
+
+msgid "Zoom in"
+msgstr "Zooma in"
+
+msgid "Zoom out"
+msgstr "Zooma ut"
+
+msgid "{path} ({identity})"
+msgstr "{path} ({identity})"
+
+msgid "Empty"
+msgstr "Tom"
+
+msgid "Full Flight"
+msgstr "Hela flygningen"
+
+msgid "IFR Airliner"
+msgstr "IFR trafikflyg"
+
+msgid "Landing Only"
+msgstr "Endast landning"
+
+msgid "Minimal"
+msgstr "Minimal"
+
+msgid "VFR General Aviation"
+msgstr "VFR allmänflyg"
