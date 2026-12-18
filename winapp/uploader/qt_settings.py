@@ -543,17 +543,34 @@ class QtSettings(QScrollArea):
         self.setWidgetResizable(True)
         self.refresh()
 
-    def add_overlay_action(self, open_overlay: Callable[[], None]) -> None:
-        """Expose the Overlay designer independently of the simulator.
+    def add_overlay_actions(
+        self, open_overlay: Callable[[], None], open_obs_setup: Callable[[], None],
+    ) -> None:
+        """Make flight overlay editing and OBS setup easy to find in Settings.
 
         Args:
             open_overlay (Callable[[], None]): Profile-owned designer opener.
+            open_obs_setup (Callable[[], None]): Profile-owned OBS setup opener.
         Returns:
-            None: Adds the action to the existing integrations controls.
+            None: Adds the overlay card above general application settings.
         """
-        button = ActionButton(gettext("Overlay designer"), open_overlay)
-        button.setObjectName("settingsOverlayDesigner")
-        self._integration_form.addRow(button)
+        card = QFrame()
+        card.setProperty("settingsCard", True)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(*SETTINGS_CARD_INSETS)
+        self._add_section_heading(layout, gettext("FLIGHT OVERLAY"))
+        row = QHBoxLayout()
+        designer = ActionButton(gettext("Overlay designer"), open_overlay, primary=True, icon="edit")
+        designer.setObjectName("settingsOverlayDesigner")
+        row.addWidget(designer)
+        setup = ActionButton(gettext("OBS setup"), open_obs_setup, icon="help")
+        setup.setObjectName("settingsOverlayObsSetup")
+        row.addWidget(setup)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self._runtime_form_layout.insertWidget(0, card)
+        QWidget.setTabOrder(self, designer)
+        QWidget.setTabOrder(designer, setup)
 
     def _add_section_heading(self, layout: QVBoxLayout, title: str) -> None:
         """Place an internal Settings heading instead of a group-box legend.

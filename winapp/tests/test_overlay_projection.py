@@ -194,14 +194,30 @@ class OverlayProjectionTests(unittest.TestCase):
         self.assertGreater(bounce["landing"]["age_seconds"], 1.0)
         for index in range(23, 35):
             seconds = index / 10
-            projection.update("pattern", _sample(seconds, altitude=55), seconds, None, None, seconds)
-        for seconds in (3.5, 3.6):
-            next_contact = projection.update(
-                "pattern", _sample(seconds, altitude=8, ground=True), seconds, None, None, seconds,
+            rearmed = projection.update(
+                "pattern", _sample(seconds, altitude=55), seconds, None, None, seconds,
             )
+        self.assertEqual(rearmed["phase"], "landing")
+        self.assertIsNone(rearmed["landing"], "A new airborne leg withdraws the live result.")
+        self.assertEqual(projection.summary(3.4)["landing"]["id"], "1")
+        paused = projection.update("pattern", None, None, None, None, 3.5)
+        self.assertIsNone(paused["landing"], "A pause does not revive that result.")
+        for index in range(36, 48):
+            seconds = index / 10
+            projection.update("pattern", _sample(seconds, altitude=55), seconds, None, None, seconds)
+        next_ground = replace(_sample(4.8, altitude=8, ground=True), indicated_airspeed_mps=40.0)
+        pending = projection.update("pattern", next_ground, 4.8, None, None, 4.8)
+        self.assertIsNone(pending["landing"], "The next touchdown needs independent confirmation.")
+        next_contact = projection.update(
+            "pattern", _sample(4.9, altitude=8, ground=True), 4.9, None, None, 4.9,
+        )
         self.assertEqual(next_contact["landing"]["id"], "2")
+        self.assertEqual(next_contact["landing"]["indicated_airspeed_mps"], 40.0)
         self.assertIsNone(next_contact["statistics"])
-        self.assertIsNotNone(projection.summary(3.6)["airborne_seconds"])
+        self.assertIsNotNone(projection.summary(4.9)["airborne_seconds"])
+        new_session = projection.update("new flight", None, None, None, None, 5)
+        self.assertIsNone(new_session["landing"])
+        self.assertIsNone(projection.summary(5))
 
     def test_synthetic_clock_freeze_and_unconfirmed_contact(self) -> None:
         """A frozen sim clock re-arms no landing and contributes no phase time.

@@ -52,18 +52,38 @@ security and cross-origin policies. All admitted operations are read-only.
 
 ## Setup and editing
 
-Open **Overlay designer** from Settings or **Overlay** beside SimBrief in a
-detected flight. Open **OBS setup**, enable live output and save the desired
-port. Add a Browser Source in OBS, copy the address and enter the shown
-dimensions. Place that source above the simulator capture in the scene. The
-master source follows the profile marked **Use for OBS**. A profile URL remains
+Open **Overlay designer** from the **Flight overlay** card at the top of
+Settings or **Overlay** beside SimBrief in a detected flight. Open **OBS setup**
+from that card or the designer toolbar. In **Setup**, save the live-output
+settings, then copy the Browser Source URL and enter the shown dimensions in
+OBS. Place the source above the simulator capture in the scene. **Source types**
+explains each destination. **Troubleshooting** covers an empty source, a
+restart or scene change and a port conflict.
+
+The composed source follows the profile marked **Use for OBS**. A profile URL remains
 pinned through renames and folder moves. A standalone URL uses the widget's
 base dimensions and follows its phase visibility and appearance. To use
 phase-specific position or size, place the widget in a composed source. Update
 the dimensions in OBS after changing the respective base canvas or widget
 dimensions. [OBS Browser Source documentation](https://obsproject.com/kb/browser-source)
 
-**Preview** is the initial edit mode. Drafts are recovered locally and remain
+Choose **New profile** and **Full Flight** for a general-purpose composition.
+New libraries start with this profile selected. To switch the composed source
+to a new copy, select **Use for OBS**, or copy its pinned profile URL. With the
+Watcher recording, the published source follows the confirmed flight phase.
+Existing profiles retain their saved layouts, IDs and private drafts. To use
+updated factory layouts, create an independent copy from **New profile**.
+
+| Starter | Composition |
+| --- | --- |
+| Full Flight | Stable aircraft and phase header, planned and cruise maps, compact approach instruments and a contact card. |
+| Minimal | Aircraft and flight identity with a few relevant readings, route progress and a contact card. |
+| IFR Airliner | Route overview, cruise estimates, and arrival distance, wind and height AGL during approach. |
+| VFR General Aviation | Planned overview before departure, a track-up moving map en route, and heading and altitude during flight. |
+| Landing Only | A single contact card during the applicable ground phases when confirmed evidence is available. |
+| Empty | A blank canvas for a custom composition. |
+
+**Draft** is the initial edit mode. Drafts are recovered locally and remain
 private until **Apply** publishes a complete revision. **Discard draft**
 recovers the published generation. **Live** publishes each completed edit as
 one revision. Continuous geometry gestures commit at release. Undo and redo
@@ -71,8 +91,9 @@ track editor actions, and the published history retains ten prior revisions
 per profile. A historical layout opens as a draft for inspection and can be
 published through the same controls.
 
-The designer uses the existing Qt Widgets toolkit. Its canvas edits virtual
-pixels, with independent grid visibility, grid snapping, smart-guide
+The designer allocates the most workspace to the canvas. Drag the splitters
+to adjust the space for profiles, layers or properties. Its canvas edits
+virtual pixels, with independent grid visibility, grid snapping, smart-guide
 visibility and object snapping. The same browser renderer backs the private
 preview and the OBS output. Qt Essentials has no embedded QtWebEngine. The
 PySide6 6.10.3 Addons wheels add downloads of about 165 MB on Windows x64 and
@@ -83,8 +104,9 @@ a second HTML renderer.
 **Start test source** provides the separate `/test` address, with phase
 scenarios and explicit missing and stale data. Starting a new scenario
 creates a fresh synthetic session. The source carries a synthetic label.
-Stopping it withdraws that address. The selected published profile controls
-its layout. Synthetic updates remain in the overlay runtime. Use **Open
+Stopping it withdraws that address. Switch OBS to the live URL for an actual
+flight. The selected published profile controls the test layout. Synthetic
+updates remain in the overlay runtime. Use **Open
 transparent preview** to inspect the shared renderer and `/test` to validate
 the OBS Browser Source. If a source started while WinApp was offline, refresh
 the current page from its OBS properties after the listener starts.
@@ -108,6 +130,15 @@ steady. The default motion and fades take 500 ms. Browser transitions update
 only when the effective properties change, starting an interrupted transition
 from its current rendered state.
 
+Preflight emphasizes aircraft and route planning. The shared Taxi layout shows
+ground speed and can display a recent contact during taxi-in. Takeoff presents
+indicated airspeed and departure context where available. Climb and Descent
+prioritize vertical motion. Cruise emphasizes route progress and valid
+estimates. Approach uses a small instrument cluster through flare. The Landing
+layout starts after confirmed contact and continues through rollout. Parked is
+available in synthetic scenarios, and the real session summary can be shown
+from OBS setup when measured totals are available.
+
 Each profile stores one base layout with sparse overrides keyed by phase and
 element UUID. A widget uses profile defaults, then ancestor-group style, then
 its own style, including each element's applicable overrides. Effective
@@ -124,7 +155,10 @@ rewrites references. Drafts stay with the original profiles. Import and
 backup archives carry sanitized, content-addressed PNG assets. Restore
 preserves identities and published history while the local machine retains its
 own port and explicit opt-in. Factory profiles are copied into independent
-editable layouts.
+editable layouts. Built-in data cards hide when their inputs are unavailable.
+Aircraft identity and available live readings still work without a SimBrief
+plan. The map can use the measured track alone, and stale positions lose the
+live aircraft marker.
 
 ## Route, contact and final statistics
 
@@ -145,7 +179,9 @@ available. Its pre-contact vertical trend is an estimate based on sampled
 motion. Verified touchdown rate, impact load, runway deviation and related
 measurements stay unavailable unless the input establishes their semantics.
 The default display lasts 45 seconds. Repeated samples and bounces retain the
-same event identity and timer.
+same event identity and timer. Confirmed renewed flight ends the live contact
+display. The last confirmed event remains available for an explicit session
+summary until the next session takes over.
 
 When measured session totals are available, **Show flight statistics** in OBS
 setup reveals the configured statistics widgets. The duration, distance,

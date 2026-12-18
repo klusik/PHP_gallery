@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.14.1}
+\newcommand{\version}{1.14.2}
 \newcommand{\manualdate}{18.~Dezember~2026}
 
 \hypersetup{
@@ -4048,20 +4048,29 @@ Statusabgleich machen Wiederholungen idempotent. Berichte sind getrennt vom OFP,
 
 \subsubsection{Flugoverlay in OBS}
 
-In den Einstellungen den \ui{Overlay-Designer} öffnen. Bei erkanntem Flug
-steht \ui{Overlay} neben SimBrief zur Verfügung. In \ui{OBS-Einrichtung} die
-Live-Ausgabe aktivieren und den Port speichern. In OBS eine Browserquelle
-hinzufügen, die kopierte Adresse einsetzen, die angezeigten Abmessungen
-einstellen und die Quelle über der Simulatoraufnahme platzieren. Die
-Komposition folgt dem ausgewählten Profil. Einzelne Profile und Widgets
-können eigene Browserquellen erhalten. Die Testquelle funktioniert auch
-bei geschlossenem Simulator.
+Über die Karte \ui{Flugoverlay} oben in den Einstellungen lassen sich
+\ui{Overlay-Designer} und \ui{OBS-Einrichtung} öffnen. Bei erkanntem Flug
+öffnet \ui{Overlay} neben SimBrief den Designer. In der OBS-Einrichtung die
+Live-Ausgabe aktivieren und den Port speichern. In OBS eine Browserquelle über
+der Simulatoraufnahme hinzufügen, die kopierte Adresse einsetzen und die
+angezeigten Abmessungen einstellen. Mit \ui{Testquelle starten} einen
+simulierten Flug prüfen und danach die Live-URL in OBS verwenden. Die
+Registerkarte \ui{Quelltypen} beschreibt die verfügbaren Quellen.
 
-Im Vorschaumodus werden Entwürfe mit \ui{Anwenden} veröffentlicht. Im
+Mit \ui{Neues Profil} und \ui{Gesamter Flug} erstellen Sie ein Layout,
+das der bestätigten Flugphase folgt. Nach dem Aufsetzen zeigt es bestätigte
+Messwerte beim Ausrollen und zu Beginn des Rollens. Mit
+\ui{Für OBS verwenden} wählen Sie die Kopie für die kombinierte Quelle.
+Vorhandene Profile behalten ihre gespeicherten Layouts. Sobald gemessene
+Summen verfügbar sind, wählen Sie in der OBS-Einrichtung
+\ui{Flugstatistik anzeigen}.
+
+Die Trennlinien im Designer passen Arbeitsfläche, Ebenen und Eigenschaften an.
+Im Entwurfsmodus werden Änderungen mit \ui{Anwenden} veröffentlicht. Im
 Live-Modus erscheinen abgeschlossene Änderungen sofort. Profile, Ordner und
-eigene Bilder lassen sich gemeinsam als Archiv übertragen. Wenn die Quelle
-beim Start von WinApp leer bleibt, nach dem Öffnen des Ports den Cache der
-aktuellen Seite in den Eigenschaften der Browserquelle aktualisieren.
+eigene Bilder lassen sich gemeinsam als Archiv übertragen. Die Registerkarte
+\ui{Problembehebung} erklärt, wie eine Quelle nach einem Neustart oder
+Szenenwechsel wieder angezeigt wird.
 
 \subsection{Uploadmethode wählen}
 \index{u00248@Uploadmethoden}

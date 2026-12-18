@@ -8,20 +8,29 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QLineEdit, QScrollArea, QSizePolicy, QSpinBox, QStyle, QTabWidget, QVBoxLayout,
+    QWidget,
 )
 
 from .localization import gettext, gettext_noop
 from .overlay.runtime import OverlayPortError, OverlayRuntime
 from .overlay.profile_schema import MAX_TCP_PORT
 from .overlay.scenarios import SCENARIOS
+from .qt_overlay_panels import PANEL_SPACING, fit_overlay_dialog
 from .qt_theme import ActionButton, RaisedSurface, ToggleSwitch
 
 OBS_DOCUMENTATION = "https://obsproject.com/kb/browser-source"
+
+# Fit the three setup steps on a notebook and keep the scrolled view usable.
+# Type: QSize and int. Units: device-independent pixels. Scope: OBS setup.
+# Consumers: QtOverlayGuide. Rationale: show output, source and test controls
+# together at first open, with room for multiple rows at minimum height.
+GUIDE_SIZE = QSize(760, 560)
+GUIDE_MIN_TAB_HEIGHT = 308
 
 SCENARIO_LABELS = {
     "preflight": gettext_noop("Preflight"),
@@ -59,108 +68,235 @@ class QtOverlayGuide(QDialog):
         self._preview_widget: str | None = None
         self._testing = False
         self._summary = False
+        self._opened = False
 
         outer = QVBoxLayout(self)
-        scroll = QScrollArea(self)
+        self.tabs = QTabWidget()
+        self.tabs.setMinimumHeight(GUIDE_MIN_TAB_HEIGHT)
+        outer.addWidget(self.tabs, 1)
+        self._build_setup(self._add_page(gettext("Setup")))
+        self._build_source_details(self._add_page(gettext("Source types")))
+        self._build_troubleshooting(self._add_page(gettext("Troubleshooting")))
+        for index in range(self.tabs.count()):
+            scroll = self.tabs.widget(index)
+            scrollbar = scroll.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+            scroll.setMinimumWidth(scroll.widget().minimumSizeHint().width() + scrollbar)
+
+        footer = QHBoxLayout()
+        self.notice = QLabel()
+        self.notice.setWordWrap(True)
+        self.notice.setObjectName("status")
+        footer.addWidget(self.notice, 1)
+        close = ActionButton(gettext("Close"), self.close)
+        close.setObjectName("overlayGuideClose")
+        footer.addWidget(close, alignment=Qt.AlignmentFlag.AlignBottom)
+        outer.addLayout(footer)
+        self.refresh()
+
+    def _add_page(self, title: str) -> QVBoxLayout:
+        """Create a tab whose content can scroll independently of the footer.
+
+        Args:
+            title (str): Localized tab caption.
+        Returns:
+            QVBoxLayout: Layout for the vertically scrollable page content.
+        """
+        scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        content = QWidget(scroll)
+        content = QWidget()
+        page = QVBoxLayout(content)
+        page.setSpacing(PANEL_SPACING * 2)
         scroll.setWidget(content)
-        outer.addWidget(scroll)
-        body = QVBoxLayout(content)
-        source_card = RaisedSurface(content, "overlayGuideSource")
-        source_form = QFormLayout(source_card)
+        self.tabs.addTab(scroll, title)
+        return page
+
+    def _build_setup(self, page: QVBoxLayout) -> None:
+        """Keep the live, Browser Source and test controls in workflow order.
+
+        Args:
+            page (QVBoxLayout): Primary setup tab.
+        Returns:
+            None: Adds the source fields and their in-place actions.
+        """
+        live = RaisedSurface(page.parentWidget(), "overlayGuideOutput")
+        live_layout = QVBoxLayout(live)
         settings = self.runtime.settings()
         self.enabled = ToggleSwitch()
         self.enabled.setAccessibleName(gettext("Enable live overlay output"))
         self.enabled.setChecked(settings["enabled"] is True)
-        source_form.addRow(gettext("Enable live overlay output"), self.enabled)
+        output_heading = QLabel(gettext("1. Enable live output"))
+        output_heading.setObjectName("heading")
+        output_heading.setBuddy(self.enabled)
+        output_row = QHBoxLayout()
+        output_row.addWidget(output_heading)
+        output_row.addWidget(self.enabled)
+        output_row.addStretch(1)
+        live_layout.addLayout(output_row)
         self.port = QSpinBox()
         self.port.setObjectName("overlayPort")
         self.port.setRange(1, MAX_TCP_PORT)
         self.port.setValue(int(settings["port"]))
+        port_label = QLabel(gettext("Local port"))
+        port_label.setBuddy(self.port)
         port_row = QHBoxLayout()
+        port_row.addWidget(port_label)
         port_row.addWidget(self.port)
         port_row.addWidget(ActionButton(gettext("Save output settings"), self._save_output))
-        source_form.addRow(gettext("Local port"), port_row)
+        port_row.addStretch(1)
+        live_layout.addLayout(port_row)
+        page.addWidget(live)
+
+        source_card = RaisedSurface(page.parentWidget(), "overlayGuideSource")
+        source_layout = QVBoxLayout(source_card)
+        self._add_text(source_layout, gettext("2. Add a Browser Source"), gettext(
+            "In OBS, add a Browser Source above the simulator capture. "
+            "Paste this URL and enter the width and height shown here."
+        ))
+        source_form = QFormLayout()
+        source_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.source = QComboBox()
+        self.source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.source.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.source.currentIndexChanged.connect(self._show_source)
-        source_form.addRow(gettext("Browser Source"), self.source)
+        source_form.addRow(gettext("Source"), self.source)
         self.address = QLineEdit()
         self.address.setReadOnly(True)
         self.address.setAccessibleName(gettext("Overlay URL"))
-        self.copy = ActionButton(gettext("Copy URL"), self._copy)
+        self.copy = ActionButton(gettext("Copy URL"), self._copy, primary=True)
+        self.copy.setObjectName("overlayGuideCopy")
+        url_label = QLabel(gettext("URL"))
+        url_label.setBuddy(self.address)
         url_row = QHBoxLayout()
         url_row.addWidget(self.address, 1)
         url_row.addWidget(self.copy)
-        source_form.addRow(gettext("URL"), url_row)
+        source_form.addRow(url_label, url_row)
         self.dimensions = QLabel()
-        source_form.addRow(gettext("Width × height"), self.dimensions)
-        self.notice = QLabel()
-        self.notice.setWordWrap(True)
-        self.notice.setObjectName("status")
-        source_form.addRow(self.notice)
-        body.addWidget(source_card)
+        self.dimensions.setAccessibleName(gettext("Width × height"))
+        self.dimensions.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard,
+        )
+        dimensions_row = QHBoxLayout()
+        dimensions_row.addWidget(self.dimensions)
+        dimensions_row.addStretch(1)
+        dimensions_row.addWidget(
+            ActionButton(gettext("Open transparent preview"), self._open_preview, icon="external"),
+        )
+        source_form.addRow(gettext("Width × height"), dimensions_row)
+        source_layout.addLayout(source_form)
+        page.addWidget(source_card)
 
-        steps = QLabel(gettext(
-            "In OBS, add a Browser Source. Paste the URL and set the width and "
-            "height shown above. Place the Browser Source above the simulator "
-            "capture in Sources. The simulator should show through the empty "
-            "areas."
+        test = RaisedSurface(page.parentWidget(), "overlayGuideTest")
+        test_layout = QVBoxLayout(test)
+        self._add_text(test_layout, gettext("3. Test in OBS"), gettext(
+            "Start a test and copy its URL above. When done, stop the test and use the live URL in OBS."
         ))
-        steps.setWordWrap(True)
-        body.addWidget(steps)
-
-        order = RaisedSurface(content, "overlayGuideSourceOrder")
-        order_layout = QVBoxLayout(order)
-        order_layout.addWidget(QLabel(gettext("Browser Source · Flight overlay")))
-        order_layout.addWidget(QLabel(gettext("Game Capture · Simulator")))
-        body.addWidget(order)
-
-        details = QLabel(gettext(
-            "A composed source follows the selected profile. Choose a pinned "
-            "profile to keep its own layout, or add a source for each widget you "
-            "want to position and layer in OBS. Changing canvas dimensions "
-            "requires updating the dimensions in OBS."
-        ))
-        details.setWordWrap(True)
-        body.addWidget(details)
-
-        tests = QFormLayout()
         self.scenario = QComboBox()
+        self.scenario.setAccessibleName(gettext("Synthetic scenario"))
         for phase in SCENARIOS:
             self.scenario.addItem(gettext(SCENARIO_LABELS.get(phase, phase)), phase)
         self.scenario.currentIndexChanged.connect(self._change_scenario)
-        tests.addRow(gettext("Synthetic scenario"), self.scenario)
+        scenario_label = QLabel(gettext("Synthetic scenario"))
+        scenario_label.setBuddy(self.scenario)
         test_actions = QHBoxLayout()
+        test_actions.addWidget(scenario_label)
+        test_actions.addWidget(self.scenario)
         self.run_test = ActionButton(gettext("Start test source"), self._toggle_test)
+        self.run_test.setObjectName("overlayGuideTestToggle")
         test_actions.addWidget(self.run_test)
-        test_actions.addWidget(
-            ActionButton(gettext("Open transparent preview"), self._open_preview),
-        )
-        tests.addRow(test_actions)
-        body.addLayout(tests)
+        test_actions.addStretch(1)
+        test_layout.addLayout(test_actions)
+        page.addWidget(test)
+        page.addStretch(1)
 
-        help_text = QLabel(gettext(
-            "If a source is empty, check that WinApp is running, live output "
-            "is enabled, and OBS has the matching URL and dimensions. For a "
-            "connection failure after a restart or scene change, open the "
-            "Browser Source properties and refresh the cache of the current "
-            "page. If the port is occupied, close the other service or set a "
-            "free port above and update your OBS URLs."
+    def _add_text(self, layout: QVBoxLayout, title: str, detail: str = "") -> None:
+        """Place a readable heading and its optional short instruction together.
+
+        Args:
+            layout (QVBoxLayout): Card or tab section receiving the instruction.
+            title (str): Localized heading.
+            detail (str): Optional localized explanation below the heading.
+        Returns:
+            None: Adds wrapping text using the shared Qt heading treatment.
+        """
+        section = QVBoxLayout()
+        section.setSpacing(PANEL_SPACING)
+        heading = QLabel(title)
+        heading.setObjectName("heading")
+        heading.setWordWrap(True)
+        section.addWidget(heading)
+        if detail:
+            text = QLabel(detail)
+            text.setWordWrap(True)
+            section.addWidget(text)
+        layout.addLayout(section)
+
+    def _build_source_details(self, page: QVBoxLayout) -> None:
+        """Explain the stable OBS destinations and private preview choices.
+
+        Args:
+            page (QVBoxLayout): Source types tab.
+        Returns:
+            None: Adds secondary information and the flight statistics control.
+        """
+        self._add_text(page, gettext("Composed overlay"), gettext(
+            "Follows the profile marked ‘Use for OBS’ in the designer."
         ))
-        help_text.setWordWrap(True)
-        body.addWidget(help_text)
-        actions = QHBoxLayout()
-        actions.addWidget(
-            ActionButton(gettext("OBS Browser Source documentation"), self._open_help),
-        )
+        self._add_text(page, gettext("Pinned profile"), gettext(
+            "Keeps the same profile when you select a different one for OBS."
+        ))
+        self._add_text(page, gettext("Single widget"), gettext(
+            "Add one source per widget to arrange them in OBS. Update the OBS "
+            "dimensions when you resize a widget or the composed canvas."
+        ))
+        self._add_text(page, gettext("Draft preview"), gettext(
+            "Use Browser preview in the designer to check private edits. "
+            "Apply the draft when it is ready for OBS."
+        ))
+        self._add_text(page, gettext("Test overlay"), gettext(
+            "Uses a separate URL with simulated data. Use a live source URL for actual flights."
+        ))
         self.summary = ActionButton(gettext("Show flight statistics"), self._toggle_summary)
-        actions.addWidget(self.summary)
-        actions.addStretch()
-        actions.addWidget(ActionButton(gettext("Close"), self.close))
-        outer.addLayout(actions)
-        self.refresh()
+        page.addWidget(self.summary, alignment=Qt.AlignmentFlag.AlignLeft)
+        page.addStretch(1)
+
+    def _build_troubleshooting(self, page: QVBoxLayout) -> None:
+        """Group recovery steps by the symptom visible to the OBS operator.
+
+        Args:
+            page (QVBoxLayout): Troubleshooting tab.
+        Returns:
+            None: Adds native guidance and the official reference action.
+        """
+        self._add_text(page, gettext("Empty source"), gettext(
+            "Keep WinApp running and enable live output. Check the URL, width "
+            "and height in OBS. Empty areas should show the simulator beneath."
+        ))
+        self._add_text(page, gettext("Stopped after restart or scene change"), gettext(
+            "Open the Browser Source properties in OBS and refresh the cache of the current page."
+        ))
+        self._add_text(page, gettext("Local port in use"), gettext(
+            "Close the service using the port or save a free port in Setup. Update the URL in OBS."
+        ))
+        page.addWidget(
+            ActionButton(gettext("OBS Browser Source documentation"), self._open_help, icon="external"),
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        page.addStretch(1)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """Give setup a readable first size and recover displaced geometry.
+
+        Args:
+            event (QShowEvent): Native window visibility event.
+        Returns:
+            None: Keeps valid user sizing and tab selection between opens.
+        """
+        super().showEvent(event)
+        fit_overlay_dialog(self, None if self._opened else GUIDE_SIZE)
+        self._opened = True
 
     def refresh(self) -> None:
         """Show the current published profile and its stable individual sources.
@@ -184,7 +320,7 @@ class QtOverlayGuide(QDialog):
             )
             for widget in profile["widgets"]:
                 self.source.addItem(
-                    widget.get("name") or widget["kind"],
+                    gettext("Widget · {name}").format(name=widget.get("name") or widget["kind"]),
                     (
                         f"/overlay/widget/{widget['id']}",
                         widget["width"], widget["height"],
@@ -196,9 +332,9 @@ class QtOverlayGuide(QDialog):
                     ("/test", profile["width"], profile["height"]),
                 )
         for index in range(self.source.count()):
-            if self.source.itemData(index) == previous:
+            self.source.setItemData(index, self.source.itemText(index), Qt.ItemDataRole.ToolTipRole)
+            if previous is not None and self.source.itemData(index)[0] == previous[0]:
                 self.source.setCurrentIndex(index)
-                break
         self.source.blockSignals(False)
         self._show_source()
 
@@ -211,6 +347,7 @@ class QtOverlayGuide(QDialog):
             None: Updates the read-only URL and enables copying when available.
         """
         current = self.source.currentData()
+        self.source.setToolTip(self.source.currentText())
         self.address.clear()
         self.dimensions.clear()
         self.copy.setEnabled(current is not None)
@@ -218,6 +355,7 @@ class QtOverlayGuide(QDialog):
             return
         path, width, height = current
         self.address.setText(f"{self.runtime.base_url}{path}")
+        self.address.setCursorPosition(0)
         self.dimensions.setText(f"{round(width)} × {round(height)}")
 
     def _copy(self) -> None:

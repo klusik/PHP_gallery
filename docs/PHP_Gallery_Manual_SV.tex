@@ -66,7 +66,7 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.14.1}
+\newcommand{\version}{1.14.2}
 \newcommand{\manualdate}{18~december~2026}
 
 \hypersetup{
@@ -3749,19 +3749,26 @@ råtelemetri.
 
 \subsubsection{Flygöverlägg i OBS}
 
-Öppna \ui{Överläggsdesignern} i inställningarna, eller välj \ui{Överlägg}
-bredvid SimBrief när en flygning har identifierats. Aktivera liveutdata i
-\ui{OBS-inställningar} och spara porten. Lägg till en webbläsarkälla i OBS,
-klistra in adressen, ange måtten som visas och placera källan ovanför
-simulatorinspelningen. Använd en gemensam källa för vald profil eller egna
-källor för profiler och enskilda komponenter. Testkällan fungerar medan
-simulatorn är stängd.
+Kortet \ui{Flygöverlägg} överst i inställningarna öppnar
+\ui{Överläggsredigerare} och \ui{Konfigurera OBS}. När en flygning har
+identifierats finns även \ui{Överlägg} bredvid SimBrief. Aktivera liveutdata
+i OBS-inställningen och spara porten. Lägg till en webbläsarkälla i OBS
+ovanför simulatorinspelningen, klistra in adressen och ange måtten som visas.
+Använd \ui{Starta testkällan} för att prova en simulerad flygning och byt sedan
+till livekällans webbadress i OBS. Fliken \ui{Källtyper} beskriver källorna.
 
-I förhandsgranskningen publiceras ändringarna med \ui{Tillämpa}. I liveläget
+Välj \ui{Ny profil} och \ui{Hela flygningen} för en layout som följer den
+bekräftade flygfasen. Efter sättningen visas bekräftade mätvärden under
+utrullningen och början av taxningen. Välj \ui{Använd för OBS} för att använda
+kopian i den sammansatta källan. Befintliga profiler behåller sina sparade
+layouter. Välj \ui{Visa flygstatistik} i OBS-inställningen när uppmätta
+sammanställningar finns.
+
+Dra i avdelarna för att ändra storlek på arbetsytan, lagren och egenskaperna.
+Utkast publiceras med \ui{Verkställ}. I liveläget
 publiceras färdiga ändringar direkt. Profiler, mappar och egna bilder kan
-exporteras tillsammans i ett arkiv. Om källan är tom vid uppstart,
-uppdatera den aktuella sidan i OBS-källans egenskaper när WinApp har öppnat
-porten.
+exporteras tillsammans i ett arkiv. Fliken \ui{Felsökning} visar hur du får
+tillbaka källan efter en omstart eller ett scenbyte.
 
 \subsection{Välj en uppladdningsmetod}
 \index{u00256@uppladdningsmetoder}

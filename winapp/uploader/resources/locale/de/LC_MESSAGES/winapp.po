@@ -2261,17 +2261,6 @@ msgstr "Das Überwachungsziel hat sich geändert. Öffnen Sie das Galeriemenü e
 msgid " (inherited)"
 msgstr " (geerbt)"
 
-msgid ""
-"A composed source follows the selected profile. Choose a pinned profile to "
-"keep its own layout, or add a source for each widget you want to position "
-"and layer in OBS. Changing canvas dimensions requires updating the "
-"dimensions in OBS."
-msgstr ""
-"Eine zusammengesetzte Quelle folgt dem ausgewählten Profil. Ein angeheftetes"
-" Profil behält sein eigenes Layout. Fügen Sie für jedes Widget, das Sie in "
-"OBS einzeln platzieren und anordnen möchten, eine eigene Quelle hinzu. "
-"Passen Sie nach einer Änderung der Leinwandgröße auch die Maße in OBS an."
-
 msgid "Active OBS profile"
 msgstr "Aktives OBS-Profil"
 
@@ -2342,12 +2331,6 @@ msgstr "Nach vorne"
 
 msgid "Browser preview"
 msgstr "Browservorschau"
-
-msgid "Browser Source"
-msgstr "Browserquelle"
-
-msgid "Browser Source · Flight overlay"
-msgstr "Browserquelle · Flug-Overlay"
 
 msgid "Canvas height"
 msgstr "Leinwandhöhe"
@@ -2561,9 +2544,6 @@ msgstr "Bildausschnitt"
 msgid "Full route"
 msgstr "Gesamte Route"
 
-msgid "Game Capture · Simulator"
-msgstr "Spielaufnahme · Simulator"
-
 msgid "Geometry locked"
 msgstr "Geometrie gesperrt"
 
@@ -2597,20 +2577,6 @@ msgstr "Flugstatistik ausblenden"
 msgid "Hide when unavailable"
 msgstr "Bei fehlenden Daten ausblenden"
 
-msgid ""
-"If a source is empty, check that WinApp is running, live output is enabled, "
-"and OBS has the matching URL and dimensions. For a connection failure after "
-"a restart or scene change, open the Browser Source properties and refresh "
-"the cache of the current page. If the port is occupied, close the other "
-"service or set a free port above and update your OBS URLs."
-msgstr ""
-"Wenn eine Quelle leer bleibt, prüfen Sie, ob WinApp läuft, die Live-Ausgabe "
-"aktiviert ist und URL und Maße in OBS übereinstimmen. Wenn nach einem "
-"Neustart oder Szenenwechsel keine Verbindung zustande kommt, öffnen Sie die "
-"Eigenschaften der Browserquelle und aktualisieren Sie den Cache der "
-"aktuellen Seite. Ist der Port belegt, beenden Sie den anderen Dienst oder "
-"wählen Sie oben einen freien Port und passen Sie die URLs in OBS an."
-
 msgid "Image or logo"
 msgstr "Bild oder Logo"
 
@@ -2622,16 +2588,6 @@ msgstr "Profil oder Ordner importieren…"
 
 msgid "Import overlays"
 msgstr "Overlays importieren"
-
-msgid ""
-"In OBS, add a Browser Source. Paste the URL and set the width and height "
-"shown above. Place the Browser Source above the simulator capture in "
-"Sources. The simulator should show through the empty areas."
-msgstr ""
-"Fügen Sie in OBS eine Browserquelle hinzu. Fügen Sie die URL ein und stellen"
-" Sie die oben angegebene Breite und Höhe ein. Platzieren Sie in der "
-"Quellenliste die Browserquelle über der Simulatoraufnahme. In den leeren "
-"Bereichen sollte der Simulator sichtbar sein."
 
 msgid "Indicated airspeed"
 msgstr "Angezeigte Fluggeschwindigkeit"
@@ -2818,9 +2774,6 @@ msgstr "Hochformat"
 
 msgid "Preflight"
 msgstr "Vor dem Flug"
-
-msgid "Preview"
-msgstr "Vorschau"
 
 msgid "Preview edits stay private until you apply them."
 msgstr "Änderungen bleiben auf die Vorschau beschränkt, bis Sie sie anwenden."
@@ -3132,3 +3085,118 @@ msgid ""
 msgstr ""
 "Windows konnte den Uploader nicht schließen. Schließen Sie ihn im Fenster "
 "oder Infobereich, oder versuchen Sie „Beenden erzwingen“ erneut."
+
+msgid "Draft"
+msgstr "Entwurf"
+
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "Restore backup"
+msgstr "Sicherung wiederherstellen"
+
+msgid "1. Enable live output"
+msgstr "1. Live-Ausgabe aktivieren"
+
+msgid "2. Add a Browser Source"
+msgstr "2. Browserquelle hinzufügen"
+
+msgid ""
+"In OBS, add a Browser Source above the simulator capture. Paste this URL and"
+" enter the width and height shown here."
+msgstr ""
+"Fügen Sie in OBS eine Browserquelle über der Simulatoraufnahme hinzu. Fügen "
+"Sie diese URL ein und geben Sie die angezeigte Breite und Höhe ein."
+
+msgid "3. Test in OBS"
+msgstr "3. In OBS testen"
+
+msgid ""
+"Start a test and copy its URL above. When done, stop the test and use the "
+"live URL in OBS."
+msgstr ""
+"Starten Sie einen Test und kopieren Sie die URL oben. Stoppen Sie danach den"
+" Test und verwenden Sie die Live-URL in OBS."
+
+msgid "Follows the profile marked ‘Use for OBS’ in the designer."
+msgstr "Folgt dem im Designer mit „Für OBS verwenden“ markierten Profil."
+
+msgid "Keeps the same profile when you select a different one for OBS."
+msgstr "Behält dasselbe Profil bei, wenn Sie ein anderes für OBS auswählen."
+
+msgid "Single widget"
+msgstr "Einzelnes Widget"
+
+msgid ""
+"Add one source per widget to arrange them in OBS. Update the OBS dimensions "
+"when you resize a widget or the composed canvas."
+msgstr ""
+"Fügen Sie je Widget eine Quelle hinzu, um die Widgets in OBS anzuordnen. "
+"Passen Sie die Maße in OBS an, wenn sich die Größe des Widgets oder der "
+"Arbeitsfläche ändert."
+
+msgid "Draft preview"
+msgstr "Entwurfsvorschau"
+
+msgid ""
+"Use Browser preview in the designer to check private edits. Apply the draft "
+"when it is ready for OBS."
+msgstr ""
+"Prüfen Sie private Änderungen über die Browservorschau im Designer. "
+"Übernehmen Sie den Entwurf, sobald er für OBS bereit ist."
+
+msgid ""
+"Uses a separate URL with simulated data. Use a live source URL for actual "
+"flights."
+msgstr ""
+"Verwendet eine eigene URL mit simulierten Daten. Verwenden Sie für echte "
+"Flüge die URL einer Live-Quelle."
+
+msgid "Empty source"
+msgstr "Leere Quelle"
+
+msgid ""
+"Keep WinApp running and enable live output. Check the URL, width and height "
+"in OBS. Empty areas should show the simulator beneath."
+msgstr ""
+"Lassen Sie WinApp geöffnet und aktivieren Sie die Live-Ausgabe. Prüfen Sie "
+"URL, Breite und Höhe in OBS. In leeren Bereichen sollte der Simulator "
+"sichtbar sein."
+
+msgid "Stopped after restart or scene change"
+msgstr "Unterbrechung nach Neustart oder Szenenwechsel"
+
+msgid ""
+"Open the Browser Source properties in OBS and refresh the cache of the "
+"current page."
+msgstr ""
+"Öffnen Sie in OBS die Eigenschaften der Browserquelle und aktualisieren Sie "
+"den Cache der aktuellen Seite."
+
+msgid "Local port in use"
+msgstr "Lokaler Port belegt"
+
+msgid ""
+"Close the service using the port or save a free port in Setup. Update the "
+"URL in OBS."
+msgstr ""
+"Beenden Sie den Dienst, der den Port belegt, oder speichern Sie unter "
+"„Einrichtung“ einen freien Port. Aktualisieren Sie die URL in OBS."
+
+msgid "Setup"
+msgstr "Einrichtung"
+
+msgid "Source types"
+msgstr "Quelltypen"
+
+msgid "Troubleshooting"
+msgstr "Problembehebung"
+
+msgid "Widget · {name}"
+msgstr "Widget · {name}"
+
+msgid "FLIGHT OVERLAY"
+msgstr "FLUGOVERLAY"
+
+msgid "Could not open OBS setup."
+msgstr "Die OBS-Einrichtung konnte nicht geöffnet werden."

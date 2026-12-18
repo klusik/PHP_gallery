@@ -111,7 +111,7 @@ def _observe_native_shutdown() -> None:
 
 
 class NativeQtTestCase(unittest.TestCase):
-    """Preserve test IDs while isolating native ownership from Tk tests."""
+    """Preserve test IDs while isolating each native event-loop owner."""
 
     _native_report: dict[str, TestReport] | None = None
 

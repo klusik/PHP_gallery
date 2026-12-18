@@ -1356,6 +1356,7 @@
         "winapp/uploader/overlay/phase.py",
         "winapp/uploader/overlay/profile_archive.py",
         "winapp/uploader/overlay/profile_schema.py",
+        "winapp/uploader/overlay/profile_templates.py",
         "winapp/uploader/overlay/profiles.py",
         "winapp/uploader/overlay/projection.py",
         "winapp/uploader/overlay/runtime.py",

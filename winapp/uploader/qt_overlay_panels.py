@@ -11,12 +11,13 @@
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from PySide6.QtCore import QMimeData, Qt, Signal
+from PySide6.QtCore import QMimeData, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-    QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
-    QScrollArea, QSpinBox, QTabWidget, QTreeWidget, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox,
+    QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
+    QTabWidget, QTreeWidget, QVBoxLayout, QWidget,
 )
 
 from .localization import gettext, gettext_noop
@@ -40,6 +41,59 @@ Value: TypeAlias = str | int | float | bool
 # Type: int. Units: device-independent pixels. Scope: Qt overlay panels.
 # Consumers: OverlayInspector. Rationale: align labels with native controls.
 PANEL_SPACING = 6
+
+# Reserve space for native decoration and the desktop around a new dialog.
+# Type: int. Units: device-independent pixels per edge. Scope: Overlay dialogs.
+# Consumers: fit_overlay_dialog. Rationale: initial placement fits before the
+# window manager has reported the real frame, including on small work areas.
+DIALOG_SCREEN_INSET = 20
+
+# Give multiline text a readable line and room to edit several lines.
+# Type: QSize. Units: device-independent pixels. Scope: Overlay static text.
+# Consumers: OverlayInspector._choose_text. Rationale: profiles can contain
+# multiple paragraphs, which otherwise open in Qt's compact input dialog.
+STATIC_TEXT_DIALOG_SIZE = QSize(560, 320)
+
+
+def fit_overlay_dialog(dialog: QDialog, preferred: QSize | None = None) -> None:
+    """Place a new or reopened normal dialog within its screen's work area.
+
+    Args:
+        dialog (QDialog): Dialog whose layout and window frame are measured.
+        preferred (QSize | None): Initial content size, or None to retain the
+            current size and placement when they fit.
+    Returns:
+        None: Updates normal geometry while keeping the dialog resizable.
+    """
+    if dialog.isMaximized() or dialog.isFullScreen():
+        return
+    frame = dialog.frameGeometry()
+    parent = dialog.parentWidget()
+    screen = QApplication.screenAt(frame.center()) if preferred is None else None
+    screen = screen or (parent.screen() if parent is not None else dialog.screen())
+    available = screen.availableGeometry()
+    decoration = frame.size() - dialog.size()
+    size = dialog.size()
+    if preferred is not None:
+        available = available.adjusted(
+            DIALOG_SCREEN_INSET, DIALOG_SCREEN_INSET,
+            -DIALOG_SCREEN_INSET, -DIALOG_SCREEN_INSET,
+        )
+        hint = dialog.sizeHint()
+        size = QSize(
+            preferred.width() or hint.width(), preferred.height() or hint.height(),
+        ).expandedTo(dialog.minimumSizeHint())
+    dialog.resize(size.boundedTo(available.size() - decoration))
+    frame_size = dialog.size() + decoration
+    origin = frame.topLeft()
+    if preferred is not None or not available.intersects(frame):
+        center = parent.window().frameGeometry().center() if parent is not None else available.center()
+        origin = center - QPoint(frame_size.width() // 2, frame_size.height() // 2)
+    dialog.move(
+        max(available.left(), min(origin.x(), available.right() - frame_size.width() + 1)),
+        max(available.top(), min(origin.y(), available.bottom() - frame_size.height() + 1)),
+    )
+
 
 # Native control ranges mirror the overlay profile's virtual-pixel, color
 # channel and animation units. The persistence owner validates publication.
@@ -544,12 +598,17 @@ class OverlayInspector(QTabWidget):
         Returns:
             None: Commits the accepted plain text as one transaction.
         """
-        value, accepted = QInputDialog.getMultiLineText(
-            self, gettext("Static text"), gettext("Text"),
-            button.property("overlayText"),
-        )
-        if accepted:
-            self._emit(spec, value)
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle(gettext("Static text"))
+        dialog.setLabelText(gettext("Text"))
+        dialog.setOption(QInputDialog.InputDialogOption.UsePlainTextEditForTextInput)
+        dialog.setOkButtonText(gettext("Save"))
+        dialog.setCancelButtonText(gettext("Cancel"))
+        dialog.setTextValue(button.property("overlayText"))
+        dialog.findChild(QPlainTextEdit).setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        fit_overlay_dialog(dialog, STATIC_TEXT_DIALOG_SIZE)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._emit(spec, dialog.textValue())
 
     def _set_value(self, control: _Control, value: Value) -> None:
         """Paint one editor's effective value without creating a transaction.

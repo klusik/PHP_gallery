@@ -82,48 +82,47 @@ from .windows_startup import ACTIVATION_POLL_MS
 _ICON_PATH = Path(__file__).resolve().parents[1] / "assets" / "tray-icon.png"
 
 QT_WINDOW_MINIMUM = WATCHER_WINDOW_MINIMUM
-# Purpose: Match the header artwork footprint in Tk.
+# Purpose: Keep header artwork within its native control slots.
 # Type: int. Units: logical pixels. Scope: Qt header glyph slots.
 # Consumers: QtWindow header construction and updates. Rationale: 16 fits the header.
 SHELL_HEADER_ICON_SIZE = 16
 # Purpose: Match the small activity-monitor light in the reference header.
 # Type: int. Units: logical pixels. Scope: Qt header status marker.
-# Consumers: QtWindow._build_header. Rationale: 12 px matches Tk's dot.
+# Consumers: QtWindow._build_header. Rationale: 12 px fits the monitor cell.
 SHELL_MONITOR_ICON_SIZE = 12
-# Purpose: Preserve the Tk monitor canvas's outer header footprint.
+# Purpose: Keep the monitor indicator within a stable header cell.
 # Type: int. Units: logical pixels. Scope: Qt header monitor slot.
 # Consumers: QtWindow._build_header. Rationale: the 12 px dot sits in a 16 px cell.
 SHELL_MONITOR_SLOT_EDGE = 16
-# Purpose: Match the reference Tk brand glyph on platforms whose Qt point
-# rendering is smaller at the same nominal font size.
+# Purpose: Keep the brand prominent across native font rendering differences.
 # Type: int. Units: points. Scope: Qt header brand only.
-# Consumers: QtWindow._build_header. Rationale: 24 pt matches the 18 pt Tk
-# brand's measured desktop glyph height on the hosted macOS parity capture.
+# Consumers: QtWindow._build_header. Rationale: 24 pt gives the measured
+# desktop glyph height on the hosted macOS parity capture.
 SHELL_BRAND_POINTS = 24
-# Purpose: Match Tk's semantic text glyph size in the compact navigation rail.
+# Purpose: Keep semantic text glyphs legible in the compact navigation rail.
 # Type: int. Units: points. Scope: Qt workspace glyphs.
 # Consumers: QtWindow.__init__. Rationale: the reference rail uses 12 pt glyphs.
 SHELL_RAIL_GLYPH_POINTS = 12
-# Purpose: Preserve Tk's shared glyph raster where the theme draws that symbol.
+# Purpose: Use the shared glyph raster where the theme draws that symbol.
 # Type: int. Units: logical pixels. Scope: Qt workspace raster icons.
 # Consumers: QtWindow.__init__. Rationale: 20 is the common native icon edge.
 SHELL_RAIL_ART_SIZE = 20
-# Purpose: Match Tk's small identity text in the Qt header.
+# Purpose: Keep the header tagline and version distinct from the brand.
 # Type: int. Units: points. Scope: Qt tagline and version labels.
 # Consumers: QtWindow._build_header. Rationale: the native Qt fallback renders
-# the shared 8 pt token smaller on macOS, so 9 pt matches the Tk screenshot.
+# the shared 8 pt token smaller on macOS, so 9 pt retains its measured height.
 SHELL_HEADER_EYEBROW_POINTS = 9
 # Purpose: Preserve the reference footer's compact but readable card insets.
 # Type: tuple[int, int, int, int]. Units: logical pixels, left/top/right/bottom.
 # Scope: latest-activity footer. Consumers: QtWindow._build_footer.
-# Rationale: Tk uses 12 px horizontal and 8 px vertical padding.
+# Rationale: 12 px horizontal and 8 px vertical padding align the footer.
 SHELL_FOOTER_INSETS = (12, 8, 12, 8)
 # Purpose: Retain the reference history trigger in the latest-activity strip.
 # Type: int. Units: logical pixels. Scope: Qt footer history action.
 # Consumers: QtWindow._build_footer. Rationale: 24 with 16 pixels of padding
-# matches the 40-pixel Tk card.
+# matches the 40-pixel activity card.
 SHELL_FOOTER_ACTION_EDGE = 24
-# Purpose: Match the compact Tk gutter inside retained header and footer badges.
+# Purpose: Keep compact gutters inside header and footer badges.
 # Type: tuple[int, int, int, int]. Units: logical pixels. Scope: metric layout.
 # Consumers: QtWindow. Rationale: Shared card footprint and vertical rhythm.
 SHELL_BADGE_INSETS = (8, 4, 8, 4)
@@ -661,7 +660,7 @@ class QtWindow(QMainWindow):
         self.settings = QtSettings(
             profile, self.restart, runtime_settings, self.settings_protected, connections=connections,
         )
-        self.settings.add_overlay_action(self.open_overlay)
+        self.settings.add_overlay_actions(self.open_overlay, self._open_overlay_guide)
         self.settings.interface_preference_blocked = lambda: (
             self.updater.gate.active or self._exiting or self._deferred_close is not None
             or self._exit_after_ai or self._layout_close_deadline is not None
@@ -810,14 +809,19 @@ class QtWindow(QMainWindow):
         self._overlay_designer.activateWindow()
 
     def _open_overlay_guide(self) -> None:
-        """Show the current Browser Source addresses beside the designer.
+        """Open OBS setup from Settings or from the editor workspace.
 
         Returns:
             None: Reuses the profile-owned guide and its explicit test action.
         """
-        if self._overlay_guide is None:
-            self._overlay_guide = QtOverlayGuide(self._overlay, self)
-        self._overlay_guide.refresh()
+        try:
+            if self._overlay_guide is None:
+                self._overlay_guide = QtOverlayGuide(self._overlay, self)
+            else:
+                self._overlay_guide.refresh()
+        except (OSError, ValueError):
+            self._show_operation_status(gettext("Could not open OBS setup."))
+            return
         self._overlay_guide.show()
         self._overlay_guide.raise_()
         self._overlay_guide.activateWindow()
@@ -1278,7 +1282,7 @@ class QtWindow(QMainWindow):
         self._sync_background_monitor()
 
     def _sync_background_monitor(self) -> None:
-        """Render the Tk-compatible idle or active monitor state.
+        """Render the idle or active monitor state.
 
         Returns:
             None: Uses cached worker signals and shared theme artwork only.
@@ -1313,9 +1317,8 @@ class QtWindow(QMainWindow):
         address = self.photos.linked_gallery_address()
         photos_selected = self.tabs.currentWidget() is self.photos
         disconnected_photos = not address and photos_selected
-        # Aqua Tk keeps the unused Connect cell's natural geometry. On Win32
-        # and X11 the same empty group collapses. Keep native breakpoints even
-        # though the Photos card owns the only visible Connect action here.
+        # Reserve the unused Connect cell on macOS to retain the header
+        # breakpoints. The Photos card owns the visible Connect action here.
         reserve_idle_link = sys.platform == 'darwin' and disconnected_photos
         for widget in (self._link_connect, self.header.links):
             policy = widget.sizePolicy()
@@ -1501,7 +1504,7 @@ class QtWindow(QMainWindow):
         """Show the current application version and license attribution.
 
         Returns:
-            None: Displays the same local About facts as the Tk menu.
+            None: Displays the local version, author, license and project URL.
         """
         QMessageBox.information(self, gettext("About PHP Gallery"), gettext(
             "{app_display_name} {app_version}\n"

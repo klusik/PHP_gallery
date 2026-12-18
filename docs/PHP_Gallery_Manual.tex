@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.14.1}
+\newcommand{\version}{1.14.2}
 \newcommand{\manualdate}{18 December 2026}
 
 \hypersetup{
@@ -3600,19 +3600,25 @@ inherit gallery visibility, and~contain no~raw telemetry.
 
 \subsubsection{Streaming a flight overlay in OBS}
 
-Open \ui{Overlay designer} in Settings, or choose \ui{Overlay} beside
-SimBrief in a detected flight. In \ui{OBS setup}, enable live output and save
-the port. Add a Browser Source in OBS, paste the copied address, set the
-shown dimensions and place the source above the simulator capture. Use the
-composed source for the selected profile, or add stable profile and individual
-widget sources. Use \ui{Start test source} for an isolated scenario before
-starting the simulator.
+At the top of Settings, the \ui{Flight overlay} card opens
+\ui{Overlay designer} and \ui{OBS setup}. During a detected flight, choose
+\ui{Overlay} beside SimBrief to open the designer. In OBS setup, enable live
+output and save the port. Add a Browser Source in OBS, paste the copied
+address, enter the shown dimensions and place it above the simulator
+capture. Use \ui{Start test source} to test with a simulated flight, then
+switch OBS to the live URL. See \ui{Source types} for the available sources.
 
-Draft edits stay in Preview until \ui{Apply}. Live mode publishes completed
+Choose \ui{New profile} and~\ui{Full Flight} for~a~layout that follows
+the~confirmed flight phase. After touchdown, the~layout shows confirmed landing
+readings through rollout and~early taxi. Use \ui{Use for~OBS} to~select your
+new copy for~the~composed source. Existing profiles keep their saved layouts.
+Use \ui{Show flight statistics} in~OBS setup when measured totals are~available.
+
+Drag the designer splitters to resize the canvas, layers and properties.
+Draft edits stay private until \ui{Apply}. Live mode publishes completed
 edits as they are made. Profile files, folders and custom images are stored
-locally and can travel together in a profile archive. When a source fails at
-WinApp startup, refresh it from the OBS Browser Source properties after
-WinApp opens the configured port.
+locally and can travel together in a profile archive. Use \ui{Troubleshooting}
+in OBS setup for steps to recover a source after restart or a scene change.
 
 \subsection{Choose an~upload method}
 \index{upload methods}

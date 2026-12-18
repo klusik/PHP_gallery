@@ -2173,16 +2173,6 @@ msgstr "Cíl Sledovátka se změnil. Znovu otevřete nabídku galerie."
 msgid " (inherited)"
 msgstr " (zděděno)"
 
-msgid ""
-"A composed source follows the selected profile. Choose a pinned profile to "
-"keep its own layout, or add a source for each widget you want to position "
-"and layer in OBS. Changing canvas dimensions requires updating the "
-"dimensions in OBS."
-msgstr ""
-"Složený zdroj používá vybraný profil. Připnutý profil zachová vlastní "
-"rozvržení. Pro samostatné umístění a vrstvení v OBS přidejte zdroj pro každý"
-" prvek. Při změně rozměrů plátna upravte rozměry také v OBS."
-
 msgid "Active OBS profile"
 msgstr "Aktivní profil pro OBS"
 
@@ -2251,12 +2241,6 @@ msgstr "Přenést dopředu"
 
 msgid "Browser preview"
 msgstr "Náhled v prohlížeči"
-
-msgid "Browser Source"
-msgstr "Zdroj Prohlížeč"
-
-msgid "Browser Source · Flight overlay"
-msgstr "Prohlížeč · Překryv letu"
 
 msgid "Canvas height"
 msgstr "Výška plátna"
@@ -2465,9 +2449,6 @@ msgstr "Výřez"
 msgid "Full route"
 msgstr "Celá trasa"
 
-msgid "Game Capture · Simulator"
-msgstr "Záznam hry · Simulátor"
-
 msgid "Geometry locked"
 msgstr "Geometrie je zamčená"
 
@@ -2501,19 +2482,6 @@ msgstr "Skrýt statistiky letu"
 msgid "Hide when unavailable"
 msgstr "Skrýt při nedostupnosti"
 
-msgid ""
-"If a source is empty, check that WinApp is running, live output is enabled, "
-"and OBS has the matching URL and dimensions. For a connection failure after "
-"a restart or scene change, open the Browser Source properties and refresh "
-"the cache of the current page. If the port is occupied, close the other "
-"service or set a free port above and update your OBS URLs."
-msgstr ""
-"Pokud je zdroj prázdný, zkontrolujte, že WinApp běží, živý výstup je zapnutý"
-" a URL i rozměry v OBS odpovídají údajům výše. Pokud se po restartu nebo "
-"přepnutí scény nepodaří připojit, otevřete vlastnosti zdroje Prohlížeč a "
-"obnovte mezipaměť aktuální stránky. Je-li port obsazený, ukončete druhou "
-"službu nebo výše nastavte volný port a upravte URL v OBS."
-
 msgid "Image or logo"
 msgstr "Obrázek nebo logo"
 
@@ -2525,15 +2493,6 @@ msgstr "Importovat profil nebo složku…"
 
 msgid "Import overlays"
 msgstr "Importovat překryvy"
-
-msgid ""
-"In OBS, add a Browser Source. Paste the URL and set the width and height "
-"shown above. Place the Browser Source above the simulator capture in "
-"Sources. The simulator should show through the empty areas."
-msgstr ""
-"V OBS přidejte zdroj Prohlížeč. Vložte URL a nastavte šířku a výšku uvedenou"
-" výše. V seznamu zdrojů umístěte Prohlížeč nad záznam simulátoru. V "
-"prázdných částech překryvu má být simulátor vidět."
 
 msgid "Indicated airspeed"
 msgstr "Indikovaná rychlost"
@@ -2720,9 +2679,6 @@ msgstr "Na výšku"
 
 msgid "Preflight"
 msgstr "Před letem"
-
-msgid "Preview"
-msgstr "Náhled"
 
 msgid "Preview edits stay private until you apply them."
 msgstr "Úpravy zůstanou v náhledu, dokud je nepoužijete."
@@ -3030,3 +2986,116 @@ msgid ""
 msgstr ""
 "Windows aplikaci nedokázal ukončit. Zavřete ji v okně nebo z oznamovací "
 "oblasti, případně zkuste vynucené ukončení znovu."
+
+msgid "Draft"
+msgstr "Koncept"
+
+msgid "Delete"
+msgstr "Odstranit"
+
+msgid "Restore backup"
+msgstr "Obnovit zálohu"
+
+msgid "1. Enable live output"
+msgstr "1. Zapněte živý výstup"
+
+msgid "2. Add a Browser Source"
+msgstr "2. Přidejte zdroj prohlížeče"
+
+msgid ""
+"In OBS, add a Browser Source above the simulator capture. Paste this URL and"
+" enter the width and height shown here."
+msgstr ""
+"V OBS přidejte zdroj prohlížeče nad záznam simulátoru. Vložte tuto adresu a "
+"zadejte uvedenou šířku a výšku."
+
+msgid "3. Test in OBS"
+msgstr "3. Ověřte výstup v OBS"
+
+msgid ""
+"Start a test and copy its URL above. When done, stop the test and use the "
+"live URL in OBS."
+msgstr ""
+"Spusťte test a zkopírujte jeho adresu výše. Po ověření test zastavte a v OBS"
+" použijte adresu živého zdroje."
+
+msgid "Follows the profile marked ‘Use for OBS’ in the designer."
+msgstr "Zobrazuje profil označený volbou „Použít pro OBS“ v návrháři."
+
+msgid "Keeps the same profile when you select a different one for OBS."
+msgstr "Zobrazuje stejný profil i po výběru jiného profilu pro OBS."
+
+msgid "Single widget"
+msgstr "Samostatný widget"
+
+msgid ""
+"Add one source per widget to arrange them in OBS. Update the OBS dimensions "
+"when you resize a widget or the composed canvas."
+msgstr ""
+"Pro každý widget přidejte vlastní zdroj a rozmístěte je v OBS. Po změně "
+"rozměrů widgetu nebo plátna upravte rozměry také v OBS."
+
+msgid "Draft preview"
+msgstr "Náhled konceptu"
+
+msgid ""
+"Use Browser preview in the designer to check private edits. Apply the draft "
+"when it is ready for OBS."
+msgstr ""
+"V návrháři zkontrolujte soukromé úpravy pomocí náhledu v prohlížeči. Až "
+"budou připravené pro OBS, použijte koncept."
+
+msgid ""
+"Uses a separate URL with simulated data. Use a live source URL for actual "
+"flights."
+msgstr ""
+"Používá samostatnou adresu se simulovanými daty. Pro skutečný let použijte "
+"adresu živého zdroje."
+
+msgid "Empty source"
+msgstr "Prázdný zdroj"
+
+msgid ""
+"Keep WinApp running and enable live output. Check the URL, width and height "
+"in OBS. Empty areas should show the simulator beneath."
+msgstr ""
+"Nechte WinApp spuštěnou a zapněte živý výstup. V OBS zkontrolujte adresu, "
+"šířku a výšku. Prázdnými místy má prosvítat záznam simulátoru."
+
+msgid "Stopped after restart or scene change"
+msgstr "Zdroj se zastavil po restartu nebo změně scény"
+
+msgid ""
+"Open the Browser Source properties in OBS and refresh the cache of the "
+"current page."
+msgstr ""
+"V OBS otevřete vlastnosti zdroje prohlížeče a obnovte mezipaměť aktuální "
+"stránky."
+
+msgid "Local port in use"
+msgstr "Místní port je obsazený"
+
+msgid ""
+"Close the service using the port or save a free port in Setup. Update the "
+"URL in OBS."
+msgstr ""
+"Ukončete službu, která port používá, nebo v nastavení uložte volný port. "
+"Aktualizujte adresu v OBS."
+
+msgid "Setup"
+msgstr "Nastavení"
+
+msgid "Source types"
+msgstr "Typy zdrojů"
+
+msgid "Troubleshooting"
+msgstr "Řešení potíží"
+
+msgid "Widget · {name}"
+msgstr "Widget · {name}"
+
+msgid "FLIGHT OVERLAY"
+msgstr "LETOVÝ OVERLAY"
+
+msgid "Could not open OBS setup."
+msgstr "Nastavení OBS se nepodařilo otevřít."

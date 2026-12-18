@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.14.1. Release verification uses the
+This guide applies to PHP Gallery Version 1.14.2. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2237,9 +2237,20 @@ php scripts/audit.php --suite=browser-map
 The required Chromium fixture opens composed, pinned, standalone and private
 preview targets through the shipped HTTP transport. It compares geometry and
 widget identity across telemetry, phase transitions and a listener restart,
-and verifies offline map, landing and statistics output. For native designer
-geometry, repeat with `QT_SCALE_FACTOR=1.5` and inspect the editor at desktop
-and narrow sizes.
+and verifies offline map, landing and statistics output. Native tests check
+the first OBS setup view in English, Czech, German and Swedish, the source
+URL and keyboard copy, and recovery of displaced windows. Inspect the
+Settings and flight entry points, the designer and its companion dialogs in
+the WinApp theme. Use actual logical work areas for desktop and notebook
+sizes. Repeat critical views with `QT_SCALE_FACTOR=1.5` and check resize,
+splitter allocation, the visible actions and the reopened geometry.
+
+Factory profile tests resolve inherited layout visibility for every supported
+phase and verify that a new copy preserves existing publications and drafts.
+Chromium exercises the factory default with simulated phase changes, verified
+contact through taxi, missing plan values and stale telemetry. Projection
+regressions cover contact identity across bounce, renewed flight and a new
+session.
 
 Record actual OBS Browser Source acceptance separately from Chromium coverage.
 In OBS, verify true transparency over a simulator capture, configured
