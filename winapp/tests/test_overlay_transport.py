@@ -136,13 +136,20 @@ class OverlayTransportTests(unittest.TestCase):
         self.assertEqual(root.headers["Cross-Origin-Resource-Policy"], "same-origin")
         self.assertEqual(root.headers["Cache-Control"], "no-store")
         self.assertIsNone(root.headers.get("Access-Control-Allow-Origin"))
+        identity = "30000000-0000-4000-8000-000000000001"
+        token = "private_overlay_preview_fixture"
         for path, headers, method, status in (
             ("/health", {"Host": "outside.invalid"}, "GET", 403),
             ("/health", {"Origin": "https://outside.invalid"}, "GET", 403),
             ("/health", {"Sec-Fetch-Site": "cross-site"}, "GET", 403),
             ("/health", {"Content-Length": "broken"}, "GET", 400),
             ("/api/v1/state?test=1&test=1", {}, "GET", 400),
+            (f"/api/v1/events?test=1&preview={token}", {}, "GET", 400),
+            (f"/api/v1/state?test=1&profile={identity}&widget={identity}", {}, "GET", 400),
+            (f"/api/v1/state?test=0&profile={identity}", {}, "GET", 400),
             ("/api/v1/state?profile=invalid", {}, "GET", 400),
+            (f"/test/profile/{identity}", {"Sec-Fetch-Site": "cross-site"}, "GET", 403),
+            (f"/overlay/profile/{identity}?test=1", {}, "GET", 404),
             ("/preview/" + "a" * 24, {}, "GET", 404),
             ("/assets/../overlay.js", {}, "GET", 404),
             ("/%2e%2e/overlay.js", {}, "GET", 404),

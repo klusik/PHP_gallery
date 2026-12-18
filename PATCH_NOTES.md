@@ -1,5 +1,55 @@
 # Patch notes
 
+## Version 1.14.3
+
+WinApp 2.4.3 fixed a mismatch between the Overlay Designer's selected profile,
+the synthetic test flight and the Browser Source shown in OBS Setup. A preview
+opened from the designer now follows the draft the user is editing.
+
+### Highlights
+
+#### Overlay Designer and OBS Setup
+
+- Kept the browser preview in sync through profile switches, completed widget
+  edits, and undo and redo. Test flights now use that same draft's widgets,
+  styling and layout for each flight phase.
+  [#561](https://github.com/klusik/PHP_gallery/issues/561)
+  [PR #562](https://github.com/klusik/PHP_gallery/pull/562)
+- Added an immediate preview of the phase being edited. The automatic test
+  flight progresses through the existing synthetic phases, and the browser tab
+  identifies the profile, revision, telemetry source and visible phase.
+  [#561](https://github.com/klusik/PHP_gallery/issues/561)
+- Opened OBS Setup on the profile or widget selected in the designer. From
+  Settings, the guide opens on the active published profile. Open and Copy use
+  the displayed Browser Source URL and dimensions.
+  [#561](https://github.com/klusik/PHP_gallery/issues/561)
+
+### Technical Details
+
+- Added `/test/profile/{uuid}` and `/test/widget/{uuid}` for explicit synthetic
+  Browser Sources. Those addresses use the selected published composition. The
+  designer's private preview uses the draft, and production Browser Sources
+  use published revisions and recorder telemetry.
+  [#561](https://github.com/klusik/PHP_gallery/issues/561)
+- Extended Qt, loopback HTTP/SSE and Chromium regression coverage for two
+  distinct profiles, widget and phase changes, reload, reconnect and the
+  production source during a test. Updated strings and manuals in English,
+  Czech, German and Swedish.
+  [PR #562](https://github.com/klusik/PHP_gallery/pull/562)
+- Added a complete local integration audit and source fingerprint checks before
+  feature pushes and protected integration. Documented how to verify every
+  affected test when several failures share one cause.
+  [PR #562](https://github.com/klusik/PHP_gallery/pull/562)
+
+### User Impact
+
+- Overlay authors can audition a landing layout immediately, try edits with
+  the preview open, and copy a source for one widget or a whole profile.
+  [#561](https://github.com/klusik/PHP_gallery/issues/561)
+- Streamers can test a draft while their broadcast continues to receive the
+  published layout and real flight data.
+  [#561](https://github.com/klusik/PHP_gallery/issues/561)
+
 ## Version 1.14.2
 
 WinApp 2.4.2 makes it easier to set up a flight overlay in OBS and gives

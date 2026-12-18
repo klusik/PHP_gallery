@@ -781,6 +781,7 @@ class QtWindow(QMainWindow):
         Returns:
             None: Reports a startup problem without gating Watcher.
         """
+        self._refresh_overlay_context()
         port = self._overlay.fault_port
         if port is not None:
             self._show_operation_status(
@@ -804,27 +805,45 @@ class QtWindow(QMainWindow):
                 self._show_operation_status(gettext("Could not open the overlay designer."))
                 return
             self._overlay_designer.guide_requested.connect(self._open_overlay_guide)
+            self._overlay_designer.publication_changed.connect(self._refresh_overlay_context)
+            self._overlay_designer.test_flight.changed.connect(self._refresh_overlay_context)
         self._overlay_designer.show()
         self._overlay_designer.raise_()
         self._overlay_designer.activateWindow()
 
-    def _open_overlay_guide(self) -> None:
-        """Open OBS setup from Settings or from the editor workspace.
+    def _open_overlay_guide(
+        self, profile_id: str | None = None, widget_id: str | None = None,
+    ) -> None:
+        """Open OBS setup for the composition supplied by the entry point.
 
+        Args:
+            profile_id (str | None): The designer profile, or None from Settings.
+            widget_id (str | None): Individual widget when opened from its layer.
         Returns:
-            None: Reuses the profile-owned guide and its explicit test action.
+            None: Reuses the guide with the requested Browser Source selected.
         """
         try:
             if self._overlay_guide is None:
                 self._overlay_guide = QtOverlayGuide(self._overlay, self)
-            else:
-                self._overlay_guide.refresh()
+                self._overlay_guide.test_flight.changed.connect(self._refresh_overlay_context)
+            self._overlay_guide.set_context(profile_id, widget_id)
         except (OSError, ValueError):
             self._show_operation_status(gettext("Could not open OBS setup."))
             return
         self._overlay_guide.show()
         self._overlay_guide.raise_()
         self._overlay_guide.activateWindow()
+
+    def _refresh_overlay_context(self) -> None:
+        """Refresh open native surfaces after a publication or test change.
+
+        Returns:
+            None: Shows the shared runtime state without opening another window.
+        """
+        if self._overlay_designer is not None:
+            self._overlay_designer.refresh_test_controls()
+        if self._overlay_guide is not None:
+            self._overlay_guide.refresh()
 
     def _attach_import(self, actions: ImportActions) -> None:
         """Install the verified Import owner into the existing workspace.
@@ -3436,7 +3455,7 @@ class QtWindow(QMainWindow):
         if self._overlay_restore_lane is not None:
             self._overlay_restore_lane.close()
         if self._overlay_guide is not None:
-            self._overlay_guide.release()
+            self._overlay_guide.hide()
         if self._overlay_designer is not None:
             self._overlay_designer.shutdown()
         self._overlay.close()

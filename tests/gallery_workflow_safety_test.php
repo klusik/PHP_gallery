@@ -121,11 +121,11 @@ foreach ([
     [
         $runnerSource,
         "['--development', '--audit-quick', '--audit-php-regression',"
-            . " '--audit-gallery-request', '--audit', '--release', '--route-probes']",
+            . " '--audit-gallery-request', '--audit', '--audit-local-integration', '--release', '--route-probes']",
     ],
     [
         $mysqlSource,
-        "['--development', '--audit-quick', '--audit-php-regression', '--audit', '--release',"
+        "['--development', '--audit-quick', '--audit-php-regression', '--audit', '--audit-local-integration', '--release',"
             . " '--route-probes', '--loader-benchmark']",
     ],
 ] as [$source, $expectedModes]) {
@@ -153,8 +153,9 @@ check(
 );
 check(
     php_source_contains($runnerSource, "'--release' => 'release'")
+        && php_source_contains($runnerSource, "'--audit-local-integration' => 'local-integration'")
         && !php_source_contains($runnerSource, "'--quick' => 'quick'"),
-    'Release mode must select release without a preceding full audit.',
+    'Local integration and release must delegate to their explicit central profiles.',
 );
 $sharedDatabaseBlock = strpos(
     $runnerSource,

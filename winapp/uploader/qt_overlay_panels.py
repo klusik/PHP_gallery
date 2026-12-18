@@ -11,7 +11,7 @@
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from PySide6.QtCore import QMimeData, QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QMimeData, QPoint, QSize, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox,
@@ -27,7 +27,9 @@ from .overlay.profile_schema import (
     MAX_NAME_LENGTH, MAX_OVERSHOOT, MAX_POSITION, MAX_STYLE_SIZE,
     MAX_TRANSITION_MS, MIN_MAP_ZOOM,
 )
-from .qt_overlay_layout import Element, Phase, Profile, ancestry, elements, is_locked
+from .overlay.runtime import OverlayPortError, OverlayRuntime
+from .overlay.scenarios import SCENARIOS, TEST_FLIGHT
+from .qt_overlay_layout import PHASES, Element, Phase, Profile, ancestry, elements, is_locked
 from .qt_theme import ActionButton, qt_icon
 
 ROLE_ID = Qt.ItemDataRole.UserRole
@@ -53,6 +55,94 @@ DIALOG_SCREEN_INSET = 20
 # Consumers: OverlayInspector._choose_text. Rationale: profiles can contain
 # multiple paragraphs, which otherwise open in Qt's compact input dialog.
 STATIC_TEXT_DIALOG_SIZE = QSize(560, 320)
+
+
+class OverlayTestControls(QWidget):
+    """Operate the shared synthetic flight from the editor or OBS setup."""
+
+    changed = Signal(bool)
+    error = Signal(str)
+
+    def __init__(self, runtime: OverlayRuntime, parent: QWidget | None = None) -> None:
+        """Build the same scenario chooser and test action in both surfaces.
+
+        Args:
+            runtime (OverlayRuntime): Owner of the single synthetic flight.
+            parent (QWidget | None): The Qt surface containing these controls.
+        Returns:
+            None: Renders the current scenario without activating it.
+        """
+        super().__init__(parent)
+        self.runtime = runtime
+        captions = {
+            **dict(PHASES),
+            TEST_FLIGHT: gettext_noop("Automatic flight"),
+            "missing_data": gettext_noop("Missing data"),
+            "stale": gettext_noop("Stale data"),
+        }
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(PANEL_SPACING)
+        self.scenario = QComboBox()
+        self.scenario.setAccessibleName(gettext("Synthetic scenario"))
+        for scenario in (TEST_FLIGHT, *SCENARIOS):
+            self.scenario.addItem(gettext(captions[scenario]), scenario)
+        self.scenario.currentIndexChanged.connect(self._change_scenario)
+        row.addWidget(self.scenario)
+        self.toggle = ActionButton(gettext("Test flight"), self._toggle)
+        row.addWidget(self.toggle)
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Reflect the runtime selection after a change from either surface.
+
+        Returns:
+            None: Preserves this chooser's next selection while the test is idle.
+        """
+        active = self.runtime.scenario
+        if active is not None:
+            with QSignalBlocker(self.scenario):
+                self.scenario.setCurrentIndex(self.scenario.findData(active))
+        self.toggle.setText(gettext("Stop test") if active is not None else gettext("Test flight"))
+
+    def _toggle(self) -> None:
+        """Start the selected flight example or stop synthetic data.
+
+        Returns:
+            None: Signals whether this action just started a test flight.
+        """
+        starting = self.runtime.scenario is None
+        self._activate(self.scenario.currentData() if starting else None, started=starting)
+
+    def _change_scenario(self, _index: int) -> None:
+        """Change the scenario only when synthetic output is already active.
+
+        Args:
+            _index (int): New scenario chooser index.
+        Returns:
+            None: Keeps an idle selection ready for the next explicit start.
+        """
+        if self.runtime.scenario is not None:
+            self._activate(self.scenario.currentData())
+
+    def _activate(self, scenario: str | None, *, started: bool = False) -> None:
+        """Apply a test change without changing draft or published selection.
+
+        Args:
+            scenario (str | None): Selected synthetic example, or None to stop.
+            started (bool): Whether the operator is starting an idle test.
+        Returns:
+            None: Reports a failure or notifies the two native presentations.
+        """
+        try:
+            self.runtime.set_scenario(scenario)
+        except OverlayPortError as error:
+            self.error.emit(gettext("Overlay port {port} is unavailable.").format(port=error.port))
+        except (OSError, ValueError):
+            self.error.emit(gettext("Could not start the overlay source."))
+        else:
+            self.changed.emit(started)
+        self.refresh()
 
 
 def fit_overlay_dialog(dialog: QDialog, preferred: QSize | None = None) -> None:

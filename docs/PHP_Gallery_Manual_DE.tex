@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.14.2}
+\newcommand{\version}{1.14.3}
 \newcommand{\manualdate}{18.~Dezember~2026}
 
 \hypersetup{
@@ -4053,9 +4053,16 @@ Statusabgleich machen Wiederholungen idempotent. Berichte sind getrennt vom OFP,
 öffnet \ui{Overlay} neben SimBrief den Designer. In der OBS-Einrichtung die
 Live-Ausgabe aktivieren und den Port speichern. In OBS eine Browserquelle über
 der Simulatoraufnahme hinzufügen, die kopierte Adresse einsetzen und die
-angezeigten Abmessungen einstellen. Mit \ui{Testquelle starten} einen
-simulierten Flug prüfen und danach die Live-URL in OBS verwenden. Die
-Registerkarte \ui{Quelltypen} beschreibt die verfügbaren Quellen.
+angezeigten Abmessungen einstellen. Die OBS-Einrichtung übernimmt das
+ausgewählte Profil oder Widget aus dem Designer. Aus den Einstellungen
+öffnet sie das aktive veröffentlichte Profil. Mit \ui{Testflug} steht
+eine \ui{Testquelle} für das veröffentlichte Layout bereit. Für echte
+Flugdaten dient die \ui{Live-Quelle}. Die Registerkarte \ui{Quelltypen}
+beschreibt die verfügbaren Quellen.
+
+Die Browservorschau folgt dem ausgewählten Entwurf. \ui{Testflug} zeigt ihn
+mit simulierten Daten eines automatischen Flugs oder ausgewählten Szenarios.
+\ui{Phase ansehen} zeigt das Layout der im Editor ausgewählten Phase.
 
 Mit \ui{Neues Profil} und \ui{Gesamter Flug} erstellen Sie ein Layout,
 das der bestätigten Flugphase folgt. Nach dem Aufsetzen zeigt es bestätigte

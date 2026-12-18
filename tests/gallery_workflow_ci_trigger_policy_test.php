@@ -742,6 +742,18 @@ namespace {
         'Exactly one stable browser job must require Chromium independently of the runtime matrix.',
     );
     check(
+        str_contains($browserJob, "python-version: '3.14.10'")
+            && str_contains(
+                $browserJob,
+                'pip install --disable-pip-version-check -c winapp/constraints.txt Pillow',
+            )
+            && str_contains(
+                $browserJob,
+                'PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}',
+            ),
+        'The WinApp browser fixture must receive its selected Python and pinned raster dependency.',
+    );
+    check(
         str_contains($browserJob, 'command -v "$candidate"')
             && str_contains($browserJob, '"$browser_path" --version')
             && str_contains($browserJob, 'PHP_GALLERY_BROWSER=%s')

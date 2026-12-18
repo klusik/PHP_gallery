@@ -34,8 +34,8 @@ from .qt_overlay_layout import (
     same_layout, ungroup,
 )
 from .qt_overlay_panels import (
-    PANEL_SPACING, ROLE_ID, ROLE_TYPE, WIDGETS, OverlayInspector, ProfileTree,
-    Value, WidgetLibrary, fit_overlay_dialog,
+    PANEL_SPACING, ROLE_ID, ROLE_TYPE, WIDGETS, OverlayInspector, OverlayTestControls,
+    ProfileTree, Value, WidgetLibrary, fit_overlay_dialog,
 )
 from .qt_read_lane import QtReadLane
 from .qt_theme import ActionButton, qt_icon
@@ -86,10 +86,20 @@ class _ArchiveResult:
     failed: bool = False
 
 
+@dataclass(frozen=True)
+class _WidgetPreview:
+    """Keep an individual browser preview pinned to its profile and widget."""
+
+    profile_id: str
+    widget_id: str
+    token: str
+
+
 class OverlayDesigner(QDialog):
     """Own visual editing without admitting simulator or capture operations."""
 
-    guide_requested = Signal()
+    guide_requested = Signal(str, object)
+    publication_changed = Signal()
 
     def __init__(
         self, store: OverlayProfileStore, runtime: "OverlayRuntime",
@@ -115,6 +125,8 @@ class OverlayDesigner(QDialog):
         self._phase: Phase = None
         self._selection: list[str] = []
         self._preview_token: str | None = None
+        self._widget_preview: _WidgetPreview | None = None
+        self._follow_test = True
         self._histories: dict[str, LayoutHistory] = {}
         self._profile_nodes: dict[str, QTreeWidgetItem] = {}
         self._layer_nodes: dict[str, QTreeWidgetItem] = {}
@@ -184,9 +196,9 @@ class OverlayDesigner(QDialog):
         self.preview_button = ActionButton(gettext("Browser preview"), self._open_preview, icon="external")
         self.preview_button.setObjectName("overlayBrowserPreview")
         tools.addWidget(self.preview_button)
-        guide_button = ActionButton(gettext("OBS setup"), self.guide_requested.emit, icon="help")
-        guide_button.setObjectName("overlayObsSetup")
-        tools.addWidget(guide_button)
+        self.guide_button = ActionButton(gettext("OBS setup"), self._request_guide, icon="help")
+        self.guide_button.setObjectName("overlayObsSetup")
+        tools.addWidget(self.guide_button)
         editor.addLayout(tools)
 
     def _left_pane(self) -> QTabWidget:
@@ -265,10 +277,15 @@ class OverlayDesigner(QDialog):
         row.setSpacing(PANEL_SPACING)
         self.phase = QComboBox()
         self.phase.setAccessibleName(gettext("Layout phase"))
+        self.phase.setToolTip(gettext("Layout phase"))
         for value, label in PHASES:
             self.phase.addItem(gettext(label), value)
         self.phase.activated.connect(self._select_phase)
         row.addWidget(self.phase)
+        self.phase_preview_button = ActionButton(
+            gettext("Preview phase"), lambda: self._open_preview(phase_only=True, reuse=True),
+        )
+        row.addWidget(self.phase_preview_button)
         row.addStretch(1)
         row.addWidget(ActionButton(gettext("Zoom out"), lambda: self._zoom(1 / ZOOM_STEP), icon="remove", icon_only=True))
         row.addWidget(ActionButton(gettext("Zoom in"), lambda: self._zoom(ZOOM_STEP), icon="zoom_in", icon_only=True))
@@ -296,6 +313,16 @@ class OverlayDesigner(QDialog):
         grid.setMenu(grid_options)
         row.addWidget(grid)
         column.addLayout(row)
+        test_row = QHBoxLayout()
+        self.test_flight = OverlayTestControls(self.runtime)
+        self.test_flight.changed.connect(self._test_changed)
+        self.test_flight.error.connect(lambda message: self._tell(message, error=True))
+        test_row.addWidget(self.test_flight)
+        self.preview_context = QLabel()
+        self.preview_context.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.preview_context.setWordWrap(True)
+        test_row.addWidget(self.preview_context, 1)
+        column.addLayout(test_row)
         column.addWidget(self.canvas, 1)
         return panel
 
@@ -328,6 +355,14 @@ class OverlayDesigner(QDialog):
             (gettext("Delete selected"), self._delete_layers),
         ):
             layer_menu.addAction(label, callback)
+        layer_menu.addSeparator()
+        self.widget_preview_action = layer_menu.addAction(
+            gettext("Preview widget"), self._open_widget_preview,
+        )
+        self.widget_guide_action = layer_menu.addAction(
+            gettext("OBS setup"), lambda: self._request_guide(widget_id=self._selected_widget()),
+        )
+        layer_menu.aboutToShow.connect(self._refresh_widget_actions)
         tools = ActionButton(gettext("Layer actions"), lambda: None, icon="more", icon_only=True)
         tools.setMenu(layer_menu)
         row.addWidget(tools)
@@ -417,6 +452,11 @@ class OverlayDesigner(QDialog):
             if selected is not None:
                 self.profiles.setCurrentItem(selected)
                 self.profiles.scrollToItem(selected)
+        preview = self._widget_preview
+        if preview is not None and preview.profile_id not in self._profile_nodes:
+            self.runtime.remove_preview(preview.token)
+            self._widget_preview = None
+        self.publication_changed.emit()
 
     def _profile_node(self, identity: str, title: str, kind: str) -> QTreeWidgetItem:
         """Create a folder or profile row addressed by its durable identity.
@@ -583,17 +623,60 @@ class OverlayDesigner(QDialog):
         self.cancel_button.setEnabled(changed and not self._live)
         self.mode.setEnabled(self._draft is not None)
         self.preview_button.setEnabled(self._draft is not None)
+        self.phase_preview_button.setEnabled(self._draft is not None and self._phase is not None)
+        self.guide_button.setEnabled(self._draft is not None)
         self.undo_button.setEnabled(bool(history and history.past))
         self.redo_button.setEnabled(bool(history and history.future))
 
     def _refresh_preview(self) -> None:
-        """Send a detached editable candidate to the private preview token.
+        """Publish the current editable composition to its private previews.
 
         Returns:
             None: Leaves the published OBS selection and revision untouched.
         """
+        draft = self._draft
         if self._preview_token is not None:
-            self.runtime.set_preview(self._preview_token, self._draft, self._phase)
+            self.runtime.set_preview(
+                self._preview_token, draft, self._phase, follow_test=self._follow_test,
+            )
+        preview = self._widget_preview
+        if preview is not None and draft is not None and draft["id"] == preview.profile_id:
+            exists = any(widget["id"] == preview.widget_id for widget in draft["widgets"])
+            self.runtime.set_preview(
+                preview.token, draft if exists else None, self._phase, follow_test=True,
+            )
+        self.refresh_test_controls()
+
+    def refresh_test_controls(self) -> None:
+        """Update the preview context when either test control changes.
+
+        Returns:
+            None: Uses the shared runtime scenario and the editor's phase choice.
+        """
+        self.test_flight.refresh()
+        active = self.runtime.scenario is not None
+        self.test_flight.setEnabled(active or self._draft is not None)
+        if self._draft is None:
+            self.preview_context.clear()
+            return
+        data = (
+            gettext("Test flight") if active and self._follow_test else
+            gettext("Phase preview") if self._phase is not None else gettext("Live data")
+        )
+        self.preview_context.setText(f"{gettext('Draft preview')} · {data}")
+
+    def _test_changed(self, started: bool) -> None:
+        """Route an explicit editor test start to the current draft preview.
+
+        Args:
+            started (bool): Whether the editor just started the synthetic flight.
+        Returns:
+            None: Reuses the open preview and opens one only on an explicit start.
+        """
+        if started:
+            self._open_preview(reuse=True)
+        else:
+            self.refresh_test_controls()
 
     def _changed(self) -> bool:
         """Check whether the editor holds unpublished layout changes.
@@ -636,6 +719,7 @@ class OverlayDesigner(QDialog):
                 current = self.store.publish(identity, candidate, expected_revision=revision)
                 self._published = current
                 self._draft = deepcopy(current)
+                self.publication_changed.emit()
             elif same_layout(candidate, self._published):
                 self.store.delete_draft(identity)
                 self._draft = deepcopy(self._published)
@@ -710,6 +794,7 @@ class OverlayDesigner(QDialog):
             self._draft = deepcopy(current)
             self._tell(gettext("Overlay revision published."))
             self._refresh_editor()
+            self.publication_changed.emit()
 
     def _publish(self, candidate: Profile) -> Profile | None:
         """Publish against the exact previously displayed public revision.
@@ -777,12 +862,12 @@ class OverlayDesigner(QDialog):
         self._refresh_buttons()
 
     def _select_phase(self, index: int) -> None:
-        """Change the layout editing scope and preview selection together.
+        """Change the editing layout and the phase used for static preview.
 
         Args:
             index (int): Selected phase dropdown row.
         Returns:
-            None: Displays effective geometry without changing configuration.
+            None: Displays effective geometry without changing a running flight.
         """
         self._phase = self.phase.itemData(index)
         self._refresh_editor()
@@ -1521,19 +1606,86 @@ class OverlayDesigner(QDialog):
         if failure:
             self._tell(gettext("Overlay archive operation could not be completed."), error=True)
 
-    def _open_preview(self) -> None:
-        """Open the exact renderer for the isolated draft in the system browser.
+    def _selected_widget(self) -> str | None:
+        """Find the widget selected by a single native layer selection.
 
         Returns:
-            None: Only this explicit action opens a local browser preview.
+            str | None: Widget UUID, or None for groups and other selections.
+        """
+        if self._draft is None or len(self._selection) != 1:
+            return None
+        [identity] = self._selection
+        return identity if any(widget["id"] == identity for widget in self._draft["widgets"]) else None
+
+    def _refresh_widget_actions(self) -> None:
+        """Offer standalone actions only for one selected widget.
+
+        Returns:
+            None: Leaves profile-wide actions available in the main toolbar.
+        """
+        available = self._selected_widget() is not None
+        self.widget_preview_action.setEnabled(available)
+        self.widget_guide_action.setEnabled(available)
+
+    def _request_guide(self, *, widget_id: str | None = None) -> None:
+        """Open OBS setup with the current profile or a selected widget.
+
+        Args:
+            widget_id (str | None): Standalone widget UUID, or None for the profile.
+        Returns:
+            None: Passes the exact output identity to the guide.
+        """
+        if self._draft is not None:
+            self.guide_requested.emit(self._draft["id"], widget_id)
+
+    def _open_widget_preview(self) -> None:
+        """Open a private Browser Source for the selected draft widget.
+
+        Returns:
+            None: Pins the resulting browser preview to this widget and profile.
+        """
+        widget_id = self._selected_widget()
+        if widget_id is not None:
+            self._open_preview(widget_id=widget_id)
+
+    def _open_preview(
+        self, *, phase_only: bool = False, reuse: bool = False, widget_id: str | None = None,
+    ) -> None:
+        """Present the isolated draft in the shared browser renderer.
+
+        Args:
+            phase_only (bool): Audition the edited phase during a test flight.
+            reuse (bool): Update an existing preview instead of opening a new tab.
+            widget_id (str | None): Pin to one widget, or follow the editor profile.
+
+        Returns:
+            None: Updates the context before handing any new URL to the browser.
         """
         if self._draft is None:
             return
         try:
-            if self._preview_token is None:
-                self._preview_token = self.runtime.new_preview(self._draft)
+            if widget_id is None:
+                self._follow_test = not phase_only
+                already_open = self._preview_token is not None
+                if self._preview_token is None:
+                    self._preview_token = self.runtime.new_preview(self._draft)
+                token = self._preview_token
+            else:
+                profile_id = self._draft["id"]
+                preview = self._widget_preview
+                already_open = (
+                    preview is not None and (preview.profile_id, preview.widget_id) == (profile_id, widget_id)
+                )
+                if not already_open:
+                    token = self.runtime.new_preview(self._draft, widget_id=widget_id)
+                    if preview is not None:
+                        self.runtime.remove_preview(preview.token)
+                    preview = self._widget_preview = _WidgetPreview(profile_id, widget_id, token)
+                token = preview.token
             self._refresh_preview()
-            url = self.runtime.preview_url(self._preview_token)
+            if reuse and already_open:
+                return
+            url = self.runtime.preview_url(token)
         except EDITOR_ERRORS as error:
             self._error(error)
             return
@@ -1541,7 +1693,7 @@ class OverlayDesigner(QDialog):
             self._tell(gettext("Open this preview URL in your browser. {url}").format(url=url), error=True)
 
     def _retire_preview(self) -> None:
-        """Withdraw only the preview capability owned by this editor.
+        """Withdraw both private preview capabilities owned by this editor.
 
         Returns:
             None: Leaves the persistent draft and the active OBS overlay intact.
@@ -1549,6 +1701,9 @@ class OverlayDesigner(QDialog):
         if self._preview_token is not None:
             token, self._preview_token = self._preview_token, None
             self.runtime.remove_preview(token)
+        if self._widget_preview is not None:
+            preview, self._widget_preview = self._widget_preview, None
+            self.runtime.remove_preview(preview.token)
 
     def showEvent(self, event: QShowEvent) -> None:
         """Give the workspace room on its screen and fit its first viewport.

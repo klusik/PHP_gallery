@@ -11,7 +11,7 @@
 import json
 import unittest
 
-from uploader.overlay.scenarios import SCENARIOS, synthetic_state
+from uploader.overlay.scenarios import FLIGHT_PHASES, SCENARIOS, TEST_FLIGHT, TEST_PHASE_SECONDS, synthetic_state
 
 
 class OverlayScenarioTests(unittest.TestCase):
@@ -63,3 +63,15 @@ class OverlayScenarioTests(unittest.TestCase):
         stale = synthetic_state("stale", 10)
         self.assertEqual(stale["freshness"], "stale")
         self.assertTrue(all(value is None for value in stale["telemetry"].values()))
+
+    def test_automatic_flight_uses_the_canonical_phase_examples_in_order(self) -> None:
+        """Compare every automatic boundary to its fixed phase example.
+
+        Returns:
+            None: Confirms phase progression and holds Parked at completion.
+        """
+        for index, phase in enumerate(FLIGHT_PHASES):
+            with self.subTest(phase=phase):
+                start = index * TEST_PHASE_SECONDS
+                self.assertEqual(synthetic_state(TEST_FLIGHT, start), synthetic_state(phase, 0))
+        self.assertEqual(synthetic_state(TEST_FLIGHT, TEST_PHASE_SECONDS * len(FLIGHT_PHASES))["phase"], "parked")

@@ -233,10 +233,9 @@ const AUDIT_WINAPP_TIMEOUT_SECONDS = 90;
  * @var int
  * Units: seconds. Scope: one partitioned WinApp coordinator process.
  * Consumers: audit_run_winapp_partitioned().
- * Rationale: preserve the existing 480-second whole-run ceiling and 90-second
- *     child caps while splitting the canonical remainder into three class-
- *     preserving shards beside seven isolated classes. Incomplete
- *     aggregate coverage remains a failure.
+ * Rationale: retain the 480-second whole-run ceiling for the canonical
+ *     partition inventory. Local integration uses the native Qt child limit
+ *     because each partition can launch multiple native fixture processes.
  */
 const AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS = 480;
 
@@ -283,7 +282,7 @@ if ($options['help']) {
     PHP Gallery central audit
 
     Usage:
-      php scripts/audit.php [--profile authoring|basic|quick|thumbnail-batch|full|release|release-preflight|release-stage-b|candidate-preflight|source-contracts|portable|hosted-full|hosted-full-db]
+      php scripts/audit.php [--profile authoring|basic|quick|thumbnail-batch|full|local-integration|release|release-preflight|release-stage-b|candidate-preflight|source-contracts|portable|hosted-full|hosted-full-db]
       php scripts/audit.php --suite <suite-id>
       php scripts/audit.php --suite=winapp-partitioned
       php scripts/audit.php --suite=winapp-simbrief-preview
@@ -299,7 +298,7 @@ if ($options['help']) {
     Options:
       --profile <name>   Audit profile. Default: full.
       --suite <id>       Run one registered suite for focused coverage or compatibility.
-      --changed          Use complete Git-changed PHP/JS/MJS files; full/release retain whole-tree lint.
+      --changed          Use Git-changed PHP/JS/MJS files; full qualification retains whole-tree lint.
       --report <path>    Also write Markdown to the given path.
       --json <path>      Also write JSON to the given path.
       --no-report        Do not persist reports or logs.
@@ -315,6 +314,7 @@ if ($options['help']) {
       basic    PHP/JavaScript syntax and changed named-declaration documentation only.
       quick    Curated PHP smoke, fast Node/contracts, bootstrap probes and changed-file syntax checks.
       full     Complete source audit, including slow ZIP64, syntax, and available Chromium fixtures.
+      local-integration  Complete local pre-push audit with Qt, Chromium and a disposable database required.
       release  Full audit plus release consistency, manifest freshness, and Git validation.
       release-preflight  Source checks before hosted preparation, including zero reliable findings.
       release-stage-b    Medium-cost source-only MVC and mutation contracts before release generation.
@@ -355,7 +355,21 @@ if ($options['suite'] !== null) {
     $profileLabel = $profile;
 }
 $isAuthoringProfile = $profileLabel === 'authoring';
-if ($isAuthoringProfile) {
+$isLocalIntegrationProfile = $profileLabel === 'local-integration';
+$tracksWorktree = $isAuthoringProfile || $isLocalIntegrationProfile;
+if ($isLocalIntegrationProfile) {
+    if (getenv('GALLERY_WORKFLOW_BROWSER') === 'disabled') {
+        fwrite(STDERR, "BLOCKED Local integration requires real application browser coverage.\n");
+        exit(2);
+    }
+    putenv('PHP_GALLERY_BROWSER_REQUIRED=1');
+    putenv('PHP_GALLERY_APACHE_REQUIRED=1');
+    putenv('PHP_GALLERY_REQUIRE_QT=1');
+    putenv('PHP_GALLERY_REQUIRE_PILLOW=1');
+    putenv('GALLERY_WORKFLOW_REQUIRED=1');
+    putenv('GALLERY_WORKFLOW_BROWSER_REQUIRED=1');
+}
+if ($tracksWorktree) {
     // Keep optional index refreshes out of every inherited read-only Git invocation.
     putenv('GIT_OPTIONAL_LOCKS=0');
 }
@@ -376,7 +390,7 @@ if (
     $options['changed']
     && !in_array(
         $profileLabel,
-        ['full', 'release', 'source-contracts', 'portable', 'hosted-full', 'hosted-full-db'],
+        ['full', 'local-integration', 'release', 'source-contracts', 'portable', 'hosted-full', 'hosted-full-db'],
         true,
     )
 ) {
@@ -534,7 +548,7 @@ if (!$runDirectoryReady) {
 $browser = $isMinimalProfile ? null : resolve_browser_executable();
 $requestedSourceBase = trim((string) getenv('PHP_GALLERY_SOURCE_BASE'));
 $authoringIdentityStarted = microtime(true);
-$sourceIdentity = $isAuthoringProfile
+$sourceIdentity = $tracksWorktree
     ? audit_authoring_source_identity($root, $git, $requestedSourceBase)
     : PhpGallery\Audit\audit_source_identity(
         $root,
@@ -738,9 +752,9 @@ if ($authoringEnvironment !== null) {
         null,
         ['problems' => $problems],
     );
-    if (!$authoringEnvironment['php_usable'] || $sourceIdentity['blocker'] !== null) {
-        $suiteIds = [];
-    }
+}
+if ($tracksWorktree && $sourceIdentity['blocker'] !== null) {
+    $suiteIds = [];
 }
 $slowChecks = [];
 
@@ -814,7 +828,7 @@ function audit_run_php_regression(
     string $suiteId = 'php-regression',
     ?array $shard = null,
 ): array {
-    global $root;
+    global $root, $isLocalIntegrationProfile;
     $started = microtime(true);
     $testDirectory = $root . '/tests';
     $label = match ($suiteId) {
@@ -997,7 +1011,10 @@ function audit_run_php_regression(
     foreach ($files as $file) {
         $name = basename($file);
         $process = $results[$name];
-        $status = process_status($process);
+        // The PHP CLI web server cannot start multiple workers on Windows.
+        $windowsWorkerException = PHP_OS_FAMILY === 'Windows'
+            && $name === 'autoupdate_background_http_test.php';
+        $status = process_status($process, $isLocalIntegrationProfile && !$windowsWorkerException);
         audit_record_slow_check('PHP ' . $name, (float) $process['duration']);
         $output = audit_process_output($process);
         $metricRecord = \PhpGallery\Audit\parse_php_audit_metrics(
@@ -1829,7 +1846,7 @@ function audit_run_node_suite(
     ?string $node,
     ?string $browser = null,
 ): array {
-    global $root, $runDirectory;
+    global $root, $runDirectory, $isLocalIntegrationProfile;
     $started = microtime(true);
     if ($node === null) {
         return task_result(
@@ -1947,9 +1964,10 @@ function audit_run_node_suite(
         $name = $jobNames[$index];
         $timeout = $jobs[$name]['timeout'];
         $temporaryOutput = $outputs[$name];
+        $status = process_status($process, $requiredBrowser || $isLocalIntegrationProfile);
         $testResults[] = [
             'name' => $name,
-            'status' => process_status($process, $requiredBrowser),
+            'status' => $status,
             'exit_code' => $process['exit_code'],
             'timed_out' => $process['timed_out'],
             'duration_seconds' => round((float) $process['duration'], 4),
@@ -1960,7 +1978,7 @@ function audit_run_node_suite(
             @unlink($temporaryOutput);
         }
 
-        if (process_status($process, $requiredBrowser) === STATUS_BLOCKED) {
+        if ($status === STATUS_BLOCKED) {
             $counts['blocked']++;
             $problems[] =
                 $name
@@ -2354,7 +2372,7 @@ function audit_winapp_partition_progress(?array $progress): ?array
  */
 function audit_run_winapp_partitioned(?array $python): array
 {
-    global $root, $runDirectory, $persistReports;
+    global $root, $runDirectory, $persistReports, $isLocalIntegrationProfile;
     $started = microtime(true);
     $id = 'winapp-partitioned';
     $label = 'WinApp complete Qt regression (fourteen bounded partitions)';
@@ -2415,10 +2433,13 @@ function audit_run_winapp_partitioned(?array $python): array
 
     $reportPath = $runDirectory . '/' . $id . '-report.json';
     $progressPath = $runDirectory . '/' . $id . '-progress.json';
+    $partitionTimeoutSeconds = $isLocalIntegrationProfile
+        ? AUDIT_WINAPP_NATIVE_TIMEOUT_SECONDS
+        : AUDIT_WINAPP_TIMEOUT_SECONDS;
     $command = array_merge($python, [
         '-m', 'scripts.audit_winapp_partitioned', $reportPath,
         (string) \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT,
-        (string) AUDIT_WINAPP_TIMEOUT_SECONDS,
+        (string) $partitionTimeoutSeconds,
     ]);
     if ($windowsMode !== false) {
         $command[] = match ($windowsMode) {
@@ -4403,6 +4424,8 @@ if ($isAuthoringProfile) {
     $runtimeTask = $tasks[0];
     fwrite(STDOUT, '[prerequisites] ' . $runtimeTask['status'] . ' ' . $runtimeTask['summary'] . "\n");
     fwrite(STDOUT, \PhpGallery\Audit\render_console_problems($runtimeTask));
+}
+if ($tracksWorktree) {
     if ($sourceIdentity['worktree_sha256'] !== null) {
         fwrite(
             STDOUT,
@@ -4604,9 +4627,11 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
         ),
         'git-diff-check' => audit_run_git_diff_check($git),
     };
-    if ($isAuthoringProfile && $task['status'] === STATUS_SKIP) {
+    if (($isAuthoringProfile || $isLocalIntegrationProfile) && $task['status'] === STATUS_SKIP) {
         $task['status'] = STATUS_BLOCKED;
-        $task['details']['problems'][] = 'Authoring requires this selected source check to complete.';
+        $task['details']['problems'][] = $isLocalIntegrationProfile
+            ? 'Local integration requires this suite to complete.'
+            : 'Authoring requires this selected source check to complete.';
     }
     $tasks[] = $task;
 
@@ -4631,28 +4656,28 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     fflush(STDOUT);
 }
 
-if ($isAuthoringProfile) {
+if ($tracksWorktree) {
     $identityProblem = $sourceIdentity['blocker'];
-    $finalAuthoringIdentity = null;
+    $finalWorktreeIdentity = null;
     if ($suiteIds !== []) {
         $identityCheckStarted = microtime(true);
-        $finalAuthoringIdentity = audit_authoring_source_identity($root, $git, $requestedSourceBase);
+        $finalWorktreeIdentity = audit_authoring_source_identity($root, $git, $requestedSourceBase);
         $authoringIdentityDuration += microtime(true) - $identityCheckStarted;
-        if ($finalAuthoringIdentity !== $sourceIdentity) {
-            $identityProblem = $finalAuthoringIdentity['blocker']
+        if ($finalWorktreeIdentity !== $sourceIdentity) {
+            $identityProblem = $finalWorktreeIdentity['blocker']
                 ?? 'HEAD, base, index or source bytes changed during the audit. Rerun after edits finish.';
         }
     }
     $sourceTask = task_result(
-        'authoring-source-state',
-        'Authoring source identity',
+        $profileLabel . '-source-state',
+        $isAuthoringProfile ? 'Authoring source identity' : 'Local integration source identity',
         $identityProblem === null ? STATUS_PASS : STATUS_BLOCKED,
         $authoringIdentityDuration,
         ['source_files' => $sourceIdentity['source_files']],
         $identityProblem ?? 'Captured worktree bytes and separate index provenance.',
         null,
         [
-            'source_after' => $finalAuthoringIdentity,
+            'source_after' => $finalWorktreeIdentity,
             'problems' => $identityProblem === null ? [] : [$identityProblem],
         ],
     );

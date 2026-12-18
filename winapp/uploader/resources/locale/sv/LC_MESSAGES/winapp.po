@@ -2622,9 +2622,6 @@ msgstr "Opacitet"
 msgid "Open this preview URL in your browser. {url}"
 msgstr "Öppna den här förhandsvisningsadressen i webbläsaren. {url}"
 
-msgid "Open transparent preview"
-msgstr "Öppna genomskinlig förhandsvisning"
-
 msgid "Orientation"
 msgstr "Orientering"
 
@@ -2818,17 +2815,11 @@ msgstr "Fjäder"
 msgid "Stale data"
 msgstr "Inaktuella data"
 
-msgid "Start test source"
-msgstr "Starta testkällan"
-
 msgid "Start with"
 msgstr "Välj utgångspunkt"
 
 msgid "Static text"
 msgstr "Statisk text"
-
-msgid "Stop test source"
-msgstr "Stoppa testkällan"
 
 msgid "Synthetic data is available at the test URL."
 msgstr "Syntetiska data är tillgängliga på testadressen."
@@ -3112,3 +3103,39 @@ msgstr "FLYGÖVERLÄGG"
 
 msgid "Could not open OBS setup."
 msgstr "Det gick inte att öppna OBS-inställningen."
+
+msgid "Automatic flight"
+msgstr "Automatisk flygning"
+
+msgid "Test flight"
+msgstr "Testflygning"
+
+msgid "Stop test"
+msgstr "Stoppa testet"
+
+msgid "Preview phase"
+msgstr "Förhandsvisa fasen"
+
+msgid "Phase preview"
+msgstr "Förhandsvisning av fas"
+
+msgid "Live data"
+msgstr "Livedata"
+
+msgid "Preview widget"
+msgstr "Förhandsvisa widget"
+
+msgid "Open source"
+msgstr "Öppna källan"
+
+msgid "Live source"
+msgstr "Livekälla"
+
+msgid "Test source"
+msgstr "Testkälla"
+
+msgid "Source unavailable"
+msgstr "Källan är inte tillgänglig"
+
+msgid "Profile unavailable"
+msgstr "Profilen är inte tillgänglig"

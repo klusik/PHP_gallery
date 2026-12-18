@@ -38,14 +38,16 @@ sockets, joins handlers and releases the configured port.
 | `/overlay` | Selected published composition |
 | `/overlay/profile/{uuid}` | One published composition |
 | `/overlay/widget/{uuid}` | One stable published widget instance |
-| `/preview/{token}` | One editor-owned preview |
-| `/test` | The explicit synthetic source |
+| `/preview/{token}` | The current designer draft or one pinned draft widget |
+| `/test` | The selected published composition with synthetic telemetry |
+| `/test/profile/{uuid}`, `/test/widget/{uuid}` | A pinned published composition or widget with synthetic telemetry |
 | `/api/v1/state` | Current versioned JSON snapshot |
 | `/api/v1/events` | Server-Sent Events with complete JSON snapshots |
 | `/health` | Listener liveness |
 
-The two data endpoints accept one optional selector named `profile`, `widget`,
-`preview`, or `test=1`. The renderer shell and its static resources come from
+The two data endpoints accept one optional composition selector named `profile`,
+`widget` or `preview`. Use `test=1` with the selected publication or with one
+explicit `profile` or `widget` selector. The renderer shell and its static resources come from
 the application. Content-addressed raster assets use `/assets/{sha256}`. The
 transport validates Host, Origin and fetch metadata and sets restrictive content
 security and cross-origin policies. All admitted operations are read-only.
@@ -53,10 +55,12 @@ security and cross-origin policies. All admitted operations are read-only.
 ## Setup and editing
 
 Open **Overlay designer** from the **Flight overlay** card at the top of
-Settings or **Overlay** beside SimBrief in a detected flight. Open **OBS setup**
-from that card or the designer toolbar. In **Setup**, save the live-output
-settings, then copy the Browser Source URL and enter the shown dimensions in
-OBS. Place the source above the simulator capture in the scene. **Source types**
+Settings or **Overlay** beside SimBrief in a detected flight. **OBS setup** from
+Settings opens the active published composition. Open it from the designer
+toolbar for the selected profile or from the layer actions for one widget.
+In **Setup**, save the live-output settings, then copy the displayed Browser
+Source URL and enter its dimensions in OBS. **Open source** uses that same
+address. Place the source above the simulator capture in the scene. **Source types**
 explains each destination. **Troubleshooting** covers an empty source, a
 restart or scene change and a port conflict.
 
@@ -101,15 +105,22 @@ PySide6 6.10.3 Addons wheels add downloads of about 165 MB on Windows x64 and
 the installer retains its Qt Essentials dependency set and avoids introducing
 a second HTML renderer.
 
-**Start test source** provides the separate `/test` address, with phase
-scenarios and explicit missing and stale data. Starting a new scenario
-creates a fresh synthetic session. The source carries a synthetic label.
-Stopping it withdraws that address. Switch OBS to the live URL for an actual
-flight. The selected published profile controls the test layout. Synthetic
-updates remain in the overlay runtime. Use **Open
-transparent preview** to inspect the shared renderer and `/test` to validate
-the OBS Browser Source. If a source started while WinApp was offline, refresh
-the current page from its OBS properties after the listener starts.
+**Browser preview** follows the selected draft through profile changes and
+completed edits. **Preview widget** in the layer actions opens a preview
+pinned to that widget. **Test flight** feeds the open draft preview with
+synthetic telemetry. **Automatic flight** runs the existing phase examples
+in order. Pick an individual phase, missing data or stale data in the
+scenario selector to inspect it directly. **Preview phase** uses a fixed
+sample for the layout selected in the editor. Use **Browser preview** to
+follow the running test again. The preview tab title shows the profile,
+draft, data source and rendered phase.
+
+In OBS setup, **Test flight** offers **Test source** URLs for the active
+selection, including pinned profiles and individual widgets. These sources
+use published revisions and display a synthetic label. Use **Live source**
+for actual telemetry. **Stop test** withdraws the test addresses. If a source
+started while WinApp was offline, refresh the current page from its OBS
+properties after the listener starts.
 
 ## Data, layouts and persistence
 

@@ -127,6 +127,7 @@ try {
                 '--audit-quick',
                 '--audit-php-regression',
                 '--audit',
+                '--audit-local-integration',
                 '--release',
                 '--route-probes',
                 '--loader-benchmark',

@@ -23,7 +23,7 @@ from .input import OverlayInput
 from .profiles import OverlayProfileStore
 from .profile_schema import MAX_TCP_PORT, asset_references
 from .projection import OverlayProjection
-from .scenarios import SCENARIOS, synthetic_state
+from .scenarios import SCENARIOS, TEST_FLIGHT, synthetic_state
 from .transport import DEFAULT_PORT, LOOPBACK, OverlayTransport
 
 # Project at the transport cadence from an existing recorder cache.
@@ -59,6 +59,16 @@ class _Preview:
     phase: str | None
     widget_id: str | None
     assets: frozenset[str]
+    follow_test: bool = False
+
+
+@dataclass(frozen=True)
+class _Scenario:
+    """Identify the synthetic clock shared by the explicitly opted-in sources."""
+
+    name: str
+    started: float
+    session_id: str
 
 
 class OverlayPortError(OSError):
@@ -106,7 +116,7 @@ class OverlayRuntime:
         self._summary_visible = False
         self._previews: dict[str, _Preview] = {}
         self._preview_listening = False
-        self._scenario: tuple[str, float, str] | None = None
+        self._scenario: _Scenario | None = None
         self._packaged: dict[str, tuple[bytes, str]] = {}
         self._fault_port: int | None = None
 
@@ -373,13 +383,16 @@ class OverlayRuntime:
 
     def set_preview(
         self, token: str, profile: Document | None, phase: str | None = None,
+        *, follow_test: bool = False,
     ) -> None:
-        """Replace one private draft and its optional editor phase audition.
+        """Replace a private draft and its choice of phase preview behavior.
 
         Args:
             token (str): Capability issued to the local designer.
             profile (Document | None): Complete isolated editor configuration.
-            phase (str | None): Explicit editor-only phase, or live phase.
+            phase (str | None): Edited phase to preview when the test flight
+                is idle or bypassed, or None to preview live telemetry.
+            follow_test (bool): Use the running synthetic flight when active.
         Returns:
             None: The renderer receives the next coherent draft state.
         """
@@ -388,7 +401,7 @@ class OverlayRuntime:
         with self._state_lock:
             previous = self._previews.get(token)
             if previous is not None:
-                self._previews[token] = _Preview(copy, phase, previous.widget_id, assets)
+                self._previews[token] = _Preview(copy, phase, previous.widget_id, assets, follow_test)
 
     def preview_url(self, token: str) -> str:
         """Start local rendering for a live editor capability.
@@ -427,19 +440,29 @@ class OverlayRuntime:
                     self._preview_listening = False
             self._stop_if_idle()
 
+    @property
+    def scenario(self) -> str | None:
+        """Read the selected test scenario for native controls.
+
+        Returns:
+            str | None: Active scenario name, or None with the test stopped.
+        """
+        with self._state_lock:
+            return self._scenario.name if self._scenario is not None else None
+
     def set_scenario(self, phase: str | None) -> None:
         """Explicitly activate, replace or exit the dedicated synthetic output.
 
         Args:
-            phase (str | None): Scenario from the overlay fixture catalog, or
-                None to remove test output.
+            phase (str | None): A fixed scenario, TEST_FLIGHT for the complete
+                scripted flight, or None to stop synthetic output.
         Returns:
             None: Leaves the live projector and published state independent.
         Raises:
             ValueError: No scenario with this identifier exists.
             OverlayPortError: The configured local port cannot start.
         """
-        if phase is not None and phase not in SCENARIOS:
+        if phase is not None and phase != TEST_FLIGHT and phase not in SCENARIOS:
             raise ValueError("Unknown overlay scenario.")
         with self._lifecycle:
             if self._closed:
@@ -448,7 +471,8 @@ class OverlayRuntime:
                 self._listen(int(self.settings()["port"]))
             with self._state_lock:
                 self._scenario = (
-                    None if phase is None else (phase, time.monotonic(), f"test-{uuid4().hex}")
+                    None if phase is None
+                    else _Scenario(phase, time.monotonic(), f"test-{uuid4().hex}")
                 )
             self._stop_if_idle()
 
@@ -472,12 +496,23 @@ class OverlayRuntime:
             self._transport.stop()
             self._transport = None
 
+    def _synthetic_snapshot(self, scenario: _Scenario) -> Document:
+        """Sample the shared synthetic clock at the transport cadence.
+
+        Args:
+            scenario (_Scenario): Immutable scenario, start clock and session.
+        Returns:
+            Document: Canonical synthetic flight readings with session identity.
+        """
+        elapsed = int((time.monotonic() - scenario.started) * SCENARIO_HZ) / SCENARIO_HZ
+        return {**synthetic_state(scenario.name, elapsed), "session_id": scenario.session_id}
+
     def _snapshot(self, selector: dict[str, str]) -> Document | None:
         """Resolve a single admitted output without accessing capture or disk.
 
         Args:
-            selector (dict[str, str]): Validated HTTP selection such as
-                profile UUID, widget UUID, draft token or test.
+            selector (dict[str, str]): Validated HTTP selection. A draft token
+                resolves privately. A profile or widget UUID can opt into test data.
         Returns:
             Document | None: Complete versioned state and its configuration,
                 or None if this output is disabled or absent.
@@ -494,20 +529,24 @@ class OverlayRuntime:
             if preview is None:
                 return None
             profile, phase, widget_id = preview.profile, preview.phase, preview.widget_id
+            if profile is None:
+                # The editor can select another profile without losing its URL.
+                return {"version": self._empty["version"], "profile": None, "language": self.language}
             state = live if enabled else self._empty
-            if phase is not None:
-                state = {**state, "phase": phase}
-        elif "test" in selector:
-            if scenario is None:
-                return None
-            phase, started, session_id = scenario
-            elapsed = int((time.monotonic() - started) * SCENARIO_HZ) / SCENARIO_HZ
-            state, profile = synthetic_state(phase, elapsed), store.published()
-            state = {**state, "session_id": session_id}
-        elif not enabled:
-            return None
+            if preview.follow_test and scenario is not None:
+                state = self._synthetic_snapshot(scenario)
+            elif phase is not None:
+                state = synthetic_state(phase, 0.0) if phase in SCENARIOS else self._empty
+                state = {**state, "phase": phase, "phase_preview": True}
         else:
-            state = {**live, "statistics": summary} if summary is not None else live
+            if "test" in selector:
+                if scenario is None:
+                    return None
+                state = self._synthetic_snapshot(scenario)
+            elif enabled:
+                state = {**live, "statistics": summary} if summary is not None else live
+            else:
+                return None
             if widget_id is not None:
                 match = store.published_widget(widget_id)
                 if match is None:
@@ -515,8 +554,8 @@ class OverlayRuntime:
                 profile, _widget = match
             else:
                 profile = store.published(selector.get("profile"))
-        if profile is None:
-            return None
+            if profile is None:
+                return None
         return {
             **state, "profile": profile, "widget_id": widget_id,
             "language": self.language,

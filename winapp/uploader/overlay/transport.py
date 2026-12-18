@@ -60,7 +60,7 @@ UUID_PATTERN = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 TOKEN_PATTERN = r"[A-Za-z0-9_-]{22,64}"
 ASSET_PATH = re.compile(r"/assets/[0-9a-f]{64}")
 PAGE_SELECTOR = re.compile(
-    rf"/overlay/(?P<kind>profile|widget)/(?P<identifier>{UUID_PATTERN})"
+    rf"/(?P<output>overlay|test)/(?P<kind>profile|widget)/(?P<identifier>{UUID_PATTERN})"
     rf"|/preview/(?P<preview>{TOKEN_PATTERN})"
 )
 STATIC_PATHS = ("/overlay.css", "/overlay.js")
@@ -92,26 +92,33 @@ def _document(state: dict[str, JsonValue]) -> bytes:
 
 
 def _parse_selector(query: str) -> dict[str, str]:
-    """Decode at most one known overlay selector.
+    """Decode one composition selector with optional explicit test data.
 
     Args:
         query (str): Raw query from the state or events endpoint.
     Returns:
-        dict[str, str]: Empty master selector or one validated selector.
+        dict[str, str]: Master, private preview, or published composition
+            selection. A published selection can carry test=1.
     Raises:
         ValueError: Unknown, repeated or malformed selector.
     """
     if not query:
         return {}
-    [(kind, value)] = parse_qsl(
-        query, strict_parsing=True, keep_blank_values=True, max_num_fields=1,
+    pairs = parse_qsl(
+        query, strict_parsing=True, keep_blank_values=True, max_num_fields=2,
     )
-    if kind in {"profile", "widget"} and re.fullmatch(UUID_PATTERN, value):
-        return {kind: value}
-    if kind == "preview" and re.fullmatch(TOKEN_PATTERN, value):
-        return {kind: value}
-    if kind == "test" and value == "1":
-        return {kind: value}
+    selector = dict(pairs)
+    if len(selector) != len(pairs) or selector.get("test", "1") != "1":
+        raise ValueError("Invalid overlay selector.")
+    composition = [(kind, value) for kind, value in pairs if kind != "test"]
+    if not composition:
+        return selector
+    if len(composition) == 1:
+        kind, value = composition[0]
+        if kind in {"profile", "widget"} and re.fullmatch(UUID_PATTERN, value):
+            return selector
+        if kind == "preview" and "test" not in selector and re.fullmatch(TOKEN_PATTERN, value):
+            return selector
     raise ValueError("Invalid overlay selector.")
 
 
@@ -356,6 +363,8 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
             selector = {"preview": match["preview"]}
         elif match:
             selector = {match["kind"]: match["identifier"]}
+            if match["output"] == "test":
+                selector["test"] = "1"
         elif path == "/test":
             selector = {"test": "1"}
         elif path == "/overlay":

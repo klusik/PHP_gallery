@@ -16,6 +16,7 @@ import time
 import unittest
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
+from uuid import uuid4
 
 from PIL import Image
 
@@ -170,6 +171,75 @@ class OverlayRuntimeTests(unittest.TestCase):
             self.state("?test=1")
         error.exception.close()
         self.assertEqual(error.exception.code, 404)
+
+    def test_test_telemetry_keeps_draft_published_and_widget_compositions_separate(self) -> None:
+        """Verify authoring and explicit OBS contexts through real HTTP and SSE.
+
+        Returns:
+            None: Compares two profiles, a private edit, pinned sources, a
+                standalone widget, phase changes and a reconnect after deletion.
+        """
+        store = self.runtime.store
+        first = store.publish(self.profile["id"], {
+            **self.profile, "widgets": self.profile["widgets"][:2], "overrides": {},
+        })
+        second = store.create_from_template("IFR Airliner")
+        self.assertGreaterEqual(len(second["widgets"]), 5)
+        addition = {**first["widgets"][0], "id": str(uuid4())}
+        changed = {**second["widgets"][0], "x": first["widgets"][1]["x"]}
+        draft = {**second, "widgets": [changed, *second["widgets"][1:], addition]}
+        token = self.runtime.new_preview(first)
+        preview = f"?preview={token}"
+        pinned = f"?profile={second['id']}"
+        test = pinned + "&test=1"
+        self.runtime.preview_url(token)
+        self.runtime.set_preview(token, first, "approach", follow_test=True)
+        self.runtime.set_scenario("takeoff")
+
+        actual = self.state(preview)
+        self.assertEqual((actual["profile"], actual["phase"]), (first, "takeoff"))
+        self.assertTrue(actual["synthetic"])
+        self.assertEqual(self.state(test)["profile"], second)
+        self.assertEqual(self.state("?test=1")["profile"], first)
+        self.runtime.set_preview(token, draft, "approach", follow_test=True)
+        self.runtime.set_scenario("landing")
+        self.assertEqual(self.state(preview)["phase"], "landing")
+        self.assertEqual(self.state(preview)["profile"], draft)
+        self.assertEqual(self.state(test)["profile"], second)
+
+        widget = changed["id"]
+        standalone = self.state(f"?test=1&widget={widget}")
+        self.assertEqual((standalone["profile"]["id"], standalone["widget_id"]), (second["id"], widget))
+        with urlopen(f"{self.url}/test/widget/{widget}", timeout=REQUEST_TIMEOUT) as stream:
+            self.assertEqual(stream.status, 200)
+
+        self.runtime.configure(True, self.port)
+        live = self.wait_for_session(SESSION_ID)
+        self.assertEqual(live["profile"], first)
+        self.assertFalse(live["synthetic"])
+        self.assertEqual(self.state(pinned)["profile"], second)
+        self.runtime.set_preview(token, draft, "approach")
+        static = self.state(preview)
+        self.assertEqual(static["phase"], "approach")
+        self.assertTrue(static["phase_preview"])
+        self.assertEqual(self.state(test)["phase"], "landing")
+        for expected in (draft, second):
+            self.runtime.set_preview(token, expected, follow_test=True)
+            with urlopen(self.url + "/api/v1/events" + preview, timeout=REQUEST_TIMEOUT) as stream:
+                state = json.loads(stream.readline().removeprefix(b"data: "))
+                self.assertEqual((state["profile"], state["phase"]), (expected, "landing"))
+
+        store.delete_profile(second["id"])
+        for target in (test, f"?test=1&widget={widget}"):
+            with self.assertRaises(HTTPError) as error:
+                self.state(target)
+            error.exception.close()
+            self.assertEqual(error.exception.code, 404)
+        self.runtime.set_preview(token, None, follow_test=True)
+        self.assertIsNone(self.state(preview)["profile"])
+        self.runtime.set_scenario(None)
+        self.assertEqual(self.state()["profile"], first)
+        self.assertEqual(self.state()["session_id"], SESSION_ID)
 
     def test_restart_reuses_exact_port_and_published_identifiers(self) -> None:
         """Verify persistent enablement and stable standalone sources.

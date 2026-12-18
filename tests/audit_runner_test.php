@@ -490,6 +490,28 @@ audit_test_assert(
         && in_array('browser-map', $profiles['release'], true),
     'Adding Basic must preserve full and release functional coverage.',
 );
+$expectedLocalSuites = array_values(array_diff($profiles['full'], ['winapp']));
+array_push($expectedLocalSuites, 'winapp-partitioned', 'source-headers-changed', 'ci-workflow-contract');
+$localSuites = $profiles['local-integration'] ?? [];
+sort($expectedLocalSuites, SORT_STRING);
+sort($localSuites, SORT_STRING);
+audit_test_assert(
+    $localSuites === $expectedLocalSuites,
+    'Local integration must retain every full owner and the complete partitioned WinApp inventory.',
+);
+audit_test_assert(
+    php_source_contains($runnerSource, "putenv('PHP_GALLERY_APACHE_REQUIRED=1')")
+        && php_source_contains(
+            $runnerSource,
+            'process_status($process, $isLocalIntegrationProfile && !$windowsWorkerException)',
+        )
+        && php_source_contains(
+            $runnerSource,
+            'process_status($process, $requiredBrowser || $isLocalIntegrationProfile)',
+        )
+        && php_source_contains($runnerSource, '$tracksWorktree = $isAuthoringProfile || $isLocalIntegrationProfile'),
+    'Local integration must require executable PHP and Node cases and bind reports to unchanged source bytes.',
+);
 audit_test_assert(
     ($profiles['release-preflight'] ?? []) === [
         'php-lint',
@@ -642,7 +664,7 @@ if ($isParallelAuditContract) {
     audit_test_assert(
         php_source_contains(
             $runnerSource,
-            "!in_array(\$profileLabel, ['full', 'release', 'source-contracts', 'portable', 'hosted-full', 'hosted-full-db'], true)",
+            "!in_array(\$profileLabel, ['full', 'local-integration', 'release', 'source-contracts', 'portable', 'hosted-full', 'hosted-full-db'], true)",
         ),
         'Parallel profiles must preserve full-tree lint selection instead of converting it to changed-only checks.',
     );
@@ -3190,7 +3212,12 @@ audit_test_assert(
         )
         && php_source_contains(
             $winappPartitionedRunnerBody,
-            '(string) AUDIT_WINAPP_TIMEOUT_SECONDS',
+            '$partitionTimeoutSeconds = $isLocalIntegrationProfile'
+                . ' ? AUDIT_WINAPP_NATIVE_TIMEOUT_SECONDS : AUDIT_WINAPP_TIMEOUT_SECONDS;',
+        )
+        && php_source_contains(
+            $winappPartitionedRunnerBody,
+            '(string) $partitionTimeoutSeconds',
         )
         && php_source_contains(
             $winappPartitionedRunnerBody,

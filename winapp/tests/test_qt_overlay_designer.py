@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from native_qt_fixture import NativeQtTestCase
+from test_overlay_runtime import choose_port
 
 WINAPP_DIR = Path(__file__).resolve().parents[1]
 if str(WINAPP_DIR) not in sys.path:
@@ -29,6 +30,7 @@ try:
     from uploader.localization import LANGUAGE_NAMES, configure_language, current_language
     from uploader.overlay.profile_schema import MAX_NAME_LENGTH
     from uploader.overlay.runtime import OverlayRuntime
+    from uploader.qt_application import QtWindow
     from uploader.qt_overlay import OverlayDesigner
     from uploader.qt_overlay_guide import QtOverlayGuide
     from uploader.qt_overlay_layout import effective_profile, elements
@@ -140,12 +142,12 @@ class QtOverlayDesignerTests(NativeQtTestCase):
             with self.subTest(language=language):
                 configure_language(language)
                 guide = QtOverlayGuide(self.runtime)
-                self.addCleanup(guide.release)
+                self.addCleanup(guide.close)
                 guide.show()
                 self.application.processEvents()
                 setup = next(area for area in guide.findChildren(QScrollArea) if area.isVisible())
                 self.assertTrue(guide.screen().availableGeometry().contains(guide.frameGeometry()))
-                for control in (guide.enabled, guide.source, guide.copy, guide.run_test):
+                for control in (guide.enabled, guide.source, guide.copy, guide.test_flight.toggle):
                     self.assertTrue(control.isVisible())
                     viewport = setup.viewport()
                     self.assertTrue(
@@ -175,7 +177,7 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         self.editor._modify_property("element", "name", name, False)
         self.editor.apply_button.click()
         guide = QtOverlayGuide(self.runtime)
-        self.addCleanup(guide.release)
+        self.addCleanup(guide.close)
         guide.show()
         self.application.processEvents()
         source = f"/overlay/widget/{identity}"
@@ -209,7 +211,7 @@ class QtOverlayDesignerTests(NativeQtTestCase):
             None: Verifies restoration, first canvas priority and reachable actions.
         """
         guide = QtOverlayGuide(self.runtime)
-        self.addCleanup(guide.release)
+        self.addCleanup(guide.close)
         self.add_widget()
         self.assertGreater(self.editor.canvas.width(), self.editor.profiles.width())
         self.assertGreater(self.editor.canvas.width(), self.editor.inspector.width())
@@ -393,6 +395,103 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         self.assertFalse(recovered.mode.currentData())
         self.assertEqual(recovered._draft["widgets"][0]["id"], identity)
         self.assertFalse(self.store.get_profile()["widgets"])
+
+    def test_test_flight_follows_editor_and_obs_setup_keeps_its_entry_context(self) -> None:
+        """Exercise actual WinApp entry points with distinct published and edited profiles.
+
+        Returns:
+            None: Checks the retained preview, phase audition, standalone widget
+                and exact OBS address selected from each native entry point.
+        """
+        version = (WINAPP_DIR / "VERSION").read_text(encoding="utf-8").strip()
+        window = QtWindow(self.runtime.root / "desktop", version, "", 100, False)
+        self.addCleanup(window.shutdown)
+        self.addCleanup(window.close)
+        runtime = window._overlay
+        runtime.configure(False, choose_port())
+        first = runtime.store.create_profile("Two-card flight")
+        second = runtime.store.create_from_template("IFR Airliner")
+        runtime.store.select_profile(first["id"])
+        window.show()
+        window.show_page("settings")
+        window.settings.findChild(QPushButton, "settingsOverlayDesigner").click()
+        editor = window._overlay_designer
+        editor.add_library_widget("text", BASE_X, BASE_Y)
+        editor.add_library_widget("altitude", CRUISE_X, NEW_BASE_Y)
+        first_widgets = [widget["id"] for widget in editor._draft["widgets"]]
+
+        with patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=True) as browser:
+            editor.preview_button.click()
+            token = editor._preview_token
+            selector = {"preview": token}
+            before = runtime._snapshot(selector)
+            self.assertFalse(before["synthetic"])
+            self.assertEqual([widget["id"] for widget in before["profile"]["widgets"]], first_widgets)
+            controls = editor.test_flight
+            controls.scenario.setCurrentIndex(controls.scenario.findData("cruise"))
+            controls.toggle.click()
+            self.assertEqual(browser.call_count, 1)
+            self.assertEqual(runtime._snapshot(selector)["phase"], "cruise")
+            self.assertEqual(runtime._snapshot(selector)["profile"], before["profile"])
+
+            editor.profiles.setCurrentItem(editor._profile_nodes[second["id"]])
+            self.assertEqual(editor._preview_token, token)
+            self.assertEqual(runtime._snapshot(selector)["profile"], second)
+            self.assertEqual(runtime.store.selected_profile_id, first["id"])
+            editor.add_library_widget("text", CRUISE_X, BASE_Y)
+            [added] = editor._selection
+            self.assertEqual(runtime._snapshot(selector)["profile"]["widgets"][-1]["id"], added)
+            editor.undo_button.click()
+            self.assertEqual(runtime._snapshot(selector)["profile"], second)
+            editor.redo_button.click()
+            self.assertEqual(len(runtime._snapshot(selector)["profile"]["widgets"]), len(second["widgets"]) + 1)
+            index = editor.phase.findData("approach")
+            editor.phase.setCurrentIndex(index)
+            editor.phase.activated.emit(index)
+            self.assertEqual(runtime._snapshot(selector)["phase"], "cruise")
+            editor.phase_preview_button.click()
+            self.assertEqual(runtime._snapshot(selector)["phase"], "approach")
+            self.assertTrue(runtime._snapshot(selector)["phase_preview"])
+            self.assertEqual(runtime.scenario, "cruise")
+            self.assertEqual(browser.call_count, 1)
+
+            editor.layers.clearSelection()
+            editor._layer_nodes[added].setSelected(True)
+            editor.widget_preview_action.trigger()
+            widget_preview = runtime._snapshot({"preview": editor._widget_preview.token})
+            self.assertEqual(widget_preview["widget_id"], added)
+            self.assertEqual(widget_preview["profile"]["id"], second["id"])
+            editor.guide_button.click()
+            guide = window._overlay_guide
+            self.assertIn(second["name"], guide.context.text())
+            expected = f"/overlay/profile/{second['id']}"
+            self.assertEqual(guide.address.text(), runtime.base_url + expected)
+            self.assertFalse(guide.open_button.isEnabled())
+            test_path = expected.replace("/overlay", "/test", 1)
+            guide.source.setCurrentIndex(next(
+                index for index in range(guide.source.count())
+                if guide.source.itemData(index)[0] == test_path
+            ))
+            guide.copy.click()
+            guide.open_button.click()
+            self.assertEqual(guide.address.text(), runtime.base_url + test_path)
+            self.assertEqual(self.application.clipboard().text(), guide.address.text())
+            self.assertEqual(browser.call_args.args[0].toString(), guide.address.text())
+
+            widget_id = second["widgets"][0]["id"]
+            editor.layers.clearSelection()
+            editor._layer_nodes[widget_id].setSelected(True)
+            editor.widget_guide_action.trigger()
+            self.assertEqual(guide.address.text(), runtime.base_url + f"/overlay/widget/{widget_id}")
+            self.assertIn("Widget", guide.source.currentText())
+            guide.test_flight.toggle.click()
+            self.assertIsNone(runtime.scenario)
+            self.assertEqual(runtime.store.published(second["id"]), second)
+            self.assertEqual(editor.test_flight.toggle.text(), "Test flight")
+
+            window.settings.findChild(QPushButton, "settingsOverlayObsSetup").click()
+            self.assertIn(first["name"], guide.context.text())
+            self.assertEqual(guide.address.text(), runtime.base_url + "/overlay")
 
     def test_focused_tree_item_and_active_obs_profile_are_independent(self) -> None:
         """Move and copy by stable UUID while changing active output explicitly.

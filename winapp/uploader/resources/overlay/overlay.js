@@ -18,13 +18,13 @@
     /** @typedef {Record<string, string|number|boolean|null>} Settings Allowlisted widget options. */
     /** @typedef {{x?:number,y?:number,width?:number,height?:number,visible?:boolean,style?:Style,settings?:Settings}} Override Sparse effective fields for a phase. */
     /** @typedef {{id:string,group_id?:string|null,x?:number,y?:number,visible?:boolean,style?:Style}} Group A relative layout group. */
-    /** @typedef {Group & {kind:string,width:number,height:number,settings?:Settings}} Widget A configured widget. */
+    /** @typedef {Group & {kind:string,name?:string,width:number,height:number,settings?:Settings}} Widget A configured widget. */
     /** @typedef {{fade_in_ms?:number,fade_out_ms?:number,move_ms?:number,easing?:string,overshoot?:number}} Motion Profile transition options. */
-    /** @typedef {{id:string,width:number,height:number,revision:number,theme?:Style,widgets:Widget[],groups:Group[],overrides?:Record<string,Record<string,Override>>,transitions?:Motion}} Profile One published or draft layout. */
+    /** @typedef {{id:string,name?:string,width:number,height:number,revision:number,theme?:Style,widgets:Widget[],groups:Group[],overrides?:Record<string,Record<string,Override>>,transitions?:Motion}} Profile One published or draft layout. */
     /** @typedef {{planned?:Pair[],flown?:Pair[],flown_segments?:Pair[][]}} Route Planned and observed geometry. */
     /** @typedef {{id:string,age_seconds?:number,trace?:Pair[]} & Fields} Landing Observed touchdown metrics and trace. */
     /** @typedef {{altitude_profile?:Pair[],altitude_segments?:Pair[][],landing?:Landing,route?:Route} & Fields} Statistics Available completed session values. */
-    /** @typedef {{version:number,language?:string,profile:Profile|null,widget_id?:string|null,session_id?:string|null,phase?:string,freshness?:string,synthetic?:boolean,telemetry?:Fields,flight?:Fields,route?:Route,landing?:Landing|null,statistics?:Statistics|null}} Snapshot Complete public state. */
+    /** @typedef {{version:number,language?:string,profile:Profile|null,widget_id?:string|null,session_id?:string|null,phase?:string,phase_preview?:boolean,freshness?:string,synthetic?:boolean,telemetry?:Fields,flight?:Fields,route?:Route,landing?:Landing|null,statistics?:Statistics|null}} Snapshot Complete overlay state. */
     /** @typedef {{visible:boolean,x:number,y:number,style:Style}} GroupLayout Resolved geometry and appearance inherited from ancestors. */
     /** @typedef {GroupLayout & {width:number,height:number,settings:Settings,motion:Motion}} WidgetLayout Effective view configuration. */
     /** @typedef {{root:HTMLElement,kind:string,layout:WidgetLayout,label?:HTMLElement,value?:HTMLElement,image?:HTMLImageElement,view?:MapView,metrics?:HTMLElement,trace?:Figure,thumbnail?:Figure,detailKey?:string,asset?:string,assetFailed?:boolean,opacity:number,fade?:Animation,retired:boolean}} WidgetView Retained nodes and animation state for a stable widget UUID. */
@@ -218,6 +218,8 @@
             recorded_time: 'Recorded time',
             max_altitude: 'Maximum altitude', altitude_profile: 'Altitude profile',
             route: 'Route', test: 'TEST DATA', calm: 'Calm',
+            draft_preview: 'Draft preview', phase_preview: 'Phase preview',
+            test_flight: 'Test flight', live_data: 'Live data', preview_unavailable: 'Preview unavailable',
             unknown: 'Unknown', preflight: 'Preflight', taxi: 'Taxi', takeoff: 'Takeoff',
             climb: 'Climb', cruise: 'Cruise', descent: 'Descent', approach: 'Approach',
             parked: 'Parked', landing_phase: 'Landing',
@@ -240,6 +242,8 @@
             recorded_time: 'Doba záznamu',
             max_altitude: 'Maximální výška', altitude_profile: 'Výškový profil',
             route: 'Trasa', test: 'TESTOVACÍ DATA', calm: 'Bezvětří',
+            draft_preview: 'Náhled úprav', phase_preview: 'Náhled fáze',
+            test_flight: 'Testovací let', live_data: 'Živá data', preview_unavailable: 'Náhled není dostupný',
             unknown: 'Neznámá', preflight: 'Před letem', taxi: 'Pojíždění',
             takeoff: 'Vzlet', climb: 'Stoupání', cruise: 'Cestovní let',
             descent: 'Klesání', approach: 'Přiblížení', parked: 'Zaparkováno',
@@ -264,6 +268,8 @@
             recorded_time: 'Aufzeichnungszeit',
             max_altitude: 'Maximale Flughöhe', altitude_profile: 'Höhenprofil',
             route: 'Route', test: 'TESTDATEN', calm: 'Windstill',
+            draft_preview: 'Entwurfsvorschau', phase_preview: 'Phasenvorschau',
+            test_flight: 'Testflug', live_data: 'Livedaten', preview_unavailable: 'Vorschau nicht verfügbar',
             unknown: 'Unbekannt', preflight: 'Vor dem Flug', taxi: 'Rollen',
             takeoff: 'Start', climb: 'Steigflug', cruise: 'Reiseflug', descent: 'Sinkflug',
             approach: 'Anflug', parked: 'Geparkt', landing_phase: 'Landung',
@@ -286,6 +292,8 @@
             airborne: 'Tid i luften', block_time: 'Blocktid', max_altitude: 'Maxhöjd',
             recorded_time: 'Inspelad tid',
             altitude_profile: 'Höjdprofil', route: 'Rutt', test: 'TESTDATA', calm: 'Vindstilla',
+            draft_preview: 'Förhandsvisning av utkast', phase_preview: 'Förhandsvisning av fas',
+            test_flight: 'Testflygning', live_data: 'Livedata', preview_unavailable: 'Förhandsvisningen är inte tillgänglig',
             unknown: 'Okänd', preflight: 'Före start', taxi: 'Taxning', takeoff: 'Start',
             climb: 'Stigning', cruise: 'Marschflygning', descent: 'Nedstigning',
             approach: 'Inflygning', parked: 'Parkerad', landing_phase: 'Landning',
@@ -1291,6 +1299,8 @@
      */
     function suspend() {
         canvas.hidden = true;
+        indicator.hidden = true;
+        if (previewPage) document.title = label('preview_unavailable');
         last = null;
         clearTimeout(expiryTimer);
         expiry = Infinity;
@@ -1311,8 +1321,16 @@
         const preferred = (text(state.language) ?? navigator.language).split('-')[0];
         language = Object.hasOwn(STRINGS, preferred) ? preferred : 'en';
         document.documentElement.lang = language;
-        indicator.hidden = !state.synthetic;
-        if (state.synthetic && indicator.textContent !== label('test')) indicator.textContent = label('test');
+        if (previewPage) {
+            const phase = label(state.phase === 'landing' ? 'landing_phase' : state.phase ?? 'unknown');
+            const data = state.phase_preview ? 'phase_preview' : state.synthetic ? 'test_flight' : 'live_data';
+            const widget = state.widget_id && state.profile.widgets.find(item => item.id === state.widget_id);
+            const title = [state.profile.name, widget?.name, label('draft_preview'), label(data), phase]
+                .filter(Boolean).join(' · ');
+            if (document.title !== title) document.title = title;
+        }
+        indicator.hidden = !state.synthetic || Boolean(state.phase_preview);
+        if (!indicator.hidden && indicator.textContent !== label('test')) indicator.textContent = label('test');
         canvas.hidden = false;
         const key = JSON.stringify([state.profile, state.phase, state.widget_id]);
         if (key !== layoutKey) {
@@ -1326,15 +1344,17 @@
     /**
      * Select the matching endpoint for master, profile, widget, test or preview.
      * @param {string} path Exact path of this owned Browser Source.
-     * @returns {string} Same-origin event endpoint with at most one selector.
+     * @returns {string} Same-origin event endpoint preserving the target and data source.
      */
     function eventPath(path) {
-        const profile = path.match(new RegExp('^/overlay/(profile|widget)/(' + UUID_PATH + ')$'));
+        const composition = path.match(new RegExp('^/(overlay|test)/(profile|widget)/(' + UUID_PATH + ')$'));
         const preview = path.match(/^\/preview\/([A-Za-z0-9_-]+)$/);
-        const target = profile ? {[profile[1]]: profile[2]}
-            : preview ? {preview: preview[1]}
-                : path === '/test' ? {test: '1'} : null;
-        return '/api/v1/events' + (target ? '?' + new URLSearchParams(target) : '');
+        const target = new URLSearchParams();
+        if (composition) target.set(composition[2], composition[3]);
+        if (preview) target.set('preview', preview[1]);
+        if (path === '/test' || composition?.[1] === 'test') target.set('test', '1');
+        const query = target.toString();
+        return '/api/v1/events' + (query ? '?' + query : '');
     }
 
     /**

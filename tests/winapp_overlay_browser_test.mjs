@@ -59,6 +59,7 @@ const ids = {
     image: '30000000-0000-4000-8000-000000000007',
     landing: '30000000-0000-4000-8000-000000000008',
     statistics: '30000000-0000-4000-8000-000000000009',
+    approach: '30000000-0000-4000-8000-000000000010',
 };
 
 const child = spawn(
@@ -82,8 +83,8 @@ const lines = createInterface({input: child.stdout});
 
 /**
  * Send one state change to the test-owned server outside the browser surface.
- * @param {Record<string,number|string|boolean>} fields Fixture telemetry, phase
- * or routing controls.
+ * @param {Record<string,number|string|boolean|null>} fields Fixture telemetry, phase
+ * or routing controls, with a nullable scenario to stop the test flight.
  * @returns {void} Schedules a single atomic input adjustment.
  */
 function publish(fields) {
@@ -147,7 +148,7 @@ try {
             throw new Error('Overlay fixture failed to bind: ' + errors);
         }),
     ]).finally(() => readyDeadline.abort());
-    const {port} = JSON.parse(ready);
+    const {port, preview, second} = JSON.parse(ready);
     assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
     const origin = 'http://127.0.0.1:' + port;
     const javascriptErrors = [];
@@ -317,6 +318,66 @@ try {
             publish({scenario: 'parked'});
             await checkpoint(evaluate, 'document.querySelector(".widget-statistics").style.opacity === "1"');
             assert.equal(await evaluate(factoryLanding + '.style.opacity'), '0');
+
+            const widgetIds = 'Array.from(document.querySelectorAll(".overlay-widget"), el => el.dataset.id).sort()';
+            const firstIds = [ids.altitude, ids.text].sort();
+            const secondIds = [ids.metric, ids.overview, ids.follow, ids.image, ids.statistics, ids.approach].sort();
+            publish({context: 'a'});
+            await checkpoint(evaluate, 'document.querySelector("#canvas").hidden');
+            await evaluate('location.assign(' + JSON.stringify(preview) + ')');
+            await checkpoint(readPage, 'document.title.includes("Two-card flight")');
+            assert.deepEqual(await evaluate(widgetIds), firstIds);
+            publish({context: 'a', scenario: 'cruise'});
+            await checkpoint(evaluate, 'document.title.includes("Test flight · Cruise")');
+            assert.deepEqual(await evaluate(widgetIds), firstIds);
+
+            publish({context: 'b'});
+            await checkpoint(evaluate, 'document.title.includes("Six-card flight")');
+            await checkpoint(evaluate, '!' + alt + ' && !' + literal);
+            assert.equal(await evaluate('location.href'), preview);
+            assert.deepEqual(await evaluate(widgetIds), secondIds);
+            const approach = node(ids.approach);
+            assert.equal(await evaluate('getComputedStyle(' + approach + ').opacity'), '0');
+            publish({context: 'b', scenario: 'approach'});
+            await checkpoint(evaluate, 'document.title.includes("Test flight · Approach")');
+            await checkpoint(evaluate, 'getComputedStyle(' + approach + ').opacity === "1"');
+            await checkpoint(evaluate, metric + '.getBoundingClientRect().x === 330');
+            assert.equal(await evaluate(metric + '.getBoundingClientRect().width'), 214);
+            publish({context: 'b', static_phase: 'cruise'});
+            await checkpoint(evaluate, 'document.title.includes("Phase preview · Cruise")');
+            await checkpoint(evaluate, 'getComputedStyle(' + approach + ').opacity === "0"');
+            publish({context: 'b', scenario: 'cruise', geometry: true, add: true});
+            await checkpoint(evaluate, landing + '?.textContent === "Draft change"');
+            await checkpoint(evaluate, metric + '.getBoundingClientRect().x === 76');
+            assert.deepEqual(await evaluate(widgetIds), [...secondIds, ids.landing].sort());
+            assert.equal(await evaluate(metric + '.getBoundingClientRect().width'), 288);
+            publish({context: 'b', geometry: true});
+            await checkpoint(evaluate, '!' + landing);
+            assert.deepEqual(await evaluate(widgetIds), secondIds);
+            await evaluate('location.reload()');
+            await checkpoint(readPage, metric + '?.getBoundingClientRect().x === 76');
+            assert.equal(await evaluate('location.href'), preview);
+            assert.deepEqual(await evaluate(widgetIds), secondIds);
+
+            const pinnedTest = origin + '/test/profile/' + second;
+            await evaluate('location.assign(' + JSON.stringify(pinnedTest) + ')');
+            await checkpoint(readPage, factoryPhase + '?.textContent === "Cruise"');
+            assert.deepEqual(await evaluate(widgetIds), secondIds);
+            assert.equal(await evaluate(metric + '.getBoundingClientRect().x'), 260);
+            publish({context: 'b', scenario: null});
+            await checkpoint(evaluate, 'document.querySelector("#canvas").hidden');
+            publish({context: 'b', scenario: 'approach'});
+            await checkpoint(evaluate, factoryPhase + '?.textContent === "Approach" && '
+                + '!document.querySelector("#canvas").hidden');
+            assert.deepEqual(await evaluate(widgetIds), secondIds);
+
+            await evaluate('location.assign(' + JSON.stringify(origin + '/test/widget/' + ids.metric) + ')');
+            await checkpoint(readPage, metric + '?.getBoundingClientRect().x === 0');
+            assert.deepEqual(await evaluate(widgetIds), [ids.metric]);
+            await evaluate('location.assign("/overlay")');
+            await checkpoint(readPage, literal + '?.textContent === "First profile"');
+            assert.deepEqual(await evaluate(widgetIds), firstIds);
+            assert.equal(await evaluate('document.querySelector("#test-indicator").hidden'), true);
         },
     });
     assert.match(result.result, /^BROWSER PASS/);

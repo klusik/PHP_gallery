@@ -632,7 +632,8 @@ class _NativeQtAppFixture(NativeQtTestCase):
         Returns:
             None: Deferred close and owned layout/Activity writes are complete.
         """
-        window.exit_window()
+        if not window._shutdown_done:
+            window.exit_window()
         self.wait_for(
             lambda: window._shutdown_done,
             'The temporary-profile Qt window did not finish its deferred exit.',
@@ -830,8 +831,7 @@ class QtBackendTests(_NativeQtAppFixture):
                                 'pending_after_drain': events.qsize(),
                             }), encoding='utf-8')
                     finally:
-                        window.exit_window()
-                        self.wait_for(lambda: window._shutdown_done)
+                        self.exit_window_and_drain_profile(window)
             finally:
                 if thread.is_alive():
                     try:
@@ -1715,9 +1715,8 @@ class QtBackendTests(_NativeQtAppFixture):
                     owner.utc.stop()
                     owner.utc.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
                     owner.utc.reconcile()
-                if window is not None and not window._shutdown_done:
-                    window.exit_window()
-                    self.wait_for(lambda: window._shutdown_done)
+                if window is not None:
+                    self.exit_window_and_drain_profile(window)
                 for patcher in reversed(patches):
                     patcher.stop()
 
@@ -3006,7 +3005,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertEqual(translated, window.latest_activity.text())
             finally:
                 configure_language(language)
-            window.exit_window()
+            self.exit_window_and_drain_profile(window)
             self.wait_for(lambda: not window.isVisible())
 
         lower_owner = object.__new__(watcher_desktop.DesktopCapture)
@@ -3493,8 +3492,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 release_remote.set()
                 commands.snapshot.return_value = CaptureStatus()
                 capture._poll()
-                window.exit_window()
-                self.wait_for(lambda: window._shutdown_done)
+                self.exit_window_and_drain_profile(window)
 
     def test_qt_review_pins_the_secondary_upload_blocker(self) -> None:
         """Keep earlier-upload identity visible above scrollable evidence.
@@ -3668,7 +3666,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 commands.lifecycle_snapshot.return_value = None
                 if capture._review_dialog is not None:
                     capture._review_dialog.reject()
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_recovery_intent_pending_blocks_qt_review_decisions(self) -> None:
         """Keep committed recovery intent inspectable without stale actions.
@@ -3739,7 +3737,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 close_button.click()
                 QApplication.processEvents()
                 self.assertIsNone(capture._review_dialog)
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
                 repair_review = CaptureReview(
                     snapshot, False, False, None, 'Gallery', True,
@@ -3774,8 +3772,8 @@ class QtBackendTests(_NativeQtAppFixture):
                     if (repair_capture is not None
                             and repair_capture._review_dialog is not None):
                         repair_capture._review_dialog.reject()
-                    repair_window.exit_window()
-                window.exit_window()
+                    self.exit_window_and_drain_profile(repair_window)
+                self.exit_window_and_drain_profile(window)
 
     def test_real_transport_keeps_qt_activity_review_and_retained_source(self) -> None:
         """Keep the real Watcher owner visible through a held linked request.
@@ -4016,7 +4014,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 capture = window.capture
                 if capture is not None and capture._review_dialog is not None:
                     capture._review_dialog.reject()
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
             pipeline_contender.release()
             resolver_patch.stop()
             server.shutdown()
@@ -5050,7 +5048,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertEqual(settings._storage_text('save_failed'), settings.storage_note.text())
                     self.assertEqual(4, settings.storage_limit.currentData())
                 finally:
-                    window.exit_window()
+                    self.exit_window_and_drain_profile(window)
 
     def test_capture_finish_uses_real_fifo_recorder_and_staged_simbrief_plan(self) -> None:
         """Drive capture, Finish and held-UTC Reset using mounted Qt controls.
@@ -5288,14 +5286,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     if owner.recorder is not None and owner.recorder.is_alive():
                         owner.recorder.stop()
                         owner.recorder.join(timeout=QT_CHILD_SECONDS)
-                    window.exit_window()
-                    self.wait_for(lambda: window._shutdown_done)
-                    activity = window._activity_writer
-                    if activity is not None:
-                        self.wait_for(
-                            lambda: activity.poll_close() is not None,
-                            'The reset test cannot retire its still-owned Activity file.',
-                        )
+                    self.exit_window_and_drain_profile(window)
 
     def test_qt_start_filesystem_wait_is_event_held_and_cancellable(self) -> None:
         """Cancel real Qt startup while its folder provider is held.
@@ -5886,7 +5877,7 @@ class QtBackendTests(_NativeQtAppFixture):
             finally:
                 heartbeat.stop()
                 release_checkpoint.set()
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_retained_scene_codec_and_stale_details(self) -> None:
         """Render and replace a retained detail before closing its nested surfaces.
@@ -6399,7 +6390,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertEqual([True, False], monitor)
             finally:
                 running = False
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_activity_close_flush_stays_responsive_and_keeps_latest_choice(self) -> None:
         """Poll optional Activity flush while retaining the latest close choice.
@@ -6539,6 +6530,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     if not window._shutdown_done:
                         window.exit_window()
                     writer._thread.join(ACTIVITY_CLOSE_WAIT_SECONDS)
+                    self.exit_window_and_drain_profile(window)
 
     def test_restart_rechecks_after_settings_owner_settles_once(self) -> None:
         """Retain one restart across an owned Settings save and recheck live state.
@@ -6583,7 +6575,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertGreater(heartbeats[0], 0)
             finally:
                 heartbeat.stop()
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_restart_waits_for_exact_admitted_finish_and_latest_choice(self) -> None:
         """Retain the latest shell choice only for the same ordinary Finish.
@@ -6662,9 +6654,7 @@ class QtBackendTests(_NativeQtAppFixture):
             finally:
                 command_busy = False
                 state = CaptureStatus(phase='completed')
-                if not window._shutdown_done:
-                    window.exit_window()
-                    self.wait_for(lambda: window._shutdown_done)
+                self.exit_window_and_drain_profile(window)
                 # Retire the native window while this case still owns its
                 # wrapper. The child must still return its actual exit code.
                 window.capture = None
@@ -6736,10 +6726,8 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.wait_for(lambda: window._shutdown_done)
                 self.assertTrue(window.restart_requested)
             finally:
-                if not window._shutdown_done:
-                    window.exit_window()
-                if window._shutdown_done:
-                    window.capture = None
+                self.exit_window_and_drain_profile(window)
+                window.capture = None
 
     def test_restart_wait_is_cancelled_when_another_owner_supersedes_it(self) -> None:
         """Drop retained Restart if an unsafe owner appears before retry.
@@ -6775,7 +6763,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.application.processEvents()
                     self.assertFalse(window.restart_requested)
             finally:
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_explicit_exit_cancels_waiting_restart(self) -> None:
         """Let explicit Exit supersede a Restart waiting for Settings.
@@ -6811,7 +6799,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.wait_for(lambda: window._shutdown_done)
                     self.assertFalse(window.restart_requested)
             finally:
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_exit_waits_for_verified_settings_save_and_preserves_failed_draft(self) -> None:
         """Drive one native Exit request during a physically held Settings save.
@@ -6889,7 +6877,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     release.set()
                     if settings.writes_storage():
                         self.wait_for(lambda: not settings.writes_storage())
-                    window.exit_window()
+                    self.exit_window_and_drain_profile(window)
 
     def test_close_during_watcher_start_retries_cancellation_and_exits_once(self) -> None:
         """Keep a single shell close through the Qt startup registration race.
@@ -7040,8 +7028,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 release.set()
                 if owner_thread.ident is not None and owner_thread.is_alive():
                     self.wait_for(lambda: not owner_thread.is_alive())
-                if not window._shutdown_done:
-                    window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_import_owns_review_pause_cancel_and_retry(self) -> None:
         """Drive native controls through the real preflight and import lifetimes.
@@ -7202,7 +7189,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     if view.busy():
                         view.cancel()
                         self.wait_for(lambda: not view.busy())
-                    window.exit_window()
+                    self.exit_window_and_drain_profile(window)
 
     def test_local_flight_report_holds_workspace_and_preserves_previous_editions(self) -> None:
         """Use the real report worker and filesystem lease from native Qt.
@@ -7539,7 +7526,7 @@ class QtBackendTests(_NativeQtAppFixture):
                         lambda: not current_worker.is_alive(),
                         'Preload fixture thread did not physically release.',
                     )
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_photos_tree_cache_probe_composes_cache_pin_and_watcher_markers(self) -> None:
         """Keep cache observations local, bounded, generation-bound and composable.
@@ -8346,7 +8333,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertFalse(button.isVisible())
                     load_plan.assert_called_once_with()
                 finally:
-                    window.exit_window()
+                    self.exit_window_and_drain_profile(window)
 
     def test_photos_retries_catalogue_after_typed_transport_failure(self) -> None:
         """Retry one exact catalogue after a classified no-response failure.
@@ -8473,7 +8460,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertEqual([gallery, gallery, gallery], reads)
             finally:
                 quiet_group.stop()
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_photos_retries_missing_thumbnails_after_physical_release(self) -> None:
         """Recover partial albums while Qt Photos serves foreground details.
@@ -8787,7 +8774,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     physical_release.set()
                 for _entered, detail_release, _reads in detail_states.values():
                     detail_release.set()
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_photos_simbrief_gallery_preview_screenshots(self) -> None:
         """Capture the actual Czech Photos gallery before and after SimBrief load.
@@ -9515,11 +9502,7 @@ class QtBackendTests(_NativeQtAppFixture):
                         photos.status.text(),
                     )
                 finally:
-                    window.exit_window()
-                    self.wait_for(lambda: window._shutdown_done)
-                    activity = window._activity_writer
-                    if activity is not None:
-                        self.wait_for(lambda: activity.poll_close() is not None)
+                    self.exit_window_and_drain_profile(window)
 
     def test_startup_profile_rechecks_held_work_without_blocking_qt(self) -> None:
         """Run the pre-frame startup recheck on an actual Qt event loop.
@@ -9664,6 +9647,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     for worker in workers:
                         worker.join(ACTIVITY_CLOSE_WAIT_SECONDS)
                         self.assertFalse(worker.is_alive())
+                    self.exit_window_and_drain_profile(window)
 
     def test_startup_finish_retries_once_on_the_qt_command_lane(self) -> None:
         """Use the real Qt timer and command lane for one recoverable read.
@@ -9824,7 +9808,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertTrue(all(not button.isEnabled() for button in playback._lightbox_buttons))
                     self.assertFalse(playback.start_slideshow_music())
                 finally:
-                    window.exit_window()
+                    self.exit_window_and_drain_profile(window)
 
     def test_gallery_presentation_failures_keep_safe_response_diagnostics(self) -> None:
         """Classify one settings read without retrying or leaking its exception.
@@ -10766,7 +10750,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertEqual(tr(photos.language, 'linking_start'), photos.link_button.text())
                     authorize.assert_called_once()
             finally:
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_held_saved_browse_keeps_consent_passive_and_local_work(self) -> None:
         """Keep one held saved-link attempt passive while local Photos work proceeds.
@@ -10987,8 +10971,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertEqual(saved, read_mode())
             finally:
                 release_restore.set()
-                window.exit_window()
-                self.wait_for(lambda: window._shutdown_done)
+                self.exit_window_and_drain_profile(window)
 
     def test_normal_link_requests_uploads_with_safe_listing_fallback(self) -> None:
         """Verify Photos grants and safe browser fallback in the native lane.
