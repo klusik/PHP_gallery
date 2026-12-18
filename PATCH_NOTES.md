@@ -1,5 +1,71 @@
 # Patch notes
 
+## Version 1.14.2
+
+WinApp 2.4.2 makes it easier to set up a flight overlay in OBS and gives
+new profiles layouts that follow the confirmed phases of a flight.
+
+### Highlights
+
+#### Overlay designer and OBS setup
+
+- Moved the Flight overlay card to the top of Settings, with direct access to
+  Overlay designer and OBS setup. The designer is also available from the
+  detected-flight view.
+  [#556](https://github.com/klusik/PHP_gallery/issues/556)
+  [PR #557](https://github.com/klusik/PHP_gallery/pull/557)
+- Expanded the designer workspace and gave the canvas priority when resizing.
+  Adjustable panes, reachable publication and preview controls, and recovery
+  for displaced windows make editing easier on smaller work areas.
+  [#556](https://github.com/klusik/PHP_gallery/issues/556)
+- Put the OBS setup steps, Browser Source URL and source dimensions together.
+  Source types and troubleshooting have their own tabs. Profile selection,
+  revision history and multiline text editing are easier to use.
+  [#556](https://github.com/klusik/PHP_gallery/issues/556)
+
+#### Flight-phase profiles
+
+- Made Full Flight the default for new libraries and the suggested starter for
+  a new profile. Its cards move from planning and takeoff context to cruise
+  progress, arrival instruments and confirmed touchdown results.
+  [#558](https://github.com/klusik/PHP_gallery/issues/558)
+  [PR #559](https://github.com/klusik/PHP_gallery/pull/559)
+- Tailored the other starters to their uses. Minimal keeps a compact set of
+  readings, IFR Airliner emphasizes route and arrival estimates, VFR General
+  Aviation uses a track-up moving map en route, and Landing Only concentrates
+  on the contact card.
+  [#558](https://github.com/klusik/PHP_gallery/issues/558)
+
+### Technical Details
+
+- Built the starter compositions on existing phase overrides and stable widget
+  identities. Optional readings hide when their inputs are unavailable.
+  Aircraft identity and available live readings still work without SimBrief.
+  [#558](https://github.com/klusik/PHP_gallery/issues/558)
+- Kept a confirmed contact readable during rollout and early taxi. The live
+  card clears once sustained airborne evidence starts a new landing attempt,
+  while the requested session summary can still report the last confirmed
+  contact.
+  [#558](https://github.com/klusik/PHP_gallery/issues/558)
+  [#546](https://github.com/klusik/PHP_gallery/issues/546)
+- Extended native Qt coverage for designer resizing and source controls in
+  English, Czech, German and Swedish. Added packaged Chromium and projection
+  coverage for phase visibility, missing data, renewed flight and landing
+  event identity.
+  [PR #557](https://github.com/klusik/PHP_gallery/pull/557)
+  [PR #559](https://github.com/klusik/PHP_gallery/pull/559)
+
+### User Impact
+
+- Streamers can copy a starter and paste its Browser Source URL into OBS to
+  follow a flight without authoring each phase. Existing profiles, drafts and
+  published URLs retain their saved layouts and identities.
+  [#558](https://github.com/klusik/PHP_gallery/issues/558)
+- The OBS setup guide and all four manuals explain where to find the source
+  controls and how to try the overlay with the synthetic test source.
+  [#556](https://github.com/klusik/PHP_gallery/issues/556)
+  [#558](https://github.com/klusik/PHP_gallery/issues/558)
+
 ## Version 1.14.1
 
 WinApp 2.4.1 fixed an early updater exit after temporary Windows process
