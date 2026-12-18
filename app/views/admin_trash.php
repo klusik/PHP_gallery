@@ -87,7 +87,7 @@ function render_admin_trash_page(
     $autoPurgeActive = !empty($settings['auto_purge_active']);
     if (!$panelOnly) {
         echo
-            '<header class="admin-trash-page-heading"><h1>'
+            '<header class="admin-workspace-header admin-trash-page-heading"><h1>'
                 . view_admin_trash_icon()
                 . e(t('admin.trash.title', 'Trash'))
                 . '</h1><nav class="nav">';
@@ -101,7 +101,7 @@ function render_admin_trash_page(
     }
 
     echo
-        '<section class="admin-trash-workspace ui-surface ui-surface--translucent" data-admin-trash-panel data-admin-trash-refresh-url="'
+        '<section class="admin-trash-workspace ui-surface" data-admin-trash-panel data-admin-trash-refresh-url="'
             . e(url_for('admin_trash', ['panel' => 1]))
             . '">';
     echo

@@ -54,7 +54,7 @@ function view_render_admin_log_page_heading(array $viewModel): void
     $maintenance = $activeSection === 'maintenance';
 
     echo
-        '<section class="ui-surface admin-log-page-heading' . ($maintenance ? ' admin-log-archive-page-heading' : '') . '"><h1>'
+        '<header class="admin-workspace-header' . ($maintenance ? ' admin-log-archive-page-heading' : '') . '"><div><h1>'
             . e((string) ($maintenance
                 ? ($labels['section_maintenance'] ?? 'Maintenance & archives')
                 : ($labels['title'] ?? 'Admin log')))
@@ -62,7 +62,7 @@ function view_render_admin_log_page_heading(array $viewModel): void
     if (!$maintenance) {
         echo '<p>' . e((string) ($labels['intro'] ?? '')) . '</p>';
     }
-    echo '<nav class="nav">';
+    echo '</div><nav class="nav">';
     echo
         '<a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['admin'] ?? ''))
@@ -81,7 +81,7 @@ function view_render_admin_log_page_heading(array $viewModel): void
                 )
                 . '</a>';
     }
-    echo '</nav></section>';
+    echo '</nav></header>';
     view_render_admin_log_section_tabs($viewModel);
 }
 

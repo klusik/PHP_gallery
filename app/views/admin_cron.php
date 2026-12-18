@@ -29,7 +29,7 @@ function view_render_admin_cron(array $model): void
         . e($model['status_url']) . '" data-unknown="'
         . e(t('admin.cron.unknown', 'Unknown')) . '" data-connection-error="'
         . e(t('admin.cron.connection_error', 'Refresh failed; showing last known state.'))
-        . '"><header class="cron-heading"><h1 id="cron-overview-title">' . e($title)
+        . '"><header class="admin-workspace-header"><h1 id="cron-overview-title">' . e($title)
         . '</h1><button type="button" class="cron-icon cron-preview-toggle ui-button ui-button--icon" hidden'
         . ' data-cron-preview-toggle aria-pressed="false" data-pause-label="'
         . e(t('admin.cron.pause', 'Pause live preview')) . '" data-resume-label="'

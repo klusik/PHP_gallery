@@ -364,7 +364,7 @@ try {
                             const before = control.getBoundingClientRect().height;
                             const style = doc.createElement('style');
                             style.textContent = ':root { --ui-control-height: ${overrideControlHeight}px;'
-                                + ' --ui-surface-subtle: #182028; --ui-surface-translucent: rgb(24 32 40 / .42); }';
+                                + ' --ui-surface-bg: #dae4ef; --ui-surface-subtle: #182028; }';
                             doc.head.append(style);
                             const after = control.getBoundingClientRect().height;
                             const assets = [...doc.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
@@ -393,16 +393,20 @@ try {
                                 : mode.endsWith('-login') ? '.viewer-login' : null;
                             let surfaceMatch = null;
                             if (surfaceSelector) {
-                                const variant = mode === 'settings' ? 'ui-surface--translucent' : 'ui-surface--subtle';
                                 const surface = control.closest(surfaceSelector);
                                 const reference = doc.body.appendChild(doc.createElement('div'));
-                                reference.className = 'ui-surface ' + variant;
+                                const variant = mode === 'settings' ? '' : 'ui-surface--subtle';
+                                reference.className = variant ? 'ui-surface ' + variant : 'ui-surface';
+                                const modifiers = surface && Array.from(surface.classList).filter(name => name.startsWith('ui-surface--'));
+                                const expectedModifiers = variant ? [variant] : [];
                                 const actual = surface && frame.contentWindow.getComputedStyle(surface);
                                 const canonical = frame.contentWindow.getComputedStyle(reference);
                                 surfaceMatch = Boolean(surface?.classList.contains('ui-surface')
-                                    && surface.classList.contains(variant)
+                                    && JSON.stringify(modifiers) === JSON.stringify(expectedModifiers)
                                     && actual.backgroundColor === canonical.backgroundColor
                                     && actual.borderRadius === canonical.borderRadius
+                                    && actual.borderColor === canonical.borderColor
+                                    && actual.backdropFilter === canonical.backdropFilter
                                     && actual.color === canonical.color);
                             }
                             frame.remove();
@@ -421,7 +425,7 @@ try {
                         assert.ok(pilot.validation, 'viewer form keeps its native validation, label and CSRF');
                     }
                     assert.deepEqual(pilotStyles[2].assets, pilotStyles[4].assets, 'anonymous preview uses public assets');
-                    assert.equal(pilotStyles[0].surfaceMatch, true, 'Settings group uses the canonical translucent surface');
+                    assert.equal(pilotStyles[0].surfaceMatch, true, 'Settings group uses the canonical standard surface');
                     assert.ok(pilotStyles.slice(2).every(pilot => pilot.surfaceMatch),
                         'public login uses the canonical subtle surface in each public context');
                     assert.deepEqual(pilotStyles[0].settingsStage3, [], 'rendered Settings feedback');

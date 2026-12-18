@@ -44,7 +44,6 @@
      */
     --music-disclosure-motion-duration: var(--admin-side-panel-motion-duration, 260ms);
 
-    max-width: 1500px;
     min-width: 0;
     margin: 0 auto;
     color: var(--music-ink);
@@ -61,14 +60,6 @@
     clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
-}
-
-.admin-music-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .5rem;
-    margin-bottom: .65rem;
 }
 
 #music-manager .admin-music-tabs {
@@ -94,11 +85,6 @@
     display: flex;
     align-items: center;
     gap: .5rem;
-    margin: 0;
-    color: var(--music-ink);
-    font-size: 1.125rem;
-    font-weight: 700;
-    letter-spacing: -.02em;
 }
 
 .admin-music-heading svg {

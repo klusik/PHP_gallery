@@ -356,7 +356,7 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
         . ' data-enabled-label="' . e(t('admin.common.enabled', 'Enabled')) . '"'
         . ' data-disabled-label="' . e(t('admin.common.disabled', 'Disabled')) . '"'
         . ' data-unknown-label="' . e(t('admin.common.unknown', 'Unknown')) . '">';
-    echo '<header class="telemetry-toolbar"><h1>'
+    echo '<header class="admin-workspace-header telemetry-toolbar"><h1>'
         . e(t('admin.telemetry.title', 'Anonymous telemetry')) . '</h1>';
     view_render_admin_dashboard_compact_help('telemetry-about',
         t('admin.telemetry.title', 'Anonymous telemetry'), [
@@ -591,7 +591,7 @@ function view_render_admin_telemetry_maintenance(array $viewModel): void
     $title = (string) ($viewModel['title'] ?? '');
     render_header($title);
     echo
-        '<div class="admin-telemetry-page" data-telemetry-workspace><header class="telemetry-toolbar"><h1>'
+        '<div class="admin-telemetry-page" data-telemetry-workspace><header class="admin-workspace-header telemetry-toolbar"><h1>'
             . e($title)
             . '</h1><a class="ui-button ui-button--quiet telemetry-related-link" href="'
             . e($viewModel['back_url']) . '">'

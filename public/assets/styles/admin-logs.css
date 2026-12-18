@@ -24,39 +24,15 @@
     overflow-x: auto;
 }
 
-.admin-log-page-heading,
 .admin-log-filters-panel,
 [data-admin-log-results],
 .admin-log-archive-files {
     margin-block-end: .65rem;
 }
 
-.admin-log-page-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .35rem .75rem;
-    align-items: center;
-}
-
-.admin-log-page-heading h1,
-.admin-log-page-heading p {
-    margin: 0;
-}
-
-.admin-log-page-heading h1,
 .admin-log-filters-panel h2,
 [data-admin-log-results] h2 {
     font-size: 1.15rem;
-}
-
-.admin-log-page-heading p {
-    grid-column: 1;
-}
-
-.admin-log-page-heading .nav {
-    grid-column: 2;
-    grid-row: 1 / 3;
-    gap: .35rem;
 }
 
 .admin-page .admin-log-section-tabs {
@@ -568,14 +544,8 @@
 }
 
 @media (max-width: 760px) {
-    .admin-log-page-heading,
     .admin-page .admin-log-filter-grid {
         grid-template-columns: minmax(0, 1fr);
-    }
-
-    .admin-log-page-heading .nav {
-        grid-column: 1;
-        grid-row: auto;
     }
 
     .admin-page .admin-log-control-grid {
@@ -709,22 +679,8 @@
 }
 
 .admin-page .admin-log-archive-page-heading {
-    grid-template-columns: minmax(0, 1fr) auto;
     gap: .2rem .65rem;
-    padding: .45rem .7rem;
-    margin-bottom: .35rem;
-}
-
-.admin-page .admin-log-archive-page-heading h1 {
-    font-size: 1rem;
-}
-
-.admin-page .admin-log-archive-page-heading p {
-    font-size: .78rem;
-}
-
-.admin-page .admin-log-archive-page-heading .nav {
-    grid-row: 1;
+    margin-block-end: .35rem;
 }
 
 .admin-page .admin-log-archive-overview {

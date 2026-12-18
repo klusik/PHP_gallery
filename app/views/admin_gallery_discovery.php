@@ -102,18 +102,18 @@ function view_render_admin_new_gallery_page(array $viewModel): void
 {
     render_header((string) ($viewModel['title'] ?? ''));
     echo
-        '<div class="gallery-create-page"><header class="gallery-create-header"><div><h1>'
+        '<div class="gallery-create-page admin-workspace--form"><header class="admin-workspace-header gallery-create-header"><div><h1>'
             . e((string) ($viewModel['title'] ?? ''))
             . '</h1><p>'
             . e(t(
                 'admin.galleries.create_hint',
                 'Start with a name. Add photos from the gallery after creating it.',
             ))
-            . '</p></div><nav class="nav"><a class="button secondary" href="'
+            . '</p></div><nav class="nav"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['galleries_url'] ?? ''))
             . '">'
             . e((string) ($viewModel['galleries_label'] ?? ''))
-            . '</a><a class="button secondary gallery-create-back" href="'
+            . '</a><a class="ui-button ui-button--quiet gallery-create-back" href="'
             . e((string) ($viewModel['dashboard_url'] ?? ''))
             . '">'
             . e((string) ($viewModel['dashboard_label'] ?? ''))

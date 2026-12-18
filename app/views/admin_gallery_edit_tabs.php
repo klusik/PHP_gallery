@@ -530,7 +530,7 @@ function view_render_admin_gallery_overview(array $viewModel): void
     $actionsLabel = (string) ($hero['actions_aria_label'] ?? 'Gallery actions');
 
     echo
-        '<section class="admin-edit-gallery-hero admin-gallery-editor-overview ui-surface ui-surface--flat"><h1>'
+        '<header class="admin-workspace-header admin-edit-gallery-hero admin-gallery-editor-overview"><h1>'
             . e((string) ($hero['title'] ?? ''))
             . '</h1><div class="admin-gallery-editor-menus admin-hero-actions">';
     if ($actions !== []) {
@@ -561,7 +561,7 @@ function view_render_admin_gallery_overview(array $viewModel): void
         );
         echo '</div></details>';
     }
-    echo '</div></section>';
+    echo '</div></header>';
 }
 
 /**
@@ -709,7 +709,7 @@ function view_render_admin_gallery_identity_tab(array $viewModel): void
         'admin-edit-identity',
         (string) ob_get_clean(),
         (bool) ($viewModel['active'] ?? false),
-        'ui-surface ui-surface--flat',
+        'admin-workspace--form ui-surface ui-surface--flat',
     );
 }
 

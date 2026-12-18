@@ -395,7 +395,7 @@ function render_admin_theme_custom_css_tab(): void
             ),
             'file_hint' => t(
                 'admin.theme.custom_css.file_hint',
-                'Uploaded CSS is saved as public/assets/custom.css and loaded after the built-in stylesheet and theme controls.',
+                'The public gallery loads the uploaded stylesheet before generated Theme rules. Saved CSS overrides remain independent.',
             ),
             'reset_legend' => t(
                 'admin.theme.custom_css.reset_legend',

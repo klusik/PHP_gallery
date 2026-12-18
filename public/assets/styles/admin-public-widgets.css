@@ -25,7 +25,7 @@
     gap: 1rem;
 }
 
-.admin-page :is(.public-widgets-heading, .public-widgets-order-form) {
+.admin-page .public-widgets-order-form {
     margin-block-end: 1rem;
 }
 

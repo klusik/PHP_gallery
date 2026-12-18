@@ -15,7 +15,6 @@
     min-width: 0;
 }
 
-.admin-smart-galleries-toolbar,
 .admin-smart-gallery-editor-toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -24,13 +23,6 @@
     gap: 8px;
 }
 
-.admin-smart-galleries-toolbar h1 {
-    margin: 0;
-    font-size: 1.25rem;
-}
-
-.admin-smart-galleries-toolbar { padding-block: 8px; }
-.admin-smart-galleries-intro { margin: 0; }
 .admin-smart-gallery-index h2 {
     display: flex;
     align-items: center;

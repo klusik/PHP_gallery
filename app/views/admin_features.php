@@ -51,7 +51,7 @@ function view_render_admin_features_page(array $viewModel): void
         . ' data-saving="' . e($viewModel['saving_label']) . '"'
         . ' data-saved="' . e($viewModel['saved_label']) . '"'
         . ' data-failed="' . e($viewModel['failed_label']) . '">';
-    echo '<header class="admin-features-heading"><div><h1>'
+    echo '<header class="admin-workspace-header"><div><h1>'
         . e($viewModel['title']) . '</h1><p>'
         . e($viewModel['description']) . '</p></div></header>';
     echo '<form method="post" action="' . e($viewModel['endpoint'])
@@ -65,7 +65,7 @@ function view_render_admin_features_page(array $viewModel): void
         . ' id="admin-features-reset" data-feature-reset title="'
         . e($viewModel['factory_help']) . '"><span aria-hidden="true">↺</span> '
         . e($viewModel['factory_label']) . '</button></div>';
-    echo '<div class="admin-features-feedback ui-surface ui-surface--translucent">'
+    echo '<div class="admin-features-feedback">'
         . '<span class="ui-feedback" data-ui-state="'
         . ($viewModel['save_error'] !== '' ? 'error' : 'info') . '" role="status"'
         . ' aria-live="polite" data-feature-feedback>'
@@ -102,7 +102,7 @@ function view_render_admin_feature_groups(array $groups): void
 function view_render_admin_feature_group(array $group): void
 {
     $id = 'admin-feature-group-' . $group['key'];
-    echo '<section class="admin-feature-group ui-surface ui-surface--translucent"'
+    echo '<section class="admin-feature-group ui-surface"'
         . ' id="' . e($id) . '">'
         . '<header class="admin-feature-group-heading">'
         . '<label class="admin-feature-switch admin-feature-group-switch">'

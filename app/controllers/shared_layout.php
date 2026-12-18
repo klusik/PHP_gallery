@@ -64,6 +64,7 @@ use function Gallery\Services\gallery_branding_asset_url;
 use function Gallery\Services\gallery_branding_schema_ready;
 use function Gallery\Services\seo_request_guard_public_canonical_url;
 use function Gallery\Services\site_name;
+use function Gallery\Services\theme_admin_side_panel_motion_ms;
 use function Gallery\Services\theme_branding_asset_url;
 use function Gallery\Services\theme_favorite_gallery_navigation_items;
 use function Gallery\Services\theme_page_width_mode;
@@ -230,7 +231,7 @@ function shared_layout_stylesheet_files_for_context(
 }
 
 /**
- * Prepare ordered stylesheet hrefs, including preview context before markup reaches the View.
+ * Prepare ordered stylesheet hrefs for the Admin or public document.
  * @param string $bodyClass Rendered body class for the current page family.
  * @param array{id?:int|string,username?:string,email?:string|null}|null $user Authenticated application user, or null for an anonymous visitor.
  * @param bool $anonymousPreview Whether visitor visibility rules were selected.
@@ -238,7 +239,7 @@ function shared_layout_stylesheet_files_for_context(
  * @param array<string,string|int|bool> $theme Current theme settings used by the Theme stylesheet cache key.
  * @param string $customCssUrl Optional installed Custom CSS URL prepared by its owner.
  * @param int $customCssVersion Installed Custom CSS file modification time used for cache invalidation.
- * @return list<string> Ordered base, installed Custom CSS, Theme and mobile stylesheet href values.
+ * @return list<string> Versioned built-in hrefs for Admin, or the full public cascade with its optional preview context.
  */
 function shared_layout_stylesheet_urls(
     string $bodyClass,
@@ -250,6 +251,8 @@ function shared_layout_stylesheet_urls(
     int $customCssVersion,
 ): array {
     $urls = [];
+    $adminDocument = $bodyClass === 'admin-page';
+    $visualPreview = !$adminDocument && $visualPreview;
     foreach (shared_layout_stylesheet_files_for_context(
         $bodyClass,
         $user,
@@ -267,6 +270,10 @@ function shared_layout_stylesheet_urls(
             )
             : asset_url($styleFile) . '?v=' . filemtime($stylePath);
         $urls[] = $href;
+    }
+    if ($adminDocument) {
+        // Even a global selector in an installed public stylesheet must stay out of Admin.
+        return $urls;
     }
     if ($customCssUrl !== '') {
         $urls[] = $visualPreview
@@ -485,7 +492,7 @@ function shared_layout_admin_chrome_model(): array
  * @param string $scriptName Current front-controller script name.
  * @param string $page Current route/page identifier; visual background editor metadata is document-only for Home and Gallery routes.
  * @param string $headExtras Already-buffered trusted head extras.
- * @return array{user?:array{id?:int|string,username?:string,email?:string|null,role?:string,support_access?:bool}|null,admin_account_url?:string,anonymous_preview?:bool,public_preview_url?:string,site_name?:string,theme?:array<string,string|int|bool>,body_class?:string,page_width_class?:string,active_language?:string,favicon_url?:string|null,favicon_version?:string,custom_css_url?:string,custom_css_version?:int,custom_css_overrides_url?:string,stylesheet_urls?:list<string>,head_extras?:string,canonical_url?:string,dev_mode_active?:bool,branding?:array{banner_url:string,logo_url:string,separator_url:string},visual_background?:array{target:'theme'|'none',owner:'theme_image'|'theme_gallery_fallback'|'gallery_override'|'none',mode:'theme_image'|'upload'|'existing'|'collage'|'none',url:string}|null,language_selector?:array{enabled:bool,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>},favorite_gallery_items?:list<array{id:int|string,title:string,url:string,gallery?:array<string,scalar|null>|null}>,visit_progress?:bool,viewer_accounts_enabled?:bool,viewer_logged_in?:bool,viewer_open_registration?:bool,update_pending?:bool,update_label?:string,admin_test_runs_enabled?:bool,admin_test_run_active?:bool,admin_login_return?:string,admin_chrome?:array{update_pending?:bool,update_label?:string,feature_enabled?:array<string,bool>,admin_legacy_upload_navigation_enabled?:bool}} Prepared header assets and policy; unreadable optional overrides use an empty public URL, and preview background metadata is populated only for active, allowed Home/Gallery document requests.
+ * @return array{user?:array{id?:int|string,username?:string,email?:string|null,role?:string,support_access?:bool}|null,admin_account_url?:string,anonymous_preview?:bool,public_preview_url?:string,site_name?:string,admin_side_panel_motion_ms?:int|null,body_class?:string,page_width_class?:string,active_language?:string,favicon_url?:string|null,favicon_version?:string,custom_css_url?:string,custom_css_version?:int,custom_css_overrides_url?:string,stylesheet_urls?:list<string>,head_extras?:string,canonical_url?:string,dev_mode_active?:bool,branding?:array{banner_url:string,logo_url:string,separator_url:string},visual_background?:array{target:'theme'|'none',owner:'theme_image'|'theme_gallery_fallback'|'gallery_override'|'none',mode:'theme_image'|'upload'|'existing'|'collage'|'none',url:string}|null,language_selector?:array{enabled:bool,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>},favorite_gallery_items?:list<array{id:int|string,title:string,url:string,gallery?:array<string,scalar|null>|null}>,visit_progress?:bool,viewer_accounts_enabled?:bool,viewer_logged_in?:bool,viewer_open_registration?:bool,update_pending?:bool,update_label?:string,admin_test_runs_enabled?:bool,admin_test_run_active?:bool,admin_login_return?:string,admin_chrome?:array{update_pending?:bool,update_label?:string,feature_enabled?:array<string,bool>,admin_legacy_upload_navigation_enabled?:bool}} Prepared header assets and policy; unreadable optional overrides use an empty public URL, and preview background metadata is populated only for active, allowed Home/Gallery document requests.
  */
 function shared_layout_header_model(
     ?array $currentGallery,
@@ -509,10 +516,11 @@ function shared_layout_header_model(
         }
     }
     $siteName = site_name();
-    $theme = theme_settings();
     $bodyClass = str_starts_with($page, 'admin') || $page === 'setup'
         ? 'admin-page'
         : 'public-page';
+    $publicDocument = $bodyClass === 'public-page';
+    $theme = $publicDocument ? theme_settings() : [];
     // The shared error layout also renders denied requests, so a raw marker must not activate privileged preview metadata.
     $previewDecision = \Gallery\Services\public_visual_preview_request_decision(
         $page,
@@ -543,7 +551,7 @@ function shared_layout_header_model(
         $user && !$anonymousPreview && $bodyClass === 'public-page'
             ? application_update_pending()
             : false;
-    $customCssUrl = custom_css_url();
+    $customCssUrl = $publicDocument ? custom_css_url() : null;
     $overrideCssUrl = '';
     if ($bodyClass === 'public-page') {
         try {
@@ -567,11 +575,11 @@ function shared_layout_header_model(
             $anonymousPreview,
         );
     }
-    $selectorDesign = translation_public_language_selector_design();
-    $selectorStyle = translation_public_language_selector_design_style(
-        $selectorDesign,
-    );
-    $languageSelector = $bodyClass === 'public-page'
+    $selectorDesign = $publicDocument ? translation_public_language_selector_design() : [];
+    $selectorStyle = $publicDocument
+        ? translation_public_language_selector_design_style($selectorDesign)
+        : '';
+    $languageSelector = $publicDocument
         ? shared_layout_language_selector_model(
             $requestUri,
             $scriptName,
@@ -605,7 +613,7 @@ function shared_layout_header_model(
             )
             : '',
         'site_name' => $siteName,
-        'theme' => $theme,
+        'admin_side_panel_motion_ms' => $publicDocument ? null : theme_admin_side_panel_motion_ms(),
         'body_class' => $bodyClass,
         'page_width_class' => $bodyClass === 'public-page'
             ? ' page-width-'
@@ -614,8 +622,8 @@ function shared_layout_header_model(
             )
             : '',
         'active_language' => translation_active_language(),
-        'favicon_url' => favicon_asset_url(),
-        'favicon_version' => (string) app_setting('favicon_version', '1'),
+        'favicon_url' => $publicDocument ? favicon_asset_url() : '',
+        'favicon_version' => $publicDocument ? (string) app_setting('favicon_version', '1') : '',
         'custom_css_url' => (string) ($customCssUrl ?: ''),
         'custom_css_version' => $customCssVersion,
         'custom_css_overrides_url' => $overrideCssUrl,

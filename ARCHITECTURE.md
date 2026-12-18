@@ -7571,8 +7571,12 @@ mirrors staged values.
 The protected Custom CSS editor owns an independent form and
 `public/assets/custom-overrides.css`, loaded after all ordinary public styles,
 including generated Theme and mobile CSS. Installed preset/upload CSS keeps its
-existing earlier position. Manual CSS never loads on Admin pages; standard
-specificity/importance still apply. Reads/saves/clear/reload pass Admin and CSRF
+existing earlier position. `app/controllers/shared_layout.php` admits this
+public cascade only to public documents. The standalone Admin head receives
+versioned built-in assets, and `ui-tokens.css` supplies its palette and type on
+the `admin-document` root. Shared component roles resolve in the owning
+document. The header carries the independently configured Admin motion value
+without consulting the public stylesheet. Reads/saves/clear/reload pass Admin and CSRF
 boundaries. UTF-8 transport is bounded to 256 KiB with binary controls rejected;
 CSS grammar is deliberately browser-owned, so syntax mistakes remain editable.
 Same-directory staging verifies complete bytes and permissions, then activates

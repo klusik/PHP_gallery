@@ -11,8 +11,6 @@
 .admin-page .cron-overview { max-width: 100%; padding-inline: 0; }
 /* Let this page's grid item shrink so only the table scrolls on narrow screens. */
 .admin-page .admin-content:has(> .cron-overview) { min-width: 0; }
-.cron-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
-.cron-heading h1 { margin: 0; font-size: 1.25rem; }
 .cron-task { display: flex; align-items: center; gap: .4rem; }
 .cron-task a { color: inherit; text-decoration: none; }
 .cron-task a:hover { color: var(--ui-accent); }

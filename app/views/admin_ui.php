@@ -373,10 +373,10 @@ function view_admin_ui_action_link_html(array $action): string
 }
 
 /**
- * Render a reusable Admin hero used by dashboard pages and edit side panels.
+ * Render a standalone Admin workspace header with optional contextual actions.
  *
  * @param array{kicker?:string,title?:string,description?:string,class?:string,actions?:list<array{label?:string,url?:string,class?:string,attributes?:array<string,bool|int|string|null>,target?:string,rel?:string}>,actions_html?:string,meta?:list<array{label?:string,value?:string}>,actions_aria_label?:string} $model Prepared hero text, metadata, and action links.
- * @return void Emit the hero when a title is present.
+ * @return void Emit a page header when a title is present.
  */
 function view_render_admin_hero(array $model): void
 {
@@ -386,7 +386,7 @@ function view_render_admin_hero(array $model): void
     }
 
     $className = trim(
-        'hero admin-dashboard-hero admin-cinematic-hero '
+        'admin-workspace-header admin-cinematic-hero '
             . (string) ($model['class'] ?? ''),
     );
     $kicker = trim((string) ($model['kicker'] ?? ''));
@@ -403,7 +403,7 @@ function view_render_admin_hero(array $model): void
         ),
     );
 
-    echo '<section class="' . e($className) . '">';
+    echo '<header class="' . e($className) . '">';
     echo '<div class="admin-cinematic-hero-copy">';
     if ($kicker !== '') {
         echo '<p class="admin-kicker">' . e($kicker) . '</p>';
@@ -450,7 +450,7 @@ function view_render_admin_hero(array $model): void
         echo $actionsHtml;
         echo '</nav>';
     }
-    echo '</section>';
+    echo '</header>';
 }
 
 /**

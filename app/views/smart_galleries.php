@@ -58,23 +58,20 @@ function view_render_admin_smart_galleries(array $viewModel): void
 {
     render_header((string) ($viewModel['page_title'] ?? ''));
     echo
-        '<div class="admin-smart-galleries-page"><header class="ui-surface ui-surface--translucent admin-smart-galleries-toolbar"><h1>'
+        '<div class="admin-smart-galleries-page"><header class="admin-workspace-header"><div><h1>'
             . e(t('smart_gallery.admin_title', 'Smart Galleries'))
-            . '</h1><a class="ui-button" href="'
+            . '</h1><p>'
+            . e(t(
+                'smart_gallery.intro',
+                'Images stay in their physical galleries. Membership changes immediately when metadata changes.',
+            ))
+            . '</p></div><a class="ui-button" href="'
             . e((string) ($viewModel['create_url'] ?? ''))
             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="smart-gallery" data-admin-side-panel-title="'
             . e(t('smart_gallery.create', 'Create Smart Gallery'))
             . '">'
             . e(t('smart_gallery.create', 'Create Smart Gallery'))
             . '</a></header>';
-    echo
-        '<p class="muted admin-smart-galleries-intro">'
-            . e(t(
-                'smart_gallery.intro',
-                'Images stay in their physical galleries. Membership changes immediately when metadata changes.',
-            ))
-            . '</p>';
-
     $notice = (string) ($viewModel['notice'] ?? '');
     $error = (string) ($viewModel['error'] ?? '');
     if ($notice !== '') {
@@ -97,7 +94,7 @@ function view_render_admin_smart_galleries(array $viewModel): void
                 . '</span></summary>';
     } else {
         echo
-            '<section class="ui-surface ui-surface--translucent admin-smart-gallery-index"><h2>'
+            '<section class="ui-surface admin-smart-gallery-index"><h2>'
                 . e(t('smart_gallery.existing', 'Existing Smart Galleries'))
                 . ' <span class="ui-chip-badge admin-smart-gallery-count" data-ui-state="neutral">'
                 . count($rows)
@@ -148,7 +145,7 @@ function view_render_admin_smart_galleries(array $viewModel): void
     echo is_array($editor) ? '</ul></details>' : '</ul></section>';
     if (is_array($editor)) {
         echo
-            '<section class="ui-surface ui-surface--translucent admin-smart-gallery-workspace" data-smart-gallery-editor-workspace>';
+            '<section class="ui-surface admin-smart-gallery-workspace" data-smart-gallery-editor-workspace>';
         view_render_smart_gallery_editor($editor);
         echo '</section>';
     }

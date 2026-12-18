@@ -40,7 +40,7 @@ use function Gallery\Services\t;
 function view_render_admin_support(array $model): void
 {
     render_header(t('admin.support.title', 'Temporary admin access'));
-    echo '<section class="panel admin-support-workspace ui-surface ui-surface--translucent">';
+    echo '<div class="admin-workspace--focused"><header class="admin-workspace-header"><div>';
     echo '<h1>' . e(t(
         'admin.support.title',
         'Temporary admin access',
@@ -48,7 +48,7 @@ function view_render_admin_support(array $model): void
     echo '<p class="muted">' . e(t(
         'admin.support.description',
         'Create a single-use support invitation valid for 24 hours from creation. Only trusted recipients should receive it.',
-    )) . '</p>';
+    )) . '</p></div></header>';
 
     foreach (['notice', 'error'] as $messageType) {
         $message = (string) ($model[$messageType] ?? '');
@@ -98,7 +98,7 @@ function view_render_admin_support(array $model): void
             . '})();</script>';
     }
 
-    echo '<form method="post" action="'
+    echo '<section class="ui-surface"><form method="post" action="'
         . e((string) $model['form_url'])
         . '" class="admin-support-issue-form">';
     echo (string) $model['csrf_html'];
@@ -164,7 +164,7 @@ function view_render_admin_support(array $model): void
         }
         echo '</tbody></table></div>';
     }
-    echo '</section>';
+    echo '</section></div>';
     render_footer();
 }
 

@@ -35,6 +35,7 @@
     display: grid;
     gap: 8px;
     padding: 9px 12px;
+    border-block-start: 1px solid var(--ui-border);
 }
 
 /* Turns the drag guidance into a compact status strip with one clear message. */
@@ -62,6 +63,8 @@
 
 /* Allows wide folder paths without making the whole admin page look broken. */
 .admin-gallery-table-shell {
+    /* Keep absolutely positioned accessible row labels inside the table scroller. */
+    position: relative;
     overflow-x: auto;
 }
 

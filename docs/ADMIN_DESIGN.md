@@ -107,6 +107,14 @@ constructors or tests. See the [binding Qt-only policy](WINAPP_GUI_BACKENDS.md).
 
 ## Admin information density
 
+Standalone Admin uses the built-in document palette and typography in
+`ui-tokens.css` so operators can repair public appearance from Theme even when
+the public gallery becomes unreadable. Use the same canonical components in
+Admin and public documents. The Admin layout loads only trusted assets. Public
+Theme, branding and Custom CSS belong to the public document and its isolated
+preview. The [component catalog](UI_COMPONENT_CATALOG.md#admin-workspace-composition)
+defines the workspace headers, surface roles and width variants.
+
 Maximize useful content in the visible Admin workspace. Treat unused working
 space as a layout defect. Put related values, filters and actions together in
 compact tables, toolbars and horizontal setting groups whenever width allows.
@@ -321,7 +329,7 @@ all existing Admin forms already autosave or authorize a wider redesign.
 
 The pattern combines compact switches, immediate persistence, clear group
 headings and one to three independent columns. Keep ordinary preferences
-visible at a glance. Use the existing Theme tokens and the feature's existing
+visible at a glance. Use the shared component tokens and the feature's existing
 configuration/mutation owners when applying it elsewhere.
 
 ### Group surfaces and headings
@@ -333,18 +341,17 @@ their flat appearance, with no nested cards or decorative shadows.
 
 The following values describe the approved reference. CSS pixels (`px`) apply
 to geometry and interaction targets; `rem` values follow the user's base text
-size. All color mixes use the active Theme, including dark themes.
+size. Admin settings use the built-in palette.
 
 | Part | Reference treatment |
 | --- | --- |
-| Group surface | `color-mix(in srgb, var(--panel) 42%, transparent)`; `backdrop-filter: blur(12px)` |
-| Group outline and row lines | `1px solid color-mix(in srgb, var(--ink) 12%, transparent)` |
-| Group rounding | `min(var(--radius, 8px), 8px)`; respect a smaller Theme radius |
+| Group surface | `--ui-surface-bg` on the standard `ui-surface`. |
+| Group outline and row lines | `1px solid var(--ui-border)` |
+| Group rounding | `--ui-surface-radius` |
 | Group inner spacing | `.2rem .65rem .35rem` at top, sides and bottom |
 | Space between groups/columns | `.65rem`; no stretched group heights |
 | Heading strip | At least `38px` high; `.25rem .65rem` padding; span the group's inner width |
-| Heading tint | `color-mix(in srgb, var(--accent) 6%, transparent)` |
-| Heading left accent | `2px solid color-mix(in srgb, var(--accent) 65%, transparent)` |
+| Heading boundary | Use spacing or a quiet divider. Use a subtle fill where a heading has its own controls or labels a dense table. |
 | Heading type | `var(--ink)`, `.85rem`, weight `650`, line height `1.25` |
 | Setting rows | At least `32px` high on desktop; thin bottom separator, omitted on the last row |
 | Setting names | Reference `.82rem`, weight `600`; permit natural wrapping |

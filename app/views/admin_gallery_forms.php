@@ -929,12 +929,12 @@ function view_render_admin_new_gallery_fields(
             return;
         }
         echo
-            '<section class="gallery-create-content"><h2>'
+            '<section class="gallery-create-content ui-surface"><h2>'
                 . e(t('admin.galleries.create_content', 'Gallery content'))
                 . '</h2>';
         view_render_admin_new_gallery_quick_fields($formModel, $panelMode);
         echo
-            '</section><section class="gallery-create-settings"><h2>'
+            '</section><section class="gallery-create-settings ui-surface"><h2>'
                 . e(t(
                     'admin.galleries.create_settings',
                     'Location and visibility',

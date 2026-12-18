@@ -61,6 +61,51 @@
     gap: 0.35rem;
 }
 
+/* Page headings are a shared layout; each workspace owns its content and actions. */
+.admin-page .admin-workspace-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem 1rem;
+    min-width: 0;
+    margin-block-end: .75rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-workspace-header > :where(h1, p),
+.admin-page .admin-workspace-header > div > :where(h1, p) {
+    margin: 0;
+}
+
+.admin-page .admin-workspace-header :where(h1) {
+    font-size: 1.5rem;
+    line-height: 1.2;
+}
+
+.admin-page .admin-workspace-header :where(h1 + p) {
+    margin-block-start: .2rem;
+    color: var(--ui-text-muted);
+    max-inline-size: 75ch;
+}
+
+.admin-page .admin-workspace-header > * {
+    min-width: 0;
+}
+
+.admin-page .admin-workspace-header > :where(.nav, .admin-hero-actions) {
+    margin: 0;
+}
+
+.admin-page .admin-workspace--settings { max-inline-size: 90rem; }
+.admin-page .admin-workspace--form { max-inline-size: 74rem; margin-inline: auto; }
+.admin-page .admin-workspace--focused { max-inline-size: 42rem; }
+
+:where(.admin-page) :where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: 2px;
+}
+
 .admin-page .tree-toggle:where(:not(.ui-button)) {
     background: #fff;
     color: #2271b1;

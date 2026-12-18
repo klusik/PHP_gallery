@@ -102,20 +102,18 @@ function view_render_admin_public_widgets(array $model): void
         : 0;
 
     echo
-        '<section class="public-widgets-heading ui-surface ui-surface--translucent"><p class="admin-kicker">'
-            . e(t('admin.widgets.kicker', 'Appearance / Widgets'))
-            . '</p>';
+        '<header class="admin-workspace-header"><div>';
     echo
         '<h1>'
             . e(t('admin.widgets.title', 'Public content widgets'))
             . '</h1>';
     echo
-        '<p class="muted">'
+        '<p>'
             . e(t(
                 'admin.widgets.intro',
                 'Publish curated text, link collections and announcements. Widget changes are independent of Theme settings.',
             ))
-            . '</p>';
+            . '</p></div>';
     echo
         '<nav class="public-widgets-actions"><a class="ui-button ui-button--secondary" href="'
             . e((string) ($model['theme_url'] ?? ''))
@@ -133,7 +131,7 @@ function view_render_admin_public_widgets(array $model): void
             . e((string) ($model['new_url'] ?? ''))
             . '">'
             . e(t('admin.widgets.add', 'Add widget'))
-            . '</a></nav></section>';
+            . '</a></nav></header>';
     if ((string) ($model['notice'] ?? '') !== '') {
         echo
             '<p class="ui-feedback" data-ui-state="success" role="status">'
@@ -150,7 +148,7 @@ function view_render_admin_public_widgets(array $model): void
     }
     echo '<div class="public-widgets-workspace" data-public-widgets-admin>';
     echo
-        '<section class="public-widgets-list ui-surface ui-surface--translucent"><h2>'
+        '<section class="public-widgets-list ui-surface"><h2>'
             . e(t('admin.widgets.existing', 'Existing widgets'))
             . '</h2>';
     if ($rows === []) {
@@ -237,7 +235,7 @@ function view_render_admin_public_widgets(array $model): void
     }
     echo '</section>';
     echo
-        '<section class="public-widgets-editor ui-surface ui-surface--translucent"><h2>'
+        '<section class="public-widgets-editor ui-surface"><h2>'
             . e(
                 $editing
                     ? t('admin.widgets.edit', 'Edit widget')

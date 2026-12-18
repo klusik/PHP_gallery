@@ -108,7 +108,7 @@ function view_render_admin_dashboard(array $model): void
         . ' data-maintenance-url="'
         . e(url_for('admin_maintenance_center', ['tab' => 'tools'])) . '">';
     echo
-        '<header class="admin-dashboard-toolbar"><h1>'
+        '<header class="admin-workspace-header admin-dashboard-toolbar"><h1>'
             . e(t('admin.dashboard.tab_overview', 'Overview'))
             . '</h1><div class="nav" role="group" aria-label="'
             . e(t('admin.dashboard.hero_actions_label', 'Dashboard actions'))
@@ -219,7 +219,7 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
             . csrf_field();
     $controls = (array) ($model['gallery_controls'] ?? []);
     echo
-        '<section class="admin-gallery-workspace ui-surface ui-surface--translucent" data-feature-plan-url="'
+        '<section class="admin-gallery-workspace ui-surface" data-feature-plan-url="'
             . e((string) ($controls['feature_plan_url'] ?? ''))
             . '" data-feature-apply-url="'
             . e((string) ($controls['feature_apply_url'] ?? ''))
@@ -246,7 +246,7 @@ function view_render_admin_dashboard_galleries_panel(array $model): void
                 'Gallery ordering ready.',
             ))
             . '</span></div>';
-    echo '</header><div class="admin-gallery-command-panel ui-surface ui-surface--flat ui-surface--subtle">';
+    echo '</header><div class="admin-gallery-command-panel">';
     echo '<div class="admin-gallery-controls">';
     echo '<label class="admin-gallery-search-label ui-field" hidden><span class="ui-field__label">'
         . e(t('admin.gallery_list.search_label', 'Search galleries'))
