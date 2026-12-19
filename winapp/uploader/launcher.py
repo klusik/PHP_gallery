@@ -69,6 +69,7 @@ from .models import ImportJob, RECOVERABLE_ITEM_STATES
 from .watcher import runtime, state as watcher_state
 from .watcher.configuration import DesktopConfiguration
 from .watcher.desktop import DesktopCapture
+from .flight_telemetry import FlightTelemetry
 from .watcher.profile import (
     WATCHER_ONCE_LOCK, WatcherProfile, capacity_handoff_overlaps,
 )
@@ -597,6 +598,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         if handshake is not None:
             qt_mode: GuiModeOwner | None = None
             qt_mode_lock = threading.Lock()
+            flight_telemetry = FlightTelemetry(
+                lambda: store.load(read_only=True).simconnect_dll_path,
+            )
 
             def saved_gui_mode() -> GuiModeOwner:
                 """Initialize the shared Qt mode owner before work admission.
@@ -804,6 +808,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                             cancelled=cancelled,
                         )) if expected_record is not None and expected_record.mode == 'linked' else None
                     ),
+                    flight_telemetry=flight_telemetry,
                 )
                 admitted.restart_record = work.restart
                 admitted.restart_ordinary = installer_restart is None
@@ -1065,6 +1070,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 running_imports=start_work.running_imports,
                 import_state_unverified=start_work.refusal_stage == 'import',
                 capture=capture,
+                flight_telemetry=flight_telemetry,
                 recoverable_capture=start_work.recoverable_capture,
                 resume_capture=resume_capture,
                 reset_watcher=start_work.reset_pending,

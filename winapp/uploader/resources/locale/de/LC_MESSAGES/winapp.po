@@ -3171,3 +3171,36 @@ msgstr ""
 
 msgid "Waiting for flight data"
 msgstr "Warten auf Flugdaten"
+
+msgid "Waiting for Microsoft Flight Simulator"
+msgstr "Warten auf Microsoft Flight Simulator"
+
+msgid "Waiting for SimConnect"
+msgstr "Warten auf SimConnect"
+
+msgid "Live flight telemetry requires Windows"
+msgstr "Live-Flugtelemetrie erfordert Windows"
+
+msgid "Simulator paused"
+msgstr "Simulator pausiert"
+
+msgid "Flight data is stale"
+msgstr "Die Flugdaten sind veraltet"
+
+msgid "SimConnect is unavailable"
+msgstr "SimConnect ist nicht verfügbar"
+
+msgid "Flight data is unavailable"
+msgstr "Flugdaten sind nicht verfügbar"
+
+msgid "Load SimBrief plan…"
+msgstr "SimBrief-Plan laden…"
+
+msgid "Clear SimBrief plan"
+msgstr "SimBrief-Plan entfernen"
+
+msgid "SimBrief plan cleared."
+msgstr "Der SimBrief-Plan wurde entfernt."
+
+msgid "Could not update the SimBrief plan."
+msgstr "Der SimBrief-Plan konnte nicht aktualisiert werden."

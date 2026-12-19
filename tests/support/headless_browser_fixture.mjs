@@ -883,23 +883,26 @@ export async function terminateOwnedProcessTree(browser, browserExit, processLab
         }
         return false;
     }
-    if (process.platform === 'linux') {
+    if (process.platform === 'linux' && browser.exitCode === null && browser.signalCode === null) {
         for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
     }
     if (browser.exitCode === null && browser.signalCode === null) {
         if (process.platform === 'linux') {
-            for (const pid of [...owned.keys()].reverse()) signalOwnedPid(pid, 'SIGTERM');
+            for (const pid of [...(await aliveOwnedProcesses(owned)).keys()].reverse()) signalOwnedPid(pid, 'SIGTERM');
         }
         signalOwnedPid(browser.pid, 'SIGTERM');
         await withTimeout(browserExit.catch(() => {}), browserGracefulCloseTimeoutMs, 'Owned ' + processLabel + ' graceful termination timeout').catch(() => {});
     }
     if (process.platform === 'linux') {
-        for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+        if (browser.exitCode === null && browser.signalCode === null) {
+            for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+        }
         const remainingOwned = await aliveOwnedProcesses(owned);
         if (browser.exitCode === null && browser.signalCode === null) remainingOwned.set(browser.pid, await processStartTime(browser.pid));
         const forced = remainingOwned.size > 0;
         for (const pid of [...remainingOwned.keys()].reverse()) signalOwnedPid(pid, 'SIGKILL');
-        await withTimeout(waitForOwnedProcesses(remainingOwned, browserExit), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' descendants remained after forced termination');
+        await withTimeout(waitForOwnedProcesses(remainingOwned, browserExit, performance.now() + browserForcedCloseTimeoutMs),
+            browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' descendants remained after forced termination');
         return forced;
     } else if (browser.exitCode === null && browser.signalCode === null) {
         signalOwnedPid(browser.pid, 'SIGKILL');
@@ -985,16 +988,16 @@ async function aliveOwnedProcesses(owned) {
  * Wait until known owned descendants and Chromium itself have exited.
  * @param {Map<number,string|null>} owned Process identities captured before termination.
  * @param {Promise<number|null>} browserExit Exact child exit observation.
+ * @param {number} deadline Monotonic deadline shared with this shutdown phase.
  * @returns {Promise<void>} Resolves after all captured owned identities exit.
  */
-async function waitForOwnedProcesses(owned, browserExit) {
+async function waitForOwnedProcesses(owned, browserExit, deadline) {
     await browserExit.catch(() => {});
-    const deadline = performance.now() + browserForcedCloseTimeoutMs;
     while (performance.now() < deadline) {
         if (!(await aliveOwnedProcesses(owned)).size) return;
-        await new Promise(resolve => setTimeout(resolve, ownedProcessPollMs));
+        await new Promise(resolve => setTimeout(resolve, Math.min(ownedProcessPollMs, remaining(deadline))));
     }
-    if ((await aliveOwnedProcesses(owned)).size) throw new Error('Owned Chromium process descendants remained after forced termination');
+    if ((await aliveOwnedProcesses(owned)).size) throw new Error('Owned Chromium process descendants remained at the shutdown deadline');
 }
 
 /**
@@ -1027,9 +1030,17 @@ export async function closeOwnedBrowser(command, browser, browserExit, snapshot,
         await withTimeout(command('Browser.close'), browserGracefulCloseTimeoutMs, 'Owned Chromium Browser.close timeout');
     } catch (error) { gracefulError = error; }
     try {
-        await withTimeout(browserExit, browserGracefulCloseTimeoutMs, 'Owned Chromium graceful exit timeout');
+        const gracefulDeadline = performance.now() + browserGracefulCloseTimeoutMs;
+        await withTimeout(browserExit, remaining(gracefulDeadline), 'Owned Chromium graceful exit timeout');
+        if (browser.exitCode === 0 && socketClosed()) gracefulError = null;
+        if (browser.exitCode === 0 && gracefulError === null && process.platform === 'linux') {
+            // Renderer and utility processes can finish their normal exit after the main browser.
+            await waitForOwnedProcesses(snapshot, browserExit, gracefulDeadline);
+        }
     } catch (error) { gracefulError ??= error; }
-    if (browser.exitCode === 0 && socketClosed()) gracefulError = null;
+    if (browser.exitCode !== 0) {
+        gracefulError ??= new Error('Owned Chromium exited with ' + (browser.signalCode ?? browser.exitCode));
+    }
     try {
         const forced = await terminateOwnedProcessTree(browser, browserExit, 'Chromium', snapshot);
         if (forced) gracefulError ??= new Error('Owned Chromium descendants required forced termination after Browser.close');

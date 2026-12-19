@@ -126,6 +126,23 @@ async function checkpoint(evaluate, expression) {
 }
 
 /**
+ * Wait for a bounded diagnostic observation from the fixture's private control lane.
+ * @param {function(Record<string,unknown>):boolean} ready Predicate for current transport or acquisition evidence.
+ * @returns {Promise<void>} Resolves when the exact expected state is observed.
+ */
+async function nativeDiagnostics(ready) {
+    const deadline = AbortSignal.timeout(CHECKPOINT_MS);
+    while (!deadline.aborted) {
+        const reply = once(lines, 'line', {signal: deadline});
+        publish({native: 'diagnostic'});
+        const [message] = await reply;
+        if (ready(JSON.parse(message))) return;
+        await delay(POLL_MS);
+    }
+    throw new Error('Production Overlay diagnostics did not reach the expected state.');
+}
+
+/**
  * Read the actual screenshot bytes for one verified renderer checkpoint.
  * @param {function({fullPage?:boolean}=):Promise<string>} captureScreenshot Chromium screenshot capture.
  * @param {string} name Stable screenshot stem.
@@ -378,6 +395,31 @@ try {
             await checkpoint(readPage, literal + '?.textContent === "First profile"');
             assert.deepEqual(await evaluate(widgetIds), firstIds);
             assert.equal(await evaluate('document.querySelector("#test-indicator").hidden'), true);
+
+            const sameBrowser = await evaluate('performance.timeOrigin');
+            publish({native: 'standalone'});
+            await checkpoint(readPage, 'Array.from(document.querySelectorAll("[data-id]"))'
+                + '.some(widget => widget.textContent.includes("Fixture Airframe") && getComputedStyle(widget).opacity > 0)');
+            const liveState = 'fetch("/api/v1/state").then(response => response.json())';
+            await checkpoint(readPage, liveState + '.then(state => state.freshness === "live" && !state.flight.origin'
+                + ' && state.telemetry.indicated_airspeed_mps === 55 && state.telemetry.wind_velocity_mps === 7)');
+            const liveSession = await evaluate(liveState + '.then(state => state.session_id)');
+            await nativeDiagnostics(value => value.acquisition.connection === 1 && value.transport.renderer?.visible > 0);
+            publish({native: 'recording'});
+            await nativeDiagnostics(value => value.acquisition.recording && value.acquisition.connection === 1);
+            publish({native: 'load'});
+            await checkpoint(readPage, liveState + '.then(state => state.flight.destination === "ESSA")');
+            publish({native: 'replace'});
+            await checkpoint(readPage, liveState + '.then(state => state.flight.destination === "EDDF")');
+            publish({native: 'clear'});
+            await checkpoint(readPage, liveState + '.then(state => !state.flight.origin && !state.flight.destination)');
+            publish({native: 'stop_recording'});
+            await nativeDiagnostics(value => !value.acquisition.recording && value.acquisition.connection === 1);
+            assert.equal(await evaluate(liveState + '.then(state => state.session_id)'), liveSession);
+            assert.equal(await evaluate('performance.timeOrigin'), sameBrowser);
+            publish({native: 'hidden'});
+            await nativeDiagnostics(value => value.transport.renderer?.configured > 0
+                && value.transport.renderer.visible === 0 && value.transport.renderer.hidden > 0);
         },
     });
     assert.match(result.result, /^BROWSER PASS/);

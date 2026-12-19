@@ -133,6 +133,12 @@ require a complete local `local-integration` audit and `authoring` on the same
 candidate. Fix failed or missing local coverage and match tested bytes to Git.
 [Local qualification](TESTING.md#agent-execution-rule).
 
+Use the disposable fixture's local prerequisite command and focused suite
+entrypoints during development. Follow the run-specific progress JSON and open
+only the relevant failure log. An interrupted or timed-out run requires focused
+diagnosis and a fresh complete candidate audit. Require the complete local JSON
+and matching authoring fingerprint before exact-SHA hosted qualification.
+
 Hosted preparation owns generated metadata. Require exact-SHA BASIC and FULL
 under the [protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
 and [release lifecycle](docs/RELEASE_LIFECYCLE.md).

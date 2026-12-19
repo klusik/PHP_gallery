@@ -41,6 +41,7 @@ require_once __DIR__ . '/support/php_source.php';
 require_once __DIR__ . '/support/gallery_edit_writer_source.php';
 
 require_once dirname(__DIR__) . '/scripts/audit_lib.php';
+require_once dirname(__DIR__) . '/scripts/audit_local_progress.php';
 require_once dirname(__DIR__) . '/scripts/audit_winapp.php';
 $registry = require dirname(__DIR__) . '/scripts/audit_registry.php';
 
@@ -493,6 +494,11 @@ audit_test_assert(
 $expectedLocalSuites = array_values(array_diff($profiles['full'], ['winapp']));
 array_push($expectedLocalSuites, 'winapp-partitioned', 'source-headers-changed', 'ci-workflow-contract');
 $localSuites = $profiles['local-integration'] ?? [];
+$earlyLocalSuites = $profiles['candidate-preflight'] ?? [];
+audit_test_assert(
+    array_slice($localSuites, 0, count($earlyLocalSuites)) === $earlyLocalSuites,
+    'Local candidate integrity must be checked before launching functional suites.',
+);
 sort($expectedLocalSuites, SORT_STRING);
 sort($localSuites, SORT_STRING);
 audit_test_assert(
@@ -1779,6 +1785,76 @@ audit_test_assert(
     $options['report'] === 'cache/custom.md',
     'Report parser must accept inline option values.',
 );
+audit_test_assert(
+    parse_options(['audit.php', '--local-preflight'])['local-preflight']
+        && parse_options(['audit.php', '--local-status=cache/test-audit/run/progress.json'])['local-status']
+            === 'cache/test-audit/run/progress.json',
+    'Local audit prerequisite and progress commands must parse independently of the suite selector.',
+);
+
+$localProgressRoot = (string) tempnam(sys_get_temp_dir(), 'gallery-audit-progress-');
+audit_test_assert(is_file($localProgressRoot) && unlink($localProgressRoot), 'Cannot allocate the progress fixture.');
+$progressDirectory = $localProgressRoot . '/cache/test-audit/sample';
+audit_test_assert(mkdir($progressDirectory, 0700, true), 'Cannot create private audit progress storage.');
+$createdProgressDirectories = [$progressDirectory];
+try {
+    $startClock = hrtime(true) / 1e9;
+    $sourceIdentity = ['head_sha' => str_repeat('a', 40), 'worktree_sha256' => str_repeat('b', 64)];
+    $progressPath = $progressDirectory . '/progress.json';
+    $progress = new PhpGallery\Audit\LocalAuditProgress(
+        $progressDirectory, gmdate(DATE_ATOM), $startClock,
+        ['winapp-partitioned', 'browser-map'], $sourceIdentity, [], false,
+    );
+    $progress->start('winapp-partitioned');
+    $running = PhpGallery\Audit\audit_read_local_progress($localProgressRoot, $progressPath);
+    audit_test_assert(
+        $running['status'] === 'RUNNING' && $running['current_suite'] === 'winapp-partitioned'
+            && $running['source'] === $sourceIdentity && $running['completed_suites'] === 0
+            && $running['suites']['browser-map']['status'] === 'NOT RUN',
+        'Live progress must identify the exact source, current suite and outstanding work.',
+    );
+    unset($progress);
+    $interrupted = PhpGallery\Audit\audit_read_local_progress($localProgressRoot, $progressPath);
+    audit_test_assert(
+        $interrupted['status'] === 'INTERRUPTED' && !$interrupted['qualification_complete'],
+        'A released lease and unfinished checkpoint must never qualify a candidate.',
+    );
+
+    foreach ([
+        'timeout' => [124, true, 'TIMEOUT'],
+        'after-assertions' => [-11, false, 'ERROR'],
+        'php-fatal' => [255, false, 'ERROR'],
+    ] as $case => [$exitCode, $timedOut, $expectedStatus]) {
+        $directory = dirname($progressDirectory) . '/' . $case;
+        audit_test_assert(mkdir($directory, 0700), 'Cannot allocate a process outcome fixture.');
+        $createdProgressDirectories[] = $directory;
+        $progress = new PhpGallery\Audit\LocalAuditProgress(
+            $directory, gmdate(DATE_ATOM), $startClock, ['winapp-partitioned'], $sourceIdentity, [], false,
+        );
+        $progress->start('winapp-partitioned');
+        $progress->record('winapp-partitioned', [
+            'status' => 'FAIL', 'duration_seconds' => 0.5,
+            'counts' => ['passed' => 1], 'summary' => 'Child did not exit successfully.',
+            'log' => 'cache/test-audit/sample/winapp.log',
+            'details' => ['process' => ['exit_code' => $exitCode, 'timed_out' => $timedOut]],
+        ]);
+        $progress->finish('FAIL', 1);
+        $outcome = PhpGallery\Audit\audit_read_local_progress($localProgressRoot, $directory . '/progress.json');
+        audit_test_assert(
+            $outcome['status'] === $expectedStatus && $outcome['suites']['winapp-partitioned']['exit_code'] === $exitCode
+                && $outcome['suites']['winapp-partitioned']['failure']['abnormal_exit'] === ($exitCode < 0)
+                && $outcome['completed_suites'] === 1 && !$outcome['qualification_complete'],
+            'Completed assertions must never turn a timeout or crash into qualification.',
+        );
+    }
+} finally {
+    foreach ($createdProgressDirectories as $directory) {
+        PhpGallery\Audit\audit_cleanup_authoring_reports($directory);
+    }
+    rmdir(dirname($progressDirectory));
+    rmdir($localProgressRoot . '/cache');
+    rmdir($localProgressRoot);
+}
 
 audit_test_assert(
     output_is_skip("SKIP browser unavailable\n"),

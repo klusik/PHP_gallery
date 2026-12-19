@@ -2,9 +2,9 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/uploader/flight_dispatch_owner.py
 # Module Type: Flight Dispatch Persistence Service
-# Purpose: Attach fetched dispatch data to one verified stopped flight.
-# Responsibilities: Capture and recheck the exact session identity under the
-#   shared workspace lease before persisting optional SimBrief data.
+# Purpose: Apply optional SimBrief data to the selected live or stopped flight.
+# Responsibilities: Fence provider responses to their live generation or exact
+#   archived workspace identity before publishing or persisting dispatch data.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
@@ -17,8 +17,64 @@ from pathlib import Path
 import stat
 
 from .flight_jobs import SessionPlan, WorkspaceLease, read_document
-from .flight_simbrief import DispatchPlan, OFP_MAX_BYTES, identity_query
+from .flight_simbrief import DispatchPlan, OFP_MAX_BYTES, fetch_dispatch, identity_query
+from .flight_telemetry import FlightTelemetry
 from .state_store import atomic_write_json
+
+
+def live_dispatch_identity(profile: Path) -> str:
+    """Read the reusable identity from the profile or its legacy flights location.
+
+    Args:
+        profile (Path): Root of the current desktop profile.
+    Returns:
+        str: Last successful identity or empty text when absent.
+    """
+    for folder in ("overlay", "flights"):
+        try:
+            value = read_document(profile / folder / "simbrief-account.json").get("identity")
+        except ValueError:
+            continue
+        if isinstance(value, str):
+            return value
+    return ""
+
+
+def remember_live_dispatch_identity(profile: Path, identity: str) -> None:
+    """Keep the explicit successful identity outside the durable flight workspace.
+
+    Args:
+        profile (Path): Root of the current desktop profile.
+        identity (str): Validated SimBrief pilot identity from the explicit request.
+    Returns:
+        None: Atomically updates only the remembered identity.
+    """
+    identity_query(identity)
+    path = profile / "overlay" / "simbrief-account.json"
+    if path.is_symlink():
+        raise ValueError("Saved SimBrief identity cannot be redirected.")
+    atomic_write_json(path, {"identity": identity.strip()})
+
+
+def load_live_dispatch(telemetry: FlightTelemetry, profile: Path, identity: str) -> str:
+    """Fetch an explicitly selected plan without requiring a Watcher workspace.
+
+    Args:
+        telemetry (FlightTelemetry): Current profile's live generation owner.
+        profile (Path): Root of the current desktop profile.
+        identity (str): Explicit SimBrief pilot name or number.
+    Returns:
+        str: Origin/destination caption for the accepted plan.
+    """
+    request = telemetry.begin_dispatch()
+    try:
+        plan = fetch_dispatch(identity)
+        telemetry.finish_dispatch(request, plan)
+        remember_live_dispatch_identity(profile, identity)
+    except (OSError, RuntimeError, ValueError):
+        telemetry.fail_dispatch(request)
+        raise
+    return f"{plan.origin} → {plan.destination}"
 
 
 @dataclass(frozen=True)

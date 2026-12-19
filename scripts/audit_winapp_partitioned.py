@@ -389,6 +389,7 @@ def write_progress_snapshot(path: Path, state: dict[str, object]) -> None:
 def linux_qt_split_enabled(
     setting: str | None, platform: str, github_actions: str | None,
     baseline_path: str | None, windows_mode: str, *, local_integration: bool = False,
+    partition_count: int = WINDOWS_DIAGNOSTIC_FIRST_COUNT + WINDOWS_DIAGNOSTIC_SECOND_COUNT,
 ) -> bool:
     """Admit the exact Qt split for Linux CI and verified local integration.
 
@@ -399,6 +400,7 @@ def linux_qt_split_enabled(
         baseline_path (str | None): Immutable baseline checkout path, if set.
         windows_mode (str): Windows segment mode or an empty string.
         local_integration (bool): Explicit local-integration coordinator mode.
+        partition_count (int): Requested number of canonical partitions.
     Returns:
         bool: True for value ``1`` on an admitted Linux run of the full current inventory.
     Raises:
@@ -413,6 +415,8 @@ def linux_qt_split_enabled(
     if (platform != "linux" or (github_actions != "true" and not local_integration)
             or baseline_path or windows_mode):
         raise ValueError("Linux Qt split requires current Linux CI or local integration.")
+    if partition_count != WINDOWS_DIAGNOSTIC_FIRST_COUNT + WINDOWS_DIAGNOSTIC_SECOND_COUNT:
+        raise ValueError("Linux Qt split requires the complete canonical partition plan.")
     return True
 
 
@@ -1122,12 +1126,8 @@ def main(arguments: list[str]) -> int:
             os.environ.get('GITHUB_ACTIONS'),
             os.environ.get('PHP_GALLERY_WINAPP_BASELINE_DIR'), windows_mode,
             local_integration=mode == LINUX_QT_LOCAL_MODE,
+            partition_count=partition_count,
         )
-        if (linux_qt_split and partition_count != (
-                WINDOWS_DIAGNOSTIC_FIRST_COUNT
-                + WINDOWS_DIAGNOSTIC_SECOND_COUNT
-        )):
-            raise ValueError('Linux Qt split requires the complete canonical partition plan.')
         if windows_mode and (
             sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
             or os.environ.get('PHP_GALLERY_WINAPP_BASELINE_DIR')

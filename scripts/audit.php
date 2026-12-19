@@ -55,6 +55,7 @@ use function PhpGallery\Audit\audit_linux_winapp_command;
 use function PhpGallery\Audit\audit_authoring_source_identity;
 use function PhpGallery\Audit\audit_cleanup_authoring_reports;
 use function PhpGallery\Audit\audit_report_path;
+use function PhpGallery\Audit\audit_process_output;
 use function PhpGallery\Audit\audit_tool_version;
 use function PhpGallery\Audit\missing_required_php_test_passes;
 use function PhpGallery\Audit\audit_hosted_full_suite_ownership;
@@ -313,6 +314,9 @@ if ($options['help']) {
       --report <path>    Also write Markdown to the given path.
       --json <path>      Also write JSON to the given path.
       --no-report        Do not persist reports or logs.
+      --local-preflight  Run only the local-integration prerequisites inside the disposable fixture.
+      --local-winapp      Use the canonical Linux display and isolation for --suite=winapp-partitioned.
+      --local-status <progress.json>  Read one local audit's compact progress and liveness.
       --help             Show this help.
 
     Environment overrides:
@@ -350,6 +354,17 @@ if ($options['help']) {
 }
 
 $root = project_root();
+if ($options['local-status'] !== null) {
+    require_once __DIR__ . '/audit_local_progress.php';
+    try {
+        $progress = PhpGallery\Audit\audit_read_local_progress($root, $options['local-status']);
+        fwrite(STDOUT, json_encode($progress, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
+        exit(0);
+    } catch (Throwable $exception) {
+        fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . "\n");
+        exit(2);
+    }
+}
 $profiles = is_array($registry['profiles'] ?? null)
     ? $registry['profiles']
     : [];
@@ -368,11 +383,21 @@ if ($options['suite'] !== null) {
 $isAuthoringProfile = $profileLabel === 'authoring';
 $isLocalIntegrationProfile = $profileLabel === 'local-integration';
 $tracksWorktree = $isAuthoringProfile || $isLocalIntegrationProfile;
-if ($isLocalIntegrationProfile) {
-    if (getenv('GALLERY_WORKFLOW_BROWSER') === 'disabled') {
-        fwrite(STDERR, "BLOCKED Local integration requires real application browser coverage.\n");
+$localPreflightOnly = $options['local-preflight'];
+$localWinAppOnly = $options['local-winapp'];
+if ($localPreflightOnly && !$isLocalIntegrationProfile) {
+    fwrite(STDERR, "BLOCKED --local-preflight requires --profile=local-integration.\n");
+    exit(2);
+}
+if ($localWinAppOnly) {
+    if ($profileLabel !== 'suite:winapp-partitioned' || PHP_OS_FAMILY !== 'Linux') {
+        fwrite(STDERR, "BLOCKED --local-winapp requires the winapp-partitioned suite on Linux.\n");
         exit(2);
     }
+    putenv('PHP_GALLERY_REQUIRE_QT=1');
+    putenv('PHP_GALLERY_REQUIRE_PILLOW=1');
+}
+if ($isLocalIntegrationProfile) {
     putenv('PHP_GALLERY_BROWSER_REQUIRED=1');
     putenv('PHP_GALLERY_APACHE_REQUIRED=1');
     putenv('PHP_GALLERY_REQUIRE_QT=1');
@@ -481,8 +506,14 @@ putenv('PHP_GALLERY_AUDIT_CLASS=' . ($logCapacity === null ? 'routine' : 'capaci
 
 $startedAt = new DateTimeImmutable('now');
 $startedClock = microtime(true);
+$localStartedClock = $isLocalIntegrationProfile ? hrtime(true) / 1e9 : null;
 $persistReports = !$options['no_report'];
-$runId = $startedAt->format('Ymd-His') . '-' . getmypid();
+$localRunId = $isLocalIntegrationProfile ? (string) getenv('PHP_GALLERY_AUDIT_LOCAL_RUN_ID') : '';
+if ($localRunId !== '' && preg_match('/^local-[a-f0-9]{24}$/D', $localRunId) !== 1) {
+    fwrite(STDERR, "BLOCKED Invalid disposable local audit run identity.\n");
+    exit(2);
+}
+$runId = $localRunId !== '' ? $localRunId : $startedAt->format('Ymd-His') . '-' . getmypid();
 $reportRoot = $root . '/cache/test-audit';
 $runDirectory = $persistReports
     ? $reportRoot . '/' . $runId
@@ -522,9 +553,18 @@ $node = $authoringEnvironment === null
     : $authoringEnvironment['node'];
 $python = $isMinimalProfile ? null : resolve_python_command();
 $linuxLocalWinAppCommand = null;
-if ($isLocalIntegrationProfile && PHP_OS_FAMILY === 'Linux') {
+$linuxHostedWinAppCommand = null;
+if ($localWinAppOnly || ($profileLabel === 'suite:winapp-partitioned'
+    && PHP_OS_FAMILY === 'Linux' && getenv('GITHUB_ACTIONS') === 'true'
+    && getenv('PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT') === '1')) {
     try {
-        $linuxLocalWinAppCommand = audit_linux_winapp_command($python, $root);
+        $winAppEnvironment = audit_linux_winapp_command($python, $root, $localWinAppOnly);
+        fwrite(STDOUT, $winAppEnvironment['observation'] . "\n");
+        if ($localWinAppOnly) {
+            $linuxLocalWinAppCommand = $winAppEnvironment['command'];
+        } else {
+            $linuxHostedWinAppCommand = $winAppEnvironment['command'];
+        }
     } catch (RuntimeException $error) {
         fwrite(STDERR, 'BLOCKED Linux WinApp Qt preflight. ' . $error->getMessage() . "\n");
         exit(2);
@@ -536,22 +576,22 @@ $git = $authoringEnvironment === null
 if ($isAuthoringProfile && $git !== null) {
     putenv('PHP_GALLERY_GIT=' . $git);
 }
-if ($isAuthoringProfile && $persistReports) {
+if ($tracksWorktree && $persistReports) {
     try {
         if (is_link(dirname($reportRoot)) || is_link($reportRoot)) {
-            throw new RuntimeException('The authoring report directory must be local to the checkout.');
+            throw new RuntimeException('The audit report directory must be local to the checkout.');
         }
-        if ($options['report'] !== null) {
+        if ($isAuthoringProfile && $options['report'] !== null) {
             $markdownPath = audit_authoring_report_target($root, $markdownPath, $git);
         }
-        if ($options['json'] !== null) {
+        if ($isAuthoringProfile && $options['json'] !== null) {
             $jsonPath = audit_authoring_report_target($root, $jsonPath, $git);
         }
-        if (
+        if ($isAuthoringProfile && (
             $markdownPath === $jsonPath
             || $markdownPath === $runJsonPath
             || $jsonPath === $runMarkdownPath
-        ) {
+        )) {
             throw new RuntimeException('Markdown and JSON require distinct report destinations.');
         }
     } catch (RuntimeException $exception) {
@@ -559,7 +599,7 @@ if ($isAuthoringProfile && $persistReports) {
         exit(2);
     }
 }
-$runDirectoryReady = $isAuthoringProfile
+$runDirectoryReady = $tracksWorktree
     ? @mkdir($runDirectory, 0700, true)
     : is_dir($runDirectory) || @mkdir($runDirectory, 0775, true) || is_dir($runDirectory);
 if (!$runDirectoryReady) {
@@ -760,6 +800,61 @@ $environment = $isMinimalProfile
 
 $tasks = [];
 $selectedSuiteIds = $suiteIds;
+$localProgress = null;
+$localPreflight = null;
+if ($isLocalIntegrationProfile) {
+    require_once __DIR__ . '/audit_local_progress.php';
+    require_once __DIR__ . '/audit_local_integration.php';
+    if ($persistReports) {
+        $localProgress = new PhpGallery\Audit\LocalAuditProgress(
+            $runDirectory, $startedAt->format(DATE_ATOM), $localStartedClock,
+            $suiteIds, $sourceIdentity, $environment, $localPreflightOnly,
+        );
+        fwrite(STDOUT, 'Progress: ' . relative_path($runDirectory, $root) . "/progress.json\n");
+    }
+    $localProgress?->start('preflight');
+    $preflightStarted = microtime(true);
+    $observations = [];
+    $problem = null;
+    try {
+        if ($sourceIdentity['blocker'] !== null) {
+            throw new RuntimeException($sourceIdentity['blocker']);
+        }
+        $observations = PhpGallery\Audit\audit_local_runtime($root, $node);
+        $observations[] = 'Disposable database ' . PhpGallery\Audit\audit_local_database();
+        PhpGallery\Audit\audit_local_apache($runDirectory);
+        $observations[] = 'Apache executed the PHP loopback fixture marker.';
+        if (PHP_OS_FAMILY === 'Linux') {
+            $winAppEnvironment = audit_linux_winapp_command($python, $root, true);
+            $linuxLocalWinAppCommand = $winAppEnvironment['command'];
+            $observations[] = $winAppEnvironment['observation'];
+        }
+        PhpGallery\Audit\audit_local_browser($root, $node, $browser);
+        $observations[] = 'Chromium passed the sandboxed loopback probe.';
+    } catch (RuntimeException|InvalidArgumentException $exception) {
+        $problem = $exception->getMessage();
+        $observations[] = $problem;
+    }
+    $preflightStatus = $problem === null ? STATUS_PASS : STATUS_BLOCKED;
+    $localPreflight = task_result(
+        'local-preflight', 'Local integration prerequisites', $preflightStatus,
+        microtime(true) - $preflightStarted, [],
+        $problem ?? 'Required local capabilities verified.',
+        audit_write_log('local-preflight', $observations),
+        ['problems' => $problem === null ? [] : [$problem], 'observations' => $observations],
+    );
+    $localProgress?->record('preflight', $localPreflight);
+    fwrite(STDOUT, '[prerequisites] ' . $preflightStatus . ' ' . $localPreflight['summary'] . "\n");
+    if ($localPreflightOnly || $preflightStatus !== STATUS_PASS) {
+        $exitCode = exit_code_for_status($preflightStatus);
+        $localProgress?->finish($preflightStatus, $exitCode);
+        if (!$persistReports && !audit_cleanup_authoring_reports($runDirectory)) {
+            fwrite(STDERR, "BLOCKED Could not remove the local preflight scratch directory.\n");
+            exit(2);
+        }
+        exit($exitCode);
+    }
+}
 if ($authoringEnvironment !== null) {
     $environment = $authoringEnvironment['environment'];
     $problems = $authoringEnvironment['problems'];
@@ -815,24 +910,6 @@ function audit_record_slow_check(string $name, float $duration): void
         'name' => $name,
         'duration_seconds' => round($duration, 4),
     ];
-}
-
-/**
- * Return a compact output excerpt suitable for a detailed suite log.
- *
- * @param array{exit_code:int,stdout:string,stderr:string,timed_out:bool,blocked?:bool,duration:float} $process Captured result from the audit process runner.
- * @return string Trimmed stdout and stderr joined by one newline when both exist.
- */
-function audit_process_output(array $process): string
-{
-    $parts = [];
-    if (trim((string) $process['stdout']) !== '') {
-        $parts[] = rtrim((string) $process['stdout']);
-    }
-    if (trim((string) $process['stderr']) !== '') {
-        $parts[] = rtrim((string) $process['stderr']);
-    }
-    return implode("\n", $parts);
 }
 
 /**
@@ -2393,7 +2470,8 @@ function audit_winapp_partition_progress(?array $progress): ?array
  */
 function audit_run_winapp_partitioned(?array $python): array
 {
-    global $root, $runDirectory, $persistReports, $isLocalIntegrationProfile, $linuxLocalWinAppCommand;
+    global $root, $runDirectory, $persistReports, $isLocalIntegrationProfile;
+    global $linuxLocalWinAppCommand, $linuxHostedWinAppCommand;
     $started = microtime(true);
     $id = 'winapp-partitioned';
     $label = 'WinApp complete Qt regression (fourteen bounded partitions)';
@@ -2460,7 +2538,7 @@ function audit_run_winapp_partitioned(?array $python): array
     if ($linuxLocalWinAppCommand !== null) {
         $partitionTimeoutSeconds = \PhpGallery\Audit\AUDIT_WINAPP_LOCAL_LINUX_PARTITION_SECONDS;
     }
-    $command = array_merge($linuxLocalWinAppCommand ?? $python, [
+    $command = array_merge($linuxLocalWinAppCommand ?? $linuxHostedWinAppCommand ?? $python, [
         '-m', 'scripts.audit_winapp_partitioned', $reportPath,
         (string) \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT,
         (string) $partitionTimeoutSeconds,
@@ -4495,6 +4573,7 @@ if ($delegatedToParallelOwners !== []) {
 foreach ($suiteIds as $suiteIndex => $suiteId) {
     $position = $suiteIndex + 1;
     $consoleLabel = audit_suite_console_label($suiteId);
+    $localProgress?->start($suiteId);
     fwrite(
         STDOUT,
         '['
@@ -4663,6 +4742,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             : 'Authoring requires this selected source check to complete.';
     }
     $tasks[] = $task;
+    $localProgress?->record($suiteId, $task);
 
     $statusText = str_pad((string) $task['status'], 8);
     fwrite(
@@ -4683,6 +4763,10 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     );
     fwrite(STDOUT, \PhpGallery\Audit\render_console_problems($task));
     fflush(STDOUT);
+    if ($isLocalIntegrationProfile && $task['status'] !== STATUS_PASS
+        && in_array($suiteId, $profiles['candidate-preflight'], true)) {
+        break;
+    }
 }
 
 if ($tracksWorktree) {
@@ -4931,6 +5015,9 @@ if ($profileLabel === 'release') {
 if ($isAuthoringProfile) {
     $report['selected_suites'] = $selectedSuiteIds;
 }
+if ($localPreflight !== null) {
+    $report['local_preflight'] = $localPreflight;
+}
 
 if ($persistReports) {
     $sourceFailuresPath = PhpGallery\Audit\write_source_failures(
@@ -4960,10 +5047,12 @@ if ($persistReports) {
             write_text_file($markdownPath, $markdown, $isAuthoringProfile);
         }
     } catch (RuntimeException $exception) {
+        $localProgress?->finish(STATUS_BLOCKED, exit_code_for_status(STATUS_BLOCKED));
         fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . PHP_EOL);
         exit(2);
     }
 }
+$localProgress?->finish($status, exit_code_for_status($status), relative_path($runJsonPath, $root));
 
 fwrite(STDOUT, str_repeat('-', 72) . "\n");
 fwrite(

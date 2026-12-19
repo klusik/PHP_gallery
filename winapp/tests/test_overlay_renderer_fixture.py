@@ -15,7 +15,10 @@ import sys
 from tempfile import TemporaryDirectory
 import threading
 
-from test_overlay_runtime import choose_port
+from test_overlay_runtime import ProfileFlightClient, REQUEST_TIMEOUT, choose_port
+from uploader.flight_recorder import FlightRecorder
+from uploader.flight_simbrief import DispatchPlan
+from uploader.flight_telemetry import FlightTelemetry
 from uploader.models import JsonValue
 from uploader.overlay.profile_templates import DEFAULT_STARTER_TEMPLATE, starter_profile
 from uploader.overlay.runtime import OverlayRuntime
@@ -220,6 +223,11 @@ class ProfileContextFixture(OverlayRuntime):
             None: Provides a live master and a private draft browser address.
         """
         super().__init__(root)
+        client = ProfileFlightClient()
+        self.telemetry = FlightTelemetry(
+            lambda: "", supported=True, present=lambda: True, factory=lambda _path, _emit: client,
+        )
+        self.recorder: FlightRecorder | None = None
         self._vectors: BrowserFixture | None = BrowserFixture()
         store = self.store
         first = store.create_profile("Two-card flight")
@@ -278,6 +286,9 @@ class ProfileContextFixture(OverlayRuntime):
         Returns:
             None: Keeps the same private token through all switching and edits.
         """
+        if isinstance(update.get("native"), str):
+            self._publish_native(str(update["native"]))
+            return
         if "context" not in update and self._vectors is not None:
             self._vectors.publish(update)
             return
@@ -298,6 +309,72 @@ class ProfileContextFixture(OverlayRuntime):
             phase if isinstance(phase, str) else None, follow_test=phase is None,
         )
         self._vectors = None
+
+    def _publish_native(self, action: str) -> None:
+        """Exercise the shared native owner through the same production URL.
+
+        Args:
+            action (str): Standalone, recording, dispatch or hidden-layout fixture step.
+        Returns:
+            None: Keeps the browser's main page and transport alive.
+        """
+        if action == "standalone":
+            self._vectors = None
+            profile = self.store.create_from_template(DEFAULT_STARTER_TEMPLATE)
+            self.store.select_profile(profile["id"])
+            self.set_source(self.telemetry.overlay_input)
+            self.telemetry.set_overlay(True)
+        elif action == "recording":
+            self.recorder = FlightRecorder(self.root / "flights", "fixture", "", lambda _l, _m: None)
+            self.recorder.bind_telemetry(self.telemetry)
+            self.recorder.start()
+        elif action == "stop_recording":
+            self._stop_recording()
+        elif action in {"load", "replace"}:
+            destination = "ESSA" if action == "load" else "EDDF"
+            plan = DispatchPlan("LKPR", destination, "", "", "", "", "", "", "")
+            self.telemetry.finish_dispatch(self.telemetry.begin_dispatch(), plan)
+        elif action == "clear":
+            self.telemetry.clear_dispatch()
+        elif action == "hidden":
+            profile = self.store.published()
+            if profile is not None:
+                self.store.publish(profile["id"], {
+                    **profile, "overrides": {},
+                    "widgets": [{**widget, "visible": False} for widget in profile["widgets"]],
+                })
+        elif action == "diagnostic":
+            print(json.dumps({
+                "transport": self.diagnostics().get("transport", {}),
+                "acquisition": self.telemetry.diagnostics(),
+            }), flush=True)
+
+    def _stop_recording(self) -> None:
+        """Seal and verify the fixture recorder while native Overlay demand remains.
+
+        Returns:
+            None: Removes the fixture's recording worker after its cutoff.
+        Raises:
+            RuntimeError: The fixture did not produce a verified final checkpoint.
+        """
+        if self.recorder is not None:
+            self.recorder.stop()
+            self.recorder.join(REQUEST_TIMEOUT)
+            if not self.recorder.verify_terminal_checkpoint():
+                raise RuntimeError("Fixture recorder did not stop safely.")
+            self.recorder = None
+
+    def close(self) -> None:
+        """Close both the fixture's recording sink and real HTTP listener.
+
+        Returns:
+            None: Releases the native stand-in and the test's bound port.
+        """
+        try:
+            self._stop_recording()
+        finally:
+            self.telemetry.close(REQUEST_TIMEOUT)
+            super().close()
 
 
 def serve() -> None:

@@ -3069,3 +3069,36 @@ msgstr ""
 
 msgid "Waiting for flight data"
 msgstr "Čeká na letová data"
+
+msgid "Waiting for Microsoft Flight Simulator"
+msgstr "Čeká se na Microsoft Flight Simulator"
+
+msgid "Waiting for SimConnect"
+msgstr "Čeká se na SimConnect"
+
+msgid "Live flight telemetry requires Windows"
+msgstr "Živá letová telemetrie vyžaduje Windows"
+
+msgid "Simulator paused"
+msgstr "Simulátor pozastaven"
+
+msgid "Flight data is stale"
+msgstr "Letová data už nejsou aktuální"
+
+msgid "SimConnect is unavailable"
+msgstr "SimConnect není dostupný"
+
+msgid "Flight data is unavailable"
+msgstr "Letová data nejsou dostupná"
+
+msgid "Load SimBrief plan…"
+msgstr "Načíst plán SimBrief…"
+
+msgid "Clear SimBrief plan"
+msgstr "Odebrat plán SimBrief"
+
+msgid "SimBrief plan cleared."
+msgstr "Plán SimBrief byl odebrán."
+
+msgid "Could not update the SimBrief plan."
+msgstr "Plán SimBrief se nepodařilo aktualizovat."

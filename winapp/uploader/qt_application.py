@@ -30,7 +30,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
     QMainWindow, QMenu, QMenuBar, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy,
     QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -38,9 +38,11 @@ from PySide6.QtWidgets import (
 from .watcher.capture_session import CaptureCommands, CaptureStatus
 from .config import load_ui_language
 from .desktop_connection import ConnectionActions, DependencyActions, RuntimeSettings, RuntimeValues
+from .flight_dispatch_owner import live_dispatch_identity, load_live_dispatch
 from .flight_jobs import FlightPreferences
 from .import_commands import ImportActions
 from .flight_report_translations import tr
+from .flight_simbrief import identity_query
 from .game_presence import GamePresence
 from .gui_backend_profile import GuiProfileWork
 from .localization import configure_language, current_language, gettext
@@ -61,9 +63,10 @@ from .qt_shell import QtAppHeader
 from .qt_theme import ActionButton, apply_qt_theme, qt_icon
 from .qt_update import QtUpdater
 from .overlay.runtime import OverlayRuntime
+from .flight_telemetry import FlightTelemetry
 from .state_store import ActivityWriter, JobStateStore
 from .support_report import (
-    build_support_report, format_live_support_snapshot,
+    build_support_report, format_live_support_snapshot, format_overlay_support,
     format_support_incidents, format_utc_preference_support,
     format_watch_incident_support,
     redact_support_text, save_support_report,
@@ -440,6 +443,7 @@ class QtWindow(QMainWindow):
         dependencies: DependencyActions | None = None,
         import_state_unverified: bool = False,
         capture_queue_unavailable: bool = False,
+        flight_telemetry: FlightTelemetry | None = None,
     ) -> None:
         """Compose native pages and restore shared window geometry.
 
@@ -465,6 +469,8 @@ class QtWindow(QMainWindow):
                 work verification and upload commands were withheld at startup.
             capture_queue_unavailable (bool): A known Watcher journal remained
                 unavailable through the startup recheck.
+            flight_telemetry (FlightTelemetry | None): Native acquisition shared
+                by the launcher and any admitted recorder for this profile.
         Returns:
             None: Creates the Qt shell without automatically resuming a writer.
         """
@@ -484,10 +490,22 @@ class QtWindow(QMainWindow):
         self._connections = connections
         self.capture: QtCapture | None = None
         self._game_presence: GamePresence | None = None
-        self._overlay = OverlayRuntime(profile / "overlay", current_language(), version)
+        self._flight_telemetry = flight_telemetry or FlightTelemetry(
+            lambda: str(runtime_settings.load().get('simconnect_dll_path', ''))
+            if runtime_settings is not None else '',
+        )
+        self._overlay = OverlayRuntime(
+            profile / "overlay", current_language(), version,
+            live_demand=self._flight_telemetry.set_overlay,
+            acquisition_status=self._flight_telemetry.diagnostics,
+        )
+        self._overlay.set_source(self._flight_telemetry.overlay_input)
         self._overlay_designer: OverlayDesigner | None = None
         self._overlay_guide: QtOverlayGuide | None = None
         self._overlay_restore_lane: QtReadLane[bool] | None = None
+        self._overlay_dispatch_lane = QtReadLane[str](
+            self._overlay_dispatch_message, self._overlay_dispatch_finished, self,
+        )
         self._edit_focus: QWidget | None = None
         self._support_dialog: QDialog | None = None
         self._saved_reports_dialog: QDialog | None = None
@@ -822,6 +840,8 @@ class QtWindow(QMainWindow):
                 self._overlay_guide = QtOverlayGuide(self._overlay, self)
                 self._overlay_guide.test_changed.connect(self._refresh_overlay_context)
                 self._overlay_guide.library_changed.connect(self._overlay_setup_changed)
+                self._overlay_guide.simbrief_requested.connect(self._load_overlay_dispatch)
+                self._overlay_guide.simbrief_clear_requested.connect(self._clear_overlay_dispatch)
             self._overlay_guide.tabs.setCurrentIndex(0)
             self._overlay_guide.refresh()
         except (OSError, ValueError):
@@ -830,6 +850,84 @@ class QtWindow(QMainWindow):
         self._overlay_guide.show()
         self._overlay_guide.raise_()
         self._overlay_guide.activateWindow()
+
+    def _load_overlay_dispatch(self) -> None:
+        """Ask for an explicit SimBrief identity in the OBS setup window.
+
+        Returns:
+            None: Uses the same provider and live generation with or without Watcher.
+        """
+        guide = self._overlay_guide
+        if guide is None or self._overlay_dispatch_lane.busy():
+            return
+        capture = self.capture.commands if self.capture is not None else None
+        saved = capture.dispatch_identity() if capture is not None else live_dispatch_identity(self.profile)
+        identity, accepted = QInputDialog.getText(
+            guide, 'SimBrief', tr(current_language(), 'simbrief_identity'), text=saved,
+        )
+        if not accepted:
+            return
+        identity = identity.strip()
+        try:
+            identity_query(identity)
+        except ValueError:
+            self._overlay_dispatch_message(tr(current_language(), 'simbrief_identity_invalid'))
+            return
+        self._overlay_dispatch_message(gettext('Loading…'))
+        self._overlay_dispatch_lane.submit(lambda stop, publish: publish(
+            capture.load_dispatch(identity) if capture is not None else
+            load_live_dispatch(self._flight_telemetry, self.profile, identity),
+        ) if not stop.is_set() else None)
+
+    def _clear_overlay_dispatch(self) -> None:
+        """Clear the current live or staged plan through its existing owner.
+
+        Returns:
+            None: Refreshes the OBS setup result after the accepted clear.
+        """
+        if self._overlay_dispatch_lane.busy():
+            return
+        capture = self.capture.commands if self.capture is not None else None
+
+        def clear(stop: Event, publish: Callable[[str], None]) -> None:
+            """Perform the selected local dispatch operation off the event loop.
+
+            Args:
+                stop (Event): Cancellation fence for this view.
+                publish (Callable[[str], None]): Current setup message receiver.
+            Returns:
+                None: Publishes a localized completion message.
+            """
+            if not stop.is_set():
+                if capture is not None:
+                    capture.clear_dispatch()
+                else:
+                    self._flight_telemetry.clear_dispatch()
+                publish(gettext('SimBrief plan cleared.'))
+
+        self._overlay_dispatch_lane.submit(clear)
+
+    def _overlay_dispatch_message(self, message: str) -> None:
+        """Show a safe SimBrief result in the current setup window.
+
+        Args:
+            message (str): Localized status or approved airport pair.
+        Returns:
+            None: Updates setup feedback if the guide is present.
+        """
+        if self._overlay_guide is not None:
+            self._overlay_guide.notice.setText(message)
+
+    def _overlay_dispatch_finished(self, failure: str) -> None:
+        """Show a generic SimBrief failure without exposing provider details.
+
+        Args:
+            failure (str): Safe operation failure class or empty success value.
+        Returns:
+            None: Retains the result view and lets the user retry explicitly.
+        """
+        if failure:
+            self._overlay_dispatch_message(gettext('Could not update the SimBrief plan.'))
 
     def _overlay_setup_changed(self) -> None:
         """Synchronize the Designer after an OBS profile or canvas change.
@@ -937,7 +1035,6 @@ class QtWindow(QMainWindow):
             preferences=preferences,
         )
         self.capture = panel
-        self._overlay.set_source(getattr(commands, "overlay_input", None))
         panel.overlay_requested.connect(self.open_overlay)
         self.flight_reports.attach_capture(commands)
         self.photos.start_contextual = commands.start_contextual
@@ -2655,6 +2752,7 @@ class QtWindow(QMainWindow):
             recovery.support_snapshot(import_review=self._profile_recovery_import_review)
             if recovery is not None else 'Local profile recheck: idle',
             self.updater.support_snapshot(),
+            format_overlay_support(self._overlay.diagnostics()),
         ))
         return '\n'.join(parts)
 
@@ -3370,6 +3468,12 @@ class QtWindow(QMainWindow):
                 self._layout_close_timer.start()
                 event.ignore()
                 return
+        if not self._flight_telemetry.close(0.0):
+            self._exiting = True
+            self.statusBar().showMessage(gettext('Waiting for SimConnect to release the flight recorder.'))
+            self._layout_close_timer.start()
+            event.ignore()
+            return
         self.shutdown()
         event.accept()
 
@@ -3460,11 +3564,13 @@ class QtWindow(QMainWindow):
         self._capture_presentation_lane.close()
         if self._overlay_restore_lane is not None:
             self._overlay_restore_lane.close()
+        self._overlay_dispatch_lane.close()
         if self._overlay_guide is not None:
             self._overlay_guide.shutdown()
         if self._overlay_designer is not None:
             self._overlay_designer.shutdown()
         self._overlay.close()
+        self._flight_telemetry.close(0.0)
         self.operator.close()
         if self.capture is not None:
             self.capture.close_view()
@@ -3550,6 +3656,7 @@ def run_qt(
     dependencies: DependencyActions | None = None,
     import_state_unverified: bool = False,
     retry_startup_work: QtStartupWorkProbe | None = None,
+    flight_telemetry: FlightTelemetry | None = None,
 ) -> bool:
     """Start a single Qt event loop and confirm the first retained scene frame.
 
@@ -3582,6 +3689,8 @@ def run_qt(
             commands on the current profile.
         retry_startup_work (QtStartupWorkProbe | None): Optional exact profile
             recheck that remains eligible after an unavailable first frame.
+        flight_telemetry (FlightTelemetry | None): Profile acquisition owner shared
+            with Watcher regardless of upload or retained-work admission.
     Returns:
         bool: True if a Settings or menu action requested an ordinary relaunch.
     Raises:
@@ -3623,6 +3732,7 @@ def run_qt(
         runtime_settings=runtime_settings, connections=connections,
         dependencies=dependencies, import_state_unverified=import_state_unverified,
         capture_queue_unavailable=capture_queue_unavailable,
+        flight_telemetry=flight_telemetry,
     )
     if recovery is not None:
         window.continue_profile_recovery(

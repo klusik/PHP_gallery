@@ -295,12 +295,12 @@ jobs:
         id: python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.14.10'
+          python-version-file: .github/ci-python-version
 
       # Use the constrained core profile without adding Qt to this portable owner.
       - name: Install declared WinApp core test dependencies
         run: |
-          python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
+          python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt -c .github/ci-linux-python-constraints.txt
           python -m pip check
 
       # Delegate every registered portable fixture to the central profile and
@@ -1133,7 +1133,7 @@ jobs:
         id: python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.14.10'
+          python-version-file: .github/ci-python-version
 
       - name: Install the pinned WinApp raster dependency
         run: python -m pip install --disable-pip-version-check -c winapp/constraints.txt Pillow

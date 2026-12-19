@@ -316,6 +316,7 @@ class SimConnectFlightClient:
         self.simulator_build: str | None = None
         self.generation: int | None = None
         self.aircraft: str | None = None
+        self.connection_generation = 0
         self.flight_loaded = False
         self.running: bool | None = None
         self.pause_flags: int | None = None
@@ -704,6 +705,7 @@ class SimConnectFlightClient:
             self._add_core_definition()
             for index, (key, variable, units) in enumerate(OPTIONAL_SIMVARS):
                 self._add_optional(index, key, variable, units)
+            self.connection_generation += 1
             self._emit(
                 "info",
                 f"SimConnect connected to {self.simulator}; "

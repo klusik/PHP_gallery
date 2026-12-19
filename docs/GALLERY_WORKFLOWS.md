@@ -159,6 +159,14 @@ that reports ordinary positive inode numbers. A PHP CLI memory limit of
 The [Linux WinApp preflight](../TESTING.md#agent-execution-rule) checks the
 qualified Python, Qt dependencies and Xvfb setup before the suite starts.
 
+Use `--preflight-local-integration` to validate an already disposable
+database and the local execution capabilities without starting the regression
+inventory. The same fixture launchers perform the full audit with
+`--audit-local-integration`. Each launcher prints the run-specific
+`progress.json` path. Its sibling `fixture-outcome.json` records the fixture
+exit, including cleanup and post-audit checks. Use the central status command
+to read both outcomes.
+
 For release preparation, finish the version, documentation, manual, and manifest
 steps in `RELEASE.md` and initialize the qualification fingerprint first. Then
 use the same prerequisite environment with:

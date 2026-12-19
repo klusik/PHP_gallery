@@ -817,15 +817,18 @@ $registry = [
 $registry['php_fast_tests'] = $phpRegistry['quick_tests'];
 $registry['thumbnail_batch_tests'] = $phpRegistry['thumbnail_batch_tests'];
 $registry['gallery_request_tests'] = $phpRegistry['gallery_request_tests'];
-// Final local integration reuses every full owner and the complete partitioned
-// WinApp inventory used by the hosted portable owner.
+// Run the existing candidate preflight before local functional owners. Retain
+// each full owner and the complete partitioned WinApp inventory exactly once.
+$localCandidatePreflight = $registry['profiles']['candidate-preflight'];
 $registry['profiles']['local-integration'] = [
-    ...array_map(
-        static fn(string $suite): string => $suite === 'winapp' ? 'winapp-partitioned' : $suite,
-        $registry['profiles']['full'],
-    ),
-    'source-headers-changed',
-    'ci-workflow-contract',
+    ...$localCandidatePreflight,
+    ...array_values(array_diff(
+        array_map(
+            static fn(string $suite): string => $suite === 'winapp' ? 'winapp-partitioned' : $suite,
+            $registry['profiles']['full'],
+        ),
+        $localCandidatePreflight,
+    )),
 ];
 // Reuse the exact quick profile and append only the isolated feature owner.
 $registry['profiles']['thumbnail-batch'] = array_merge(

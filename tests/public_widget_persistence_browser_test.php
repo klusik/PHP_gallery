@@ -259,20 +259,20 @@ try {
         $childResult = is_file($resultPath) && !is_link($resultPath)
             ? json_decode((string) file_get_contents($resultPath), true)
             : null;
+        $detail = is_array($childResult) ? ($childResult['detail'] ?? '') : '';
         if (
             is_array($childResult)
             && is_string($childResult['stage'] ?? null)
             && preg_match('/^[a-zA-Z0-9 ._-]+$/D', $childResult['stage']) === 1
             && strlen($childResult['stage'])
                 <= PUBLIC_WIDGET_BROWSER_RESULT_STAGE_MAX_CHARACTERS
-            && is_string($childResult['detail'] ?? '')
-            && preg_match('/^[a-zA-Z0-9 ._-]*$/D', $childResult['detail']) === 1
-            && strlen($childResult['detail'])
+            && is_string($detail)
+            && preg_match('/^[a-zA-Z0-9 ._-]*$/D', $detail) === 1
+            && strlen($detail)
                 <= PUBLIC_WIDGET_BROWSER_RESULT_DETAIL_MAX_CHARACTERS
         ) {
             echo 'Widget browser child diagnostic: ' . $childResult['stage']
-                . ($childResult['detail'] !== ''
-                    ? ' ' . $childResult['detail'] : '') . "\n";
+                . ($detail !== '' ? ' ' . $detail : '') . "\n";
         }
         echo 'Widget browser evidence retained: ' . $artifactDirectory . "\n";
     }

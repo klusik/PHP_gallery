@@ -15,6 +15,12 @@ in the agent workspace before pushing. Record both reports for the tested
 candidate. Protected publication requires the authenticated hosted qualification
 below for the exact prepared SHA.
 
+Local qualification runs the same candidate integrity owners before expensive
+functional work. The native Linux diagnostic and the local WinApp owner share
+the Xvfb, font, dependency and process-isolation preflight. The ordinary hosted
+portable owner remains responsible for its own core-runtime evidence.
+[Inventory and timing evidence](CI_LOCAL_QUALIFICATION_567.md).
+
 Before the reusable ordinary matrix starts, read-only `candidate-preflight`
 checks the exact checkout, generated-state freshness, workflow integrity and
 the cheap immutable-base changed-source native-header contract. That early

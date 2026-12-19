@@ -999,11 +999,25 @@ class QtBackendTests(_NativeQtAppFixture):
             mode = mock.MagicMock(spec=MAIN.GuiModeOwner)
             mode.view.return_value.state = 'legacy'
 
+            sampling_entered = Event()
             close_entered = Event()
             release_close = Event()
 
             class HeldRecorderClient:
                 """Represent the external SimConnect close boundary only."""
+
+                handle = ctypes.c_void_p(1)
+                last_error = ''
+                running = True
+                pause_flags = None
+
+                def sample(self) -> None:
+                    """Observe active acquisition before simulating retirement.
+
+                    Returns:
+                        None: No samples are needed to exercise the native close boundary.
+                    """
+                    sampling_entered.set()
 
                 def stop(self) -> None:
                     """Hold native release until the integration actions finish.
@@ -1021,7 +1035,6 @@ class QtBackendTests(_NativeQtAppFixture):
                 profile / 'flights', 'fixture gallery', '',
                 lambda _level, _message: None,
             )
-            recorder.stop()
             live_capture_status = CaptureStatus(
                 alive=True, watcher_worker_active=True,
             )
@@ -1032,6 +1045,8 @@ class QtBackendTests(_NativeQtAppFixture):
             ), mock.patch.object(
                 flight_recorder_module, 'SimConnectFlightClient',
                 return_value=HeldRecorderClient(),
+            ), mock.patch.object(
+                flight_recorder_module, 'msfs_running', return_value=True,
             ):
                 actions = MAIN.desktop_import_actions(
                     store, config, lambda: mode,
@@ -1063,6 +1078,8 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.application.processEvents()
                 recorder.start()
                 try:
+                    self.assertTrue(sampling_entered.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS))
+                    recorder.stop()
                     self.assertTrue(close_entered.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS))
                     self.assertTrue(recorder.is_alive())
                     self.assertFalse(recorder.completed)
@@ -1179,6 +1196,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertTrue(window.operator.activity.isVisible())
                     self.assertTrue(recorder.is_alive())
                 finally:
+                    recorder.stop()
                     release_close.set()
                     recorder.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
                 self.assertFalse(recorder.is_alive())

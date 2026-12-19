@@ -477,6 +477,7 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                 backoff before the verified final checkpoint is published.
         """
         entered = threading.Event()
+        sampling = threading.Event()
         retry_entered = threading.Event()
         release_retry = threading.Event()
         released = threading.Event()
@@ -509,6 +510,18 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                     None: Prepares deterministic native-close behavior.
                 """
                 self.attempts = 0
+                self.handle = ctypes.c_void_p(1)
+                self.running = True
+                self.pause_flags = None
+                self.last_error = ""
+
+            def sample(self) -> None:
+                """Show that the worker owns a native handle before Stop.
+
+                Returns:
+                    None: No flight observation is required to exercise release.
+                """
+                sampling.set()
 
             def stop(self) -> None:
                 """Keep the first close unconfirmed and accept the retry.
@@ -534,7 +547,6 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                 Path(temporary), "gallery #12", "",
                 emit,
             )
-            recorder.stop()
             client = CloseRetryClient()
             with (
                 patch.object(
@@ -552,6 +564,8 @@ class FlightAnalysisReplayTests(unittest.TestCase):
             ):
                 recorder.start()
                 try:
+                    self.assertTrue(sampling.wait(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS))
+                    recorder.stop()
                     self.assertTrue(
                         entered.wait(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS),
                     )
@@ -562,6 +576,7 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                     self.assertFalse(recorder.completed)
                     self.assertFalse(recorder._terminal_checkpoint_verified)
                 finally:
+                    recorder.stop()
                     release_retry.set()
                     recorder.join(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS)
                 self.assertTrue(released.is_set())

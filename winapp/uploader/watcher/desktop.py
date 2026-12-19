@@ -29,6 +29,7 @@ from uploader.desktop_connection import (
 )
 from uploader.diagnostics import redact_text
 from uploader.flight_dispatch_owner import (
+    live_dispatch_identity, remember_live_dispatch_identity,
     capture_saved_dispatch_target,
     persist_saved_dispatch,
 )
@@ -45,6 +46,7 @@ from uploader.flight_jobs import (
 )
 from uploader.flight_navdata import remember_plan
 from uploader.flight_recorder import FlightRecorder
+from uploader.flight_telemetry import FlightTelemetry
 from uploader.flight_report_translations import (
     legacy_revoke_blocker_key,
     recovery_text,
@@ -472,6 +474,7 @@ class DesktopCapture:
         persist_abandoned_config: Callable[[watcher_state.WatcherConfig, str], watcher_state.WatcherConfig] | None = None,
         utc_preference: UtcPreference | None = None,
         startup_finish_restore: Callable[[StartupFinishCandidate, threading.Event], None] | None = None,
+        flight_telemetry: FlightTelemetry | None = None,
     ) -> None:
         """Bind to the same saved configuration and mode owner as the other views.
 
@@ -493,6 +496,8 @@ class DesktopCapture:
             startup_finish_restore (Callable[[StartupFinishCandidate, threading.Event], None] | None):
                 Exact saved-grant restore for a profile-pinned Finish and its
                 own pre-admission cancellation signal.
+            flight_telemetry (FlightTelemetry | None): Desktop profile acquisition,
+                or None for a standalone Watcher command owner.
         Returns:
             None: Creates an idle owner without opening any native connection.
         """
@@ -502,6 +507,8 @@ class DesktopCapture:
         self.target = target
         self.reconnect = reconnect
         self.startup_finish_restore = startup_finish_restore
+        self._flight_telemetry = flight_telemetry
+        self._dispatch_lock = threading.Lock()
         self.persist_revoked_config = persist_revoked_config
         self.persist_abandoned_config = persist_abandoned_config
         self.events: CaptureEventMailbox = create_capture_event_mailbox()
@@ -1125,13 +1132,15 @@ class DesktopCapture:
                 worker = WatcherThread(
                     config, self.events, target, gui_admission=(self.owner, port),
                 )
+                dispatch = self._flight_telemetry.recording_dispatch() if self._flight_telemetry else self.dispatch
                 recorder, plan = prepare_capture_recording(
                     self.root, preferences, binding, (
                         target.issuer + ' #' + str(target.gallery_id)
                         if target is not None
                         else normalize_upload_url(config.gallery_url)
                     ), config.simconnect_dll_path, self.emit,
-                    dispatch=self.dispatch, factory=FlightRecorder,
+                    dispatch=None if self._flight_telemetry is not None else dispatch,
+                    factory=FlightRecorder,
                     reports_require_telemetry=(
                         target is not None and target.watch_key is not None
                         and not msfs_running()
@@ -1173,6 +1182,8 @@ class DesktopCapture:
                 self.recorder, self.worker, self.finalizer = recorder, worker, None
                 self.capture_closed = False
                 self.reset_completed = False
+                if recorder is not None and self._flight_telemetry is not None:
+                    recorder.bind_telemetry(self._flight_telemetry, new_session=resume is None)
                 if recorder is not None and not start_capture_recorder(
                     recorder, self.emit,
                     tr(current_language(), 'recorder_start_unavailable'),
@@ -1188,7 +1199,7 @@ class DesktopCapture:
                     raise
                 # The started worker still owns its lease and exact gallery key.
             if resume is None:
-                self.active_dispatch, self.dispatch = self.dispatch, None
+                self.active_dispatch, self.dispatch = dispatch, None
             else:
                 try:
                     self.active_dispatch = load_dispatch(plan.directory)
@@ -2457,6 +2468,8 @@ class DesktopCapture:
             identity = (target.issuer + ' #' + str(target.gallery_id)
                         if target is not None else normalize_upload_url(config.gallery_url))
             recorder = FlightRecorder.from_session(plan.directory, identity, config.simconnect_dll_path, self.emit)
+            if self._flight_telemetry is not None:
+                recorder.bind_telemetry(self._flight_telemetry)
             if not FlightPreferences.load(lease.root).recording:
                 recorder.pause()
             self.active_dispatch = load_dispatch(plan.directory)
@@ -2626,6 +2639,8 @@ class DesktopCapture:
         Returns:
             str: Remembered successful identity or an empty initial form.
         """
+        if self._flight_telemetry is not None:
+            return live_dispatch_identity(self.root.parent)
         try:
             value = read_document(self.root / 'simbrief-account.json').get('identity')
         except ValueError:
@@ -2640,7 +2655,6 @@ class DesktopCapture:
         Returns:
             str: Local route caption after saving or staging the exact plan.
         """
-        self._workspace()
         captured_recorder = self.recorder
         recorder_was_alive = bool(
             captured_recorder is not None and captured_recorder.is_alive()
@@ -2648,28 +2662,39 @@ class DesktopCapture:
         recorder = captured_recorder if recorder_was_alive else None
         finalizer = self.finalizer
         finalizer_was_alive = bool(finalizer is not None and finalizer.is_alive())
-        plan = fetch_dispatch(identity)
-        current_recorder = self.recorder
-        current_recorder_alive = bool(
-            current_recorder is not None and current_recorder.is_alive()
-        )
-        current_finalizer = self.finalizer
-        if (current_recorder is not captured_recorder
-                or current_recorder_alive != recorder_was_alive
-                or current_finalizer is not finalizer
-                or (current_finalizer is not None and current_finalizer.is_alive())
-                != finalizer_was_alive):
-            raise ValueError('Watcher capture changed while SimBrief was loading.')
-        if finalizer_was_alive:
-            raise ValueError('Wait for the current operation to finish.')
-        if not recorder_was_alive:
-            self.dispatch = plan
-        else:
-            if recorder is None or not recorder.is_alive() or recorder.stop_event.is_set():
-                raise ValueError('Wait for the current operation to finish.')
-            plan.save(recorder.directory)
-            self.active_dispatch = plan
-        atomic_write_json(self.root / 'simbrief-account.json', {'identity': identity.strip()})
+        telemetry = self._flight_telemetry
+        if recorder_was_alive or telemetry is None:
+            self._workspace()
+        request = telemetry.begin_dispatch() if telemetry is not None else None
+        try:
+            plan = fetch_dispatch(identity)
+            with self._dispatch_lock:
+                current_recorder = self.recorder
+                current_finalizer = self.finalizer
+                if (current_recorder is not captured_recorder
+                        or bool(current_recorder and current_recorder.is_alive()) != recorder_was_alive
+                        or current_finalizer is not finalizer
+                        or bool(current_finalizer and current_finalizer.is_alive()) != finalizer_was_alive):
+                    raise ValueError('Watcher capture changed while SimBrief was loading.')
+                if finalizer_was_alive or (recorder is not None and recorder.stop_event.is_set()):
+                    raise ValueError('Wait for the current operation to finish.')
+                if telemetry is not None and request is not None:
+                    telemetry.finish_dispatch(request, plan)
+                if recorder is None:
+                    self.dispatch = plan
+                else:
+                    recorder.set_dispatch(plan)
+                    self.active_dispatch = plan
+                if telemetry is not None:
+                    remember_live_dispatch_identity(self.root.parent, identity)
+                else:
+                    atomic_write_json(self.root / 'simbrief-account.json', {'identity': identity.strip()})
+        except (OSError, RuntimeError, ValueError):
+            if telemetry is not None and request is not None:
+                telemetry.fail_dispatch(request)
+            raise
+        if recorder is None and telemetry is not None:
+            return f'{plan.origin} → {plan.destination}'
         return self._dispatch_route(plan)
 
     def load_saved_dispatch(self, session: Path, identity: str) -> str:
@@ -2718,13 +2743,19 @@ class DesktopCapture:
         Returns:
             None: Clears the active recorder's OFP and the staged local draft.
         """
-        self._workspace()
-        if self.finalizer is not None and self.finalizer.is_alive():
-            raise ValueError('Wait for the current operation to finish.')
-        if self.recorder is not None and self.recorder.is_alive():
-            (self.recorder.directory / 'simbrief.json').unlink(missing_ok=True)
-            self.active_dispatch = None
-        self.dispatch = None
+        with self._dispatch_lock:
+            if self.finalizer is not None and self.finalizer.is_alive():
+                raise ValueError('Wait for the current operation to finish.')
+            recorder = self.recorder
+            recording = recorder is not None and recorder.is_alive()
+            if recording or self._flight_telemetry is None:
+                self._workspace()
+            if recording and recorder is not None:
+                recorder.set_dispatch(None)
+                self.active_dispatch = None
+            if self._flight_telemetry is not None:
+                self._flight_telemetry.clear_dispatch()
+            self.dispatch = None
 
     def attach_dispatch(self, session: Path, source: Path) -> str:
         """Use the shared archived OFP reader for an exact completed recording.
@@ -3113,6 +3144,8 @@ class DesktopCapture:
             OverlayInput: A read-only session view with fresh telemetry and
                 optional SimBrief enrichment matched to that recorder.
         """
+        if self._flight_telemetry is not None:
+            return self._flight_telemetry.overlay_input()
         recorder = self.recorder
         if recorder is None or not recorder.is_alive() or recorder.stop_event.is_set():
             return OverlayInput()
@@ -3163,7 +3196,9 @@ class DesktopCapture:
         if self.capture_closed and not watching and not recording:
             phase = 'closed'
         sample = recorder.telemetry_snapshot() if recording else None
-        dispatch = self.active_dispatch if recording else self.dispatch
+        dispatch = self.active_dispatch if recording else (
+            self._flight_telemetry.recording_dispatch() if self._flight_telemetry else self.dispatch
+        )
         revocation_pending = bool(
             self._revocation_operation is not None
             and self._revocation_operation.server_revocation_confirmed

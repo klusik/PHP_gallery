@@ -15,15 +15,12 @@
 
 declare(strict_types=1);
 
-/**
- * Pace polling for the isolated HTTP server during startup.
- * Type: int.
- * Units: microseconds.
- * Scope: CLI HTTP boundary fixture server-readiness loop.
- * Consumers: cli_http_wait_ready() socket readiness check.
- * Rationale: give the server 50 ms between loopback connection attempts.
- */
-const CLI_HTTP_SERVER_READY_POLL_MICROSECONDS = 50000;
+use function PhpGallery\TestSupport\apache_fixture_configuration;
+use function PhpGallery\TestSupport\cli_http_request;
+use function PhpGallery\TestSupport\cli_http_start_process;
+use function PhpGallery\TestSupport\cli_http_wait_ready;
+
+require_once __DIR__ . '/support/cli_http_apache_fixture.php';
 
 /** Stop the fixture after recording a failed behavior assertion.
  * @param bool $condition Whether the behavior matched its contract.
@@ -103,103 +100,6 @@ function cli_http_copy_tree(
             'Could not copy isolated HTTP fixture source.',
         );
     }
-}
-
-/** Start a child process and return its owned process resource and stdin pipe.
- * @param array<int,string> $command Process command and arguments.
- * @param string $workingDirectory Child working directory.
- * @param array<string,string>|false $environment Child environment values.
- * @param string $logPath Combined stdout and stderr destination.
- * @return array{0:resource,1:array<int,resource>} Process and its remaining pipes.
- */
-function cli_http_start_process(
-    array $command,
-    string $workingDirectory,
-    array $environment,
-    string $logPath,
-): array {
-    $process = proc_open(
-        $command,
-        [
-            0 => ['pipe', 'r'],
-            1 => ['file', $logPath, 'ab'],
-            2 => ['file', $logPath, 'ab'],
-        ],
-        $pipes,
-        $workingDirectory,
-        $environment,
-        ['bypass_shell' => true],
-    );
-    cli_http_check(
-        is_resource($process),
-        'Could not start an isolated HTTP server.',
-    );
-    fclose($pipes[0]);
-    return [$process, $pipes];
-}
-
-/** Wait until the isolated server accepts loopback connections.
- * @param int $port Listening port.
- * @param resource $process Owned process resource.
- * @param int $attempts Maximum readiness checks.
- * @return void Returns after the first successful loopback connection.
- * @throws RuntimeException When the server exits or the readiness attempts run out.
- */
-function cli_http_wait_ready(
-    int $port,
-    mixed $process,
-    int $attempts = 80,
-): void {
-    for ($attempt = 0; $attempt < $attempts; $attempt++) {
-        $status = proc_get_status($process);
-        cli_http_check(
-            $status['running'],
-            'The isolated HTTP server exited before becoming ready.',
-        );
-        $socket = @fsockopen(
-            '127.0.0.1',
-            $port,
-            $errorCode,
-            $errorMessage,
-            0.1,
-        );
-        if (is_resource($socket)) {
-            fclose($socket);
-            return;
-        }
-        usleep(CLI_HTTP_SERVER_READY_POLL_MICROSECONDS);
-    }
-    throw new RuntimeException(
-        'The isolated HTTP server did not become ready.',
-    );
-}
-
-/** Return the HTTP status and body from a bounded loopback request.
- * @param string $url Loopback URL.
- * @param string $method HTTP method.
- * @return array{status:int,body:string,headers:array<int,string>} Response evidence.
- */
-function cli_http_request(string $url, string $method = 'GET'): array
-{
-    $context = stream_context_create(['http' => [
-        'method' => $method,
-        'timeout' => 8,
-        'ignore_errors' => true,
-        'follow_location' => 0,
-    ]]);
-    $body = @file_get_contents($url, false, $context);
-    $headers = $http_response_header ?? [];
-    $status = 0;
-    foreach ($headers as $header) {
-        if (preg_match('/^HTTP\/\S+\s+(\d{3})\b/', $header, $matches) === 1) {
-            $status = (int) $matches[1];
-        }
-    }
-    return [
-        'status' => $status,
-        'body' => is_string($body) ? $body : '',
-        'headers' => $headers,
-    ];
 }
 
 /** Remove only a temporary directory carrying this test's exact owner marker.
@@ -668,67 +568,9 @@ try {
             );
         }
 
-        $loadModules = [
-            'authz_core_module' => 'mod_authz_core.so',
-            'authz_host_module' => 'mod_authz_host.so',
-            'access_compat_module' => 'mod_access_compat.so',
-            'alias_module' => 'mod_alias.so',
-            'dir_module' => 'mod_dir.so',
-            'mime_module' => 'mod_mime.so',
-        ];
-        $mpmModules = PHP_OS_FAMILY === 'Windows'
-            ? ['mpm_winnt_module' => 'mod_mpm_winnt.so']
-            : [
-                'mpm_event_module' => 'mod_mpm_event.so',
-                'mpm_prefork_module' => 'mod_mpm_prefork.so',
-            ];
-        foreach ($mpmModules as $module => $file) {
-            if (is_file($modules . '/' . $file)) {
-                $loadModules = [$module => $file] + $loadModules;
-                break;
-            }
-        }
-        $configLines = [
-            'ServerRoot "' . str_replace('\\', '/', $apacheRoot) . '"',
-            'Listen 127.0.0.1:' . $apachePort,
-            'ServerName 127.0.0.1',
-            'PidFile "' . str_replace('\\', '/', $fixture . '/httpd.pid') . '"',
-            'ErrorLog "'
-                . str_replace('\\', '/', $fixture . '/httpd-error.log')
-                . '"',
-            'LogLevel warn',
-        ];
-        foreach ($loadModules as $module => $file) {
-            cli_http_check(
-                is_file($modules . '/' . $file),
-                'Required Apache module is missing: ' . $file,
-            );
-            $configLines[] =
-                'LoadModule '
-                . $module
-                . ' "'
-                . str_replace('\\', '/', $modules . '/' . $file)
-                . '"';
-        }
-        if ($phpModule !== '' && is_file($phpModule)) {
-            $configLines[] =
-                'LoadModule php_module "'
-                . str_replace('\\', '/', $phpModule)
-                . '"';
-            $configLines[] = 'AddHandler application/x-httpd-php .php';
-            $configLines[] =
-                'PHPIniDir "'
-                . str_replace('\\', '/', dirname($phpModule))
-                . '"';
-        }
-        $configLines[] =
-            'DocumentRoot "' . str_replace('\\', '/', $fixture) . '"';
-        $configLines[] =
-            '<Directory "' . str_replace('\\', '/', $fixture) . '">';
-        $configLines[] = '    Options FollowSymLinks';
-        $configLines[] = '    AllowOverride All';
-        $configLines[] = '    Require all granted';
-        $configLines[] = '</Directory>';
+        $configLines = apache_fixture_configuration(
+            $apacheRoot, $modules, $phpModule, $fixture, $apachePort,
+        );
         $configPath = $fixture . '/httpd.conf';
         file_put_contents($configPath, implode("\n", $configLines) . "\n");
 
@@ -895,7 +737,7 @@ try {
         STDERR,
         'FAIL: CLI HTTP boundary test: ' . $exception->getMessage() . "\n",
     );
-    foreach (['php-server.log', 'php-server-query.log'] as $logName) {
+    foreach (['php-server.log', 'php-server-query.log', 'httpd.log', 'httpd-error.log'] as $logName) {
         $log = @file_get_contents($fixture . '/' . $logName);
         if (is_string($log) && trim($log) !== '') {
             $safeLog = substr(

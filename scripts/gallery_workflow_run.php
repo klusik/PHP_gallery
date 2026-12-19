@@ -32,8 +32,24 @@ if (!is_file(__DIR__ . '/../tests/support/gallery_workflow_fixture.php')) {
 require_once __DIR__ . '/../tests/support/gallery_workflow_fixture.php';
 require_once __DIR__ . '/audit_lib.php';
 
+if (($argv[1] ?? '') === '--prepare-local-python') {
+    require_once __DIR__ . '/audit_local_integration.php';
+    try {
+        $interpreter = PhpGallery\Audit\audit_prepare_local_python(
+            dirname(__DIR__),
+            PhpGallery\Audit\resolve_python_command(),
+        );
+        echo $interpreter . "\n";
+        exit(0);
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . "\n");
+        exit(2);
+    }
+}
+
 use GalleryWorkflow\Fixture;
 use function GalleryWorkflow\check;
+use const GalleryWorkflow\WORKFLOW_CHILD_TIMEOUT_STATUS;
 use function PhpGallery\Audit\missing_required_php_test_passes;
 use function PhpGallery\Audit\audit_database_skip_gaps_match;
 
@@ -55,6 +71,7 @@ const GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS = 1200;
 const GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS = 2400;
 
 $fixture = null;
+$localRunDirectory = null;
 $exit = 0;
 $stage = 'prerequisites';
 try {
@@ -74,6 +91,7 @@ try {
                 '--audit-gallery-request',
                 '--audit',
                 '--audit-local-integration',
+                '--preflight-local-integration',
                 '--release',
                 '--route-probes',
             ],
@@ -99,11 +117,25 @@ try {
         );
     }
     $fixture = new Fixture(dirname(__DIR__), getenv());
+    if (in_array($mode, ['--audit-local-integration', '--preflight-local-integration'], true)) {
+        $localRunId = 'local-' . $fixture->token;
+        $localRunDirectory = dirname(__DIR__) . '/cache/test-audit/' . $localRunId;
+        putenv('PHP_GALLERY_AUDIT_LOCAL_RUN_ID=' . $localRunId);
+        echo 'Local audit progress: cache/test-audit/' . $localRunId . "/progress.json\n";
+    }
     $stage = 'provisioning';
     $fixture->start();
     echo
         "PASS gallery workflow disposable migrated database and isolated HTTP server\n";
-    if ($mode === '--development') {
+    if ($mode === '--preflight-local-integration') {
+        $stage = 'local integration prerequisites';
+        $fixture->run(
+            [PHP_BINARY, __DIR__ . '/audit.php', '--profile=local-integration', '--local-preflight'],
+            GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS,
+            $stage,
+        );
+        echo "PASS gallery workflow local integration prerequisites\n";
+    } elseif ($mode === '--development') {
         $stage = 'HTTP development checks';
         $fixture->run(
             [
@@ -224,7 +256,9 @@ try {
         );
         $report = json_decode(
             (string) file_get_contents(
-                dirname(__DIR__) . '/cache/test-audit/latest.json',
+                $localRunDirectory === null
+                    ? dirname(__DIR__) . '/cache/test-audit/latest.json'
+                    : $localRunDirectory . '/report.json',
             ),
             true,
             512,
@@ -504,7 +538,13 @@ try {
             . $exception->getLine()
             . "\n",
     );
-    $exit = 1;
+    if ($localRunDirectory !== null && $exception instanceof PDOException) {
+        fwrite(STDERR, 'Disposable database provisioning failed with SQLSTATE '
+            . $exception->getCode() . ". Verify the dedicated loopback service and fixture grants.\n");
+    }
+    $exit = $localRunDirectory !== null && $exception->getCode() === WORKFLOW_CHILD_TIMEOUT_STATUS
+        ? WORKFLOW_CHILD_TIMEOUT_STATUS
+        : 1;
 } finally {
     if ($fixture) {
         try {
@@ -518,6 +558,26 @@ try {
             );
             $exit = 1;
         }
+    }
+}
+if ($localRunDirectory !== null) {
+    try {
+        PhpGallery\Audit\write_text_file(
+            $localRunDirectory . '/fixture-outcome.json',
+            json_encode([
+                'status' => match ($exit) {
+                    0 => 'PASS',
+                    WORKFLOW_CHILD_TIMEOUT_STATUS => 'TIMEOUT',
+                    default => 'ERROR',
+                },
+                'exit_code' => $exit,
+                'finished_at' => gmdate(DATE_ATOM),
+            ], JSON_THROW_ON_ERROR) . "\n",
+            true,
+        );
+    } catch (RuntimeException $exception) {
+        fwrite(STDERR, "FAIL gallery workflow could not retain the local fixture outcome.\n");
+        $exit = 1;
     }
 }
 exit($exit);

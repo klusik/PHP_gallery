@@ -2,8 +2,8 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/uploader/overlay/input.py
 # Module Type: Canonical overlay input contract
-# Purpose: Describe one read-only view of the current recorder session.
-# Responsibilities: Carry matched recorder and cached dispatch references.
+# Purpose: Describe one read-only view of the current live flight session.
+# Responsibilities: Carry coherent observations and session-matched dispatch data.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
@@ -17,9 +17,9 @@ from ..flight_simbrief import DispatchPlan
 class OverlayInput:
     """Keep the live presentation sample bound to its canonical session.
 
-    Sample and dispatch are shared read-only references. Receipt time is
-    monotonic host time. A None sample can accompany a paused or reconnecting
-    recorder. A None session ID represents an inactive recorder.
+    Receipt time is monotonic host time. A None sample can accompany a paused
+    simulator or a connection gap. A None session ID precedes the first valid
+    live observation or follows retirement of the current acquisition owner.
     """
 
     session_id: str | None = None

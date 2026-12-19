@@ -975,7 +975,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.14.5';
+const CMS_VERSION = '1.14.6';
 ```
 
 Update-related code uses:
@@ -5450,10 +5450,12 @@ JavaScript-only, with an explicit no-script explanation.
 
 ## Flight recording and protected report delivery
 
-The WinApp flight subsystem is local-first and read-only. `flight_recorder.py`
-subscribes through the persistent `simconnect_flight.py` provider for both
-MSFS 2020 and MSFS 2024. It records aircraft coordinates independently from
-the per-photo camera/location client. Optional `flight_simbrief.py` normalizes
+The WinApp flight subsystem is local-first and read-only. The desktop profile's
+`flight_telemetry.py` subscribes through `simconnect_flight.py` for both MSFS
+2020 and MSFS 2024. OBS reads the live session while `flight_recorder.py`
+persists the admitted recording's ordered observations. Aircraft telemetry has
+separate ownership from the per-photo camera/location client and UTC writes.
+Optional `flight_simbrief.py` normalizes
 explicit latest-OFP fetches and archived JSON/XML imports; session-local
 snapshots carry planned evidence into analysis identity without replacing
 measured telemetry. `flight_navdata.py` retains bounded AIRAC-scoped coordinate

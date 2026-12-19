@@ -1,6 +1,56 @@
 # WinApp flight overlay
 
-## Source audit
+## Desktop flight acquisition
+
+One `FlightTelemetry` owner per desktop profile opens the existing read-only
+`SimConnectFlightClient` when the saved Overlay is enabled or an admitted
+recorder accepts samples. It waits for MSFS 2020/2024 and samples at the existing
+20 Hz target. The Overlay reads its latest observation at up to 5 Hz. The
+recorder consumes ordered frames with its own clock, session UUID and storage
+policy. Its mailbox tolerates five seconds of backlog at 20 Hz. An exhausted
+mailbox fences new writes and leaves an incomplete recording for recovery.
+
+A simulator load, aircraft replacement, incompatible clock reset or new
+native connection starts another live session. A pause or temporary lapse in
+valid frames hides measurements while keeping the session. App restarts create
+a new live identity. Recorder resume retains its exact durable session and
+target. The last consumer's departure retains the native object until
+SimConnect confirms release.
+
+An explicit SimBrief load stages one plan for the upcoming session or attaches
+it to the current session. A later selection or flight generation invalidates
+pending responses. A recorder admitted during that flight saves the selected
+plan to its own session. Archived OFPs stay bound to the selected saved flight.
+UTC synchronization, camera metadata and simulator presence have separate owners.
+
+## Support diagnostics
+
+Open **Help → Support diagnostics…** and save the local report. The OBS section
+shows the listener, native acquisition, projection, delivery and latest browser
+acknowledgement. An example sequence is `overlay_acquired` → `waiting_for_msfs`
+→ `connected` → `live_session_started` → `live`. Use the frame age and
+projection outcome to distinguish stale input from a projection error. A
+delivered snapshot with an acknowledgement showing zero visible widgets points
+to the reported visibility counts. Without an acknowledgement, inspect the
+Browser Source and confirm OBS is using the main `/overlay` URL.
+
+On Windows, verify with both MSFS 2020 and 2024 and the installed OBS Browser
+Source. Start with Watcher idle and no SimBrief plan. Check eligible readings
+on the ground and airborne, then start, pause and stop recording during the
+same flight. Check the same URL after restarting WinApp. Load and clear a plan
+without refreshing OBS. Compare an actual confirmed landing and the saved
+recording, and keep the exported support report with the result. Linux
+Chromium and fake native streams exercise the renderer and ownership contract.
+
+In a short Linux CPython 3.14.10 fixture with fake native input, both versions
+opened one handle with the recorder and overlay active and zero while idle.
+The baseline and shared owner acquired 100 and 99 frames over five seconds
+with p95 intervals of 50.19 and 50.24 ms. Process CPU time over that window
+was 24.8 and 44.7 ms. Over two idle seconds it was 0.29 and 1.96 ms. Peak RSS
+was 41.8 and 40.0 MiB. The shared writer's mailbox peaked at one frame. These
+process-level samples do not measure OBS or hardware performance.
+
+## Historical source audit
 
 The source audit for [issue #521](https://github.com/klusik/PHP_gallery/issues/521)
 used develop commit
@@ -43,6 +93,7 @@ sockets, joins handlers and releases the configured port.
 | `/test/profile/{uuid}`, `/test/widget/{uuid}` | A pinned published composition or widget with synthetic telemetry |
 | `/api/v1/state` | Current versioned JSON snapshot |
 | `/api/v1/events` | Server-Sent Events with complete JSON snapshots |
+| `POST /api/v1/renderer-status` | Same-origin acknowledgement from the main live page |
 | `/health` | Listener liveness |
 
 The two data endpoints accept one optional composition selector named `profile`,
@@ -50,7 +101,8 @@ The two data endpoints accept one optional composition selector named `profile`,
 explicit `profile` or `widget` selector. The renderer shell and its static resources come from
 the application. Content-addressed raster assets use `/assets/{sha256}`. The
 transport validates Host, Origin and fetch metadata and sets restrictive content
-security and cross-origin policies. All admitted operations are read-only.
+security and cross-origin policies. The renderer acknowledgement accepts a
+bounded snapshot sequence, outcome and widget counts for local support metadata.
 
 ## Setup and editing
 
@@ -64,9 +116,11 @@ place the source above the simulator capture.
 The address is `http://127.0.0.1:18765/overlay` with the default port. WinApp
 restores the selected profile, port and enabled output at startup. The same
 Browser Source follows profile changes while the listener is running.
-**Waiting for flight data** means the source is ready and data-dependent widgets
-may be hidden. For a conflicting port, choose an unused port under **Advanced**
-and update the OBS address.
+Start MSFS 2020 or 2024. The overlay attaches with Watcher idle and needs no
+gallery connection. **Ready** confirms the browser source works. A separate
+status shows flight data availability. Use **Load SimBrief plan…** or
+**Clear SimBrief plan** to change optional route and ETA information while the
+Browser Source stays open. For a port conflict, choose a port under **Advanced**.
 
 Choose a preset or enter a custom size. The canvas usually matches the OBS
 Base Canvas. Enter the same dimensions in the Browser Source. **Fit layout
@@ -122,14 +176,11 @@ offline, refresh its Browser Source once the app is running.
 
 ## Data, layouts and persistence
 
-The optional projection worker reads the recorder cache up to five times per
-second. A recording pause, invalid simulator clock or interrupted connection
-withdraws live readings. The passive projection uses the recorder's current
-session identity and the matched, cached SimBrief plan. It uses no extra
-simulator connection or planning request. The transport delivers the same
-committed presentation phase and configuration revision to all sources.
-Live telemetry is available while the existing Watcher flight recorder has a
-fresh acquisition. The editor and the synthetic source work while it is idle.
+The projection worker reads the live session independently of any recorder.
+A simulator pause, invalid clock or interrupted connection withdraws live
+readings. Pausing Watcher leaves an enabled overlay active. Sources share the
+committed presentation phase and published revision. The editor and synthetic
+source can be used without native acquisition.
 
 Flight phases combine ground state, airborne height and motion, sustained net
 altitude changes, confirmation windows and a level-capture interval. Genuine

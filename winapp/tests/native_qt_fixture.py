@@ -343,6 +343,8 @@ class NativeQtTestCase(unittest.TestCase):
             report = json.loads(result_path.read_text(encoding='utf-8'))
             if not validate_child_report(report) or [row['id'] for row in report['tests']] != ids:
                 raise AssertionError('Native Qt fixture process did not report the exact test inventory.')
+            if report['successful'] != (child.returncode == 0):
+                raise AssertionError(f'Native Qt fixture report disagrees with process exit {child.returncode}.')
             return {row['id']: row for row in report['tests']}
 
     def _callTestMethod(self, method: Callable[[], None]) -> None:

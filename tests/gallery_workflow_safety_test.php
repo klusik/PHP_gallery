@@ -121,11 +121,11 @@ foreach ([
     [
         $runnerSource,
         "['--development', '--audit-quick', '--audit-php-regression',"
-            . " '--audit-gallery-request', '--audit', '--audit-local-integration', '--release', '--route-probes']",
+            . " '--audit-gallery-request', '--audit', '--audit-local-integration', '--preflight-local-integration', '--release', '--route-probes']",
     ],
     [
         $mysqlSource,
-        "['--development', '--audit-quick', '--audit-php-regression', '--audit', '--audit-local-integration', '--release',"
+        "['--development', '--audit-quick', '--audit-php-regression', '--audit', '--audit-local-integration', '--preflight-local-integration', '--release',"
             . " '--route-probes', '--loader-benchmark']",
     ],
 ] as [$source, $expectedModes]) {
