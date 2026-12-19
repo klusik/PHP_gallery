@@ -112,7 +112,7 @@ function form(key) { return document.querySelector('input[name="telemetry_prefer
 /**
  * Locate one native input.
  * @param {string} key Preference ID.
- * @return {HTMLInputElement} Editable field.
+ * @return {HTMLInputElement|HTMLSelectElement} Editable field.
  */
 function input(key) { return form(key).querySelector('[data-telemetry-input]'); }
 /**
@@ -134,9 +134,21 @@ function respond(index, value, ok = true, publicEnabled = false) {
 }
 try {
     const root = document.querySelector('[data-telemetry-workspace]');
-    check(root.querySelectorAll('[data-telemetry-preference]').length === 12,
-        'All twelve canonical preferences retain independent native forms.');
-    for (const owner of root.querySelectorAll('[data-telemetry-preference]')) {
+    const preferenceKeys = [
+        'telemetry_enabled', 'telemetry_public_usage_enabled', 'telemetry_performance_enabled',
+        'telemetry_cache_enabled', 'telemetry_database_mode',
+        'telemetry_media_detail_enabled', 'telemetry_respect_dnt', 'telemetry_admin_excluded',
+        'telemetry_max_photo_view_seconds', 'telemetry_raw_retention_days', 'telemetry_hourly_retention_days',
+        'telemetry_daily_retention_days', 'telemetry_database_retention_days',
+    ];
+    const preferences = Array.from(root.querySelectorAll('[data-telemetry-preference]'));
+    check(preferences.length === preferenceKeys.length && preferenceKeys.every(key => form(key)),
+        'Every canonical preference, including SQL mode and media detail, has its own form.');
+    const sqlMode = input('telemetry_database_mode');
+    check(sqlMode.tagName === 'SELECT' && sqlMode.value === 'lightweight'
+        && Array.from(sqlMode.options, option => option.value).join(',') === 'off,lightweight,full',
+        'The native SQL control offers all three modes and defaults to Lightweight.');
+    for (const owner of preferences) {
         check(owner.method === 'post' && owner.querySelector('[name="csrf"]')
             && owner.querySelector('[data-telemetry-save]')
             && owner.querySelectorAll('[data-telemetry-input]').length === 1,
@@ -319,13 +331,26 @@ try {
         check(input('telemetry_hourly_retention_days').value === '91' && input('telemetry_hourly_retention_days').disabled,
             'Malformed completion cannot invent canonical state.');
 
+        collectionTab.click();
+        for (const [index, mode] of ['full', 'off', 'lightweight'].entries()) {
+            sqlMode.value = mode;
+            sqlMode.dispatchEvent(new Event('change', {bubbles: true}));
+            const requestIndex = 6 + index;
+            await until(() => requests.length === requestIndex + 1, 'SQL mode should send exactly one scoped request.');
+            check(requests[requestIndex].init.body.get('telemetry_database_mode') === mode
+                && !requests[requestIndex].init.body.has('telemetry_media_detail_enabled'),
+                'SQL mode submits only the selected canonical choice.');
+            respond(requestIndex, mode);
+            await until(() => form('telemetry_database_mode').dataset.saveState === 'saved', 'SQL mode readback was not accepted.');
+            check(!sqlMode.disabled && sqlMode.value === mode, 'Confirmed SQL mode remains selected and editable.');
+        }
         root.querySelector('[data-telemetry-tab="reports"]').click();
         const exports = Array.from(root.querySelectorAll('.telemetry-report-link[target="_blank"]'));
         check(exports.length === 4 && exports.every(link => link.rel.includes('noopener')),
             'All four explicit report segments retain safe native new-tab links.');
         const maintenance = Array.from(root.querySelectorAll('form')).find(owner =>
             new URL(owner.action, location.href).searchParams.get('page') === 'admin_telemetry_maintenance');
-        check(maintenance.method === 'post' && maintenance.querySelector('[name="csrf"]') && requests.length === 6,
+        check(maintenance.method === 'post' && maintenance.querySelector('[name="csrf"]') && requests.length === 9,
             'Maintenance remains a separate explicit CSRF action and is never triggered by tabs.');
         document.querySelector('#results').textContent = 'BROWSER PASS telemetry workspace tabs, scope, canonical saves, uncertainty and responsive help';
     }

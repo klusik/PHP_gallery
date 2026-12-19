@@ -1996,7 +1996,7 @@ return [
     'admin.telemetry.help_usage' => 'Räkna anonyma besök, sidvisningar och öppnade foton.',
     'admin.telemetry.help_performance' => 'Samla stickprov på laddnings- och medietider i webbläsaren. De ger inte en fullständig spårning av varje besök.',
     'admin.telemetry.help_cache' => 'Registrera uppmätta cacheträffar och missar. Reglaget tömmer inte cachen.',
-    'admin.telemetry.help_database' => 'Samla normaliserade frågefingeravtryck, tider och fel utan att lagra råa frågeparametrar.',
+    'admin.telemetry.help_database' => 'Räknar databasåtgärder, tidsåtgång, långsamma frågor och fel per rutt.',
     'admin.telemetry.dnt_help' => 'Respektera besökarens Do Not Track-inställning vid insamling av offentlig användning.',
     'admin.telemetry.overview_help' => 'Historiska summor finns kvar när insamlingen pausas. Sessioner är anonyma; fototiden begränsas av den inställda visningstiden.',
     'admin.telemetry.maintenance_help' => 'Sammanställ detaljerade händelser och ta bort poster efter lagringstiden. Åtgärden ändrar lagrad telemetri; fliken startar den inte när den öppnas.',

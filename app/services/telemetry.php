@@ -47,7 +47,9 @@ use function Gallery\Core\now_sql;
 use function Gallery\Core\url_for;
 use function Gallery\Models\telemetry_model_browser_mix;
 use function Gallery\Models\telemetry_model_cache_mix;
-use function Gallery\Models\telemetry_model_insert_event;
+use const Gallery\Models\TELEMETRY_MODEL_COLLECTION_BATCH_ROWS;
+use function Gallery\Models\telemetry_model_collection_references;
+use function Gallery\Models\telemetry_model_store_collection;
 use function Gallery\Models\telemetry_model_longest_viewed_photos;
 use function Gallery\Models\telemetry_model_metric_events;
 use function Gallery\Models\telemetry_model_metric_sum;
@@ -68,6 +70,7 @@ use function Gallery\Models\telemetry_model_report_photo_open_anomaly_summary;
 use function Gallery\Models\telemetry_model_report_performance_metrics;
 use function Gallery\Models\telemetry_model_report_query_profile;
 use function Gallery\Models\telemetry_model_report_query_plans;
+use function Gallery\Models\telemetry_model_report_raw_event_cardinality;
 use function Gallery\Models\telemetry_model_reset_report_query_profile;
 use function Gallery\Models\telemetry_model_report_recent_events;
 use function Gallery\Models\telemetry_model_report_session_distribution;
@@ -78,8 +81,8 @@ use function Gallery\Models\telemetry_model_report_table_count;
 use function Gallery\Models\telemetry_model_report_top_galleries;
 use function Gallery\Models\telemetry_model_report_top_routes;
 use function Gallery\Models\telemetry_model_top_photos;
-use function Gallery\Models\telemetry_model_upsert_hourly_metric;
-use function Gallery\Models\telemetry_model_upsert_session;
+use function Gallery\Models\telemetry_model_upsert_hourly_metrics;
+use function Gallery\Models\telemetry_maintenance_model_latest_run;
 
 /**
  * Anonymous telemetry service.
@@ -258,13 +261,13 @@ function telemetry_request_excluded(): bool
         return true;
     }
     if (
-        telemetry_setting_enabled('telemetry_respect_dnt', '1')
+        telemetry_setting('telemetry_respect_dnt', '1') !== '0'
         && (string) (request_data('server')['HTTP_DNT'] ?? '') === '1'
     ) {
         return true;
     }
     if (
-        telemetry_setting_enabled('telemetry_admin_excluded', '1')
+        telemetry_setting('telemetry_admin_excluded', '1') !== '0'
         && current_user()
     ) {
         return true;
@@ -385,34 +388,186 @@ function telemetry_metric_name_for_event(
 }
 
 /**
- * Record one telemetry event after strict normalization.
+ * Validate and persist a bounded first-party browser batch.
  *
- * @param array<string,mixed> $event Browser or application event.
- * @return void No return value; effects are recorded in the owned state.
+ * One request owns one transaction. Raw rows preserve input order, session
+ * deltas preserve the first and last metadata for each session, and aggregate
+ * rows use a stable lock order. A lost commit acknowledgment is unconfirmed.
+ * The wire format has no durable event ID, so a separate POST is a new delivery.
+ *
+ * @param array<array-key,mixed> $events Candidate browser observations.
+ * @return array{accepted:int,stored:?int} Validated and confirmed committed
+ *     counts. A null stored count means persistence could not be confirmed.
  */
-function telemetry_record_event(array $event): void
+function telemetry_record_browser_events(array $events): array
 {
-    if (telemetry_request_excluded()) {
-        return;
+    $receipt = ['accepted' => 0, 'stored' => 0];
+    if (telemetry_request_excluded() || telemetry_collection_sample_rate('telemetry_client_sample_rate', 1.0) === 0.0) {
+        return $receipt;
     }
-    // $eventName stores the normalized event name from the allowlist.
-    $eventName = telemetry_event_name($event['event_name'] ?? null);
-    if ($eventName === null) {
-        return;
+    $performanceEnabled = telemetry_setting_enabled('telemetry_performance_enabled', '1')
+        && telemetry_collection_sample_rate('telemetry_performance_sample_rate', 0.25) > 0.0;
+    $cacheEnabled = telemetry_setting_enabled('telemetry_cache_enabled', '1');
+
+    $receivedAt = now_sql();
+    $accepted = $galleries = $images = [];
+    foreach (array_slice($events, 0, TELEMETRY_MODEL_COLLECTION_BATCH_ROWS) as $event) {
+        if (!is_array($event)) {
+            continue;
+        }
+        $eventName = telemetry_event_name($event['event_name'] ?? null);
+        if ($eventName === null || str_starts_with($eventName, 'media.')) {
+            continue; // Only the authorized delivery path can account for transferred bytes.
+        }
+        if ((!$performanceEnabled && str_starts_with($eventName, 'client.performance.'))
+            || (!$cacheEnabled && str_starts_with($eventName, 'cache.'))) {
+            continue;
+        }
+        foreach ($event as $key => $value) {
+            if ($key !== 'context' && $value !== null && !is_scalar($value)) {
+                continue 2;
+            }
+        }
+        if (
+            $eventName === 'client.performance.page_load'
+            && (!is_numeric($event['value_ms'] ?? null) || (float) $event['value_ms'] <= 0)
+        ) {
+            continue;
+        }
+        $metricValue = $event['value_ms'] ?? $event['value'] ?? 0;
+        // The raw timing field is an unsigned SQL integer. Aggregate precision
+        // still retains fractional observations within the same supported range.
+        if (!is_numeric($metricValue) || !is_finite((float) $metricValue)
+            || (float) $metricValue < 0 || (float) $metricValue > 4294967295) {
+            continue;
+        }
+        $sampledRate = $event['sampled_rate'] ?? 1;
+        if (!is_numeric($sampledRate) || !is_finite((float) $sampledRate) || (float) $sampledRate <= 0) {
+            continue;
+        }
+
+        $galleryId = telemetry_nullable_positive_int($event['gallery_id'] ?? null);
+        $imageId = telemetry_nullable_positive_int($event['image_id'] ?? null);
+        if ($galleryId !== null) {
+            $galleries[$galleryId] = $galleryId;
+        }
+        if ($imageId !== null) {
+            $images[$imageId] = $imageId;
+        }
+        $accepted[] = [$eventName, $event, $galleryId, $imageId];
     }
-    if (
-        $eventName === 'client.performance.page_load'
-        && (
-            !is_numeric($event['value_ms'] ?? null)
-            || !is_finite((float) $event['value_ms'])
-            || (float) $event['value_ms'] <= 0
-        )
-    ) {
-        return;
+    $receipt['accepted'] = count($accepted);
+    if ($accepted === []) {
+        return $receipt;
     }
+    try {
+        $references = telemetry_model_collection_references(
+            array_values($galleries),
+            array_values($images),
+        );
+        telemetry_persist_browser_events($accepted, $references, $receivedAt);
+        $receipt['stored'] = $receipt['accepted'];
+    } catch (Throwable) {
+        telemetry_log_collection_failure('client');
+        $receipt['stored'] = null;
+    }
+    if ($receipt['stored'] !== null) {
+        telemetry_ensure_current_semantics_marker();
+    }
+    return $receipt;
+}
+
+/**
+ * Build ordered rows and write accepted browser observations in one transaction.
+ *
+ * @param list<array{string,array<string,mixed>,?int,?int}> $accepted Validated events and candidate references.
+ * @param array{gallery_id:array<int,true>,image_id:array<int,true>} $references References resolved by the model.
+ * @param string $receivedAt Shared SQL receipt time.
+ * @return void Returns after all changes commit.
+ */
+function telemetry_persist_browser_events(array $accepted, array $references, string $receivedAt): void
+{
+    $raw = $sessions = $hourly = [];
+    foreach ($accepted as [$eventName, $event, $galleryId, $imageId]) {
+        $event['gallery_id'] = isset($references['gallery_id'][$galleryId]) ? $galleryId : null;
+        $event['image_id'] = isset($references['image_id'][$imageId]) ? $imageId : null;
+        $rows = telemetry_collection_rows($eventName, $event, $receivedAt, 'client', true);
+        $raw[] = $rows['raw'];
+        if ($rows['hourly'] !== null) {
+            $hourly[] = $rows['hourly'];
+        }
+        $session = $rows['session'];
+        if ($session === null) {
+            continue;
+        }
+        $key = bin2hex($session['session_hash']);
+        if (!isset($sessions[$key])) {
+            $sessions[$key] = $session;
+            continue;
+        }
+        $delta = &$sessions[$key];
+        $delta['last_route_name'] = $session['last_route_name'];
+        $delta['exit_route_name'] = $session['exit_route_name'];
+        $delta['last_gallery_id'] = $session['last_gallery_id'] ?? $delta['last_gallery_id'];
+        $delta['last_image_id'] = $session['last_image_id'] ?? $delta['last_image_id'];
+        $delta['page_view_count'] += $session['page_view_count'];
+        $delta['photo_view_count'] += $session['photo_view_count'];
+        $delta['duration_seconds_capped'] += $session['duration_seconds_capped'];
+        $delta['bounced'] = (int) ($delta['page_view_count'] <= 1);
+        unset($delta);
+    }
+    ksort($sessions, SORT_STRING);
+    // The first fourteen ordered values form the hourly unique key.
+    usort($hourly, static fn(array $left, array $right): int =>
+        array_slice($left, 0, 14) <=> array_slice($right, 0, 14));
+    telemetry_model_store_collection($raw, array_values($sessions), $hourly);
+}
+
+/**
+ * Record a bounded collection failure without copying submitted values or SQL.
+ *
+ * @param string $source Trusted caller category.
+ * @return void Writes a best-effort diagnostic independently of collection.
+ */
+function telemetry_log_collection_failure(string $source): void
+{
+    try {
+        admin_log_event(
+            'warning',
+            'telemetry.ingest_failed',
+            'Anonymous telemetry could not be stored.',
+            ['source' => $source],
+            [
+                'category' => 'telemetry',
+                'severity' => 'warning',
+                'route_name' => 'telemetry_ingest',
+            ],
+        );
+    } catch (Throwable) {
+        // Telemetry and its diagnostics cannot interrupt delivery or its HTTP receipt.
+    }
+}
+
+/**
+ * Prepare the existing raw, session and hourly representations of an observation.
+ *
+ * @param string $eventName Allowlisted event name.
+ * @param array<string,mixed> $event Browser or authorized delivery data.
+ * @param string $receivedAt Shared local SQL time for the request's writes.
+ * @param string $source Trusted collection source.
+ * @param bool $includeRaw Whether the caller needs per-event detail.
+ * @return array{raw:?list<scalar|null>,session:?array<string,scalar|null>,hourly:?list<scalar|null>} Prepared storage rows.
+ */
+function telemetry_collection_rows(
+    string $eventName,
+    array $event,
+    string $receivedAt,
+    string $source,
+    bool $includeRaw,
+): array {
     // $sessionHash stores the anonymized browser session hash.
     $sessionHash = telemetry_session_hash(
-        isset($event['session_id']) ? (string) $event['session_id'] : null,
+        $source === 'client' && isset($event['session_id']) ? (string) $event['session_id'] : null,
     );
     // $durationMs stores capped visible-time style duration.
     $durationMs = isset($event['duration_ms'])
@@ -466,220 +621,152 @@ function telemetry_record_event(array $event): void
         'unknown',
     );
 
-    telemetry_ensure_current_semantics_marker();
-
-    try {
-        telemetry_model_insert_event([
-            telemetry_datetime_from_event($event['occurred_at'] ?? null),
-            now_sql(),
-            $eventName,
-            telemetry_enum(
-                $event['source'] ?? 'client',
-                ['client', 'server', 'job'],
-                'client',
-            ),
-            $sessionHash,
-            telemetry_request_id(),
-            telemetry_short_identifier(
-                $event['route_name']
-                ?? request_data('query')['page']
-                ?? 'unknown',
-                80,
-            ),
-            telemetry_enum(
-                $event['page_kind'] ?? 'unknown',
-                [
-                    'home',
-                    'gallery',
-                    'subgallery',
-                    'photo',
-                    'media',
-                    'admin',
-                    'download',
-                    'api',
-                    'other',
-                    'unknown',
-                ],
-                'unknown',
-            ),
-            $galleryId,
-            $imageId,
-            $referrerCategory,
-            $browserFamily,
-            telemetry_nullable_positive_int(
-                $event['browser_major_bucket'] ?? null,
-            ),
-            $osFamily,
-            $deviceType,
-            $viewportClass,
-            telemetry_locale_bucket(
-                isset($event['locale']) ? (string) $event['locale'] : null,
-            ),
-            telemetry_setting_enabled('telemetry_geo_enabled')
-                ? telemetry_short_identifier($event['country_code'] ?? null, 2)
-                : null,
-            $durationMs,
-            telemetry_nullable_positive_int($event['value_count'] ?? null),
-            telemetry_nullable_positive_int($event['value_bytes'] ?? null),
-            telemetry_nullable_positive_int($event['value_ms'] ?? null),
-            telemetry_value_bucket($event['value_bucket'] ?? null),
-            telemetry_enum(
-                $event['cache_result'] ?? 'unknown',
-                [
-                    'hit',
-                    'miss',
-                    'bypass',
-                    'stale',
-                    'evicted',
-                    'discarded',
-                    'unknown',
-                ],
-                'unknown',
-            ),
-            telemetry_enum(
-                $event['media_variant'] ?? 'unknown',
-                [
-                    'original',
-                    'thumb_300',
-                    'thumb_600',
-                    'thumb_800',
-                    'thumb_960',
-                    'thumb_1200',
-                    'thumb_1280',
-                    'thumb_1600',
-                    'webp',
-                    'jpg',
-                    'unknown',
-                ],
-                'unknown',
-            ),
-            telemetry_nullable_positive_int($event['http_status'] ?? null),
-            telemetry_error_kind($event['error_kind'] ?? null),
-            telemetry_sample_rate($event['sampled_rate'] ?? 1),
-            telemetry_context_json($eventName, $event['context'] ?? []),
-        ]);
-        telemetry_touch_session(
-            $sessionHash,
-            $eventName,
-            $event,
-            $galleryId,
-            $imageId,
-            $referrerCategory,
-            $browserFamily,
-            $osFamily,
-            $deviceType,
-            $viewportClass,
-        );
-        telemetry_record_hourly_metric(
-            $eventName,
-            $event,
-            $galleryId,
-            $imageId,
-            $referrerCategory,
-            $browserFamily,
-            $osFamily,
-            $deviceType,
-            $viewportClass,
-            $durationMs,
-        );
-    } catch (Throwable $exception) {
-        admin_log_event(
-            'warning',
-            'telemetry.ingest_failed',
-            'Anonymous telemetry event could not be stored.',
-            [
-                'event_name' => $eventName,
-                'error' => $exception->getMessage(),
-            ],
-            [
-                'category' => 'telemetry',
-                'severity' => 'warning',
-                'route_name' => 'telemetry_ingest',
-            ],
-        );
-    }
-}
-
-/**
- * Create or update one anonymous session summary row.
- *
- * @param ?string $sessionHash Session hash value.
- * @param string $eventName Event name value.
- * @param array<string,scalar|null|array<array-key,scalar|null>> $event Browser or application event.
- * @param ?int $galleryId Gallery identifier.
- * @param ?int $imageId Image identifier.
- * @param string $referrerCategory Referrer category value.
- * @param string $browserFamily Browser family value.
- * @param string $osFamily Os family value.
- * @param string $deviceType Device type value.
- * @param string $viewportClass Viewport class value.
- *
- * @return void No return value; updates the anonymous session summary for the supplied event.
- */
-function telemetry_touch_session(
-    ?string $sessionHash,
-    string $eventName,
-    array $event,
-    ?int $galleryId,
-    ?int $imageId,
-    string $referrerCategory,
-    string $browserFamily,
-    string $osFamily,
-    string $deviceType,
-    string $viewportClass,
-): void {
-    if ($sessionHash === null) {
-        return;
-    }
-    // $routeName stores the normalized current route.
     $routeName = telemetry_short_identifier(
         $event['route_name'] ?? request_data('query')['page'] ?? 'unknown',
-        80,
     );
-    // $pageIncrement stores whether this event should count as a page view.
-    $pageIncrement = telemetry_session_page_increment_for_event($eventName);
-    // $photoIncrement stores whether this event should count as a photo view.
-    $photoIncrement = $eventName === 'public.photo.opened' ? 1 : 0;
-    // $durationSeconds stores capped visible seconds for session totals.
-    $durationSeconds = $eventName === 'public.photo.visible_time'
-        ? (int) floor(
-            min(
-                max(0, (int) ($event['duration_ms'] ?? 0)),
-                telemetry_max_photo_view_ms(),
-            ) / 1000,
-        )
-        : 0;
-    $now = now_sql();
-    telemetry_model_upsert_session([
+    $browserMajor = telemetry_nullable_positive_int($event['browser_major_bucket'] ?? null);
+    // The deployed schema uses an unsigned SMALLINT for these technical fields.
+    $browserMajor = $browserMajor !== null && $browserMajor <= 65535 ? $browserMajor : null;
+    $httpStatus = telemetry_nullable_positive_int($event['http_status'] ?? null);
+    $httpStatus = $httpStatus !== null && $httpStatus <= 599 && $httpStatus >= 100 ? $httpStatus : null;
+    $locale = telemetry_locale_bucket(isset($event['locale']) ? (string) $event['locale'] : null);
+    $country = telemetry_setting_enabled('telemetry_geo_enabled')
+        ? telemetry_short_identifier($event['country_code'] ?? null, 2)
+        : null;
+    $pageKind = telemetry_enum(
+        $event['page_kind'] ?? 'unknown',
+        [
+            'home', 'gallery', 'subgallery', 'photo', 'media', 'admin',
+            'download', 'api', 'other', 'unknown',
+        ],
+        'unknown',
+    );
+    $cacheResult = telemetry_enum(
+        $event['cache_result'] ?? 'unknown',
+        ['hit', 'miss', 'bypass', 'stale', 'evicted', 'discarded', 'unknown'],
+        'unknown',
+    );
+    $mediaVariant = telemetry_enum(
+        $event['media_variant'] ?? 'unknown',
+        [
+            'original', 'thumb_300', 'thumb_600', 'thumb_800', 'thumb_960',
+            'thumb_1200', 'thumb_1280', 'thumb_1600', 'webp', 'jpg', 'unknown',
+        ],
+        'unknown',
+    );
+
+    $raw = $includeRaw ? [
+        telemetry_datetime_from_event($event['occurred_at'] ?? null),
+        $receivedAt,
+        $eventName,
+        $source,
         $sessionHash,
-        $now,
-        $now,
+        telemetry_request_id(),
         $routeName,
-        $routeName,
+        $pageKind,
         $galleryId,
-        $galleryId,
-        $imageId,
         $imageId,
         $referrerCategory,
         $browserFamily,
-        telemetry_nullable_positive_int($event['browser_major_bucket'] ?? null),
+        $browserMajor,
         $osFamily,
         $deviceType,
         $viewportClass,
-        telemetry_locale_bucket(
-            isset($event['locale']) ? (string) $event['locale'] : null,
-        ),
-        telemetry_setting_enabled('telemetry_geo_enabled')
-            ? telemetry_short_identifier($event['country_code'] ?? null, 2)
-            : null,
-        $pageIncrement,
-        $photoIncrement,
-        $durationSeconds,
-        1,
-        $routeName,
-        $now,
-        $now,
-    ]);
+        $locale,
+        $country,
+        $durationMs,
+        telemetry_nullable_positive_int($event['value_count'] ?? null, 4294967295),
+        telemetry_nullable_positive_int($event['value_bytes'] ?? null),
+        telemetry_nullable_positive_int($event['value_ms'] ?? null, 4294967295),
+        telemetry_value_bucket($event['value_bucket'] ?? null),
+        $cacheResult,
+        $mediaVariant,
+        $httpStatus,
+        telemetry_error_kind($event['error_kind'] ?? null),
+        telemetry_sample_rate($event['sampled_rate'] ?? 1),
+        telemetry_context_json($eventName, $event['context'] ?? []),
+    ] : null;
+
+    // Preserve the hourly route's older empty fallback when no route was supplied.
+    $hourlyRoute = isset($event['route_name']) || isset(request_data('query')['page'])
+        ? $routeName : null;
+    $hourly = telemetry_hourly_sample($eventName, $event, $receivedAt, [
+        'route_name' => $hourlyRoute ?? '',
+        'page_kind' => $pageKind,
+        'gallery_id' => $galleryId ?? 0,
+        'image_id' => $imageId ?? 0,
+        'browser_family' => $browserFamily,
+        'os_family' => $osFamily,
+        'device_type' => $deviceType,
+        'viewport_class' => $viewportClass,
+        'referrer_category' => $referrerCategory,
+        'media_variant' => $mediaVariant,
+        'cache_result' => $cacheResult,
+    ], $durationMs);
+    $session = $sessionHash === null ? null : telemetry_session_delta(
+        $sessionHash, $eventName, $receivedAt, $durationMs, [
+            'route_name' => $routeName,
+            'gallery_id' => $galleryId,
+            'image_id' => $imageId,
+            'referrer_category' => $referrerCategory,
+            'browser_family' => $browserFamily,
+            'browser_major_bucket' => $browserMajor,
+            'os_family' => $osFamily,
+            'device_type' => $deviceType,
+            'viewport_class' => $viewportClass,
+            'locale_bucket' => $locale,
+            'country_code' => $country,
+        ],
+    );
+    return ['raw' => $raw, 'session' => $session, 'hourly' => $hourly];
+}
+
+/**
+ * Prepare one anonymous session delta with immutable entry and mutable exit data.
+ *
+ * @param string $sessionHash Binary anonymous session identity.
+ * @param string $eventName Canonical event name.
+ * @param string $receivedAt Server SQL timestamp.
+ * @param ?int $durationMs Normalized capped event duration in milliseconds.
+ * @param array<string,scalar|null> $dimensions Normalized session dimensions.
+ * @return array<string,scalar|null> Column-ordered session delta.
+ */
+function telemetry_session_delta(
+    string $sessionHash,
+    string $eventName,
+    string $receivedAt,
+    ?int $durationMs,
+    array $dimensions,
+): array {
+    $pageIncrement = telemetry_session_page_increment_for_event($eventName);
+    return [
+        'session_hash' => $sessionHash,
+        'started_at' => $receivedAt,
+        'last_seen_at' => $receivedAt,
+        'first_route_name' => $dimensions['route_name'],
+        'last_route_name' => $dimensions['route_name'],
+        'first_gallery_id' => $dimensions['gallery_id'],
+        'last_gallery_id' => $dimensions['gallery_id'],
+        'first_image_id' => $dimensions['image_id'],
+        'last_image_id' => $dimensions['image_id'],
+        'entry_referrer_category' => $dimensions['referrer_category'],
+        'browser_family' => $dimensions['browser_family'],
+        'browser_major_bucket' => $dimensions['browser_major_bucket'],
+        'os_family' => $dimensions['os_family'],
+        'device_type' => $dimensions['device_type'],
+        'viewport_class' => $dimensions['viewport_class'],
+        'locale_bucket' => $dimensions['locale_bucket'],
+        'country_code' => $dimensions['country_code'],
+        'page_view_count' => $pageIncrement,
+        'photo_view_count' => (int) ($eventName === 'public.photo.opened'),
+        'duration_seconds_capped' => $eventName === 'public.photo.visible_time'
+            ? intdiv($durationMs ?? 0, 1000)
+            : 0,
+        'bounced' => (int) ($pageIncrement <= 1),
+        'exit_route_name' => $dimensions['route_name'],
+        'created_at' => $receivedAt,
+        'updated_at' => $receivedAt,
+    ];
 }
 
 /**
@@ -759,37 +846,26 @@ function telemetry_hourly_metric_dimensions(
 }
 
 /**
- * Record one immediate hourly metric for dashboard responsiveness.
+ * Prepare one hourly measurement with the canonical dimension policy.
  *
- * @param string $eventName Event name value.
- * @param array<string,scalar|null|array<array-key,scalar|null>> $event Browser or application event.
- * @param ?int $galleryId Gallery identifier.
- * @param ?int $imageId Image identifier.
- * @param string $referrerCategory Referrer category value.
- * @param string $browserFamily Browser family value.
- * @param string $osFamily Os family value.
- * @param string $deviceType Device type value.
- * @param string $viewportClass Viewport class value.
- * @param ?int $durationMs Duration ms value.
- *
- * @return void No return value; updates one hourly aggregate when the event maps to a metric.
+ * @param string $eventName Canonical event name.
+ * @param array<string,mixed> $event Browser or authorized media measurement.
+ * @param string $receivedAt Server-local SQL datetime shared with the raw receipt.
+ * @param array<string,mixed> $dimensions Normalized dimensions for this event.
+ * @param ?int $durationMs Normalized capped duration.
+ * @return ?list<scalar|null> Column-ordered hourly sample or null for a raw-only event.
  */
-function telemetry_record_hourly_metric(
+function telemetry_hourly_sample(
     string $eventName,
     array $event,
-    ?int $galleryId,
-    ?int $imageId,
-    string $referrerCategory,
-    string $browserFamily,
-    string $osFamily,
-    string $deviceType,
-    string $viewportClass,
+    string $receivedAt,
+    array $dimensions,
     ?int $durationMs,
-): void {
+): ?array {
     // $metricName stores the aggregate metric name derived from the event.
     $metricName = telemetry_metric_name_for_event($eventName, $event);
     if ($metricName === null) {
-        return;
+        return null;
     }
     // $value stores the numeric value to aggregate.
     $value = 1.0;
@@ -801,73 +877,12 @@ function telemetry_record_hourly_metric(
     ) {
         $value = (float) ($event['value_ms'] ?? $event['value'] ?? 0);
     } elseif (str_starts_with($metricName, 'media.')) {
-        $value = (float) ($event['value_bytes'] ?? 0);
+        $value = (int) ($event['value_bytes'] ?? 0);
     }
-    // $bucketStart stores the current hour boundary for aggregate writes.
-    $bucketStart = date('Y-m-d H:00:00');
-    // $dimensions removes dimensions that have no reporting meaning for this metric family.
-    $dimensions = telemetry_hourly_metric_dimensions($metricName, [
-        'route_name' =>
-            telemetry_short_identifier(
-                $event['route_name'] ?? request_data('query')['page'] ?? '',
-                80,
-            ) ?? '',
-        'page_kind' => telemetry_enum(
-            $event['page_kind'] ?? 'unknown',
-            [
-                'home',
-                'gallery',
-                'subgallery',
-                'photo',
-                'media',
-                'admin',
-                'download',
-                'api',
-                'other',
-                'unknown',
-            ],
-            'unknown',
-        ),
-        'gallery_id' => $galleryId ?? 0,
-        'image_id' => $imageId ?? 0,
-        'browser_family' => $browserFamily,
-        'os_family' => $osFamily,
-        'device_type' => $deviceType,
-        'viewport_class' => $viewportClass,
-        'country_code' => '',
-        'referrer_category' => $referrerCategory,
-        'media_variant' => telemetry_enum(
-            $event['media_variant'] ?? 'unknown',
-            [
-                'original',
-                'thumb_300',
-                'thumb_600',
-                'thumb_800',
-                'thumb_960',
-                'thumb_1200',
-                'thumb_1280',
-                'thumb_1600',
-                'webp',
-                'jpg',
-                'unknown',
-            ],
-            'unknown',
-        ),
-        'cache_result' => telemetry_enum(
-            $event['cache_result'] ?? 'unknown',
-            [
-                'hit',
-                'miss',
-                'bypass',
-                'stale',
-                'evicted',
-                'discarded',
-                'unknown',
-            ],
-            'unknown',
-        ),
-    ]);
-    telemetry_model_upsert_hourly_metric([
+    // Aggregate by receipt time; late beacons cannot reopen an archived day.
+    $bucketStart = substr($receivedAt, 0, 13) . ':00:00';
+    $dimensions = telemetry_hourly_metric_dimensions($metricName, $dimensions);
+    return [
         $bucketStart,
         $metricName,
         (string) $dimensions['route_name'],
@@ -887,8 +902,8 @@ function telemetry_record_hourly_metric(
         $value,
         $value,
         $value,
-        now_sql(),
-    ]);
+        $receivedAt,
+    ];
 }
 
 /**
@@ -916,12 +931,12 @@ function telemetry_record_media_served_event(
     ?string $referrer = null,
     int $httpStatus = 200,
 ): void {
-    if ($bytes <= 0 || telemetry_request_excluded()) {
+    if ($bytes <= 0 || !str_starts_with($eventName, 'media.')
+        || telemetry_event_name($eventName) === null || telemetry_request_excluded()) {
         return;
     }
-    telemetry_record_event([
-        'event_name' => $eventName,
-        'source' => 'server',
+    $receivedAt = now_sql();
+    $event = [
         'occurred_at' => gmdate('c'),
         'route_name' => $routeName !== '' ? $routeName : 'media',
         'page_kind' => 'media',
@@ -932,10 +947,27 @@ function telemetry_record_media_served_event(
         'media_variant' => $mediaVariant,
         'cache_result' => $cacheResult,
         'http_status' => max(100, min(599, $httpStatus)),
-    ]
-        + telemetry_user_agent_buckets(
-            (string) (request_data('server')['HTTP_USER_AGENT'] ?? ''),
-        ));
+    ] + telemetry_user_agent_buckets(
+        (string) (request_data('server')['HTTP_USER_AGENT'] ?? ''),
+    );
+
+    $includeRaw = $httpStatus < 200 || $httpStatus >= 300
+        || telemetry_setting_enabled('telemetry_media_detail_enabled');
+    try {
+        $rows = telemetry_collection_rows($eventName, $event, $receivedAt, 'server', $includeRaw);
+        if ($rows['hourly'] === null) {
+            return;
+        }
+        if ($rows['raw'] === null) {
+            telemetry_model_upsert_hourly_metrics([$rows['hourly']]);
+        } else {
+            telemetry_model_store_collection([$rows['raw']], [], [$rows['hourly']]);
+        }
+        telemetry_ensure_current_semantics_marker();
+    } catch (Throwable) {
+        telemetry_log_collection_failure('server');
+    }
+
 }
 
 /**
@@ -967,9 +999,9 @@ function telemetry_public_config(array $context = []): array
     return [
         'enabled' => true,
         'endpoint' => url_for('usage_collect'),
-        'sampleRate' => (float) telemetry_setting(
+        'sampleRate' => telemetry_collection_sample_rate(
             'telemetry_client_sample_rate',
-            '1.0',
+            1.0,
         ),
         'performanceEnabled' => telemetry_setting_enabled(
             'telemetry_performance_enabled',
@@ -979,15 +1011,15 @@ function telemetry_public_config(array $context = []): array
             'telemetry_cache_enabled',
             '1',
         ),
-        'performanceSampleRate' => (float) telemetry_setting(
+        'performanceSampleRate' => telemetry_collection_sample_rate(
             'telemetry_performance_sample_rate',
-            '0.25',
+            0.25,
         ),
         'maxPhotoViewSeconds' => (int) telemetry_setting(
             'telemetry_max_photo_view_seconds',
             '900',
         ),
-        'respectDnt' => telemetry_setting_enabled('telemetry_respect_dnt', '1'),
+        'respectDnt' => telemetry_setting('telemetry_respect_dnt', '1') !== '0',
         'routeName' =>
             telemetry_short_identifier(
                 $context['route_name']
@@ -1426,38 +1458,40 @@ function telemetry_report_storage_diagnostics(int $reportDays = 30): array
 {
     $reportDays = telemetry_report_bound_int($reportDays, 1, 3650);
     $recentDays = 7;
-    $retentionByTable = [
-        'telemetry_events' => telemetry_retention_days(
-            'telemetry_raw_retention_days',
-            7,
-            1,
-            90,
-        ),
-        'telemetry_sessions' => telemetry_retention_days(
-            'telemetry_session_retention_days',
-            30,
-            1,
-            365,
-        ),
-        'telemetry_hourly_metrics' => telemetry_retention_days(
-            'telemetry_hourly_retention_days',
-            90,
-            7,
-            730,
-        ),
-        'telemetry_daily_metrics' => telemetry_retention_days(
-            'telemetry_daily_retention_days',
-            730,
-            30,
-            3650,
-        ),
-        'telemetry_db_query_metrics' => telemetry_database_retention_days(),
-        'telemetry_job_runs' => 180,
-    ];
     try {
+        $retentionByTable = [
+            'telemetry_events' => telemetry_maintenance_retention_days(
+                'telemetry_raw_retention_days',
+                7,
+                1,
+                90,
+            ),
+            'telemetry_sessions' => telemetry_maintenance_retention_days(
+                'telemetry_session_retention_days',
+                30,
+                1,
+                365,
+            ),
+            'telemetry_hourly_metrics' => telemetry_maintenance_retention_days(
+                'telemetry_hourly_retention_days',
+                90,
+                7,
+                730,
+            ),
+            'telemetry_daily_metrics' => telemetry_maintenance_retention_days(
+                'telemetry_daily_retention_days',
+                730,
+                30,
+                3650,
+            ),
+            'telemetry_db_query_metrics' => telemetry_database_retention_days(true),
+            'telemetry_job_runs' => 180,
+        ];
+        $checkpoint = telemetry_rollup_checkpoint();
         $tables = telemetry_model_report_storage_diagnostics(
             $recentDays,
             $retentionByTable,
+            $checkpoint,
         );
         foreach ($tables as &$row) {
             $tableName = (string) ($row['table_name'] ?? '');
@@ -1469,6 +1503,7 @@ function telemetry_report_storage_diagnostics(int $reportDays = 30): array
 
         $hourlyRetentionDays =
             (int) $retentionByTable['telemetry_hourly_metrics'];
+        $settings = telemetry_all_settings();
         return [
             'available' => true,
             'recent_days' => $recentDays,
@@ -1480,6 +1515,13 @@ function telemetry_report_storage_diagnostics(int $reportDays = 30): array
                 ? 'hourly_within_retention'
                 : 'daily_required_for_full_window',
             'tables' => $tables,
+            'raw_events' => telemetry_model_report_raw_event_cardinality(
+                $recentDays,
+                $retentionByTable['telemetry_events'],
+            ),
+            'rollup_checkpoint' => $checkpoint,
+            'compaction_checkpoint' => $settings['telemetry_daily_compact_after'] ?? null,
+            'latest_maintenance' => telemetry_maintenance_model_latest_run(),
             'hourly_metric_cardinality' => telemetry_model_report_hourly_metric_cardinality(
                 $reportDays,
                 30,
@@ -1491,9 +1533,9 @@ function telemetry_report_storage_diagnostics(int $reportDays = 30): array
             'recent_days' => $recentDays,
             'report_days' => $reportDays,
             'hourly_retention_days' =>
-                (int) $retentionByTable['telemetry_hourly_metrics'],
+                (int) ($retentionByTable['telemetry_hourly_metrics'] ?? 0),
             'daily_retention_days' =>
-                (int) $retentionByTable['telemetry_daily_metrics'],
+                (int) ($retentionByTable['telemetry_daily_metrics'] ?? 0),
             'aggregate_source_state' => 'unavailable',
             'tables' => [],
             'hourly_metric_cardinality' => [],
@@ -1754,7 +1796,8 @@ function telemetry_merge_daily_trends(
  * Return daily trend rows for common report metrics.
  *
  * Session counts come from telemetry_sessions, the canonical unique-session
- * source. Event metrics continue to come from hourly aggregates.
+ * source. Additive event metrics can use finalized daily rows for covered whole
+ * days outside hourly retention, with hourly rows on partial boundaries.
  *
  * @param int $days Days value.
  * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
@@ -1771,8 +1814,20 @@ function telemetry_report_daily_trends(
 ): array {
     $trafficSegment = telemetry_traffic_segment($trafficSegment);
     try {
+        $hourlyDays = telemetry_retention_days('telemetry_hourly_retention_days', 90, 7, 730);
+        $dailyDays = telemetry_retention_days('telemetry_daily_retention_days', 730, 30, 3650);
+        $checkpoint = null;
+        if ($days > $hourlyDays) {
+            try {
+                $checkpoint = telemetry_rollup_checkpoint();
+            } catch (Throwable) {
+                // Hourly rows remain available even if the historical archive cannot be verified.
+            }
+        }
         return telemetry_merge_daily_trends(
-            telemetry_model_report_daily_trends($days, $trafficSegment),
+            telemetry_model_report_daily_trends(
+                $days, $trafficSegment, $checkpoint, $hourlyDays, $dailyDays,
+            ),
             telemetry_model_report_daily_sessions($days, $trafficSegment),
         );
     } catch (Throwable) {
@@ -2063,7 +2118,7 @@ function telemetry_report_database_summary(
  * Return total database telemetry counters for the report window.
  *
  * @param int $days Days value.
- * @return array{query_count:float,slow_count:float,failed_count:float,first_bucket:?string,last_bucket:?string} Database query, slow, and failed totals with first and last bucket timestamps.
+ * @return array{query_count:float,fingerprinted_query_count:float,slow_count:float,failed_count:float,first_bucket:?string,last_bucket:?string} Database query totals, fingerprint coverage and first/last bucket timestamps when verified.
  */
 function telemetry_report_database_totals(int $days): array
 {
@@ -2072,8 +2127,11 @@ function telemetry_report_database_totals(int $days): array
     } catch (Throwable) {
         return [
             'query_count' => 0.0,
+            'fingerprinted_query_count' => 0.0,
             'slow_count' => 0.0,
             'failed_count' => 0.0,
+            'first_bucket' => null,
+            'last_bucket' => null,
         ];
     }
 }

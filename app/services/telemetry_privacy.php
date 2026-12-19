@@ -197,17 +197,18 @@ function telemetry_enum(
 /**
  * Return a nullable positive integer for id/count fields.
  *
- * @param scalar|array<array-key,mixed>|object{}|resource|null $value Candidate cast to an integer; non-positive results are treated as absent.
- * @return ?int Positive integer value, or null for empty, zero, or negative input.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Numeric candidate to convert to an integer.
+ * @param int $maximum Inclusive upper bound supported by the destination field.
+ * @return ?int Positive integer value, or null when the value is invalid or out of range.
  */
-function telemetry_nullable_positive_int(mixed $value): ?int
+function telemetry_nullable_positive_int(mixed $value, int $maximum = PHP_INT_MAX): ?int
 {
-    if ($value === null || $value === '') {
+    if (!is_numeric($value) || !is_finite((float) $value) || $value < 1 || $value > $maximum) {
         return null;
     }
     // $integerValue stores the bounded integer candidate.
     $integerValue = (int) $value;
-    return $integerValue > 0 ? $integerValue : null;
+    return $integerValue > 0 && $integerValue <= $maximum ? $integerValue : null;
 }
 
 /**

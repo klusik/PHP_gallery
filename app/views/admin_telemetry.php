@@ -266,6 +266,7 @@ function view_render_telemetry_key_value_table(
  * @param string $label Localized short field label.
  * @param string $hint Localized explanation retained in contextual help.
  * @param string $tab Owning collection/storage navigation panel.
+ * @param array<string,string> $options Localized choices for a select.
  * @return void Emit one native scoped form with accessible persistence feedback.
  */
 function view_render_telemetry_preference(
@@ -274,6 +275,7 @@ function view_render_telemetry_preference(
     string $label,
     string $hint,
     string $tab,
+    array $options = [],
 ): void {
     $field = $model['preferences'][$key];
     $checkbox = $field['input_type'] === 'checkbox';
@@ -281,7 +283,7 @@ function view_render_telemetry_preference(
         ? ($field['default'] === '1'
             ? t('admin.common.enabled', 'Enabled')
             : t('admin.common.disabled', 'Disabled'))
-        : $field['default'];
+        : ($options[$field['default']] ?? $field['default']);
     $factory = t('admin.dashboard.content_factory_tooltip',
         'Factory default: {value}', ['value' => $default]);
     $id = 'telemetry-' . $key;
@@ -293,24 +295,35 @@ function view_render_telemetry_preference(
     if ($checkbox) {
         echo '<label class="telemetry-switch-label" for="' . e($id) . '" title="' . e($factory) . '">';
     } else {
-        echo '<div class="ui-field telemetry-number-field"><label class="ui-field__label" for="' . e($id)
+        echo '<div class="ui-field telemetry-value-field"><label class="ui-field__label" for="' . e($id)
             . '" title="' . e($factory) . '">' . e($label) . '</label>';
     }
-    echo '<input id="' . e($id) . '" data-telemetry-input name="' . e($key)
-        . '" type="' . ($checkbox ? 'checkbox' : 'number')
-        . '" class="' . ($checkbox ? 'ui-switch' : 'ui-field__control')
-        . '" title="' . e($factory) . '" aria-description="' . e($factory) . '"';
-    if ($checkbox) {
-        echo ' value="1"' . ($field['current'] === '1' ? ' checked' : '');
-    } else {
-        echo ' value="' . e($field['current']) . '"';
-        foreach ($field['validation'] as $attribute => $value) {
-            echo ' ' . e($attribute) . '="' . e((string) $value) . '"';
+    $attributes = ' id="' . e($id) . '" data-telemetry-input name="' . e($key)
+        . '" title="' . e($factory) . '" aria-description="' . e($factory)
+        . '" aria-describedby="' . e($id . '-help')
+        . '"' . (empty($field['available']) ? ' disabled' : '');
+    if ($options !== []) {
+        echo '<select class="ui-field__control"' . $attributes . '>';
+        foreach ($options as $value => $optionLabel) {
+            echo '<option value="' . e($value) . '"'
+                . ($field['current'] === $value ? ' selected' : '') . '>'
+                . e($optionLabel) . '</option>';
         }
-        echo ' required';
+        echo '</select>';
+    } else {
+        echo '<input' . $attributes . ' type="' . ($checkbox ? 'checkbox' : 'number')
+            . '" class="' . ($checkbox ? 'ui-switch' : 'ui-field__control') . '"';
+        if ($checkbox) {
+            echo ' value="1"' . ($field['current'] === '1' ? ' checked' : '');
+        } else {
+            echo ' value="' . e($field['current']) . '"';
+            foreach ($field['validation'] as $attribute => $value) {
+                echo ' ' . e($attribute) . '="' . e((string) $value) . '"';
+            }
+            echo ' required';
+        }
+        echo '>';
     }
-    echo empty($field['available']) ? ' disabled' : '';
-    echo '>';
     if ($checkbox) {
         echo '<span>' . e($label) . '</span></label>';
     } else {
@@ -446,16 +459,23 @@ function view_render_admin_telemetry_dashboard(array $viewModel): void
         } elseif ($tab === 'collection') {
             echo '<div class="telemetry-groups"><section class="ui-surface telemetry-group"><h2 class="ui-surface ui-surface--subtle">'
                 . e(t('admin.telemetry.group_collection', 'Collection')) . '</h2>';
+            $databaseModes = [
+                'off' => t('admin.telemetry.database_mode_off', 'Off'),
+                'lightweight' => t('admin.telemetry.database_mode_lightweight', 'Lightweight (recommended, default)'),
+                'full' => t('admin.telemetry.database_mode_full', 'Full diagnostics'),
+            ];
             foreach ([
                 ['telemetry_enabled', 'collect_master', 'Telemetry subsystem', 'help_master', 'Pause collection without deleting history or changing the other preferences.'],
                 ['telemetry_public_usage_enabled', 'collect_usage', 'Public usage', 'help_usage', 'Count anonymous visits, page views and photo opens.'],
                 ['telemetry_performance_enabled', 'collect_performance', 'Browser performance', 'help_performance', 'Collect sampled browser loading and media timings. These samples are not a complete trace of every visit.'],
                 ['telemetry_cache_enabled', 'collect_cache', 'Cache efficiency', 'help_cache', 'Record measured cache hits and misses. This switch does not clear the cache.'],
-                ['telemetry_database_enabled', 'collect_database', 'Database health', 'help_database', 'Collect normalized query fingerprints, durations and errors without storing raw query parameters.'],
+                ['telemetry_database_mode', 'collect_database_modes', 'SQL diagnostics', 'help_database_modes', 'Off pauses new SQL observations. Lightweight keeps operation counts, timings, slow queries and failures by route and operation and suits production on shared hosting. Full diagnostics also stores normalized query fingerprints and table names for troubleshooting and uses more database space.'],
+                ['telemetry_media_detail_enabled', 'collect_media_detail', 'Detailed media transfers', 'help_media_detail', 'The default stores aggregate media counts and bytes. Enable detail to also keep recent individual transfers. This setting is independent of SQL diagnostics.'],
             ] as [$key, $labelKey, $fallback, $hintKey, $hint]) {
                 view_render_telemetry_preference($viewModel, $key,
                     t('admin.telemetry.' . $labelKey, $fallback),
-                    t('admin.telemetry.' . $hintKey, $hint), $tab);
+                    t('admin.telemetry.' . $hintKey, $hint), $tab,
+                    $key === 'telemetry_database_mode' ? $databaseModes : []);
             }
             echo '</section><section class="ui-surface telemetry-group"><div class="ui-surface ui-surface--subtle telemetry-group-heading"><h2>'
                 . e(t('admin.telemetry.group_privacy', 'Privacy')) . '</h2>';
@@ -1562,6 +1582,11 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                      * @return string Formatted display value.
                      */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
+                [
+                    'key' => 'free_bytes',
+                    'label' => t('admin.telemetry.export.tablespace_free', 'Tablespace free space'),
+                    'format' => static fn(mixed $v): string => $v === null ? '—' : format_bytes((float) $v, 1),
+                ],
                 ['key' => 'oldest_row', 'label' => $labels['oldest_row']],
                 ['key' => 'newest_row', 'label' => $labels['newest_row']],
                 [
@@ -1583,11 +1608,45 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                      * @return string Formatted display value.
                      */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
+                ['key' => 'eligible_rows', 'label' => t('admin.telemetry.export.retention_eligible_rows', 'Eligible for cleanup')],
             ],
             t(
                 'admin.telemetry.export.storage_diagnostics_unavailable',
                 'Storage diagnostics are unavailable for this export.',
             ),
+        )
+        . '<p class="muted">'
+        . e(t('admin.telemetry.export.tablespace_free_note', 'The database estimates reusable tablespace. Shared tablespaces can repeat this value. This space is not necessarily reclaimed on disk.'))
+        . '</p>'
+        . view_telemetry_export_table(
+            empty($storageDiagnostics['available']) ? [] : [[
+                'rollup_checkpoint' => $storageDiagnostics['rollup_checkpoint'] ?? null,
+                'compaction_checkpoint' => $storageDiagnostics['compaction_checkpoint'] ?? null,
+            ] + ($storageDiagnostics['latest_maintenance'] ?? [])],
+            [
+                ['key' => 'rollup_checkpoint', 'label' => t('admin.telemetry.export.archival_checkpoint', 'Archived before')],
+                ['key' => 'compaction_checkpoint', 'label' => t('admin.telemetry.export.compaction_checkpoint', 'Compacted through')],
+                ['key' => 'status', 'label' => $labels['status']],
+                ['key' => 'started_at', 'label' => $labels['started']],
+                ['key' => 'finished_at', 'label' => $labels['finished']],
+                ['key' => 'error_kind', 'label' => $labels['error_kind']],
+            ],
+        )
+        . '<h3>' . e(t('admin.telemetry.export.raw_event_groups', 'Detailed events by type and source')) . '</h3>'
+        . (!empty($storageDiagnostics['raw_events']['truncated'])
+            ? '<p class="muted">' . e(t('admin.telemetry.export.raw_groups_limited', 'Showing the largest groups.')) . '</p>'
+            : '')
+        . view_telemetry_export_table(
+            $storageDiagnostics['raw_events']['groups'] ?? [],
+            [
+                ['key' => 'event_name', 'label' => $labels['event']],
+                ['key' => 'source', 'label' => $labels['source']],
+                ['key' => 'exact_rows', 'label' => $labels['exact_rows']],
+                ['key' => 'recent_rows', 'label' => t('admin.telemetry.export.recent_rows', 'Recent rows')],
+                ['key' => 'overdue_rows', 'label' => t('admin.telemetry.export.overdue_rows', 'Overdue rows')],
+                ['key' => 'oldest_row', 'label' => $labels['oldest_row']],
+                ['key' => 'newest_row', 'label' => $labels['newest_row']],
+            ],
         )
         . '<h3>'
         . e($labels['hourly_metric_cardinality'])
@@ -2018,7 +2077,17 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
             'admin.telemetry.export.fingerprints_volume',
             'Query fingerprints by volume',
         ))
-        . '</h2>'
+        . '</h2><p class="muted">'
+        . e(t('admin.telemetry.export.fingerprint_coverage', 'Fingerprint tables cover detailed SQL diagnostics. Route totals also include lightweight observations.'))
+        . (empty($databaseTotals['query_count']) ? '' : ' ' . e(t(
+            'admin.telemetry.export.fingerprint_count',
+            '{detailed} of {total} queries have fingerprints in this window.',
+            [
+                'detailed' => view_telemetry_report_number($databaseTotals['fingerprinted_query_count'] ?? 0),
+                'total' => view_telemetry_report_number($databaseTotals['query_count']),
+            ],
+        )))
+        . '</p>'
         . view_telemetry_export_table(
             $databaseFingerprintsVolume ?? [],
             $fingerprintColumns,
@@ -2905,6 +2974,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                 'admin.telemetry.export.access_log_privacy',
                 'This is an anonymized event log. It shows normalized buckets and object ids, not raw IP addresses, raw user agents, raw referrer URLs, request bodies, or personal identifiers.',
             ))
+            . ' ' . e(t('admin.telemetry.export.media_detail_coverage', 'The detailed event list includes individual successful server transfers only when detailed media transfers are enabled.'))
             . '</p>'
             . view_telemetry_export_table($recentEvents, [
                 ['key' => 'occurred_at', 'label' => $labels['time']],

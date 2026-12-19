@@ -339,6 +339,17 @@ namespace Gallery\Models {
     }
 
     /**
+     * Track hourly additions to an unpurged fixture day.
+     * @param string $day Day inside the provisional refresh window.
+     * @return ?string Monotonic signature when the day has samples.
+     */
+    function telemetry_model_hourly_day_signature(string $day): ?string
+    {
+        $count = $GLOBALS['tm']['hours'][$day] ?? 0;
+        return $count > 0 ? $day . ':1:' . $count . ':' . $count : null;
+    }
+
+    /**
      * Delete a bounded batch and refuse hourly deletion ahead of archival evidence.
      * @param string $table Allowlisted telemetry table.
      * @param string $column Timestamp column belonging to that table.
@@ -453,6 +464,20 @@ namespace {
         !$GLOBALS['tm']['locked'],
         'Successful slice must release its own lock.',
     );
+    $initial = $GLOBALS['tm'];
+    $GLOBALS['tm']['calls'] = [];
+    $unchanged = telemetry_run_maintenance();
+    tm_assert(
+        $unchanged['ok'] && !in_array('rollup:' . $yesterday, $GLOBALS['tm']['calls'], true),
+        'An unchanged provisional archive must perform no replacement.',
+    );
+    $GLOBALS['tm']['hours'][$yesterday]++;
+    $late = telemetry_run_maintenance();
+    tm_assert(
+        $late['ok'] && $GLOBALS['tm']['daily'][$yesterday] === 7,
+        'New hourly samples must refresh the provisional archive exactly once.',
+    );
+    $GLOBALS['tm'] = $initial;
     $savedState = $GLOBALS['tm'];
     $GLOBALS['tm']['checkpoint_read_failure'] = true;
     $readFailure = telemetry_run_maintenance();

@@ -130,7 +130,7 @@ gallery_audit_stage11_assert(
         && php_source_contains($telemetry, 'client.image_display_ms')
         && php_source_contains($telemetry, "'media.thumbnail.served'")
         && php_source_contains($telemetry, "'cache.lightbox.evicted'")
-        && php_source_contains($databaseObserver, 'telemetry_database_enabled'),
+        && php_source_contains($databaseObserver, 'telemetry_database_mode'),
     'Traffic segmentation and Stage 5 observability producers must remain integrated.',
 );
 

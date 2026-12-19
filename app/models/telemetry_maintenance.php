@@ -223,12 +223,12 @@ function telemetry_maintenance_model_retention_counts(
 
 /**
  * Observe the most recent maintenance attempt without changing its checkpoint.
- * @return array{status:string,started_at:string,finished_at:?string}|null Latest actual run evidence, or null before the first attempt; unavailable schema throws.
+ * @return array{status:string,started_at:string,finished_at:?string,error_kind:?string,item_count:?int}|null Latest run evidence, or null before the first attempt; unavailable schema throws.
  */
 function telemetry_maintenance_model_latest_run(): ?array
 {
     $row = db()->query(
-        "SELECT status, started_at, finished_at FROM telemetry_job_runs
+        "SELECT status, started_at, finished_at, error_kind, item_count FROM telemetry_job_runs
         WHERE job_name = 'telemetry.maintenance' ORDER BY id DESC LIMIT 1",
     )->fetch(\PDO::FETCH_ASSOC);
     return is_array($row) ? $row : null;

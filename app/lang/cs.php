@@ -2049,7 +2049,7 @@ return [
     'admin.telemetry.help_usage' => 'Počítá anonymní návštěvy, zobrazení stránek a otevření fotek.',
     'admin.telemetry.help_performance' => 'Sbírá vzorky časování načítání stránek a médií. Nejde o úplný záznam každé návštěvy.',
     'admin.telemetry.help_cache' => 'Zaznamenává měřené zásahy a minutí cache. Tento přepínač cache nemaže.',
-    'admin.telemetry.help_database' => 'Sbírá normalizované otisky dotazů, jejich trvání a chyby bez ukládání původních parametrů dotazů.',
+    'admin.telemetry.help_database' => 'Počítá databázové operace, jejich trvání, pomalé dotazy a chyby podle typu stránky.',
     'admin.telemetry.dnt_help' => 'Při sběru veřejného používání respektuje požadavek Do Not Track z prohlížeče návštěvníka.',
     'admin.telemetry.overview_help' => 'Historické souhrny zůstávají dostupné i při pozastaveném sběru. Relace je anonymní; doba prohlížení fotky je omezena nastaveným limitem.',
     'admin.telemetry.maintenance_help' => 'Sloučí podrobné události do souhrnů a odstraní záznamy po době uchování. Akce mění uloženou telemetrii; samotné otevření záložky ji nespouští.',

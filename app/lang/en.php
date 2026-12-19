@@ -2057,7 +2057,7 @@ return [
     'admin.telemetry.help_usage' => 'Count anonymous visits, page views and photo opens.',
     'admin.telemetry.help_performance' => 'Collect sampled browser loading and media timings. These samples are not a complete trace of every visit.',
     'admin.telemetry.help_cache' => 'Record measured cache hits and misses. This switch does not clear the cache.',
-    'admin.telemetry.help_database' => 'Collect normalized query fingerprints, durations and errors without storing raw query parameters.',
+    'admin.telemetry.help_database' => 'Count database operations, time spent, slow queries and failures by route.',
     'admin.telemetry.dnt_help' => 'Honor the visitor browser’s Do Not Track preference when collecting public usage.',
     'admin.telemetry.overview_help' => 'Historical totals remain available when collection is paused. A session is anonymous; photo time is capped by the configured viewing limit.',
     'admin.telemetry.maintenance_help' => 'Combine detailed events into summaries and remove records past their retention limits. This action changes stored telemetry; opening this tab does not run it.',

@@ -65,7 +65,7 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.14.6}
+\newcommand{\version}{1.14.7}
 \newcommand{\manualdate}{19.~prosince~2026}
 
 \hypersetup{
@@ -7930,6 +7930,20 @@ a~denních dat. Zprávy zahrnují například anonymní relace, zobrazení strá
 otevření fotografií a~omezený čas prohlížení, chyby klientů, naměřené bajty
 médií, zastoupení prohlížečů a~aktivitu mezipaměti a~databáze, pokud jsou tyto
 kategorie povoleny.
+
+\ui{Diagnostika SQL} má v~nové instalaci a~po prvním přechodu na tuto verzi
+výchozí režim \ui{Lightweight}. Ukládá počty a~časy operací, pomalé dotazy
+a~chyby podle trasy a~operace. Hodí se pro produkční provoz na sdíleném
+hostingu. \ui{Vypnuto} pozastaví sběr nových metrik SQL.
+\ui{Úplná diagnostika} navíc ukládá normalizované otisky dotazů a~názvy
+tabulek pro řešení problémů a~zabírá více místa v~databázi. Průvodce
+nastavením používá stejné výchozí nastavení. Aktualizace respektuje
+vypnutou telemetrii a~diagnostiku SQL. Pozdější volby se ukládají.
+Počty přenosů a~bajtů se agregují nezávisle na režimu SQL. Zapnutím
+\ui{Podrobností přenosů médií} přidáte do nedávných událostí jednotlivé
+úspěšné přenosy pozorované v~PHP. Denní trendy
+mohou po vypršení hodinové retence čerpat celé dny z~dokončeného archivu.
+Údaje o~relacích mají vlastní retenci.
 
 Subsystém telemetrie je navržen tak, aby neukládal nezpracované adresy IP,
 řetězce user-agent prohlížečů, URL odkazujících stránek, jména, e-mailové

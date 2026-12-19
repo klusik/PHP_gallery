@@ -38,8 +38,16 @@ namespace Gallery\Controllers;
 
 use function Gallery\Core\request_method;
 use function Gallery\Services\t;
-use function Gallery\Services\telemetry_record_event;
+use function Gallery\Services\telemetry_record_browser_events;
 use function Gallery\Services\telemetry_request_excluded;
+
+/**
+ * Bound the anonymous ingestion endpoint's body before decoding.
+ * Type: integer. Units: bytes. Scope: one browser telemetry POST.
+ * Consumers: declared-length and actual-body admission.
+ * Rationale: Retain the existing 32 KiB admission limit even without Content-Length.
+ */
+const TELEMETRY_INGEST_MAX_BYTES = 32768;
 
 /**
  * Public anonymous telemetry ingestion controller.
@@ -62,12 +70,12 @@ function cms_telemetry_ingest(): void
     }
     if (telemetry_request_excluded()) {
         header('Content-Type: application/json');
-        echo json_encode(['ok' => true, 'stored' => 0]);
+        echo json_encode(['ok' => true, 'accepted' => 0, 'stored' => 0]);
         return;
     }
     // $contentLength stores the declared payload length used for a cheap size guard.
     $contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
-    if ($contentLength > 32768) {
+    if ($contentLength > TELEMETRY_INGEST_MAX_BYTES) {
         http_response_code(413);
         header('Content-Type: application/json');
         echo json_encode([
@@ -80,8 +88,14 @@ function cms_telemetry_ingest(): void
         return;
     }
     // $rawBody stores the raw JSON body only long enough to decode the event batch.
-    $rawBody = (string) file_get_contents('php://input');
-    if ($rawBody === '' || strlen($rawBody) > 32768) {
+    $rawBody = (string) file_get_contents(
+        'php://input',
+        false,
+        null,
+        0,
+        TELEMETRY_INGEST_MAX_BYTES + 1,
+    );
+    if ($rawBody === '' || strlen($rawBody) > TELEMETRY_INGEST_MAX_BYTES) {
         http_response_code(400);
         header('Content-Type: application/json');
         echo json_encode([
@@ -111,15 +125,11 @@ function cms_telemetry_ingest(): void
         ]);
         return;
     }
-    // $storedCount stores the number of accepted events.
-    $storedCount = 0;
-    foreach (array_slice($payload['events'], 0, 30) as $event) {
-        if (!is_array($event)) {
-            continue;
-        }
-        telemetry_record_event($event);
-        $storedCount++;
+    $receipt = telemetry_record_browser_events($payload['events']);
+    $confirmed = $receipt['stored'] !== null;
+    if (!$confirmed) {
+        http_response_code(503);
     }
     header('Content-Type: application/json');
-    echo json_encode(['ok' => true, 'stored' => $storedCount]);
+    echo json_encode(['ok' => $confirmed] + $receipt);
 }

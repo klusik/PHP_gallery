@@ -245,6 +245,12 @@ namespace Gallery\Models {
      * @return string|false Stored value or missing.
      */
     function telemetry_model_setting(string $key): string|false { return $GLOBALS['telemetry_fixture_settings'][$key] ?? false; }
+
+    /**
+     * The Admin workspace double uses standalone preference writes.
+     * @return bool False because this fixture has no active database transaction.
+     */
+    function telemetry_model_settings_in_transaction(): bool { return false; }
     /**
      * Persist through the same service boundary as production.
      * @param string $key Preference ID.
@@ -261,6 +267,20 @@ namespace Gallery\Models {
         if (($GLOBALS['telemetry_fixture_write_failure'] ?? '') === 'readback') $GLOBALS['telemetry_fixture_read_failure'] = true;
         // Simulate another writer winning before the readback.
         if (($GLOBALS['telemetry_fixture_write_failure'] ?? '') === 'mismatch') $GLOBALS['telemetry_fixture_settings'][$key] = '0';
+    }
+
+    /**
+     * Store both flags behind the same SQL mode preference.
+     * @param bool $enabled Whether SQL observations are enabled.
+     * @param bool $fingerprints Whether query fingerprints are collected.
+     * @param string $updatedAt SQL timestamp.
+     * @return void Record one scoped change to both underlying flags.
+     */
+    function telemetry_model_set_database_mode(bool $enabled, bool $fingerprints, string $updatedAt): void
+    {
+        $GLOBALS['telemetry_fixture_settings']['telemetry_database_enabled'] = $enabled ? '1' : '0';
+        $GLOBALS['telemetry_fixture_settings']['telemetry_database_fingerprints_enabled'] = $fingerprints ? '1' : '0';
+        $GLOBALS['telemetry_fixture_writes'][] = 'telemetry_database_mode';
     }
 }
 
@@ -299,6 +319,13 @@ namespace Gallery\Services {
      * @return bool Whether settings can be read.
      */
     function schema_inspection_is_available(array $status): bool { return $status['state'] === 'available'; }
+
+    /**
+     * Identify conclusive fixture schema absence.
+     * @param array{state:string} $status Observed schema status.
+     * @return bool Whether the schema is missing.
+     */
+    function schema_inspection_is_missing(array $status): bool { return $status['state'] === 'missing'; }
     /**
      * Preserve the passive availability boundary.
      * @param array{state:string} $status Observation.
@@ -386,6 +413,7 @@ namespace {
      */
     function telemetry_workspace_reset(): void
     {
+        \Gallery\Services\telemetry_settings_snapshot(true);
         $GLOBALS['telemetry_fixture_admin'] = true;
         $GLOBALS['telemetry_fixture_schema'] = 'available';
         $GLOBALS['telemetry_fixture_read_failure'] = false;
@@ -399,7 +427,9 @@ namespace {
         $GLOBALS['telemetry_fixture_empty_trends'] = false;
         $GLOBALS['telemetry_fixture_settings'] = [];
         foreach (\Gallery\Services\telemetry_admin_editable_setting_definitions() as $key => $definition) {
-            $GLOBALS['telemetry_fixture_settings'][$key] = $definition['default'];
+            if ($key !== 'telemetry_database_mode') {
+                $GLOBALS['telemetry_fixture_settings'][$key] = $definition['default'];
+            }
         }
         $_GET = [];
         $_POST = [];
@@ -427,6 +457,7 @@ namespace {
      */
     function telemetry_workspace_submit(array $fields): array
     {
+        \Gallery\Services\telemetry_settings_snapshot(true);
         $_POST = $fields + ['csrf' => 'fixture-csrf', 'ajax' => '1'];
         http_response_code(200);
         ob_start();
@@ -509,7 +540,29 @@ namespace {
         && $result['payload']['mutation']['type'] === 'settings.update', 'Return canonical values and completion metadata.');
     telemetry_workspace_assert($GLOBALS['telemetry_fixture_log'] === 'telemetry.settings_updated', 'Retain operational logging.');
 
+    foreach (['full' => ['1', '1'], 'off' => ['0', '0'], 'lightweight' => ['1', '0']] as $mode => [$enabled, $fingerprints]) {
+        $result = telemetry_workspace_submit([
+            'telemetry_preference' => 'telemetry_database_mode',
+            'telemetry_database_mode' => $mode,
+            'telemetry_media_detail_enabled' => '1',
+            'telemetry_enabled' => '1',
+        ]);
+        $expected['telemetry_database_enabled'] = $enabled;
+        $expected['telemetry_database_fingerprints_enabled'] = $fingerprints;
+        telemetry_workspace_assert($result['status'] === 200
+            && $result['payload']['setting_values'] === ['telemetry_database_mode' => $mode]
+            && $GLOBALS['telemetry_fixture_settings'] === $expected,
+            'SQL mode must change only its two flags and report the stored mode.');
+    }
     $writes = $GLOBALS['telemetry_fixture_writes'];
+    $result = telemetry_workspace_submit([
+        'telemetry_preference' => 'telemetry_database_mode',
+        'telemetry_database_mode' => 'unsupported',
+    ]);
+    telemetry_workspace_assert($result['status'] === 422
+        && $result['payload']['setting_values'] === ['telemetry_database_mode' => 'lightweight']
+        && $GLOBALS['telemetry_fixture_writes'] === $writes,
+        'Invalid SQL mode must return the confirmed choice without a write.');
     foreach (['0', '91', ['invalid']] as $value) {
         $result = telemetry_workspace_submit(['telemetry_preference' => 'telemetry_raw_retention_days', 'telemetry_raw_retention_days' => $value]);
         telemetry_workspace_assert($result['status'] === 422 && $result['payload']['confirmed'] === true

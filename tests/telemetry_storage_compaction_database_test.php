@@ -23,12 +23,73 @@ namespace Gallery\Core {
     {
         return $GLOBALS['telemetry_compact_pdo'];
     }
+
+    /**
+     * Supply a deterministic timestamp to the settings owner.
+     * @return string Local SQL timestamp.
+     */
+    function now_sql(): string
+    {
+        return '2026-01-02 00:00:00';
+    }
+}
+
+namespace Gallery\Services {
+    /**
+     * Supply conclusive schema status for the private settings test table.
+     * @return array{state:string} Current test schema status.
+     */
+    function presentation_telemetry_settings_schema_status(): array
+    {
+        return ['state' => $GLOBALS['telemetry_settings_fixture_schema'] ?? 'available'];
+    }
+
+    /**
+     * Allow fixture reads only when schema observation is conclusive.
+     * @param array{state:string} $status Observed schema status.
+     * @param string $operation Owning operation.
+     * @return bool Whether the schema is available.
+     */
+    function presentation_schema_render_available(array $status, string $operation): bool
+    {
+        return $status['state'] === 'available';
+    }
+
+    /**
+     * Distinguish a missing fixture schema from an unknown one.
+     * @param array{state:string} $status Observed schema status.
+     * @return bool Whether a schema object is conclusively missing.
+     */
+    function schema_inspection_is_missing(array $status): bool
+    {
+        return $status['state'] === 'missing';
+    }
+
+    /**
+     * Keep writes confined to the available private table.
+     * @param array{state:string} $status Observed schema status.
+     * @param string $operation Owning operation.
+     * @param string $missingMessage Failure text for missing schema.
+     * @param string $unknownMessage Failure text for unknown schema.
+     * @return void Returns only when a write is allowed.
+     */
+    function presentation_schema_assert_write_available(
+        array $status, string $operation, string $missingMessage, string $unknownMessage,
+    ): void {
+        if ($status['state'] !== 'available') {
+            throw new \RuntimeException(
+                schema_inspection_is_missing($status) ? $missingMessage : $unknownMessage,
+            );
+        }
+    }
 }
 
 namespace {
     require_once __DIR__ . '/support/gallery_workflow_safety.php';
     require_once dirname(__DIR__) . '/app/models/telemetry.php';
     require_once dirname(__DIR__) . '/app/migrations.php';
+    require_once dirname(__DIR__) . '/app/services/telemetry.php';
+    require_once dirname(__DIR__) . '/app/services/telemetry_settings.php';
     use function GalleryWorkflow\check;
     use function GalleryWorkflow\fixtureDatabase;
     use function Gallery\Models\telemetry_model_rollup_daily;
@@ -46,6 +107,14 @@ namespace {
         (string) getenv('GALLERY_WORKFLOW_TOKEN'),
     );
     $GLOBALS['telemetry_compact_pdo'] = $pdo;
+    $lightweightDefaults = [
+        'telemetry_database_fingerprints_enabled' => '0',
+        'telemetry_media_detail_enabled' => '0',
+    ];
+    $freshDetail = $pdo->query("SELECT setting_key, setting_value FROM telemetry_settings"
+        . " WHERE setting_key IN ('telemetry_database_fingerprints_enabled', 'telemetry_media_detail_enabled')"
+        . ' ORDER BY setting_key')->fetchAll(PDO::FETCH_KEY_PAIR);
+    check($freshDetail === $lightweightDefaults, 'Fresh install must seed both benchmarked Lightweight flags.');
     // Shadow real fixture tables on this connection, isolating concurrent shards.
     $original = require
         dirname(__DIR__)
@@ -53,17 +122,70 @@ namespace {
     foreach ($original as $sql) {
         if (
             preg_match(
-                '/^CREATE TABLE IF NOT EXISTS telemetry_(hourly_metrics|daily_metrics|db_query_metrics|settings) /',
+                '/^CREATE TABLE IF NOT EXISTS telemetry_(hourly_metrics|daily_metrics|db_query_metrics|settings|events|sessions) /',
                 $sql,
             ) === 1
         ) {
+            // The permanent schema has foreign keys. These temporary test
+            // tables exercise writes atomically without touching fixture rows.
+            $definition = preg_replace('/,\s+CONSTRAINT [^\r\n,]+/', '', $sql);
             $pdo->exec(str_replace(
                 'CREATE TABLE IF NOT EXISTS',
                 'CREATE TEMPORARY TABLE',
-                $sql,
+                $definition,
             ));
         }
     }
+    $lightweightMigration = require dirname(__DIR__)
+        . '/database/migrations/202612190001_telemetry_lightweight_defaults.php';
+    check(count($lightweightMigration) === 1, 'The upgrade must seed both flags atomically.');
+    $readSettings = static fn(): array => $pdo->query(
+        'SELECT setting_key, setting_value, updated_at FROM telemetry_settings ORDER BY setting_key',
+    )->fetchAll(PDO::FETCH_ASSOC);
+    $legacy = [
+        'telemetry_respect_dnt' => '0',
+        'telemetry_admin_excluded' => '1',
+        'telemetry_performance_sample_rate' => '0.35',
+        'telemetry_database_retention_days' => '11',
+        'telemetry_raw_retention_days' => '23',
+        'telemetry_hourly_retention_days' => '120',
+        'telemetry_daily_retention_days' => '1200',
+    ];
+    $writeLegacy = $pdo->prepare(
+        "INSERT INTO telemetry_settings VALUES (?, ?, '2026-01-01 01:00:00')",
+    );
+    foreach ([['1', '1', 'lightweight'], ['1', '0', 'off'], ['0', '1', 'lightweight']] as [$master, $database, $mode]) {
+        $pdo->exec('DELETE FROM telemetry_settings');
+        foreach ($legacy + ['telemetry_enabled' => $master, 'telemetry_database_enabled' => $database] as $key => $value) {
+            $writeLegacy->execute([$key, $value]);
+        }
+        $before = $readSettings();
+        \Gallery\Core\apply_migration_statement($pdo, $lightweightMigration[0]);
+        $after = $readSettings();
+        check(array_values(array_filter($after, static fn(array $row): bool =>
+            !isset($lightweightDefaults[$row['setting_key']]))) === $before,
+            'Legacy consent, SQL Off, privacy, sampling, retention and timestamps must survive.');
+        \Gallery\Services\telemetry_settings_snapshot(true);
+        $settings = \Gallery\Services\telemetry_settings_snapshot()['settings'];
+        check(array_intersect_key($settings, $lightweightDefaults) === $lightweightDefaults
+            && \Gallery\Services\telemetry_database_mode($settings) === $mode,
+            'Upgrade settings must resolve to the intended SQL mode and aggregate-only media collection.');
+        \Gallery\Core\apply_migration_statement($pdo, $lightweightMigration[0]);
+        check($readSettings() === $after, 'Replay after an interrupted upgrade must preserve every setting.');
+    }
+    check(\Gallery\Services\telemetry_admin_setting_save('telemetry_database_mode', 'full') === 'full',
+        'An administrator must be able to opt in to Full diagnostics.');
+    $manuallyConfigured = $readSettings();
+    \Gallery\Services\telemetry_settings_snapshot(true);
+    $current = \Gallery\Services\telemetry_admin_editable_settings();
+    check($current['telemetry_database_mode']['current'] === 'full'
+        && $current['telemetry_media_detail_enabled']['current'] === '0',
+        'A cold read must retain explicit Full diagnostics and independent aggregate-only media collection.');
+    \Gallery\Core\apply_migration_statement($pdo, $lightweightMigration[0]);
+    check($readSettings() === $manuallyConfigured, 'Reapplying the seed must respect a later explicit Full choice.');
+    $pdo->exec('DELETE FROM telemetry_settings');
+    \Gallery\Services\telemetry_settings_snapshot(true);
+
     // Same photo/hour/segment with different legacy browser dimensions must merge.
     $insert = $pdo->prepare(
         'INSERT INTO telemetry_hourly_metrics'
@@ -283,5 +405,80 @@ namespace {
         (int) $pdo->query('SELECT COUNT(*) FROM telemetry_db_query_metrics')->fetchColumn() === 5,
         'Same-key batch aggregation and compatibility calls must create exactly five independent identities.',
     );
+
+    \Gallery\Services\telemetry_set_setting('telemetry_enabled', '1');
+    check(\Gallery\Services\telemetry_setting('telemetry_enabled') === '1', 'Cold settings read confirms the stored value.');
+    $pdo->beginTransaction();
+    $pdo->exec("UPDATE telemetry_settings SET setting_value = '0' WHERE setting_key = 'telemetry_enabled'");
+    check(\Gallery\Services\telemetry_setting('telemetry_enabled') === '0', 'Transactional settings bypass a previous snapshot.');
+    \Gallery\Services\telemetry_set_setting('telemetry_within_transaction', '1');
+    check(\Gallery\Services\telemetry_setting('telemetry_within_transaction') === '1', 'Readback sees the active transaction.');
+    $pdo->rollBack();
+    check(\Gallery\Services\telemetry_setting('telemetry_enabled') === '1'
+        && \Gallery\Services\telemetry_setting('telemetry_within_transaction') === null,
+        'Rolling back cannot publish uncommitted settings to the request snapshot.');
+    foreach (['missing', 'unknown'] as $state) {
+        $GLOBALS['telemetry_settings_fixture_schema'] = $state;
+        check(\Gallery\Services\telemetry_settings_snapshot() === ['status' => $state, 'settings' => []],
+            'Unavailable schema stays distinct from a missing preference or an explicit zero.');
+    }
+    unset($GLOBALS['telemetry_settings_fixture_schema']);
+
+    $now = $pdo->query('SELECT NOW()')->fetchColumn();
+    $bucket = substr($now, 0, 13) . ':00:00';
+    $sessionHash = str_repeat('a', 16);
+    $event = [
+        $now, $now, 'public.page.viewed', 'client', $sessionHash, 'pg574-fixture',
+        'gallery', 'gallery', null, null, 'direct', 'chrome', null, 'linux',
+        'desktop', 'md', null, null, null, null, null, null, null, 'unknown',
+        'unknown', null, null, '0.5000', null,
+    ];
+    $session = \Gallery\Services\telemetry_session_delta($sessionHash, 'public.page.viewed', $now, null, [
+        'route_name' => 'gallery', 'gallery_id' => null, 'image_id' => null,
+        'referrer_category' => 'direct', 'browser_family' => 'chrome',
+        'browser_major_bucket' => null, 'os_family' => 'linux', 'device_type' => 'desktop',
+        'viewport_class' => 'md', 'locale_bucket' => null, 'country_code' => null,
+    ]);
+    $metric = [
+        $bucket, 'public.page_views', 'gallery', 'gallery', 0, 0, 'unknown', 'unknown', 'desktop', 'unknown',
+        '', 'unknown', 'unknown', 'unknown', 1, 1, '1.0000', '1.0000', '1.0000', $now,
+    ];
+    \Gallery\Models\telemetry_model_store_collection([$event, $event], [$session, $session], [$metric, $metric]);
+    $storedSession = $pdo->query('SELECT page_view_count, bounced FROM telemetry_sessions')->fetch(PDO::FETCH_NUM);
+    check(array_map('intval', $storedSession) === [2, 0]
+        && (int) $pdo->query('SELECT COUNT(*) FROM telemetry_events')->fetchColumn() === 2,
+        'One multi-row write keeps raw ordering semantics and increments the shared session exactly twice.');
+    $metricFailure = $metric;
+    $metricFailure[1] = null; // Reject the hourly statement after the other two stores have written.
+    try {
+        \Gallery\Models\telemetry_model_store_collection([$event], [$session], [$metricFailure]);
+        throw new RuntimeException('Expected an hourly database constraint error.');
+    } catch (PDOException) {
+        check(!$pdo->inTransaction()
+            && (int) $pdo->query('SELECT COUNT(*) FROM telemetry_events')->fetchColumn() === 2
+            && (int) $pdo->query('SELECT page_view_count FROM telemetry_sessions')->fetchColumn() === 2,
+            'A failed hourly write rolls back raw history and session changes.');
+    }
+
+    $oldDay = $pdo->query('SELECT DATE_SUB(CURDATE(), INTERVAL 9 DAY)')->fetchColumn();
+    $cutoff = $pdo->query('SELECT DATE_SUB(CURDATE(), INTERVAL 1 DAY)')->fetchColumn();
+    $historical = $metric;
+    $historical[0] = $oldDay . ' 11:00:00';
+    $historical[1] = 'media.thumbnail.bytes';
+    $historical[8] = 'bot';
+    $historical[16] = $historical[17] = $historical[18] = '823.0000';
+    \Gallery\Models\telemetry_model_upsert_hourly_metrics([$historical]);
+    telemetry_model_rollup_daily($oldDay, $oldDay, $now);
+    $hourlyTrend = \Gallery\Models\telemetry_model_report_daily_trends(12);
+    $archivedTrend = \Gallery\Models\telemetry_model_report_daily_trends(12, 'all', $cutoff, 7);
+    check($hourlyTrend === $archivedTrend
+        && (int) $archivedTrend[0]['image_bytes'] === 823,
+        'Trend parity covers media bytes and excludes the overlapping old hourly source.');
+    $pdo->prepare('DELETE FROM telemetry_hourly_metrics WHERE bucket_start = ?')->execute([$historical[0]]);
+    $archivedAfterPurge = \Gallery\Models\telemetry_model_report_daily_trends(12, 'all', $cutoff, 7);
+    check($archivedAfterPurge === $archivedTrend
+        && \Gallery\Models\telemetry_model_report_daily_trends(12, 'non_bot', $cutoff, 7)[0]['report_date']
+            !== $oldDay,
+        'Purged hourly data remains visible in finalized daily totals with the original segment.');
     echo "telemetry_storage_compaction_database_test: ok\n";
 }

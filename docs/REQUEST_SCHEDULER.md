@@ -24,6 +24,10 @@ owners from visitor opportunities, with one background task per tick.
 | `cache` | Cache lifecycle visitor/scheduler owner and existing scheduler/chain receipts | Existing 30-second refresh, foreground priority, capacity and checkpoint policy, mutation/site locks and bounded worker slices. Existing cache-chain resumption remains supported. |
 | `update_cache` | `updates_jobs/cleanup.php`, `cache/updates/cache-gc.json` | Separately eligible detached updater trash, with persisted retry/idle deadline; no automatic admission when detached trash is absent. Updater start lock, safe relative paths, active-pointer refusal, deletion budget and rollback protection remain in its owner. |
 | `telemetry` | `telemetry_rollup.php`, telemetry settings and latest `telemetry_job_runs` row | Independent installed interval/retry policy, capability/collection preference, schema policy, DB-scoped nonblocking lock and bounded retention/rollup. Status reports actual job evidence. |
+
+The telemetry owner reads retention and its checkpoints under its database lock.
+An unchanged provisional daily archive performs no replacement. An interrupted
+replacement can replay before the hourly purge uses the durable checkpoint.
 | `attachments` | `gallery_attachment_usage.php`, `gallery_attachment_usage.background_state` | One-shot initial reconciliation, not an invented periodic inventory. Completion is terminal; tickets, owner exclusion and failure retry preserve resumption. No files are scanned to render status. |
 
 The integrated scheduled-publication owner from #284 remains a distinct tiny

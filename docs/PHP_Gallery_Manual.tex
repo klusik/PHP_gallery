@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.14.6}
+\newcommand{\version}{1.14.7}
 \newcommand{\manualdate}{19 December 2026}
 
 \hypersetup{
@@ -7967,6 +7967,19 @@ the~maximum counted photo-view duration, and~retention for~raw, hourly,
 and~daily data. Reports include measures such as~anonymous sessions, page views,
 photograph opens and~capped view time, client errors, measured media bytes,
 browser mix, and~cache/database activity where those categories are~enabled.
+
+\ui{SQL diagnostics} defaults to \ui{Lightweight} on new installations and on
+the first upgrade to this version. It keeps counts, durations, slow queries
+and~failures by~route and~operation and suits production on shared hosting.
+\ui{Off} pauses new SQL observations. \ui{Full diagnostics} adds normalized
+query fingerprints and~table names for troubleshooting and uses more database
+space. The Setup Wizard uses the same default. Existing Off settings and the
+telemetry master switch are preserved on upgrade. Subsequent choices are saved.
+Media counts and~bytes are aggregated independently of SQL mode. Enable
+\ui{Detailed media transfers} to include individual successful transfers
+observed by~PHP in recent events. Daily trends can use finalized
+archives for whole days beyond hourly retention. Session details follow their
+own retention.
 
 The~telemetry subsystem is~designed not~to~store raw IP addresses, raw browser
 user-agent strings, raw referrer URLs, names, email addresses, account
