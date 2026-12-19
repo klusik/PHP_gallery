@@ -743,6 +743,122 @@ function resolve_python_command(): ?array
 }
 
 /**
+ * Pin the Python patch version used for Linux WinApp qualification.
+ * Type: string. Units: Python version. Scope: Linux local-integration Qt.
+ * Consumers: audit_linux_winapp_command().
+ * Rationale: the successful Linux CI used CPython 3.14.10 with the pinned Qt wheels.
+ */
+const AUDIT_WINAPP_LINUX_PYTHON = '3.14.10';
+
+/**
+ * Select the canonical Linux partition plan from the local integration launcher.
+ * Type: string. Units: CLI flag. Scope: full Linux WinApp audit.
+ * Consumers: Linux Qt preflight and the partitioned WinApp launcher.
+ * Rationale: local qualification uses the hosted partition plan without claiming a hosted run.
+ */
+const AUDIT_WINAPP_LINUX_LOCAL_MODE = '--linux-local-integration';
+
+/**
+ * Allow for repeated interpreter startup in a local Linux partition.
+ * Type: int. Units: seconds. Scope: one complete local Linux WinApp partition.
+ * Consumers: central partitioned WinApp launcher.
+ * Rationale: all 101 cases in partition nine took 202 seconds with the pinned
+ *     XCB setup and isolated native processes. The wrapper allows 240 seconds.
+ */
+const AUDIT_WINAPP_LOCAL_LINUX_PARTITION_SECONDS = 240;
+
+/**
+ * Prepare and probe the Linux CI display and process isolation before any suite runs.
+ *
+ * @param list<string>|null $python Resolved Python command prefix, or null when unavailable.
+ * @param string $root Repository root owning the WinApp dependency constraints.
+ * @return list<string> Validated command prefix for native Qt execution in Xvfb.
+ * @throws \RuntimeException When the Linux WinApp environment cannot match CI.
+ */
+function audit_linux_winapp_command(?array $python, string $root): array
+{
+    $xvfb = find_executable('xvfb-run');
+    $env = find_executable('env');
+    if ($python === null || $xvfb === null || $env === null || find_executable('xauth') === null) {
+        throw new \RuntimeException('Install Python, xvfb-run and xauth as described in TESTING.md.');
+    }
+    $temporary = realpath(sys_get_temp_dir());
+    $temporaryStat = $temporary === false ? false : @lstat($temporary);
+    if ($temporaryStat === false || $temporaryStat['ino'] <= 0 || !is_writable($temporary)) {
+        throw new \RuntimeException('Set TMPDIR to a writable directory on a filesystem with positive inode numbers.');
+    }
+
+    $command = [
+        $xvfb, '-a', $env,
+        '-u', 'PYTHONPYCACHEPREFIX',
+        '-u', 'QT_QPA_PLATFORM',
+        '-u', 'QT_QPA_PLATFORMTHEME',
+        '-u', 'QT_QUICK_BACKEND',
+        '-u', 'QT_SCALE_FACTOR',
+        '-u', 'QT_SCREEN_SCALE_FACTORS',
+        'PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT=1',
+        'PHP_GALLERY_WINAPP_SOURCE_PROFILE=pyside6',
+        ...$python,
+    ];
+    $probe = <<<'PYTHON'
+from importlib.metadata import PackageNotFoundError, version
+import os
+from pathlib import Path
+from platform import python_version
+import sys
+
+from scripts.audit_winapp_partitioned import (
+    LINUX_QT_LOCAL_MODE, LINUX_QT_SPLIT_ENV, linux_qt_split_enabled,
+)
+
+if python_version() != sys.argv[1]:
+    raise SystemExit(f"Use Python {sys.argv[1]} for Linux WinApp Qt (found {python_version()}).")
+if sys.argv[2] != LINUX_QT_LOCAL_MODE or not linux_qt_split_enabled(
+    os.environ.get(LINUX_QT_SPLIT_ENV), sys.platform, os.environ.get("GITHUB_ACTIONS"),
+    os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"), "", local_integration=True,
+):
+    raise SystemExit("The Linux local-integration partition mode is unavailable.")
+
+pins = {}
+for path in ("winapp/constraints.txt", "winapp/requirements-qt.txt"):
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        package, separator, pinned = line.partition("==")
+        if separator and not package.startswith("#") and ";" not in pinned:
+            pins[package] = pinned
+packages = ("Pillow", "pystray", "reportlab", "pypdf", "polib", "charset-normalizer", "six",
+            "PySide6-Essentials", "shiboken6")
+for package in packages:
+    try:
+        installed = version(package)
+    except PackageNotFoundError:
+        installed = "missing"
+    if installed != pins[package]:
+        raise SystemExit(f"{package}: expected {pins[package]}, found {installed}. "
+                         "Install winapp/requirements.txt with the selected Python.")
+
+from PySide6.QtWidgets import QApplication
+
+app = QApplication([])
+if app.platformName() != "xcb" or app.primaryScreen() is None:
+    raise SystemExit("Expected the xcb Qt backend and a working Xvfb screen.")
+screen = app.primaryScreen().size()
+print(f"Linux WinApp Qt preflight: Python {python_version()}, Qt {version('PySide6-Essentials')}, "
+      f"xcb {screen.width()}×{screen.height()}, CI process split.")
+PYTHON;
+    $result = run_process([
+        ...$command, '-c', $probe, AUDIT_WINAPP_LINUX_PYTHON, AUDIT_WINAPP_LINUX_LOCAL_MODE,
+    ], $root);
+    if ($result['exit_code'] !== 0 || $result['timed_out']) {
+        $details = trim(audit_process_output($result));
+        throw new \RuntimeException(
+            $details === '' ? 'The disposable Xvfb display did not start.' : $details,
+        );
+    }
+    fwrite(STDOUT, trim($result['stdout']) . "\n");
+    return $command;
+}
+
+/**
  * Return an installed Chromium-family browser path when one can be identified safely.
  *
  * PHP_GALLERY_BROWSER=disabled explicitly opts out without automatic discovery.

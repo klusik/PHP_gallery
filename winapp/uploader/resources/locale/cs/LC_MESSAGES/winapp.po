@@ -2176,9 +2176,6 @@ msgstr " (zděděno)"
 msgid "Active OBS profile"
 msgstr "Aktivní profil pro OBS"
 
-msgid "Active OBS profile changed."
-msgstr "Aktivní profil pro OBS byl změněn."
-
 msgid "Add widget"
 msgstr "Přidat prvek"
 
@@ -2202,12 +2199,6 @@ msgstr "Venkovní teplota"
 
 msgid "Appearance"
 msgstr "Vzhled"
-
-msgid "Apply"
-msgstr "Použít"
-
-msgid "Apply or discard this draft before switching to Live."
-msgstr "Před přepnutím do živého režimu použijte nebo zahoďte tento koncept."
 
 msgid "Approach"
 msgstr "Přiblížení"
@@ -2239,9 +2230,6 @@ msgstr "Tloušťka rámečku"
 msgid "Bring forward"
 msgstr "Přenést dopředu"
 
-msgid "Browser preview"
-msgstr "Náhled v prohlížeči"
-
 msgid "Canvas height"
 msgstr "Výška plátna"
 
@@ -2268,9 +2256,6 @@ msgstr "Stoupání"
 
 msgid "Collapse all"
 msgstr "Sbalit vše"
-
-msgid "Composed overlay"
-msgstr "Složený překryv"
 
 msgid "Content"
 msgstr "Obsah"
@@ -2338,29 +2323,17 @@ msgstr "Cíl"
 msgid "Destination folder"
 msgstr "Cílová složka"
 
-msgid "Discard draft"
-msgstr "Zahodit koncept"
-
 msgid "Display time (seconds)"
 msgstr "Doba zobrazení (s)"
 
 msgid "Distance remaining"
 msgstr "Zbývající vzdálenost"
 
-msgid "Draft discarded."
-msgstr "Koncept byl zahozen."
-
-msgid "Draft saved to preview. Apply to update OBS."
-msgstr "Koncept je uložený pro náhled. Volbou Použít ho promítnete do OBS."
-
 msgid "Drag to move. Hold Ctrl while dropping to copy."
 msgstr "Přetáhněte pro přesunutí. Pro kopii při upuštění podržte Ctrl."
 
 msgid "Duplicate"
 msgstr "Duplikovat"
-
-msgid "Each completed change is published in Live mode."
-msgstr "V živém režimu se každá dokončená změna ihned zveřejní."
 
 msgid "Ease"
 msgstr "Plynule"
@@ -2376,9 +2349,6 @@ msgstr "Plynulý dojezd"
 
 msgid "Edit text…"
 msgstr "Upravit text…"
-
-msgid "Enable live overlay output"
-msgstr "Zapnout živý výstup překryvu"
 
 msgid "Enter a short, nonempty name."
 msgstr "Zadejte krátký název."
@@ -2418,12 +2388,6 @@ msgstr "Statistiky letu"
 
 msgid "Flight statistics are not available yet."
 msgstr "Statistiky letu zatím nejsou dostupné."
-
-msgid "Flight statistics are visible in configured widgets."
-msgstr "Statistiky letu se zobrazují v nastavených prvcích."
-
-msgid "Flight statistics hidden."
-msgstr "Statistiky letu byly skryty."
 
 msgid "Flight time"
 msgstr "Doba letu"
@@ -2527,18 +2491,6 @@ msgstr "Fáze rozvržení"
 msgid "Linear"
 msgstr "Lineární"
 
-msgid "Live"
-msgstr "Živě"
-
-msgid "Live change published."
-msgstr "Živá změna byla zveřejněna."
-
-msgid "Live overlay output disabled."
-msgstr "Živý výstup překryvu je vypnutý."
-
-msgid "Live overlay output enabled."
-msgstr "Živý výstup překryvu je zapnutý."
-
 msgid "Local port"
 msgstr "Místní port"
 
@@ -2562,9 +2514,6 @@ msgstr "Metrické"
 
 msgid "Missing data"
 msgstr "Chybějící údaje"
-
-msgid "Mode"
-msgstr "Režim"
 
 msgid "Move to folder"
 msgstr "Přesunout do složky"
@@ -2598,9 +2547,6 @@ msgstr "Normální"
 
 msgid "North Up"
 msgstr "Sever nahoře"
-
-msgid "OBS Browser Source documentation"
-msgstr "Dokumentace zdroje Prohlížeč v OBS"
 
 msgid "OBS setup"
 msgstr "Nastavení OBS"
@@ -2650,9 +2596,6 @@ msgstr "Profily překryvu"
 msgid "Overlay properties"
 msgstr "Vlastnosti překryvu"
 
-msgid "Overlay revision published."
-msgstr "Verze překryvu byla zveřejněna."
-
 msgid "Overlay URL"
 msgstr "URL překryvu"
 
@@ -2665,20 +2608,11 @@ msgstr "Vnitřní odsazení"
 msgid "Parked"
 msgstr "Zaparkováno"
 
-msgid "Pinned profile"
-msgstr "Připnutý profil"
-
 msgid "Planned route color"
 msgstr "Barva plánované trasy"
 
-msgid "Portrait"
-msgstr "Na výšku"
-
 msgid "Preflight"
 msgstr "Před letem"
-
-msgid "Preview edits stay private until you apply them."
-msgstr "Úpravy zůstanou v náhledu, dokud je nepoužijete."
 
 msgid "Profile actions"
 msgstr "Akce s profily"
@@ -2700,9 +2634,6 @@ msgstr "Historie zveřejnění překryvu"
 
 msgid "Published revision"
 msgstr "Zveřejněná verze"
-
-msgid "Recovered unpublished draft."
-msgstr "Nezveřejněný koncept byl obnoven."
 
 msgid "Redo"
 msgstr "Provést znovu"
@@ -2745,9 +2676,6 @@ msgstr "Verze {number} · {width} × {height}"
 
 msgid "Route progress"
 msgstr "Postup po trase"
-
-msgid "Save output settings"
-msgstr "Uložit nastavení výstupu"
 
 msgid "Search widgets"
 msgstr "Hledat prvky"
@@ -2809,9 +2737,6 @@ msgstr "Začít s"
 msgid "Static text"
 msgstr "Statický text"
 
-msgid "Synthetic data is available at the test URL."
-msgstr "Na testovací URL jsou dostupná zkušební data."
-
 msgid "Synthetic scenario"
 msgstr "Zkušební scénář"
 
@@ -2820,9 +2745,6 @@ msgstr "Vzlet"
 
 msgid "Taxi"
 msgstr "Pojíždění"
-
-msgid "Test overlay"
-msgstr "Testovací překryv"
 
 msgid "Test source stopped."
 msgstr "Testovací zdroj byl zastaven."
@@ -2872,9 +2794,6 @@ msgstr "URL"
 msgid "URL copied."
 msgstr "URL byla zkopírována."
 
-msgid "Use for OBS"
-msgstr "Použít pro OBS"
-
 msgid "Vertical speed"
 msgstr "Vertikální rychlost"
 
@@ -2886,9 +2805,6 @@ msgstr "Prvky"
 
 msgid "Width"
 msgstr "Šířka"
-
-msgid "Width × height"
-msgstr "Šířka × výška"
 
 msgid "Wind"
 msgstr "Vítr"
@@ -2978,112 +2894,17 @@ msgstr ""
 "Windows aplikaci nedokázal ukončit. Zavřete ji v okně nebo z oznamovací "
 "oblasti, případně zkuste vynucené ukončení znovu."
 
-msgid "Draft"
-msgstr "Koncept"
-
 msgid "Delete"
 msgstr "Odstranit"
 
 msgid "Restore backup"
 msgstr "Obnovit zálohu"
 
-msgid "1. Enable live output"
-msgstr "1. Zapněte živý výstup"
-
-msgid "2. Add a Browser Source"
-msgstr "2. Přidejte zdroj prohlížeče"
-
-msgid ""
-"In OBS, add a Browser Source above the simulator capture. Paste this URL and"
-" enter the width and height shown here."
-msgstr ""
-"V OBS přidejte zdroj prohlížeče nad záznam simulátoru. Vložte tuto adresu a "
-"zadejte uvedenou šířku a výšku."
-
-msgid "3. Test in OBS"
-msgstr "3. Ověřte výstup v OBS"
-
-msgid ""
-"Start a test and copy its URL above. When done, stop the test and use the "
-"live URL in OBS."
-msgstr ""
-"Spusťte test a zkopírujte jeho adresu výše. Po ověření test zastavte a v OBS"
-" použijte adresu živého zdroje."
-
-msgid "Follows the profile marked ‘Use for OBS’ in the designer."
-msgstr "Zobrazuje profil označený volbou „Použít pro OBS“ v návrháři."
-
-msgid "Keeps the same profile when you select a different one for OBS."
-msgstr "Zobrazuje stejný profil i po výběru jiného profilu pro OBS."
-
-msgid "Single widget"
-msgstr "Samostatný widget"
-
-msgid ""
-"Add one source per widget to arrange them in OBS. Update the OBS dimensions "
-"when you resize a widget or the composed canvas."
-msgstr ""
-"Pro každý widget přidejte vlastní zdroj a rozmístěte je v OBS. Po změně "
-"rozměrů widgetu nebo plátna upravte rozměry také v OBS."
-
 msgid "Draft preview"
 msgstr "Náhled konceptu"
 
-msgid ""
-"Use Browser preview in the designer to check private edits. Apply the draft "
-"when it is ready for OBS."
-msgstr ""
-"V návrháři zkontrolujte soukromé úpravy pomocí náhledu v prohlížeči. Až "
-"budou připravené pro OBS, použijte koncept."
-
-msgid ""
-"Uses a separate URL with simulated data. Use a live source URL for actual "
-"flights."
-msgstr ""
-"Používá samostatnou adresu se simulovanými daty. Pro skutečný let použijte "
-"adresu živého zdroje."
-
-msgid "Empty source"
-msgstr "Prázdný zdroj"
-
-msgid ""
-"Keep WinApp running and enable live output. Check the URL, width and height "
-"in OBS. Empty areas should show the simulator beneath."
-msgstr ""
-"Nechte WinApp spuštěnou a zapněte živý výstup. V OBS zkontrolujte adresu, "
-"šířku a výšku. Prázdnými místy má prosvítat záznam simulátoru."
-
-msgid "Stopped after restart or scene change"
-msgstr "Zdroj se zastavil po restartu nebo změně scény"
-
-msgid ""
-"Open the Browser Source properties in OBS and refresh the cache of the "
-"current page."
-msgstr ""
-"V OBS otevřete vlastnosti zdroje prohlížeče a obnovte mezipaměť aktuální "
-"stránky."
-
-msgid "Local port in use"
-msgstr "Místní port je obsazený"
-
-msgid ""
-"Close the service using the port or save a free port in Setup. Update the "
-"URL in OBS."
-msgstr ""
-"Ukončete službu, která port používá, nebo v nastavení uložte volný port. "
-"Aktualizujte adresu v OBS."
-
 msgid "Setup"
 msgstr "Nastavení"
-
-msgid "Source types"
-msgstr "Typy zdrojů"
-
-msgid "Troubleshooting"
-msgstr "Řešení potíží"
-
-msgid "Widget · {name}"
-msgstr "Widget · {name}"
 
 msgid "FLIGHT OVERLAY"
 msgstr "LETOVÝ OVERLAY"
@@ -3112,17 +2933,139 @@ msgstr "Živá data"
 msgid "Preview widget"
 msgstr "Náhled widgetu"
 
-msgid "Open source"
-msgstr "Otevřít zdroj"
+msgid "Advanced"
+msgstr "Pokročilé"
 
-msgid "Live source"
-msgstr "Produkční zdroj"
+msgid "Canvas size"
+msgstr "Rozměry plátna"
 
-msgid "Test source"
-msgstr "Testovací zdroj"
+msgid "Change canvas size"
+msgstr "Změnit rozměry plátna"
 
-msgid "Source unavailable"
-msgstr "Zdroj není dostupný"
+msgid "Change size…"
+msgstr "Změnit rozměry…"
 
-msgid "Profile unavailable"
-msgstr "Profil není dostupný"
+msgid "Changes discarded."
+msgstr "Změny byly zahozeny."
+
+msgid "Changes saved."
+msgstr "Změny byly uloženy."
+
+msgid "Could not change the canvas size. Try again."
+msgstr "Rozměry plátna se nepodařilo změnit. Zkuste to znovu."
+
+msgid "Could not select the OBS profile."
+msgstr "Profil pro OBS se nepodařilo vybrat."
+
+msgid "Could not undo the resize. The profile may have changed."
+msgstr "Změnu rozměrů nelze vrátit. Profil se mohl mezitím změnit."
+
+msgid "Current display ({width} × {height})"
+msgstr "Aktuální displej ({width} × {height})"
+
+msgid "Disabled · URL inactive"
+msgstr "Vypnuto · adresa není aktivní"
+
+msgid "Discard changes"
+msgstr "Zahodit změny"
+
+msgid "Each edit will update OBS."
+msgstr "Každá úprava se projeví v OBS."
+
+msgid "Enable Overlay"
+msgstr "Povolit overlay"
+
+msgid "Error"
+msgstr "Chyba"
+
+msgid "Existing layout"
+msgstr "Stávající rozložení"
+
+msgid "Fit layout proportionally"
+msgstr "Přizpůsobit rozložení proporcionálně"
+
+msgid ""
+"In OBS, add a Browser Source, paste the URL and enter the width and height "
+"above. Place the source above the simulator capture."
+msgstr ""
+"V OBS přidejte Zdroj prohlížeče, vložte adresu a zadejte uvedenou šířku a "
+"výšku. Umístěte zdroj nad záznam simulátoru."
+
+msgid "Keep pixel positions and sizes"
+msgstr "Zachovat pozice a velikosti v pixelech"
+
+msgid "OBS Browser Source help"
+msgstr "Nápověda ke Zdroji prohlížeče v OBS"
+
+msgid "OBS profile"
+msgstr "Profil pro OBS"
+
+msgid "Overlay port {port} is unavailable. Change it in Advanced."
+msgstr "Port {port} není dostupný. Změňte ho v pokročilém nastavení."
+
+msgid "Overlay renderer files could not be loaded."
+msgstr "Soubory pro vykreslení overlaye se nepodařilo načíst."
+
+msgid "Preview"
+msgstr "Náhled"
+
+msgid "Publish each edit"
+msgstr "Zveřejnit každou úpravu"
+
+msgid "Ready"
+msgstr "Připraveno"
+
+msgid "Recovered unsaved changes."
+msgstr "Neuložené změny byly obnoveny."
+
+msgid "Save changes"
+msgstr "Uložit změny"
+
+msgid "Save or discard your changes before turning on automatic publishing."
+msgstr "Před zapnutím automatického zveřejňování změny uložte nebo zahoďte."
+
+msgid "Save port"
+msgstr "Uložit port"
+
+msgid "Set size"
+msgstr "Nastavit rozměry"
+
+msgid "Some widgets extend beyond the canvas in at least one layout."
+msgstr "V některém rozložení přesahují widgety mimo plátno."
+
+msgid "Some widgets stay hidden until flight data is available."
+msgstr "Některé widgety se zobrazí až po přijetí letových dat."
+
+msgid "Starting…"
+msgstr "Spouštění…"
+
+msgid "Test flight running"
+msgstr "Testovací let běží"
+
+msgid "The local Overlay server is unavailable."
+msgstr "Lokální server overlaye není dostupný."
+
+msgid "The selected source is unavailable."
+msgstr "Vybraný zdroj není dostupný."
+
+msgid "The source could not load its layout."
+msgstr "Zdroj nemohl načíst své rozložení."
+
+msgid "The source returned a different layout."
+msgstr "Zdroj vrátil jiné rozložení."
+
+msgid "Try again"
+msgstr "Zkusit znovu"
+
+msgid "Unsaved changes"
+msgstr "Neuložené změny"
+
+msgid ""
+"Use the same width and height in the OBS Browser Source. These usually match"
+" the OBS Base Canvas."
+msgstr ""
+"Stejnou šířku a výšku nastavte ve Zdroji prohlížeče. Obvykle odpovídají "
+"základnímu rozlišení plátna v OBS."
+
+msgid "Waiting for flight data"
+msgstr "Čeká na letová data"

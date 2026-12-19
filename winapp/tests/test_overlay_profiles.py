@@ -26,7 +26,7 @@ from uploader.overlay import profiles
 from uploader.overlay.profile_archive import content_digest, export_archive
 from uploader.overlay.profile_schema import (
     HISTORY_LIMIT, PHASES, SCHEMA_VERSION, JsonObject, ProfileDocument, blank_profile,
-    normalize_profile,
+    canvas_has_overflow, normalize_profile, resize_canvas,
 )
 from uploader.overlay.profiles import OverlayProfileStore
 from uploader.qt_overlay_layout import effective_profile
@@ -61,6 +61,82 @@ class OverlayProfilesTests(unittest.TestCase):
         self.addCleanup(working.cleanup)
         self.root = Path(working.name)
         self.store = OverlayProfileStore(self.root / "source")
+
+    def test_resize_preserves_nested_geometry_sparse_overrides_and_private_work(self) -> None:
+        """Fit both generations while preserving group and phase inheritance.
+
+        Returns:
+            None: Checks geometry, locks, visibility, revision history and exact undo.
+        """
+        original = self.store.create_profile("Nested")
+        key = original["id"]
+        outer, inner = str(uuid4()), str(uuid4())
+        visible, hidden = widget(group_id=inner), widget(group_id=outer)
+        hidden["visible"] = False
+        layout = {
+            **original,
+            "groups": [
+                {"id": outer, "name": "Outer", "x": 90, "y": 45, "locked": True},
+                {"id": inner, "name": "Inner", "group_id": outer, "x": 30, "y": 15},
+            ],
+            "widgets": [visible, hidden],
+            "overrides": {
+                "cruise": {outer: {"x": 120}, visible["id"]: {"width": 240}},
+                "approach": {hidden["id"]: {"visible": True}},
+            },
+        }
+        before = self.store.publish(key, layout)
+        private = self.store.save_draft(key, {
+            **before, "widgets": [{**visible, "x": 55}, hidden],
+        })
+        unaffected = self.store.get_profile()
+        change = self.store.set_canvas_size(key, before["revision"], 3440, 1440, True)
+        current = change.after
+        self.assertEqual(current, self.store.get_profile(key))
+        self.assertEqual((3440, 1440), (current["width"], current["height"]))
+        parent, child = current["groups"]
+        self.assertEqual((560, 60), (parent["x"], parent["y"]))
+        self.assertEqual((40, 20, outer), (child["x"], child["y"], child["group_id"]))
+        self.assertTrue(parent["locked"])
+        self.assertFalse(current["widgets"][1]["visible"])
+        self.assertAlmostEqual(160 / 3, current["widgets"][0]["x"])
+        self.assertEqual(
+            {"cruise": {outer: {"x": 600}, visible["id"]: {"width": 320}},
+             "approach": {hidden["id"]: {"visible": True}}},
+            current["overrides"],
+        )
+        self.assertFalse(canvas_has_overflow(current))
+        self.assertTrue(canvas_has_overflow(resize_canvas(before, 200, 200, False)))
+        self.assertEqual(unaffected, self.store.get_profile())
+        self.assertEqual(before, self.store.history(key)[-1])
+        self.assertNotEqual(change.after_draft["widgets"][0]["x"], current["widgets"][0]["x"])
+        self.store.undo_canvas_size(change)
+        restored = self.store.get_profile(key)
+        self.assertEqual({**before, "revision": restored["revision"]}, restored)
+        self.assertEqual({**private, "revision": restored["revision"]}, self.store.get_draft(key))
+        with self.assertRaises(ValueError):
+            self.store.undo_canvas_size(change)
+
+    def test_optional_settings_recover_without_rolling_back_valid_profiles(self) -> None:
+        """Keep current profile identities and private work when local settings are damaged.
+
+        Returns:
+            None: Repairs optional selection, safely disables output and retains original bytes.
+        """
+        current = self.store.create_from_template("IFR Airliner")
+        self.store.select_profile(current["id"])
+        draft = self.store.save_draft(current["id"], {**current, "width": 2560})
+        raw = json.loads(self.store.path.read_bytes())
+        raw["selected"] = str(uuid4())
+        raw["settings"] = {"enabled": True, "port": "invalid"}
+        damaged = json.dumps(raw).encode()
+        self.store.path.write_bytes(damaged)
+        reopened = OverlayProfileStore(self.store.root)
+        self.assertIsNotNone(reopened.selected_profile_id)
+        self.assertFalse(reopened.settings()["enabled"])
+        self.assertEqual(current, reopened.published(current["id"]))
+        self.assertEqual(draft, reopened.get_draft(current["id"]))
+        self.assertEqual(damaged, reopened.recovery_path.read_bytes())
 
     def test_factory_templates_are_detached_and_restore_selection(self) -> None:
         """Create every starter profile while preserving the original template.

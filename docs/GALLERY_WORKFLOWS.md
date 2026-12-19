@@ -153,6 +153,12 @@ and the Apache executable, module directory and PHP module through
 `PHP_GALLERY_APACHE`, `PHP_GALLERY_APACHE_MODULE_DIR` and
 `PHP_GALLERY_APACHE_PHP_MODULE`.
 
+Use a clean source checkout and a writable temporary directory on a filesystem
+that reports ordinary positive inode numbers. A PHP CLI memory limit of
+512 MiB leaves room for source tokenization during the full regression.
+The [Linux WinApp preflight](../TESTING.md#agent-execution-rule) checks the
+qualified Python, Qt dependencies and Xvfb setup before the suite starts.
+
 For release preparation, finish the version, documentation, manual, and manifest
 steps in `RELEASE.md` and initialize the qualification fingerprint first. Then
 use the same prerequisite environment with:

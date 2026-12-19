@@ -211,6 +211,26 @@ async () => {
             return fetch('/index.php?page=admin_theme', {method: 'POST', body: fields});
         }
 
+        /**
+         * Submit a text-only override action independently of the visual editor's background controls.
+         * @param {HTMLFormElement} form Rendered override form with the CSRF token and saved revision.
+         * @param {'save'|'clear'} action Explicit override action.
+         * @param {string} [draft] CSS text to save, or the form draft when clearing.
+         * @returns {Promise<Response>} JSON action response with the actual success or rejection status.
+         */
+        function saveCssOverride(form, action, draft) {
+            const formValues = new FormData(form);
+            const fields = new FormData();
+            for (const name of ['csrf_token', 'css_override_revision', 'css_override_text']) {
+                const value = formValues.get(name);
+                if (value !== null) fields.set(name, value);
+            }
+            if (draft !== undefined) fields.set('css_override_text', draft);
+            fields.set('css_override_action', action);
+            if (action === 'clear') fields.set('css_override_clear_confirm', '1');
+            return fetch(form.action, {method: 'POST', body: fields, headers: {Accept: 'application/json'}});
+        }
+
         stage = 'Admin appearance baseline in Settings and Create Gallery';
         const settingsBaseline = snapshot(await open(settingsUrl), settingsSelectors);
         const formBaseline = snapshot(await open(createUrl), formSelectors);
@@ -243,10 +263,10 @@ async () => {
         ], 'appearance-fixture.css', {type: 'text/css'}));
         expect((await saveTheme(upload)).ok, 'installed stylesheet upload completes');
         const cssEditor = await open(themeUrl);
-        const override = new FormData(cssEditor.querySelector('[data-css-override-form]'));
-        override.set('css_override_action', 'save');
-        override.set('css_override_text', 'body { background:#151644!important; } h1 { font-family:monospace!important; }');
-        expect((await saveTheme(override)).ok, 'saved public overrides complete');
+        expect((await saveCssOverride(
+            cssEditor.querySelector('[data-css-override-form]'), 'save',
+            'body { background:#151644!important; } h1 { font-family:monospace!important; }',
+        )).ok, 'saved public overrides complete');
         const styledPublic = await open(homeUrl);
         const styledWindow = styledPublic.defaultView;
         expect(styledWindow.getComputedStyle(styledPublic.body).backgroundColor === 'rgb(21, 22, 68)'
@@ -306,10 +326,10 @@ async () => {
         loginForm.requestSubmit();
         await until(() => frame.contentDocument !== login && frame.contentDocument?.querySelector('aside.admin-sidebar'));
         const recovery = await open(themeUrl);
-        const restoredOverride = new FormData(recovery.querySelector('[data-css-override-form]'));
-        restoredOverride.set('css_override_action', 'clear');
-        restoredOverride.set('css_override_clear_confirm', '1');
-        expect((await saveTheme(restoredOverride)).ok, 'clear saved public overrides');
+        expect(
+            (await saveCssOverride(recovery.querySelector('[data-css-override-form]'), 'clear')).ok,
+            'clear saved public overrides',
+        );
         const reset = new FormData(recovery.querySelector('[data-theme-form]'));
         reset.set('reset_custom_css', '1');
         expect((await saveTheme(reset)).ok, 'remove installed public stylesheet');

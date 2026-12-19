@@ -45,6 +45,15 @@ use function PhpGallery\Audit\audit_database_skip_gaps_match;
  */
 const GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS = 1200;
 
+/**
+ * Include isolated native Linux Qt processes in the local fixture lifetime.
+ * Type: int. Units: seconds. Scope: one complete Linux local-integration audit.
+ * Consumers: Fixture::run for the local integration profile.
+ * Rationale: adding Linux CI's per-case Qt process isolation to the measured
+ *     18-minute local matrix exceeds the general 1200-second launcher budget.
+ */
+const GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS = 2400;
+
 $fixture = null;
 $exit = 0;
 $stage = 'prerequisites';
@@ -208,7 +217,9 @@ try {
         $stage = 'central ' . $profile . ' audit';
         $fixture->run(
             [PHP_BINARY, __DIR__ . '/audit.php', '--profile=' . $profile],
-            GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS,
+            $profile === 'local-integration' && PHP_OS_FAMILY === 'Linux'
+                ? GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS
+                : GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS,
             $stage,
         );
         $report = json_decode(

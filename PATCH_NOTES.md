@@ -1,5 +1,52 @@
 # Patch notes
 
+## Version 1.14.5
+
+PHP Gallery 1.14.5 includes WinApp 2.4.4, which makes the flight overlay easier
+to set up, preview and use in OBS.
+
+### Highlights
+
+#### OBS setup and profiles
+
+- Put profile selection, canvas dimensions and output controls in **OBS setup**.
+  After WinApp verifies the source, copy `http://127.0.0.1:18765/overlay` with
+  the default port into an OBS Browser Source. The same address follows the
+  selected profile, and WinApp restores the profile, port and output setting
+  at startup.
+  [#566](https://github.com/klusik/PHP_gallery/issues/566)
+  [PR #568](https://github.com/klusik/PHP_gallery/pull/568)
+- Added canvas presets and custom dimensions. Keep the existing pixel geometry
+  or fit the layout proportionally while preserving phase-specific overrides.
+  WinApp warns about potential clipping and offers undo after a resize.
+
+#### Preview and test flight
+
+- Kept Designer edits in a private preview until **Save changes** publishes
+  the complete layout. **Test flight** in OBS setup opens a labeled synthetic
+  preview of the selected profile. The live Browser Source uses actual
+  flight data.
+
+### Technical Details
+
+- Updated `winapp/uploader/overlay/runtime.py` to check the local page,
+  published layout and renderer assets before reporting **Ready**. WinApp
+  creates a starter profile when the library is empty and reports waiting
+  for flight data separately from a source error.
+- Updated the Qt and HTTP regressions for OBS setup, copying the source,
+  profile switching, canvas geometry, private drafts and missing profiles.
+  Aligned Linux WinApp qualification with the pinned Qt setup under Xvfb and
+  corrected the Chromium Theme recovery fixture's CSS request.
+- Updated the English, Czech, German and Swedish manuals with the OBS setup
+  and canvas-sizing workflow.
+
+### User Impact
+
+- A stream can switch between saved overlays from WinApp without editing the
+  Browser Source in OBS during capture.
+- OBS scenes that already point at an explicit profile or widget can keep
+  their saved source addresses.
+
 ## Version 1.14.4
 
 PHP Gallery gives the standalone Admin area a built-in appearance and makes

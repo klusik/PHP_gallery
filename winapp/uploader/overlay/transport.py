@@ -8,6 +8,7 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
+import http.client
 import http.server
 import json
 import logging
@@ -64,6 +65,7 @@ PAGE_SELECTOR = re.compile(
     rf"|/preview/(?P<preview>{TOKEN_PATTERN})"
 )
 STATIC_PATHS = ("/overlay.css", "/overlay.js")
+STATE_PATH = "/api/v1/state"
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "img-src 'self'; connect-src 'self'; object-src 'none'; "
@@ -71,6 +73,28 @@ POLICY = (
 )
 Snapshot = Callable[[dict[str, str]], dict[str, JsonValue] | None]
 Assets = Callable[[str], tuple[bytes, str] | None]
+
+
+def page_selector(path: str) -> dict[str, str] | None:
+    """Resolve an exact Browser Source or private preview path.
+
+    Args:
+        path (str): Loopback request path without query or fragment.
+    Returns:
+        dict[str, str] | None: State selector for a supported route, or None
+            for an unknown path.
+    """
+    match = PAGE_SELECTOR.fullmatch(path)
+    if match and match["preview"]:
+        return {"preview": match["preview"]}
+    if match:
+        selector = {match["kind"]: match["identifier"]}
+        if match["output"] == "test":
+            selector["test"] = "1"
+        return selector
+    if path == "/test":
+        return {"test": "1"}
+    return {} if path == "/overlay" else None
 
 
 def _document(state: dict[str, JsonValue]) -> bytes:
@@ -339,7 +363,7 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
             self._reply(400)
             return
         path = target.path
-        if path in {"/api/v1/state", "/api/v1/events"}:
+        if path in {STATE_PATH, "/api/v1/events"}:
             self._serve_state(path, target.query)
         elif target.query:
             self._reply(404)
@@ -358,21 +382,8 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
         Returns:
             None: Serves only a known available selector.
         """
-        match = PAGE_SELECTOR.fullmatch(path)
-        if match and match["preview"]:
-            selector = {"preview": match["preview"]}
-        elif match:
-            selector = {match["kind"]: match["identifier"]}
-            if match["output"] == "test":
-                selector["test"] = "1"
-        elif path == "/test":
-            selector = {"test": "1"}
-        elif path == "/overlay":
-            selector = {}
-        else:
-            self._reply(404)
-            return
-        if self.server.snapshot(selector) is None:
+        selector = page_selector(path)
+        if selector is None or self.server.snapshot(selector) is None:
             self._reply(404)
             return
         self._serve_asset("/")
@@ -414,7 +425,7 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             self._reply(503)
             return
-        if path == "/api/v1/state":
+        if path == STATE_PATH:
             self._reply(200, body)
         elif self.server.streams.acquire(blocking=False):
             try:
@@ -504,6 +515,45 @@ class OverlayTransport:
                 raise
             self._server, self._thread = server, thread
             return server.server_port
+
+    def serves_port(self, port: int) -> bool:
+        """Check that this transport still owns a running loopback listener.
+
+        Args:
+            port (int): Exact port expected by the local source.
+        Returns:
+            bool: Whether this instance has a serving thread on that port.
+        """
+        with self._lock:
+            return bool(
+                self._server is not None and self._server.server_port == port
+                and self._thread is not None and self._thread.is_alive()
+                and not self._server.stopping.is_set()
+            )
+
+    def read_response(self, port: int, path: str) -> tuple[int, str, bytes]:
+        """Read a bounded response over the source's actual loopback route.
+
+        Args:
+            port (int): Exact port of the caller's configured source.
+            path (str): Owned Browser Source, state or packaged asset route.
+        Returns:
+            tuple[int, str, bytes]: HTTP status, Content-Type and response bytes.
+        Raises:
+            OSError: This instance no longer serves the port or a read failed.
+        """
+        if not self.serves_port(port):
+            raise OSError("Overlay listener unavailable.")
+        connection = http.client.HTTPConnection(LOOPBACK, port, timeout=SOCKET_TIMEOUT)
+        try:
+            connection.request("GET", path)
+            response = connection.getresponse()
+            content = response.read(MAX_ASSET_BYTES + 1)
+            return response.status, response.getheader("Content-Type", ""), content
+        except http.client.HTTPException as error:
+            raise OSError("Invalid overlay response.") from error
+        finally:
+            connection.close()
 
     def stop(self) -> None:
         """Close the listener and join handlers before returning.

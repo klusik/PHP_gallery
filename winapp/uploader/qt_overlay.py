@@ -24,7 +24,9 @@ from PySide6.QtWidgets import (
 )
 
 from .localization import gettext, gettext_noop
-from .overlay.profile_schema import DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, MAX_NAME_LENGTH
+from .overlay.profile_schema import (
+    DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, MAX_NAME_LENGTH, resize_canvas,
+)
 from .overlay.profile_templates import DEFAULT_STARTER_TEMPLATE
 from .overlay.profiles import OverlayProfileStore
 from .qt_overlay_canvas import OverlayCanvas
@@ -34,7 +36,7 @@ from .qt_overlay_layout import (
     same_layout, ungroup,
 )
 from .qt_overlay_panels import (
-    PANEL_SPACING, ROLE_ID, ROLE_TYPE, WIDGETS, OverlayInspector, OverlayTestControls,
+    PANEL_SPACING, ROLE_ID, ROLE_TYPE, WIDGETS, CanvasSizeDialog, OverlayInspector, OverlayTestControls,
     ProfileTree, Value, WidgetLibrary, fit_overlay_dialog,
 )
 from .qt_read_lane import QtReadLane
@@ -98,7 +100,7 @@ class _WidgetPreview:
 class OverlayDesigner(QDialog):
     """Own visual editing without admitting simulator or capture operations."""
 
-    guide_requested = Signal(str, object)
+    guide_requested = Signal()
     publication_changed = Signal()
 
     def __init__(
@@ -172,19 +174,12 @@ class OverlayDesigner(QDialog):
         """
         tools = QHBoxLayout()
         tools.setSpacing(PANEL_SPACING)
-        mode_label = QLabel(gettext("Mode"))
-        self.mode = QComboBox()
-        self.mode.setObjectName("overlayEditMode")
-        self.mode.addItem(gettext("Draft"), False)
-        self.mode.addItem(gettext("Live"), True)
-        mode_label.setBuddy(self.mode)
-        self.mode.activated.connect(self._change_mode)
-        tools.addWidget(mode_label)
-        tools.addWidget(self.mode)
-        self.apply_button = ActionButton(gettext("Apply"), self.apply_draft, primary=True, icon="check")
+        self.apply_button = ActionButton(
+            gettext("Save changes"), self.apply_draft, primary=True, icon="check",
+        )
         self.apply_button.setObjectName("overlayApply")
         tools.addWidget(self.apply_button)
-        self.cancel_button = ActionButton(gettext("Discard draft"), self.discard_draft)
+        self.cancel_button = ActionButton(gettext("Discard changes"), self.discard_draft)
         tools.addWidget(self.cancel_button)
         self.undo_button = ActionButton(gettext("Undo"), lambda: self._traverse_history(False), icon="back", icon_only=True)
         self.undo_button.setShortcut(QKeySequence(QKeySequence.StandardKey.Undo))
@@ -193,10 +188,10 @@ class OverlayDesigner(QDialog):
         self.redo_button.setShortcut(QKeySequence(QKeySequence.StandardKey.Redo))
         tools.addWidget(self.redo_button)
         tools.addStretch(1)
-        self.preview_button = ActionButton(gettext("Browser preview"), self._open_preview, icon="external")
+        self.preview_button = ActionButton(gettext("Preview"), self._open_preview, icon="external")
         self.preview_button.setObjectName("overlayBrowserPreview")
         tools.addWidget(self.preview_button)
-        self.guide_button = ActionButton(gettext("OBS setup"), self._request_guide, icon="help")
+        self.guide_button = ActionButton(gettext("OBS setup"), self.guide_requested.emit, icon="help")
         self.guide_button.setObjectName("overlayObsSetup")
         tools.addWidget(self.guide_button)
         editor.addLayout(tools)
@@ -225,10 +220,13 @@ class OverlayDesigner(QDialog):
             (gettext("Duplicate"), self._duplicate_item),
             (gettext("Move to folder…"), self._choose_folder),
             (gettext("Delete…"), self._delete_item),
-            (gettext("Use for OBS"), self._activate_profile),
-            (gettext("Published history…"), self._open_history),
         ):
             menu.addAction(label, callback)
+        advanced = menu.addMenu(gettext("Advanced"))
+        advanced.addAction(gettext("Published history…"), self._open_history)
+        self.auto_publish = advanced.addAction(gettext("Publish each edit"))
+        self.auto_publish.setCheckable(True)
+        self.auto_publish.triggered.connect(self._change_mode)
         menu.addSeparator()
         menu.addAction(gettext("Expand all"), self.profiles.expandAll)
         menu.addAction(gettext("Collapse all"), self.profiles.collapseAll)
@@ -359,9 +357,6 @@ class OverlayDesigner(QDialog):
         self.widget_preview_action = layer_menu.addAction(
             gettext("Preview widget"), self._open_widget_preview,
         )
-        self.widget_guide_action = layer_menu.addAction(
-            gettext("OBS setup"), lambda: self._request_guide(widget_id=self._selected_widget()),
-        )
         layer_menu.aboutToShow.connect(self._refresh_widget_actions)
         tools = ActionButton(gettext("Layer actions"), lambda: None, icon="more", icon_only=True)
         tools.setMenu(layer_menu)
@@ -370,7 +365,7 @@ class OverlayDesigner(QDialog):
 
         self.inspector = OverlayInspector()
         self.inspector.modified.connect(self._modify_property)
-        self.inspector.preset_requested.connect(self._apply_preset)
+        self.inspector.canvas_size_requested.connect(self._choose_canvas_size)
         self.inspector.asset_requested.connect(self._pick_asset)
         self.inspector.clear_asset_requested.connect(self._clear_asset)
         self.inspector.reset_phase_requested.connect(self._reset_phase)
@@ -523,8 +518,7 @@ class OverlayDesigner(QDialog):
                 recovered = self.store.get_draft(identity)
                 self._draft = recovered or deepcopy(self._published)
                 self._tell(
-                    gettext("Recovered unpublished draft.") if recovered
-                    else gettext("Preview edits stay private until you apply them."),
+                    gettext("Recovered unsaved changes.") if recovered else "",
                 )
             except EDITOR_ERRORS as error:
                 self._error(error)
@@ -621,7 +615,7 @@ class OverlayDesigner(QDialog):
         history = self._history()
         self.apply_button.setEnabled(changed and not self._live)
         self.cancel_button.setEnabled(changed and not self._live)
-        self.mode.setEnabled(self._draft is not None)
+        self.auto_publish.setEnabled(self._draft is not None)
         self.preview_button.setEnabled(self._draft is not None)
         self.phase_preview_button.setEnabled(self._draft is not None and self._phase is not None)
         self.guide_button.setEnabled(self._draft is not None)
@@ -700,7 +694,7 @@ class OverlayDesigner(QDialog):
         return self._histories.setdefault(self._draft["id"], LayoutHistory())
 
     def _write_candidate(self, candidate: Profile) -> bool:
-        """Persist a draft or publish an entire accepted Live transaction.
+        """Persist a private draft or automatically publish one complete edit.
 
         Args:
             candidate (Profile): Detached validated candidate to accept.
@@ -751,8 +745,7 @@ class OverlayDesigner(QDialog):
             if select is not None:
                 self._selection = select
             self._tell(
-                gettext("Live change published.") if self._live
-                else gettext("Draft saved to preview. Apply to update OBS."),
+                gettext("Changes saved.") if self._live else gettext("Unsaved changes"),
             )
             self._refresh_editor()
             return True
@@ -779,7 +772,7 @@ class OverlayDesigner(QDialog):
             self._refresh_editor()
 
     def apply_draft(self) -> None:
-        """Publish the complete Preview draft in one durable revision.
+        """Save the complete edited layout to OBS in one durable revision.
 
         Returns:
             None: Retains an unchanged draft when publication fails.
@@ -792,7 +785,7 @@ class OverlayDesigner(QDialog):
         if current is not None:
             self._published = current
             self._draft = deepcopy(current)
-            self._tell(gettext("Overlay revision published."))
+            self._tell(gettext("Changes saved."))
             self._refresh_editor()
             self.publication_changed.emit()
 
@@ -827,37 +820,35 @@ class OverlayDesigner(QDialog):
             return
         self._histories.pop(self._published["id"], None)
         self._draft = deepcopy(self._published)
-        self._tell(gettext("Draft discarded."))
+        self._tell(gettext("Changes discarded."))
         self._refresh_editor()
 
     def _set_live(self, enabled: bool) -> None:
         """Synchronize the mode control without publishing any changes.
 
         Args:
-            enabled (bool): True for live commits and False for private drafts.
+            enabled (bool): True for automatic publication, False for private drafts.
         Returns:
             None: Subsequent valid transactions use the selected mode.
         """
         self._live = enabled
-        self.mode.setCurrentIndex(self.mode.findData(enabled))
+        self.auto_publish.setChecked(enabled)
 
-    def _change_mode(self, index: int) -> None:
-        """Enter Live only when private changes already have a clear disposition.
+    def _change_mode(self, enabled: bool) -> None:
+        """Enable automatic publication only after earlier edits are resolved.
 
         Args:
-            index (int): Activated mode combo index.
+            enabled (bool): Whether the user selected Publish each edit.
         Returns:
-            None: Keeps the private draft in Preview pending Apply or Discard.
+            None: Retains private changes until the corresponding save or discard.
         """
-        live = bool(self.mode.itemData(index))
-        if live and self._changed():
+        if enabled and self._changed():
             self._set_live(False)
-            self._tell(gettext("Apply or discard this draft before switching to Live."))
+            self._tell(gettext("Save or discard your changes before turning on automatic publishing."))
         else:
-            self._set_live(live)
+            self._set_live(enabled)
             self._tell(
-                gettext("Each completed change is published in Live mode.") if live
-                else gettext("Preview edits stay private until you apply them."),
+                gettext("Each edit will update OBS.") if enabled else "",
             )
         self._refresh_buttons()
 
@@ -1011,9 +1002,7 @@ class OverlayDesigner(QDialog):
             return
         candidate = deepcopy(self._draft)
         if not self._selection:
-            if section == "canvas":
-                candidate[key] = value
-            elif section == "transitions":
+            if section == "transitions":
                 candidate["transitions"][key] = value
             elif section == "style":
                 if reset:
@@ -1031,19 +1020,18 @@ class OverlayDesigner(QDialog):
             edit_field(candidate, identity, phase, field, key, value, reset=reset)
         self._edit(candidate)
 
-    def _apply_preset(self, width: int, height: int) -> None:
-        """Replace virtual canvas dimensions in a single undoable command.
+    def _choose_canvas_size(self) -> None:
+        """Edit the profile's actual canvas dimensions in one history step.
 
-        Args:
-            width (int): Preset canvas width in virtual pixels.
-            height (int): Preset canvas height in virtual pixels.
         Returns:
-            None: Resizes the canvas without modifying widget coordinates.
+            None: Accepts an explicitly confirmed size and layout strategy.
         """
         if self._draft is not None:
-            candidate = deepcopy(self._draft)
-            candidate.update(width=width, height=height)
-            self._edit(candidate)
+            draft = self._draft
+            dialog = CanvasSizeDialog(draft, self)
+            if dialog.exec() == QDialog.DialogCode.Accepted and self._draft is draft:
+                self._fit_pending = True
+                self._edit(resize_canvas(draft, *dialog.values()))
 
     def _reset_phase(self) -> None:
         """Remove selected layers' explicit overrides in the current phase.
@@ -1386,21 +1374,29 @@ class OverlayDesigner(QDialog):
         dialog.exec()
         return dialog.clickedButton() is confirm
 
-    def _activate_profile(self) -> None:
-        """Select the chosen profile for the stable composed OBS endpoint.
+    def refresh_publication(self) -> None:
+        """Reflect OBS Setup selection and canvas edits in the open Designer.
 
         Returns:
-            None: Existing drafts retain their current publication status.
+            None: Retains selection and history and refreshes the private preview.
         """
-        identity = self._profile_identity(kind="profile")
-        if identity is not None:
-            try:
-                self.store.select_profile(identity)
-                self._refresh_profiles(identity)
-            except EDITOR_ERRORS as error:
-                self._error(error)
-            else:
-                self._tell(gettext("Active OBS profile changed."))
+        if self._draft is None:
+            self._reload_library()
+            return
+        identity = self._draft["id"]
+        current = self.store.published(identity)
+        if current is None:
+            self._reload_library()
+            return
+        if current != self._published:
+            history = self._history()
+            if history is not None:
+                history.push(self._draft)
+            self._published = current
+            self._draft = self.store.get_draft(identity) or deepcopy(current)
+            self._fit_pending = True
+            self._refresh_editor()
+        self._refresh_profiles(identity)
 
     def _reload_library(self) -> None:
         """Reconcile the open editor with the store after a hierarchy replacement.
@@ -1618,25 +1614,12 @@ class OverlayDesigner(QDialog):
         return identity if any(widget["id"] == identity for widget in self._draft["widgets"]) else None
 
     def _refresh_widget_actions(self) -> None:
-        """Offer standalone actions only for one selected widget.
+        """Offer widget preview only for one selected widget.
 
         Returns:
             None: Leaves profile-wide actions available in the main toolbar.
         """
-        available = self._selected_widget() is not None
-        self.widget_preview_action.setEnabled(available)
-        self.widget_guide_action.setEnabled(available)
-
-    def _request_guide(self, *, widget_id: str | None = None) -> None:
-        """Open OBS setup with the current profile or a selected widget.
-
-        Args:
-            widget_id (str | None): Standalone widget UUID, or None for the profile.
-        Returns:
-            None: Passes the exact output identity to the guide.
-        """
-        if self._draft is not None:
-            self.guide_requested.emit(self._draft["id"], widget_id)
+        self.widget_preview_action.setEnabled(self._selected_widget() is not None)
 
     def _open_widget_preview(self) -> None:
         """Open a private Browser Source for the selected draft widget.

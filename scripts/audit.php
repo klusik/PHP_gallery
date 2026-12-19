@@ -51,6 +51,7 @@ use function PhpGallery\Audit\format_duration;
 use function PhpGallery\Audit\git_changed_paths;
 use function PhpGallery\Audit\audit_authoring_report_target;
 use function PhpGallery\Audit\audit_authoring_environment;
+use function PhpGallery\Audit\audit_linux_winapp_command;
 use function PhpGallery\Audit\audit_authoring_source_identity;
 use function PhpGallery\Audit\audit_cleanup_authoring_reports;
 use function PhpGallery\Audit\audit_report_path;
@@ -233,11 +234,21 @@ const AUDIT_WINAPP_TIMEOUT_SECONDS = 90;
  * @var int
  * Units: seconds. Scope: one partitioned WinApp coordinator process.
  * Consumers: audit_run_winapp_partitioned().
- * Rationale: retain the 480-second whole-run ceiling for the canonical
- *     partition inventory. Local integration uses the native Qt child limit
- *     because each partition can launch multiple native fixture processes.
+ * Rationale: retain the 480-second whole-run ceiling for the hosted
+ *     partition inventory and other local platforms.
  */
 const AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS = 480;
+
+/**
+ * Allow the Linux local coordinator to launch the CI fixture's isolated Qt cases.
+ * Type: int. Units: seconds. Scope: one complete Linux local WinApp audit.
+ * Consumers: audit_run_winapp_partitioned().
+ * Rationale: the shared display configuration starts a fresh process for
+ *     each native Qt case. A local run of 128 affected cases took 590 seconds
+ *     before the other partitions. Native fixture and partition deadlines
+ *     still bound individual children.
+ */
+const AUDIT_WINAPP_LOCAL_LINUX_COORDINATOR_SECONDS = 1200;
 
 /**
  * Bound the optional WinApp coordinator progress sidecar parser.
@@ -366,6 +377,7 @@ if ($isLocalIntegrationProfile) {
     putenv('PHP_GALLERY_APACHE_REQUIRED=1');
     putenv('PHP_GALLERY_REQUIRE_QT=1');
     putenv('PHP_GALLERY_REQUIRE_PILLOW=1');
+    putenv('PYTHONDONTWRITEBYTECODE=1');
     putenv('GALLERY_WORKFLOW_REQUIRED=1');
     putenv('GALLERY_WORKFLOW_BROWSER_REQUIRED=1');
 }
@@ -509,6 +521,15 @@ $node = $authoringEnvironment === null
     ? resolve_executable('PHP_GALLERY_NODE', ['node'])
     : $authoringEnvironment['node'];
 $python = $isMinimalProfile ? null : resolve_python_command();
+$linuxLocalWinAppCommand = null;
+if ($isLocalIntegrationProfile && PHP_OS_FAMILY === 'Linux') {
+    try {
+        $linuxLocalWinAppCommand = audit_linux_winapp_command($python, $root);
+    } catch (RuntimeException $error) {
+        fwrite(STDERR, 'BLOCKED Linux WinApp Qt preflight. ' . $error->getMessage() . "\n");
+        exit(2);
+    }
+}
 $git = $authoringEnvironment === null
     ? resolve_executable('PHP_GALLERY_GIT', ['git'])
     : $authoringEnvironment['git'];
@@ -2364,15 +2385,15 @@ function audit_winapp_partition_progress(?array $progress): ?array
 /**
  * Run complete WinApp discovery or an explicitly scoped Windows segment.
  *
- * Standard mode uses fourteen weighted processes; QtBackendTests is split into
- * eight exact selected-ID groups to stay within the native child budget.
+ * The Linux local integration profile uses the verified CI display and
+ * process split. QtBackendTests keeps its eight exact selected-ID groups.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when unavailable.
  * @return array{id:'winapp-partitioned',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,progress_file:?string,progress_snapshot:array{phase:string,last_started_child:?array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool},completed_children:list<array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool}>}|null,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with an optional non-authoritative phase and child checkpoint.
  */
 function audit_run_winapp_partitioned(?array $python): array
 {
-    global $root, $runDirectory, $persistReports, $isLocalIntegrationProfile;
+    global $root, $runDirectory, $persistReports, $isLocalIntegrationProfile, $linuxLocalWinAppCommand;
     $started = microtime(true);
     $id = 'winapp-partitioned';
     $label = 'WinApp complete Qt regression (fourteen bounded partitions)';
@@ -2436,11 +2457,17 @@ function audit_run_winapp_partitioned(?array $python): array
     $partitionTimeoutSeconds = $isLocalIntegrationProfile
         ? AUDIT_WINAPP_NATIVE_TIMEOUT_SECONDS
         : AUDIT_WINAPP_TIMEOUT_SECONDS;
-    $command = array_merge($python, [
+    if ($linuxLocalWinAppCommand !== null) {
+        $partitionTimeoutSeconds = \PhpGallery\Audit\AUDIT_WINAPP_LOCAL_LINUX_PARTITION_SECONDS;
+    }
+    $command = array_merge($linuxLocalWinAppCommand ?? $python, [
         '-m', 'scripts.audit_winapp_partitioned', $reportPath,
         (string) \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT,
         (string) $partitionTimeoutSeconds,
     ]);
+    if ($linuxLocalWinAppCommand !== null) {
+        $command[] = \PhpGallery\Audit\AUDIT_WINAPP_LINUX_LOCAL_MODE;
+    }
     if ($windowsMode !== false) {
         $command[] = match ($windowsMode) {
             'first' => '--windows-first',
@@ -2452,7 +2479,9 @@ function audit_run_winapp_partitioned(?array $python): array
     $process = run_process(
         $command,
         $root,
-        AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS,
+        $linuxLocalWinAppCommand === null
+            ? AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS
+            : AUDIT_WINAPP_LOCAL_LINUX_COORDINATOR_SECONDS,
     );
     $output = audit_process_output($process);
     $logPath = audit_write_log($id, [$label, $output]);

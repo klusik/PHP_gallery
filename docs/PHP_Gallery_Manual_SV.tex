@@ -66,8 +66,8 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.14.4}
-\newcommand{\manualdate}{18~december~2026}
+\newcommand{\version}{1.14.5}
+\newcommand{\manualdate}{19~december~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -3749,32 +3749,34 @@ råtelemetri.
 
 \subsubsection{Flygöverlägg i OBS}
 
-Kortet \ui{Flygöverlägg} överst i inställningarna öppnar
-\ui{Överläggsredigerare} och \ui{Konfigurera OBS}. När en flygning har
-identifierats finns även \ui{Överlägg} bredvid SimBrief. Aktivera liveutdata
-i OBS-inställningen och spara porten. Lägg till en webbläsarkälla i OBS
-ovanför simulatorinspelningen, klistra in adressen och ange måtten som visas.
-OBS-inställningen använder profilen eller widgeten som valts i redigeraren.
-Från inställningarna öppnas den aktiva publicerade profilen. \ui{Testflygning}
-ger en \ui{Testkälla} för den publicerade layouten. Välj \ui{Livekälla}
-för verkliga flygdata. Fliken \ui{Källtyper} beskriver källorna.
+Öppna \ui{Konfigurera OBS} från kortet \ui{Flygöverlägg} i inställningarna
+eller från redigeraren. Välj \ui{OBS-profil} och \ui{Arbetsytans storlek},
+slå på \ui{Aktivera overlay} och vänta på \ui{Klar}. Lägg till en
+webbläsarkälla i OBS, klistra in webbadressen och ange bredden och höjden
+som visas. Placera källan ovanför simulatorbilden. Med standardporten är
+webbadressen \url{http://127.0.0.1:18765/overlay}. Källan följer profilbyten
+och återställs när WinApp startar igen.
 
-Förhandsvisningen i webbläsaren följer det valda utkastet. \ui{Testflygning}
-visar det med simulerade data från en automatisk flygning eller ett valt
-scenario. \ui{Förhandsvisa fasen} visar layouten för fasen som valts i redigeraren.
+Välj ett förval eller ange egna mått under \ui{Ändra storlek…}.
+Arbetsytan motsvarar vanligtvis grundupplösningen i OBS. Anpassa layouten
+proportionellt eller behåll dess pixelpositioner och storlekar. Om en port
+är upptagen kan du välja en ledig port under \ui{Avancerat}.
 
-Välj \ui{Ny profil} och \ui{Hela flygningen} för en layout som följer den
-bekräftade flygfasen. Efter sättningen visas bekräftade mätvärden under
-utrullningen och början av taxningen. Välj \ui{Använd för OBS} för att använda
-kopian i den sammansatta källan. Befintliga profiler behåller sina sparade
-layouter. Välj \ui{Visa flygstatistik} i OBS-inställningen när uppmätta
-sammanställningar finns.
+\ui{Testflygning} i OBS-inställningen öppnar den valda profilen i en
+webbläsare med märkta testdata. Välj \ui{Stoppa test} för att avsluta.
+Adressen som kopieras till OBS fortsätter att visa verkliga flygdata.
+Vissa widgetar visas först när flygdata finns.
 
-Dra i avdelarna för att ändra storlek på arbetsytan, lagren och egenskaperna.
-Utkast publiceras med \ui{Verkställ}. I liveläget
-publiceras färdiga ändringar direkt. Profiler, mappar och egna bilder kan
-exporteras tillsammans i ett arkiv. Fliken \ui{Felsökning} visar hur du får
-tillbaka källan efter en omstart eller ett scenbyte.
+I redigeraren följer \ui{Förhandsvisning} den layout du arbetar med.
+\ui{Spara ändringar} uppdaterar OBS-källan när den använder profilen.
+\ui{Förhandsvisa fasen} visar fasens layout. \ui{Testflygning} kör en
+simulerad flygning i den privata förhandsvisningen. Välj \ui{Ny profil}
+och \ui{Hela flygningen} för en startlayout som följer den bekräftade
+flygfasen. Landningsvärdena visas under utrullning och tidig taxning.
+Välj \ui{Visa flygstatistik} i de avancerade OBS-inställningarna när
+uppmätta sammanställningar finns. Layout, mappar och egna bilder kan
+sparas tillsammans i ett profilarkiv.
+
 
 \subsection{Välj en uppladdningsmetod}
 \index{u00256@uppladdningsmetoder}

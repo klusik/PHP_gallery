@@ -297,6 +297,27 @@ class BaselineCanonicalProofTests(unittest.TestCase):
                 incomplete, other_ids, "first",
             )
 
+    def test_linux_local_integration_requires_the_exact_current_split(self) -> None:
+        """Admit the local CI display plan without borrowing hosted authority.
+
+        Returns:
+            None: Accepts the explicit Linux local mode and rejects other inventory scopes.
+        """
+        self.assertTrue(linux_qt_split_enabled(
+            "1", "linux", None, None, "", local_integration=True,
+        ))
+        for setting, platform, baseline, windows_mode in (
+            (None, "linux", None, ""),
+            ("1", "win32", None, ""),
+            ("1", "linux", "/cache/baseline", ""),
+            ("1", "linux", None, "first"),
+        ):
+            with self.subTest(setting=setting, platform=platform, baseline=baseline, mode=windows_mode):
+                with self.assertRaises(ValueError):
+                    linux_qt_split_enabled(
+                        setting, platform, None, baseline, windows_mode, local_integration=True,
+                    )
+
     def test_linux_qt_split_is_opt_in_and_full_report_only(self) -> None:
         """Enable native Qt chunks only for the exact hosted Linux mode.
 

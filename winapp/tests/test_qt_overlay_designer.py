@@ -8,15 +8,21 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
+import json
 import os
 from pathlib import Path
+import socket
 import sys
 from tempfile import TemporaryDirectory
+import time
+from typing import Callable
 import unittest
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
 
 from native_qt_fixture import NativeQtTestCase
-from test_overlay_runtime import choose_port
+from test_overlay_runtime import REQUEST_TIMEOUT, choose_port
 
 WINAPP_DIR = Path(__file__).resolve().parents[1]
 if str(WINAPP_DIR) not in sys.path:
@@ -34,7 +40,7 @@ try:
     from uploader.qt_overlay import OverlayDesigner
     from uploader.qt_overlay_guide import QtOverlayGuide
     from uploader.qt_overlay_layout import effective_profile, elements
-    from uploader.qt_overlay_panels import PROFILE_MIME
+    from uploader.qt_overlay_panels import PROFILE_MIME, CanvasSizeDialog
     from uploader.qt_theme import apply_qt_theme
 except (ImportError, OSError):
     if os.environ.get("PHP_GALLERY_REQUIRE_QT") == "1":
@@ -57,6 +63,11 @@ NEW_BASE_Y = 136.5
 # Rationale: exercise a measurable valid user adjustment without invoking Qt's
 # platform-dependent minimum-size correction in the normal reopen case.
 USER_RESIZE_STEP = (24, 24)
+# Type: int and float. Units: milliseconds and seconds, respectively.
+# Scope: native OBS setup fixture. Consumers: wait_for.
+# Rationale: pump Qt while the bounded real loopback check finishes.
+SETUP_POLL_MS = 10
+SETUP_DEADLINE = 4.0
 
 
 @unittest.skipIf(QApplication is None, "Optional Qt dependencies are absent.")
@@ -120,16 +131,28 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         self.editor.phase.activated.emit(index)
 
     def mode(self, live: bool) -> None:
-        """Switch via the same mode signal as the editor combo control.
+        """Switch automatic publishing through the editor's actual menu action.
 
         Args:
-            live (bool): Attempt to enter Live when True.
+            live (bool): Whether to enable publication after every completed edit.
         Returns:
             None: Applies the native mode gate to the visible editor.
         """
-        index = self.editor.mode.findData(live)
-        self.editor.mode.setCurrentIndex(index)
-        self.editor.mode.activated.emit(index)
+        if self.editor.auto_publish.isChecked() != live:
+            self.editor.auto_publish.trigger()
+
+    def wait_for(self, condition: Callable[[], bool]) -> None:
+        """Pump the native event loop until the current outcome arrives.
+
+        Args:
+            condition (Callable[[], bool]): Expected Qt control or clipboard state.
+        Returns:
+            None: Observes the actual outcome before the fixture deadline.
+        """
+        deadline = time.monotonic() + SETUP_DEADLINE
+        while time.monotonic() < deadline and not condition():
+            QTest.qWait(SETUP_POLL_MS)
+        self.assertTrue(condition(), "The expected OBS setup outcome did not arrive.")
 
     def test_setup_actions_fit_in_the_first_view_in_every_language(self) -> None:
         """Check the visible setup flow and scroll boundaries in all translations.
@@ -142,12 +165,12 @@ class QtOverlayDesignerTests(NativeQtTestCase):
             with self.subTest(language=language):
                 configure_language(language)
                 guide = QtOverlayGuide(self.runtime)
-                self.addCleanup(guide.close)
+                self.addCleanup(guide.shutdown)
                 guide.show()
                 self.application.processEvents()
                 setup = next(area for area in guide.findChildren(QScrollArea) if area.isVisible())
                 self.assertTrue(guide.screen().availableGeometry().contains(guide.frameGeometry()))
-                for control in (guide.enabled, guide.source, guide.copy, guide.test_flight.toggle):
+                for control in (guide.enabled, guide.profile, guide.copy, guide.test_button):
                     self.assertTrue(control.isVisible())
                     viewport = setup.viewport()
                     self.assertTrue(
@@ -166,43 +189,42 @@ class QtOverlayDesignerTests(NativeQtTestCase):
                     self.assertTrue(guide.rect().contains(close.mapTo(guide, close.rect().bottomRight())))
                 guide.close()
 
-    def test_copy_and_source_selection_survive_long_names_and_resizing(self) -> None:
-        """Keep the live source identity and copy the full URL from the keyboard.
+    def test_copy_and_profile_selection_survive_long_names_and_resizing(self) -> None:
+        """Keep profile identity and copy the stable URL from the keyboard.
 
         Returns:
-            None: Verifies exact widget URL, selectable dimensions and retained selection.
+            None: Verifies the URL, selectable dimensions and retained selection.
         """
         identity = self.add_widget()
-        name = "W" * MAX_NAME_LENGTH
-        self.editor._modify_property("element", "name", name, False)
         self.editor.apply_button.click()
+        name = "W" * MAX_NAME_LENGTH
+        self.store.rename_item(self.profile_id, name)
+        self.runtime.configure(True, choose_port())
         guide = QtOverlayGuide(self.runtime)
-        self.addCleanup(guide.close)
+        self.addCleanup(guide.shutdown)
         guide.show()
-        self.application.processEvents()
-        source = f"/overlay/widget/{identity}"
-        index = next(
-            index for index in range(guide.source.count())
-            if guide.source.itemData(index)[0] == source
-        )
-        guide.source.setCurrentIndex(index)
-        self.assertIn(name, guide.source.toolTip())
+        self.wait_for(guide.copy.isEnabled)
+        self.assertEqual(self.profile_id, guide.profile.currentData())
+        self.assertEqual(name, guide.profile.currentText())
         self.assertEqual(0, guide.address.cursorPosition())
         guide.address.setFocus()
         QTest.keyClick(guide.address, Qt.Key.Key_Tab)
         self.assertIs(guide.focusWidget(), guide.copy)
+        self.application.clipboard().clear()
         QTest.keyClick(guide.copy, Qt.Key.Key_Space)
-        self.assertEqual(self.runtime.base_url + source, self.application.clipboard().text())
+        url = self.runtime.base_url + "/overlay"
+        self.wait_for(lambda: self.application.clipboard().text() == url)
 
-        _, width, height = guide.source.currentData()
-        resized_width = width + height
-        self.editor._modify_property("element", "width", resized_width, False)
-        self.editor.apply_button.click()
+        profile = self.store.get_profile()
+        self.store.set_canvas_size(self.profile_id, profile["revision"], 2560, 1440, False)
         guide.refresh()
-        self.assertEqual(source, guide.source.currentData()[0])
-        self.assertEqual(round(resized_width), int(guide.dimensions.text().split(" × ")[0]))
+        self.assertEqual(self.profile_id, guide.profile.currentData())
+        self.assertEqual(url, guide.address.text())
+        self.assertEqual("2560 × 1440", guide.dimensions.text())
         guide.dimensions.setSelection(0, len(guide.dimensions.text()))
         self.assertEqual(guide.dimensions.selectedText(), guide.dimensions.text())
+        with urlopen(self.runtime.base_url + f"/overlay/widget/{identity}", timeout=REQUEST_TIMEOUT) as response:
+            self.assertEqual(200, response.status)
 
     def test_designer_and_guide_recover_displaced_window_geometry(self) -> None:
         """Keep user resizing and bring displaced windows back onto the screen.
@@ -211,7 +233,7 @@ class QtOverlayDesignerTests(NativeQtTestCase):
             None: Verifies restoration, first canvas priority and reachable actions.
         """
         guide = QtOverlayGuide(self.runtime)
-        self.addCleanup(guide.close)
+        self.addCleanup(guide.shutdown)
         self.add_widget()
         self.assertGreater(self.editor.canvas.width(), self.editor.profiles.width())
         self.assertGreater(self.editor.canvas.width(), self.editor.inspector.width())
@@ -306,7 +328,7 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         """
         self.add_widget()
         self.mode(True)
-        self.assertFalse(self.editor.mode.currentData())
+        self.assertFalse(self.editor.auto_publish.isChecked())
         self.assertFalse(self.store.get_profile()["widgets"])
         self.editor.apply_button.click()
         original = self.store.get_profile()
@@ -392,16 +414,16 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         self.assertIsNone(self.runtime._snapshot({"preview": token}))
         recovered = OverlayDesigner(self.store, self.runtime)
         self.addCleanup(recovered.shutdown)
-        self.assertFalse(recovered.mode.currentData())
+        self.assertFalse(recovered.auto_publish.isChecked())
         self.assertEqual(recovered._draft["widgets"][0]["id"], identity)
         self.assertFalse(self.store.get_profile()["widgets"])
 
-    def test_test_flight_follows_editor_and_obs_setup_keeps_its_entry_context(self) -> None:
+    def test_test_flight_follows_editor_and_setup_opens_the_same_obs_source(self) -> None:
         """Exercise actual WinApp entry points with distinct published and edited profiles.
 
         Returns:
             None: Checks the retained preview, phase audition, standalone widget
-                and exact OBS address selected from each native entry point.
+                and single published OBS address for both entry points.
         """
         version = (WINAPP_DIR / "VERSION").read_text(encoding="utf-8").strip()
         window = QtWindow(self.runtime.root / "desktop", version, "", 100, False)
@@ -463,34 +485,28 @@ class QtOverlayDesignerTests(NativeQtTestCase):
             self.assertEqual(widget_preview["profile"]["id"], second["id"])
             editor.guide_button.click()
             guide = window._overlay_guide
-            self.assertIn(second["name"], guide.context.text())
-            expected = f"/overlay/profile/{second['id']}"
-            self.assertEqual(guide.address.text(), runtime.base_url + expected)
+            self.assertEqual(first["id"], guide.profile.currentData())
+            self.assertEqual(0, guide.tabs.currentIndex())
+            self.assertEqual(guide.address.text(), runtime.base_url + "/overlay")
             self.assertFalse(guide.open_button.isEnabled())
-            test_path = expected.replace("/overlay", "/test", 1)
-            guide.source.setCurrentIndex(next(
-                index for index in range(guide.source.count())
-                if guide.source.itemData(index)[0] == test_path
-            ))
-            guide.copy.click()
-            guide.open_button.click()
-            self.assertEqual(guide.address.text(), runtime.base_url + test_path)
-            self.assertEqual(self.application.clipboard().text(), guide.address.text())
-            self.assertEqual(browser.call_args.args[0].toString(), guide.address.text())
+            index = guide.profile.findData(second["id"])
+            guide.profile.setCurrentIndex(index)
+            guide.profile.activated.emit(index)
+            with urlopen(runtime.base_url + "/api/v1/state?test=1", timeout=REQUEST_TIMEOUT) as response:
+                self.assertEqual(second, json.load(response)["profile"])
+            self.assertEqual(second, runtime.store.published(second["id"]))
+            self.assertEqual(runtime._snapshot(selector)["profile"]["widgets"][-1]["id"], added)
 
-            widget_id = second["widgets"][0]["id"]
-            editor.layers.clearSelection()
-            editor._layer_nodes[widget_id].setSelected(True)
-            editor.widget_guide_action.trigger()
-            self.assertEqual(guide.address.text(), runtime.base_url + f"/overlay/widget/{widget_id}")
-            self.assertIn("Widget", guide.source.currentText())
-            guide.test_flight.toggle.click()
+            guide.test_button.click()
             self.assertIsNone(runtime.scenario)
-            self.assertEqual(runtime.store.published(second["id"]), second)
             self.assertEqual(editor.test_flight.toggle.text(), "Test flight")
+            guide.enabled.click()
+            self.wait_for(guide.open_button.isEnabled)
+            guide.open_button.click()
+            self.wait_for(lambda: browser.call_args.args[0].toString() == runtime.base_url + "/overlay")
 
             window.settings.findChild(QPushButton, "settingsOverlayObsSetup").click()
-            self.assertIn(first["name"], guide.context.text())
+            self.assertEqual(second["id"], guide.profile.currentData())
             self.assertEqual(guide.address.text(), runtime.base_url + "/overlay")
 
     def test_focused_tree_item_and_active_obs_profile_are_independent(self) -> None:
@@ -508,7 +524,11 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         clone_id = self.editor._profile_identity(kind="profile")
         self.assertNotEqual(clone_id, self.profile_id)
         self.assertEqual(self.store.selected_profile_id, self.profile_id)
-        self.editor._activate_profile()
+        guide = QtOverlayGuide(self.runtime)
+        self.addCleanup(guide.shutdown)
+        index = guide.profile.findData(clone_id)
+        guide.profile.setCurrentIndex(index)
+        guide.profile.activated.emit(index)
         self.assertEqual(self.store.selected_profile_id, clone_id)
         self.assertEqual(len(self.store.get_draft(self.profile_id)["widgets"]), 1)
 
@@ -558,3 +578,184 @@ class QtOverlayDesignerTests(NativeQtTestCase):
         [copy] = [item for item in self.store.list_profiles() if item["folder_id"] == folder["id"]]
         self.assertNotEqual(copy["id"], self.profile_id)
         self.assertNotEqual(copy["widgets"][0]["id"], widget)
+    def test_one_switch_verifies_the_stable_source_with_an_existing_preview_listener(self) -> None:
+        """Exercise the reported 404 path through the real Settings entry point.
+
+        Returns:
+            None: Compares disabled and enabled HTTP, JSON, SSE and clipboard
+                states, then switches profiles and restores the saved source.
+        """
+        version = (WINAPP_DIR / "VERSION").read_text(encoding="utf-8").strip()
+        directory = self.runtime.root / "desktop"
+        window = QtWindow(directory, version, "", 100, False)
+        self.addCleanup(window.shutdown)
+        self.addCleanup(window.close)
+        runtime = window._overlay
+        runtime.configure(False, choose_port())
+        initial = runtime.store.get_profile()
+        token = runtime.new_preview(initial)
+        runtime.preview_url(token)
+        listener = runtime._transport
+        window.show()
+        window.show_page("settings")
+        window.settings.findChild(QPushButton, "settingsOverlayObsSetup").click()
+        guide = window._overlay_guide
+        url = runtime.base_url + "/overlay"
+        settings_address = guide.address.text()
+        self.assertEqual(settings_address, url)
+        self.assertIsNone(window._overlay_designer)
+        self.assertFalse(guide.copy.isEnabled())
+        with self.assertRaises(HTTPError) as error:
+            urlopen(url, timeout=REQUEST_TIMEOUT)
+        error.exception.close()
+        self.assertEqual(404, error.exception.code)
+
+        guide.enabled.click()
+        self.wait_for(guide.copy.isEnabled)
+        self.assertIs(listener, runtime._transport)
+        self.assertIn("Waiting for flight data", guide.status.text())
+        with urlopen(url, timeout=REQUEST_TIMEOUT) as response:
+            self.assertEqual(200, response.status)
+        with urlopen(runtime.base_url + "/api/v1/state", timeout=REQUEST_TIMEOUT) as response:
+            self.assertEqual(initial["id"], json.load(response)["profile"]["id"])
+        self.application.clipboard().clear()
+        guide.copy.click()
+        self.wait_for(lambda: self.application.clipboard().text() == url)
+        pinned = runtime.base_url + f"/overlay/profile/{initial['id']}"
+        with urlopen(pinned, timeout=REQUEST_TIMEOUT) as response:
+            self.assertEqual(200, response.status)
+
+        other = runtime.store.create_from_template("IFR Airliner")
+        private = runtime.store.save_draft(other["id"], {**other, "width": 2560})
+        guide.refresh()
+        with urlopen(runtime.base_url + "/api/v1/events", timeout=REQUEST_TIMEOUT) as stream:
+            self.assertEqual(initial["id"], json.loads(stream.readline()[6:])["profile"]["id"])
+            stream.readline()
+            index = guide.profile.findData(other["id"])
+            guide.profile.setCurrentIndex(index)
+            guide.profile.activated.emit(index)
+            self.wait_for(guide.copy.isEnabled)
+            self.assertEqual(other, json.loads(stream.readline()[6:])["profile"])
+        self.assertEqual(private, runtime.store.get_draft(other["id"]))
+        self.assertEqual(url, guide.address.text())
+        self.assertIs(listener, runtime._transport)
+
+        with patch("PySide6.QtGui.QDesktopServices.openUrl", return_value=True) as browser:
+            guide.test_button.click()
+            self.wait_for(lambda: browser.called)
+            self.assertEqual(runtime.test_url(), browser.call_args.args[0].toString())
+            self.assertIn("Test flight running", guide.status.text())
+            for query, synthetic in (("", False), ("?test=1", True)):
+                with urlopen(runtime.base_url + "/api/v1/state" + query, timeout=REQUEST_TIMEOUT) as response:
+                    state = json.load(response)
+                self.assertEqual(other, state["profile"])
+                self.assertIs(state["synthetic"], synthetic)
+            guide.test_button.click()
+            self.assertIsNone(runtime.scenario)
+            self.assertEqual(url, guide.address.text())
+
+        window.shutdown()
+        window.close()
+        restarted = QtWindow(directory, version, "", 100, False)
+        self.addCleanup(restarted.shutdown)
+        self.addCleanup(restarted.close)
+        restarted.show()
+        restarted.show_page("settings")
+        restarted.settings.findChild(QPushButton, "settingsOverlayObsSetup").click()
+        guide = restarted._overlay_guide
+        self.wait_for(guide.copy.isEnabled)
+        self.assertEqual(url, guide.address.text())
+        self.assertEqual(other["id"], guide.profile.currentData())
+        guide.enabled.click()
+        self.wait_for(lambda: "URL inactive" in guide.status.text())
+        with self.assertRaises(URLError):
+            urlopen(url, timeout=REQUEST_TIMEOUT)
+
+    def test_setup_recovers_a_port_conflict_and_rejects_an_unusable_renderer(self) -> None:
+        """Exercise bind recovery and renderer evidence through native setup.
+
+        Returns:
+            None: Refuses copying when the port or a renderer asset is unavailable.
+        """
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            reservation.listen()
+            port = reservation.getsockname()[1]
+            self.runtime.configure(False, port)
+            guide = QtOverlayGuide(self.runtime)
+            self.addCleanup(guide.shutdown)
+            guide.show()
+            guide.enabled.click()
+            self.wait_for(lambda: guide.retry.isVisible())
+            self.assertIn(str(port), guide.status.text())
+            self.assertFalse(guide.copy.isEnabled())
+            self.assertFalse(self.runtime.settings()["enabled"])
+            guide.tabs.setCurrentIndex(1)
+            replacement = choose_port()
+            guide.port.setValue(replacement)
+            guide.save_port.click()
+            self.wait_for(guide.copy.isEnabled)
+            self.assertEqual(f"http://127.0.0.1:{replacement}/overlay", guide.address.text())
+            self.assertTrue(self.runtime.settings()["enabled"])
+
+        renderer = self.runtime._assets
+        with patch.object(
+            self.runtime._transport._server, "assets",
+            side_effect=lambda path: None if path == "/overlay.js" else renderer(path),
+        ):
+            guide.refresh()
+            self.wait_for(lambda: "renderer files" in guide.status.text())
+            self.assertFalse(guide.copy.isEnabled())
+            self.assertFalse(guide.open_button.isEnabled())
+
+    def test_canvas_size_is_shared_and_reversible_in_setup_and_designer(self) -> None:
+        """Use the same native size dialog and canonical layout at both entry points.
+
+        Returns:
+            None: Preserves a private overlay edit through a published resize and undo.
+        """
+        identity = self.add_widget()
+        self.editor.apply_button.click()
+        original = self.store.get_profile()
+        self.editor._modify_property("element", "x", CRUISE_X, False)
+        private = self.store.get_draft(self.profile_id)
+        guide = QtOverlayGuide(self.runtime)
+        self.addCleanup(guide.shutdown)
+        guide.library_changed.connect(self.editor.refresh_publication)
+        guide.show()
+        guide_id = self.profile_id
+
+        def accept_size() -> None:
+            """Choose the ultrawide preset through the real modal controls.
+
+            Returns:
+                None: Accepts the new dimensions with proportional fitting.
+            """
+            dialog = self.application.activeModalWidget()
+            self.assertIsInstance(dialog, CanvasSizeDialog)
+            index = dialog._preset_index((3440, 1440))
+            self.assertGreater(index, 0)
+            dialog.preset.setCurrentIndex(index)
+            dialog.preset.activated.emit(index)
+            dialog.accept()
+
+        QTimer.singleShot(0, accept_size)
+        guide.change_size.click()
+        self.assertEqual("3440 × 1440", guide.dimensions.text())
+        self.assertEqual("3440 × 1440", self.editor.inspector.canvas_size.text())
+        published = self.store.published(guide_id)
+        self.assertAlmostEqual(original["widgets"][0]["x"] * 4 / 3 + 440, published["widgets"][0]["x"])
+        self.assertNotEqual(published["widgets"][0]["x"], self.store.get_draft(guide_id)["widgets"][0]["x"])
+        guide.undo_size.click()
+        self.assertEqual("1920 × 1080", guide.dimensions.text())
+        self.assertEqual(original["widgets"], self.store.get_profile()["widgets"])
+        self.assertEqual(private["widgets"], self.store.get_draft(guide_id)["widgets"])
+
+        self.editor._select_defaults()
+        QTimer.singleShot(0, accept_size)
+        self.editor.inspector.canvas_size.click()
+        self.assertEqual("3440 × 1440", self.editor.inspector.canvas_size.text())
+        self.assertEqual(1920, self.store.get_profile()["width"])
+        self.editor.undo_button.click()
+        self.assertEqual("1920 × 1080", self.editor.inspector.canvas_size.text())
+        self.assertIn(identity, elements(self.editor._draft))

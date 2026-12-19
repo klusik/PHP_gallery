@@ -93,11 +93,11 @@ QT_BACKEND_SPLIT_COUNT = 8
 WINDOWS_QT_SPLIT_PLAN_MODE = "windows-qt-split-v1"
 
 # Purpose: Identify the only workflow input enabling Linux-native Qt chunks.
-# Type: str. Units: environment variable name. Scope: current hosted Linux runs.
-# Consumers: Linux diagnostic workflow and the partition coordinator.
-# Rationale: keep one QApplication per native scene in the two Linux diagnostic
-# profiles; other runs retain their own plan and fixture grouping.
+# Type: str. Units: environment variable name. Scope: hosted Linux and local integration.
+# Consumers: Linux diagnostic workflow, local preflight and partition coordinator.
+# Rationale: keep one QApplication per native case on XCB.
 LINUX_QT_SPLIT_ENV = "PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT"
+LINUX_QT_LOCAL_MODE = "--linux-local-integration"
 
 # Purpose: Identify full Linux reports using the canonical Qt chunk plan.
 # Type: str. Units: schema marker. Scope: hosted Linux native diagnostics.
@@ -388,9 +388,9 @@ def write_progress_snapshot(path: Path, state: dict[str, object]) -> None:
 
 def linux_qt_split_enabled(
     setting: str | None, platform: str, github_actions: str | None,
-    baseline_path: str | None, windows_mode: str,
+    baseline_path: str | None, windows_mode: str, *, local_integration: bool = False,
 ) -> bool:
-    """Authorize the explicit split only in current hosted Linux diagnostics.
+    """Admit the exact Qt split for Linux CI and verified local integration.
 
     Args:
         setting (str | None): The exact Linux split environment value.
@@ -398,19 +398,21 @@ def linux_qt_split_enabled(
         github_actions (str | None): Hosted Actions marker from the process.
         baseline_path (str | None): Immutable baseline checkout path, if set.
         windows_mode (str): Windows segment mode or an empty string.
+        local_integration (bool): Explicit local-integration coordinator mode.
     Returns:
-        bool: True only for value ``1`` on hosted Linux without baseline or
-            Windows segmented execution.
+        bool: True for value ``1`` on an admitted Linux run of the full current inventory.
     Raises:
         ValueError: A nonempty setting is malformed or used outside its scope.
     """
     if setting in (None, ""):
+        if local_integration:
+            raise ValueError("Linux local integration requires the Qt process split.")
         return False
     if setting != "1":
         raise ValueError("Linux Qt split setting must use the exact value 1.")
-    if (platform != "linux" or github_actions != "true"
+    if (platform != "linux" or (github_actions != "true" and not local_integration)
             or baseline_path or windows_mode):
-        raise ValueError("Linux Qt split is limited to current hosted Linux runs.")
+        raise ValueError("Linux Qt split requires current Linux CI or local integration.")
     return True
 
 
@@ -1094,7 +1096,7 @@ def main(arguments: list[str]) -> int:
 
     Args:
         arguments (list[str]): Output path, partition count, per-child timeout,
-            and optional hosted Windows evidence mode.
+            and optional Linux local integration or hosted Windows evidence mode.
     Returns:
         int: Zero only when the selected full run, Windows segment, or collected
             Windows evidence proves its configured exact coverage and passes.
@@ -1112,13 +1114,14 @@ def main(arguments: list[str]) -> int:
         mode = arguments[3] if len(arguments) == 4 else ''
         windows_mode = mode.removeprefix('--windows-') if mode.startswith('--windows-') else ''
         if (mode not in ('', '--windows-first',
-                         '--windows-second', '--windows-collect')
+                         '--windows-second', '--windows-collect', LINUX_QT_LOCAL_MODE)
                 or output_path.exists() or child_timeout < 1):
             return 2
         linux_qt_split = linux_qt_split_enabled(
             os.environ.get(LINUX_QT_SPLIT_ENV), sys.platform,
             os.environ.get('GITHUB_ACTIONS'),
             os.environ.get('PHP_GALLERY_WINAPP_BASELINE_DIR'), windows_mode,
+            local_integration=mode == LINUX_QT_LOCAL_MODE,
         )
         if (linux_qt_split and partition_count != (
                 WINDOWS_DIAGNOSTIC_FIRST_COUNT

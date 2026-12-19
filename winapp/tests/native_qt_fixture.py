@@ -50,7 +50,7 @@ NATIVE_QT_FOCUSED_WIDGETS_PER_DESKTOP_PROCESS = 1
 # established grouping for standard Linux qualification runs.
 NATIVE_QT_CASES_PER_LINUX_PROCESS = 20
 # Purpose: Enable single-case native Qt Linux diagnostic children.
-# Type: str. Units: environment variable name. Scope: opted-in hosted Linux jobs.
+# Type: str. Units: environment variable name. Scope: opted-in Linux audits.
 # Consumers: NativeQtTestCase._run_native_group. Rationale: Fresh QApplication
 # owners isolate observed native Qt scene teardown faults during diagnosis.
 NATIVE_QT_LINUX_SPLIT_ENV = 'PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT'
@@ -92,6 +92,15 @@ NATIVE_QT_DARWIN_SAMPLE_LOG_BYTES = 262144
 # Consumers: NativeQtTestCase._run_native_child. Rationale: 50 ms notices a
 # late canonical report promptly without adding GUI work to the child.
 NATIVE_QT_DARWIN_SAMPLE_POLL_SECONDS = 0.05
+
+
+def linux_qt_case_isolation_enabled() -> bool:
+    """Identify Linux fixture processes that each own one native case.
+
+    Returns:
+        bool: The Linux audit selected one QApplication per native case.
+    """
+    return sys.platform == 'linux' and os.environ.get(NATIVE_QT_LINUX_SPLIT_ENV) == '1'
 
 
 def _observe_native_shutdown() -> None:
@@ -156,7 +165,7 @@ class NativeQtTestCase(unittest.TestCase):
         elif sys.platform == 'linux':
             cohort_size = (
                 NATIVE_QT_CASES_PER_LINUX_SPLIT_PROCESS
-                if os.environ.get(NATIVE_QT_LINUX_SPLIT_ENV) == '1'
+                if linux_qt_case_isolation_enabled()
                 else NATIVE_QT_CASES_PER_LINUX_PROCESS
             )
         else:

@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.14.4. Release verification uses the
+This guide applies to PHP Gallery Version 1.14.5. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2984,6 +2984,28 @@ platform-dependent WinApp cases separately. Repeat the gate when the
 candidate changes. Hosted qualification covers its operating systems and
 database combinations independently.
 [Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
+
+On Linux, use CPython 3.14.10 in a dedicated environment, install
+`winapp/requirements.txt`, and point `PHP_GALLERY_PYTHON` to that interpreter.
+Install Xvfb, xauth and the XCB/graphics dependencies listed in the
+[Linux WinApp job](.github/workflows/winapp-gallery-sections.yml).
+Before starting the suites, local integration uses `xvfb-run -a` to check the
+pinned WinApp dependencies and start Qt on XCB. The WinApp suite uses the same
+display setup and `PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT=1` as Linux CI.
+It reads the interpreter's installed bytecode caches and disables bytecode
+writes. A custom `PYTHONPYCACHEPREFIX` is cleared for this suite because it
+can bypass those caches and slow down every isolated Qt process.
+That plan retains all fourteen partitions and runs each native Qt case in
+its own process. Reusing an XCB process across a cohort can crash PySide6
+when the next Photos window is created. Isolated Linux fixtures close the
+widgets, drain deferred deletion and retain the QApplication through process
+exit. Explicit application destruction in an isolated Photos case caused
+Python garbage collection to crash after unittest had reported success.
+The Linux local coordinator and
+disposable fixture account for the additional process startups. Each local
+Linux partition wrapper allows 240 seconds. The 101 cases in partition nine
+completed in 202 seconds in the Codex Cloud reproduction. Native fixtures
+and hosted partitions continue to use their existing deadlines.
 
 The authoring audit tests current worktree bytes and changes already committed on the
 branch. It includes staged edits present on disk, unstaged edits, new admitted

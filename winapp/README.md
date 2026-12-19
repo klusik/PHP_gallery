@@ -597,28 +597,17 @@ uses a different redirect, configure its final gallery URL directly.
 
 ### Flight overlay for OBS
 
-The **Flight overlay** card at the top of Settings opens **Overlay designer**
-and **OBS setup**. During a detected flight, **Overlay** is also available
-next to SimBrief. **Browser preview** follows the selected draft. **Test flight**
-feeds it with simulated data from an automatic flight or a chosen phase.
-Use **Preview phase** to audition the layout selected in the editor.
+Open **OBS setup** from the **Flight overlay** card in Settings or from the
+Designer. Choose an OBS profile and canvas size, enable Overlay, then copy
+the verified address into an OBS Browser Source. Use the displayed width
+and height, and place the source above the simulator capture. The default
+address is `http://127.0.0.1:18765/overlay`. It follows your OBS profile
+selection and is restored when WinApp restarts.
 
-**OBS setup** opens the selected profile or widget from the designer and the
-active published profile from Settings. Save the live-output settings, then
-copy the chosen Browser Source URL and use the displayed dimensions in OBS.
-Layer the source above the simulator capture. Start a test flight to get
-**Test source** URLs for published layouts and use **Live source** for actual
-flights.
-
-**Full Flight** is the starter for a new library or profile. Its cards follow
-the confirmed phases from preparation to rollout. Use **New profile** to copy
-an updated starter and **Use for OBS** to select it for the composed source.
-
-Layouts, folders, images and published revisions are stored in the local
-WinApp profile. Draft changes publish when you apply them. Resize the editor
-and drag the splitters to adjust the canvas, layers and properties. OBS setup
-has **Source types** and **Troubleshooting** tabs for additional guidance.
-[WinApp flight overlay guide](../docs/WINAPP_OVERLAY.md)
+**Test flight** in OBS setup opens a browser preview with simulated data.
+In the Designer, **Preview** follows your working layout, and **Save changes**
+updates OBS when it uses that profile. **Full Flight** is the starter for
+a new library or profile. [WinApp flight overlay guide](../docs/WINAPP_OVERLAY.md)
 
 The uploader supports a shared, read-only flight-recording/reporting workflow
 for

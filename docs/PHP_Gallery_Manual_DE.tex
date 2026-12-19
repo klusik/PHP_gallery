@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.14.4}
-\newcommand{\manualdate}{18.~Dezember~2026}
+\newcommand{\version}{1.14.5}
+\newcommand{\manualdate}{19.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -4048,36 +4048,35 @@ Statusabgleich machen Wiederholungen idempotent. Berichte sind getrennt vom OFP,
 
 \subsubsection{Flugoverlay in OBS}
 
-Über die Karte \ui{Flugoverlay} oben in den Einstellungen lassen sich
-\ui{Overlay-Designer} und \ui{OBS-Einrichtung} öffnen. Bei erkanntem Flug
-öffnet \ui{Overlay} neben SimBrief den Designer. In der OBS-Einrichtung die
-Live-Ausgabe aktivieren und den Port speichern. In OBS eine Browserquelle über
-der Simulatoraufnahme hinzufügen, die kopierte Adresse einsetzen und die
-angezeigten Abmessungen einstellen. Die OBS-Einrichtung übernimmt das
-ausgewählte Profil oder Widget aus dem Designer. Aus den Einstellungen
-öffnet sie das aktive veröffentlichte Profil. Mit \ui{Testflug} steht
-eine \ui{Testquelle} für das veröffentlichte Layout bereit. Für echte
-Flugdaten dient die \ui{Live-Quelle}. Die Registerkarte \ui{Quelltypen}
-beschreibt die verfügbaren Quellen.
+Öffnen Sie die \ui{OBS-Einrichtung} über die Karte \ui{Flugoverlay}
+in den Einstellungen oder aus dem Designer. Wählen Sie \ui{OBS-Profil}
+und \ui{Leinwandgröße}, schalten Sie \ui{Overlay aktivieren} ein und
+warten Sie auf \ui{Bereit}. Fügen Sie in OBS eine Browserquelle hinzu,
+setzen Sie die kopierte Adresse ein und stellen Sie die angezeigte Breite
+und Höhe ein. Platzieren Sie die Quelle über der Simulatoraufnahme.
+Am Standardport lautet die Adresse \url{http://127.0.0.1:18765/overlay}.
+Die Quelle folgt einem Profilwechsel und erscheint nach dem Neustart erneut.
 
-Die Browservorschau folgt dem ausgewählten Entwurf. \ui{Testflug} zeigt ihn
-mit simulierten Daten eines automatischen Flugs oder ausgewählten Szenarios.
-\ui{Phase ansehen} zeigt das Layout der im Editor ausgewählten Phase.
+Wählen Sie unter \ui{Größe ändern…} eine Vorgabe oder geben Sie eigene
+Maße ein. Die Leinwand entspricht meist der OBS-Basisleinwand. Passen Sie
+das Layout proportional an oder behalten Sie Pixelpositionen und -größen
+bei. Bei einem Portkonflikt wählen Sie unter \ui{Erweitert} einen freien Port.
 
-Mit \ui{Neues Profil} und \ui{Gesamter Flug} erstellen Sie ein Layout,
-das der bestätigten Flugphase folgt. Nach dem Aufsetzen zeigt es bestätigte
-Messwerte beim Ausrollen und zu Beginn des Rollens. Mit
-\ui{Für OBS verwenden} wählen Sie die Kopie für die kombinierte Quelle.
-Vorhandene Profile behalten ihre gespeicherten Layouts. Sobald gemessene
-Summen verfügbar sind, wählen Sie in der OBS-Einrichtung
-\ui{Flugstatistik anzeigen}.
+\ui{Testflug} in der OBS-Einrichtung zeigt das ausgewählte Profil in
+einem Browser mit gekennzeichneten Testdaten. \ui{Test beenden} schließt
+den Test. Die kopierte Adresse zeigt weiterhin echte Flugdaten. Einige
+Widgets bleiben bis zum Empfang von Flugdaten ausgeblendet.
 
-Die Trennlinien im Designer passen Arbeitsfläche, Ebenen und Eigenschaften an.
-Im Entwurfsmodus werden Änderungen mit \ui{Anwenden} veröffentlicht. Im
-Live-Modus erscheinen abgeschlossene Änderungen sofort. Profile, Ordner und
-eigene Bilder lassen sich gemeinsam als Archiv übertragen. Die Registerkarte
-\ui{Problembehebung} erklärt, wie eine Quelle nach einem Neustart oder
-Szenenwechsel wieder angezeigt wird.
+\ui{Vorschau} im Designer folgt dem bearbeiteten Layout.
+\ui{Änderungen speichern} aktualisiert die OBS-Quelle, wenn sie das
+betreffende Profil nutzt. Mit \ui{Phase ansehen} prüfen Sie ein Layout,
+mit \ui{Testflug} eine simulierte Flugphase in der privaten Vorschau.
+\ui{Neues Profil} und \ui{Gesamter Flug} liefern ein Startlayout, das
+der bestätigten Flugphase folgt. Die Messwerte vom Aufsetzen bleiben beim
+Ausrollen und zu Beginn des Rollens sichtbar. Gemessene Summen erscheinen
+über \ui{Flugstatistik anzeigen} in den erweiterten OBS-Einstellungen.
+Profile, Ordner und eigene Bilder lassen sich gemeinsam archivieren.
+
 
 \subsection{Uploadmethode wählen}
 \index{u00248@Uploadmethoden}
