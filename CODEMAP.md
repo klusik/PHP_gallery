@@ -684,13 +684,13 @@ so mock seams stay beside the behavior under test.
 
 | Task | Files |
 | --- | --- |
-| Public event ingestion | `app/controllers/telemetry.php`, handler `cms_telemetry_ingest` |
+| Public event ingestion | `app/controllers/telemetry.php`, handler `cms_telemetry_ingest`, with commit-confirmed browser batches in `app/services/telemetry.php` and `app/models/telemetry.php` |
 | Admin telemetry dashboard | `app/controllers/admin_telemetry.php` |
 | Telemetry recording | `app/services/telemetry.php` |
 | Privacy bucketing/hashing | `app/services/telemetry_privacy.php` |
-| Telemetry settings | `app/services/telemetry_settings.php` |
-| Rollups and purge | `app/services/telemetry_rollup.php` |
-| DB query metrics | `app/services/database_observer.php` |
+| Telemetry settings snapshot and validated writes | `app/services/telemetry_settings.php` |
+| Rollups, refresh signature and purge | `app/services/telemetry_rollup.php`, `app/models/telemetry_maintenance.php` and `app/models/telemetry.php` |
+| Lightweight and detailed SQL observation | `app/services/database_observer.php` |
 | Telemetry storage/cardinality/query-plan/rollup-consistency diagnostics | `app/models/telemetry.php`, `app/services/telemetry.php`, standalone export in `app/controllers/admin_telemetry.php` / `app/views/admin_telemetry.php` |
 | Browser scripts | `public/assets/telemetry.js`, `public/assets/usage.js` |
 | Tables | `telemetry_settings`, `telemetry_sessions`, `telemetry_events`, `telemetry_hourly_metrics`, `telemetry_daily_metrics`, `telemetry_db_query_metrics`, `telemetry_job_runs` |

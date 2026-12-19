@@ -56,26 +56,26 @@ namespace Gallery\Models {
     /**
      * Emulate the telemetry_sessions INSERT ... ON DUPLICATE KEY UPDATE contract.
      *
-     * @param array<int,mixed> $params Ordered production upsert parameters.
+     * @param array<string,scalar|null> $params A production session delta keyed by column.
      * @return void Persist the initial row or apply the production counter increments.
      */
-    function telemetry_model_upsert_session(array $params): void
+    function telemetry_fixture_upsert_session(array $params): void
     {
-        $sessionHash = (string) $params[0];
+        $sessionHash = (string) $params['session_hash'];
         $rows = &$GLOBALS['telemetry_semantics_fixture_rows'];
         if (!isset($rows[$sessionHash])) {
             $rows[$sessionHash] = [
-                'page_view_count' => (int) $params[17],
-                'photo_view_count' => (int) $params[18],
-                'duration_seconds_capped' => (int) $params[19],
-                'bounced' => (int) $params[20],
+                'page_view_count' => (int) $params['page_view_count'],
+                'photo_view_count' => (int) $params['photo_view_count'],
+                'duration_seconds_capped' => (int) $params['duration_seconds_capped'],
+                'bounced' => (int) $params['bounced'],
             ];
             return;
         }
 
-        $rows[$sessionHash]['page_view_count'] += (int) $params[17];
-        $rows[$sessionHash]['photo_view_count'] += (int) $params[18];
-        $rows[$sessionHash]['duration_seconds_capped'] += (int) $params[19];
+        $rows[$sessionHash]['page_view_count'] += (int) $params['page_view_count'];
+        $rows[$sessionHash]['photo_view_count'] += (int) $params['photo_view_count'];
+        $rows[$sessionHash]['duration_seconds_capped'] += (int) $params['duration_seconds_capped'];
         $rows[$sessionHash]['bounced'] = $rows[$sessionHash]['page_view_count']
         <= 1
             ? 1
@@ -106,7 +106,8 @@ namespace Gallery\Services {
 }
 
 namespace {
-    use function Gallery\Services\telemetry_touch_session;
+    use function Gallery\Services\telemetry_session_delta;
+    use function Gallery\Models\telemetry_fixture_upsert_session;
 
     /**
      * Throw when one corrected-semantics fixture assertion fails.
@@ -136,25 +137,27 @@ namespace {
         string $eventName,
         int $durationMs = 0,
     ): void {
-        telemetry_touch_session(
+        $imageId = in_array($eventName, ['public.photo.opened', 'public.photo.visible_time'], true)
+            ? 101 : null;
+        telemetry_fixture_upsert_session(telemetry_session_delta(
             $sessionHash,
             $eventName,
+            '2026-07-01 10:00:00',
+            $durationMs,
             [
                 'route_name' => 'gallery',
-                'duration_ms' => $durationMs,
-                'locale' => 'en',
+                'gallery_id' => 77,
+                'image_id' => $imageId,
+                'referrer_category' => 'direct',
+                'browser_family' => 'chrome',
+                'browser_major_bucket' => null,
+                'os_family' => 'windows',
+                'device_type' => 'desktop',
+                'viewport_class' => 'xxl',
+                'locale_bucket' => 'en',
+                'country_code' => null,
             ],
-            77,
-            $eventName === 'public.photo.opened'
-            || $eventName === 'public.photo.visible_time'
-                ? 101
-                : null,
-            'direct',
-            'chrome',
-            'windows',
-            'desktop',
-            'xxl',
-        );
+        ));
     };
 
     // Session A: one page view, one photo activation, five seconds visible time.

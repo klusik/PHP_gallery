@@ -86,8 +86,10 @@ use Throwable;
 use RuntimeException;
 use function Gallery\Core\now_sql;
 use function Gallery\Models\telemetry_model_all_settings;
+use function Gallery\Models\telemetry_model_set_database_mode;
 use function Gallery\Models\telemetry_model_set_setting;
 use function Gallery\Models\telemetry_model_setting;
+use function Gallery\Models\telemetry_model_settings_in_transaction;
 
 /**
  * Telemetry settings service.
@@ -112,6 +114,59 @@ function telemetry_settings_schema_ready(): bool
 }
 
 /**
+ * Load the installation's settings once per PHP request outside transactions.
+ *
+ * A locked Setup Wizard read and any uncommitted values use the live connection.
+ * The request cache is never populated by a transaction. The loading state also
+ * lets SQL observation defer its own configuration while these queries execute.
+ *
+ * @param bool $invalidate Clear the cached snapshot after a write attempt.
+ * @return array{status:string,settings:array<string,string>} Available rows keyed
+ *     by setting ID, or loading, missing, unknown, read_failed or unloaded state.
+ */
+function telemetry_settings_snapshot(bool $invalidate = false): array
+{
+    static $snapshot = null;
+    static $loading = false;
+    if ($invalidate) {
+        $snapshot = null;
+        return ['status' => 'unloaded', 'settings' => []];
+    }
+    if ($loading) {
+        return ['status' => 'loading', 'settings' => []];
+    }
+
+    $loading = true;
+    try {
+        $status = presentation_telemetry_settings_schema_status();
+        if (!presentation_schema_render_available($status, 'telemetry_settings_render')) {
+            return [
+                'status' => schema_inspection_is_missing($status) ? 'missing' : 'unknown',
+                'settings' => [],
+            ];
+        }
+
+        $inTransaction = telemetry_model_settings_in_transaction();
+        if (!$inTransaction && $snapshot !== null) {
+            return $snapshot;
+        }
+        $settings = [];
+        foreach (telemetry_model_all_settings() as $row) {
+            $settings[(string) $row['setting_key']] = (string) $row['setting_value'];
+        }
+        $result = ['status' => 'available', 'settings' => $settings];
+        if (!$inTransaction) {
+            $snapshot = $result;
+        }
+        return $result;
+    } catch (Throwable) {
+        return ['status' => 'read_failed', 'settings' => []];
+    } finally {
+        $loading = false;
+    }
+}
+
+/**
  * Read one telemetry setting value, returning a safe default if unavailable.
  *
  * @param string $key Lookup key.
@@ -120,16 +175,40 @@ function telemetry_settings_schema_ready(): bool
  */
 function telemetry_setting(string $key, ?string $default = null): ?string
 {
-    if (!telemetry_settings_schema_ready()) {
-        return $default;
+    return telemetry_settings_snapshot()['settings'][$key] ?? $default;
+}
+
+/**
+ * Resolve the SQL diagnostic preference from persisted flags.
+ *
+ * Collection still requires the separate telemetry master preference and
+ * verified storage. A legacy installation without a detail setting is light.
+ *
+ * @param array<string,string> $settings Verified stored telemetry settings.
+ * @return string Off, lightweight or full as stable preference values.
+ */
+function telemetry_database_mode(array $settings): string
+{
+    if (($settings['telemetry_database_enabled'] ?? '1') !== '1') {
+        return 'off';
     }
-    try {
-        // $value stores the scalar database value returned by the telemetry model.
-        $value = telemetry_model_setting($key);
-        return $value === false ? $default : (string) $value;
-    } catch (Throwable) {
-        return $default;
-    }
+    return ($settings['telemetry_database_fingerprints_enabled'] ?? '0') === '1'
+        ? 'full' : 'lightweight';
+}
+
+/**
+ * Require conclusive settings schema before a telemetry preference write.
+ *
+ * @return void Returns only when preference storage is writable.
+ */
+function telemetry_assert_settings_write_available(): void
+{
+    presentation_schema_assert_write_available(
+        presentation_telemetry_settings_schema_status(),
+        'telemetry_setting_save',
+        'Telemetry settings schema is not ready. Run migrations first.',
+        'Telemetry settings schema could not be verified. No telemetry setting was changed.',
+    );
 }
 
 /**
@@ -141,13 +220,13 @@ function telemetry_setting(string $key, ?string $default = null): ?string
  */
 function telemetry_set_setting(string $key, string $value): void
 {
-    presentation_schema_assert_write_available(
-        presentation_telemetry_settings_schema_status(),
-        'telemetry_setting_save',
-        'Telemetry settings schema is not ready. Run migrations first.',
-        'Telemetry settings schema could not be verified. No telemetry setting was changed.',
-    );
-    telemetry_model_set_setting($key, $value, now_sql());
+    telemetry_assert_settings_write_available();
+    try {
+        telemetry_model_set_setting($key, $value, now_sql());
+    } finally {
+        // A connection failure can leave the result of an autocommit write unknown.
+        telemetry_settings_snapshot(true);
+    }
 }
 
 /**
@@ -158,17 +237,7 @@ function telemetry_set_setting(string $key, string $value): void
  */
 function telemetry_all_settings(): array
 {
-    if (!telemetry_settings_schema_ready()) {
-        return [];
-    }
-    // $settings stores the normalized key-value setting map.
-    $settings = [];
-    foreach (telemetry_model_all_settings() as $row) {
-        $settings[(string) $row['setting_key']] = (string) (
-            $row['setting_value'] ?? ''
-        );
-    }
-    return $settings;
+    return telemetry_settings_snapshot()['settings'];
 }
 
 /**
@@ -181,6 +250,27 @@ function telemetry_all_settings(): array
 function telemetry_setting_enabled(string $key, string $default = '0'): bool
 {
     return telemetry_setting($key, $default) === '1';
+}
+
+/**
+ * Resolve a configured browser probability, preserving explicit zero.
+ *
+ * @param string $key Telemetry sampling setting.
+ * @param float $default Probability used for a confirmed absent setting.
+ * @return float Finite supported probability, or zero when invalid or unavailable.
+ */
+function telemetry_collection_sample_rate(string $key, float $default): float
+{
+    $snapshot = telemetry_settings_snapshot();
+    if ($snapshot['status'] !== 'available') {
+        return 0.0;
+    }
+    $value = $snapshot['settings'][$key] ?? $default;
+    if (!is_numeric($value)) {
+        return 0.0;
+    }
+    $rate = (float) $value;
+    return is_finite($rate) && $rate >= 0.0 && $rate <= 1.0 ? $rate : 0.0;
 }
 
 /**
@@ -214,6 +304,16 @@ function telemetry_admin_editable_setting_definitions(): array
         'telemetry_database_enabled' => [
             'input_type' => 'checkbox',
             'default' => '1',
+            'validation' => [],
+        ],
+        'telemetry_database_mode' => [
+            'input_type' => 'select',
+            'default' => 'lightweight',
+            'validation' => [],
+        ],
+        'telemetry_media_detail_enabled' => [
+            'input_type' => 'checkbox',
+            'default' => '0',
             'validation' => [],
         ],
         'telemetry_respect_dnt' => [
@@ -269,27 +369,17 @@ function telemetry_admin_editable_setting_definitions(): array
  */
 function telemetry_admin_editable_settings(): array
 {
-    $status = presentation_telemetry_settings_schema_status();
-    $available = schema_inspection_is_available($status);
-    $stored = [];
-    if ($available) {
-        try {
-            foreach (telemetry_model_all_settings() as $row) {
-                $stored[(string) $row['setting_key']] = (string) (
-                    $row['setting_value'] ?? ''
-                );
-            }
-        } catch (Throwable) {
-            $available = false;
-            $stored = [];
-        }
-    }
+    $snapshot = telemetry_settings_snapshot();
+    $available = $snapshot['status'] === 'available';
+    $stored = $snapshot['settings'];
     $settings = [];
     foreach (telemetry_admin_editable_setting_definitions() as $id => $definition) {
         $default = (string) $definition['default'];
         $settings[$id] = [
             'input_type' => (string) $definition['input_type'],
-            'current' => (string) ($stored[$id] ?? $default),
+            'current' => $id === 'telemetry_database_mode'
+                ? telemetry_database_mode($stored)
+                : (string) ($stored[$id] ?? $default),
             'validation' => (array) $definition['validation'],
             'available' => $available,
         ];
@@ -301,14 +391,20 @@ function telemetry_admin_editable_settings(): array
  * Strictly normalize one safe telemetry preference.
  *
  * @param string $id Stable key from the editable telemetry setting registry.
- * @param scalar|array<array-key,mixed>|object{}|resource|null $value Checkbox accepts bool, integer 0 or 1, or string '0'/'1' after trimming. Numeric settings accept scalar values whose trimmed string is non-empty decimal digits and falls within the registered bounds. Arrays, objects, resources, null, unsupported scalars, and out-of-range values throw InvalidArgumentException.
- * @return string Canonical checkbox value '0' or '1', or a validated decimal integer string within the registered setting's inclusive bounds; invalid input throws InvalidArgumentException.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Candidate checkbox, diagnostic mode, or bounded decimal input.
+ * @return string Canonical checkbox, diagnostic mode, or bounded decimal string; invalid input throws InvalidArgumentException.
  */
 function telemetry_admin_setting_normalize(string $id, mixed $value): string
 {
     $definitions = telemetry_admin_editable_setting_definitions();
     if (!isset($definitions[$id])) {
         throw new InvalidArgumentException('Unsupported telemetry setting.');
+    }
+    if ($id === 'telemetry_database_mode') {
+        if (in_array($value, ['off', 'lightweight', 'full'], true)) {
+            return $value;
+        }
+        throw new InvalidArgumentException('Invalid database telemetry mode.');
     }
     if (($definitions[$id]['input_type'] ?? '') === 'checkbox') {
         if (is_bool($value)) {
@@ -347,14 +443,23 @@ function telemetry_admin_setting_normalize(string $id, mixed $value): string
  *
  * @param string $id Stable telemetry setting id.
  * @param scalar|array<array-key,mixed>|object{}|resource|null $value Candidate
- *     checkbox or numeric preference; normalization rejects unsupported types,
+ *     checkbox, diagnostic mode or numeric preference; normalization rejects unsupported types,
  *     malformed values, and values outside the registered bounds.
  * @return string Persisted canonical scalar.
  */
 function telemetry_admin_setting_save(string $id, mixed $value): string
 {
     $normalized = telemetry_admin_setting_normalize($id, $value);
-    telemetry_set_setting($id, $normalized);
+    if ($id === 'telemetry_database_mode') {
+        telemetry_assert_settings_write_available();
+        try {
+            telemetry_model_set_database_mode($normalized !== 'off', $normalized === 'full', now_sql());
+        } finally {
+            telemetry_settings_snapshot(true);
+        }
+    } else {
+        telemetry_set_setting($id, $normalized);
+    }
     return $normalized;
 }
 
@@ -373,10 +478,8 @@ function telemetry_public_usage_enabled(): bool
         return false;
     }
 
-    return (
-        telemetry_setting_enabled('telemetry_enabled')
-            && telemetry_setting_enabled('telemetry_public_usage_enabled')
-    );
+    return telemetry_setting_enabled('telemetry_enabled')
+        && telemetry_setting_enabled('telemetry_public_usage_enabled');
 }
 
 /**

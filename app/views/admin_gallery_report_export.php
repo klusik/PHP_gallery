@@ -1956,7 +1956,12 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
             'admin.gallery_report.export.recent_telemetry_events',
             'Recent telemetry events',
         ))
-        . '</h3>'
+        . '</h3><p class="muted">'
+        . admin_gallery_report_h(t(
+            'admin.telemetry.export.media_detail_coverage',
+            'The detailed event list includes individual successful server transfers only when detailed media transfers are enabled.',
+        ))
+        . '</p>'
         . admin_gallery_report_table($telemetry['recent_events'] ?? [], [
             [
                 'key' => 'occurred_at',

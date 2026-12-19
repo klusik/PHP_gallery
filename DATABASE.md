@@ -2050,16 +2050,21 @@ are served only through validated generated filenames.
 Overview photo rankings read verified image slugs and gallery public paths in
 their existing bounded joins. If optional path columns cannot be verified,
 the same count/duration queries retain null route metadata and readable names.
-Daily charts reuse hourly aggregates and canonical session-day counts. Their
-image-byte column includes image/thumbnail traffic only; existing total-media
-report fields still include downloads. No schema migration is required.
+Daily charts combine eligible finalized daily rows with hourly rows at the
+window boundaries. Session-day counts still come from canonical session rows.
+The image-byte column includes original and thumbnail traffic. Total media bytes
+also include downloads.
 
 Telemetry is intentionally anonymous/bucketed. Use telemetry services instead of
 direct writes.
 
 ### `telemetry_settings`
 
-Stores telemetry preferences and limits.
+Stores telemetry preferences and limits. Public collection and the SQL observer
+share a bounded bulk snapshot for the current PHP request. Transactional reads
+use the live connection so the Setup Wizard can compare locked values. Writes
+invalidate the snapshot. Maintenance reads retention and checkpoints directly
+under its own lock and rejects malformed retention.
 
 The compact Admin workspace changes one allowlisted key per scoped request
 through the existing telemetry settings service and confirms the persisted
@@ -2079,7 +2084,19 @@ explicit
 
 ### `telemetry_events`
 
-Stores individual usage/media events.
+Stores detailed browser observations and optional server transfer detail.
+Browser ingestion validates each event before storing the ordered raw rows,
+session deltas and hourly samples in one transaction. A successful response
+acknowledges the committed count. A failed or ambiguous transaction returns an
+unconfirmed result. A new POST is a new delivery because the protocol has no
+per-event replay identity.
+
+Successful thumbnail, original and download transfers update the same hourly
+metric as before. Enable **Detailed media transfers** to also keep individual
+records for troubleshooting. Historical raw rows continue to age out under the
+existing policy. The client occurrence timestamp is used for raw diagnostics,
+while sessions and hourly totals use server receipt time. Late browser beacons
+therefore leave finalized days closed.
 
 Common concepts:
 
@@ -2108,14 +2125,14 @@ is defined.
 
 ### `telemetry_daily_metrics`
 
-Aggregated daily metrics produced from hourly rows. Daily storage is the
-long-window
-retention layer; short report windows may continue to read hourly data while
-they are
-fully covered by hourly retention. Do not switch a report to daily data unless
-the
-rollup semantics have been validated against the corrected hourly metric
-contract.
+Aggregated daily metrics produced from hourly rows. The daily trend uses
+finalized whole-day archive buckets outside the hourly retention window for page
+views, photo views and seconds, client errors, image bytes and total media bytes.
+Hourly rows supply the current day and the partial first day. Reports display
+the coverage limit when the first day is outside hourly retention. Rolling
+rankings, performance distributions, cache breakdowns and metric totals still
+use their existing hourly sources. Unique sessions always use session storage
+within its own retention.
 
 ### `telemetry_db_query_metrics`
 
@@ -2127,6 +2144,21 @@ buffers equivalent executions per request, and suppresses observer recursion.
 Raw
 SQL, bound values, DSNs, credentials, and database exception messages are not
 telemetry fields.
+
+**Lightweight** is the default SQL diagnostics mode. It stores counts, durations,
+slow queries and failures by route and operation. **Full diagnostics** also
+stores normalized fingerprints and table groups and uses more database space.
+Excess fingerprint groups use lightweight totals. **Off** pauses SQL collection.
+Exports show the retained detailed share alongside totals from both active modes.
+
+The `202612190001_telemetry_lightweight_defaults.php` migration seeds
+`telemetry_database_fingerprints_enabled=0` and
+`telemetry_media_detail_enabled=0` in one statement. The SQL mode also uses
+the existing `telemetry_database_enabled` setting. An installation missing
+the two detail settings uses the same defaults before the migration. The seed
+preserves collection consent, privacy, sampling, retention and history. Replaying
+it preserves explicit values saved since the upgrade. The Setup Wizard uses the
+same telemetry settings for the master switch and SQL collection.
 
 ### `telemetry_job_runs`
 
@@ -2183,6 +2215,13 @@ legacy
 keys from duplicating totals on refresh. Compaction uses connection-private
 InnoDB temporary storage and does not change the hourly archival checkpoint.
 
+The latest provisional refresh records its source signature after the daily
+transaction commits. Each accepted hourly observation increases the signature's
+sample or event count. Repeated slices can reuse an unchanged daily result.
+Additional hourly writes require another refresh. An interruption before the
+signature update can repeat an atomic replacement safely. Archival advances
+its checkpoint only after the stable daily result is durable.
+
 Logical deletion makes InnoDB pages reusable; it does not promise an immediate
 reduction in the hosting provider's allocated-size estimate. Physical database
 optimization remains an explicit administrator operation. Production savings and
@@ -2192,9 +2231,11 @@ lock duration must be measured after deployment; no fixed saving is guaranteed.
 
 The authenticated telemetry export may query `information_schema.tables` for the
 six telemetry data tables and combine those sizes with exact row counts,
-oldest/newest timestamps, approximate seven-day row growth, configured
-retention,
-and bounded hourly metric dimension cardinality. The export also records
+oldest/newest timestamps, seven-day growth, counts beyond configured retention,
+and bounded hourly metric dimension cardinality. The export includes event-name
+and source groups, archival and compaction checkpoints, the last maintenance
+outcome, and the engine's reusable tablespace estimate. Shared tablespaces may
+report the same free space for more than one table. The export also records
 request-local
 SQL execution timings for fixed report query families and may run sanitized
 `EXPLAIN`

@@ -57,6 +57,14 @@ use function Gallery\Models\telemetry_maintenance_model_retention_counts;
 const TELEMETRY_ROLLUP_CHECKPOINT_KEY = 'telemetry_rollup_next_date';
 
 /**
+ * Store the last provisional rollup's source signature under the maintenance lock.
+ * Type: string. Units: settings key. Scope: one provisional day per installation.
+ * Consumers: daily refresh and final archival of hourly data.
+ * Rationale: An unchanged provisional archive can be reused without daily row writes.
+ */
+const TELEMETRY_ROLLUP_PROVISIONAL_KEY = 'telemetry_rollup_provisional_signature';
+
+/**
  * Persist independent scheduling admission across PHP requests.
  * Type: string.
  * Units: setting key.
@@ -260,15 +268,16 @@ function telemetry_run_maintenance(array $options = []): array
             $pending,
             true,
         );
-        // Ingest accepts timestamps up to 24 hours old. Archive only stable
-        // days; refresh yesterday on every slice to include delayed beacons.
-        // Preserve the ingest timestamp policy across 23/25-hour local days.
+        // Archive only stable days. Raw timestamps accept late beacons, while
+        // hourly rows use receipt time. Keep the existing elapsed-day grace for
+        // an in-flight writer crossing midnight or a daylight-saving boundary.
         // Type: integer. Units: elapsed seconds. Scope: stable-day archival boundary.
         // Consumers: telemetry daily catch-up and hourly purge admission.
-        // Rationale: ingest accepts the preceding 86400 seconds, not one calendar day.
+        // Rationale: preserve the existing one elapsed-day archival grace.
         $closedBefore = date('Y-m-d', (int) $started - 86400);
         $refreshThrough = date('Y-m-d', strtotime('-1 day'));
         $checkpoint = telemetry_rollup_checkpoint();
+        $provisional = telemetry_model_setting(TELEMETRY_ROLLUP_PROVISIONAL_KEY);
         $maxDays = max(1, min(
             31,
             (int) cms_runtime_limit('telemetry.maintenance_rollup_days'),
@@ -279,14 +288,18 @@ function telemetry_run_maintenance(array $options = []): array
                 $closedBefore,
             );
             if ($day === null) {
-                $checkpoint = $closedBefore;
-                telemetry_set_setting(
-                    TELEMETRY_ROLLUP_CHECKPOINT_KEY,
-                    $checkpoint,
-                );
+                if ($checkpoint === null || $checkpoint < $closedBefore) {
+                    $checkpoint = $closedBefore;
+                    telemetry_set_setting(TELEMETRY_ROLLUP_CHECKPOINT_KEY, $checkpoint);
+                }
                 break;
             }
-            $result['rolled_up'] += telemetry_rollup_daily($day, $day);
+            $signature = str_starts_with((string) $provisional, $day . ':')
+                ? \Gallery\Models\telemetry_model_hourly_day_signature($day)
+                : null;
+            if ($signature === null || $signature !== $provisional) {
+                $result['rolled_up'] += telemetry_rollup_daily($day, $day);
+            }
             $checkpoint = date('Y-m-d', strtotime($day . ' +1 day'));
             // Persist only AFTER successful idempotent rollup and BEFORE purge.
             // A crash cannot cause partially purged hours to replace full totals.
@@ -314,10 +327,21 @@ function telemetry_run_maintenance(array $options = []): array
             $result['has_more'] = true;
         }
         if (microtime(true) < $deadline) {
-            $result['rolled_up'] += telemetry_rollup_daily(
-                $closedBefore,
-                $refreshThrough,
-            );
+            for ($day = $closedBefore; $day <= $refreshThrough && microtime(true) < $deadline;
+                $day = date('Y-m-d', strtotime($day . ' +1 day'))) {
+                if ($checkpoint !== null && $day < $checkpoint) {
+                    continue;
+                }
+                $signature = \Gallery\Models\telemetry_model_hourly_day_signature($day);
+                if ($signature === null || $signature === $provisional) {
+                    continue;
+                }
+                // Every ingestion adds a sample. A write racing this check is
+                // either included now or leaves a changed signature for replay.
+                $result['rolled_up'] += telemetry_rollup_daily($day, $day);
+                telemetry_set_setting(TELEMETRY_ROLLUP_PROVISIONAL_KEY, $signature);
+                $provisional = $signature;
+            }
         } else {
             $result['has_more'] = true;
         }
@@ -624,10 +648,13 @@ function telemetry_maintenance_retention_days(
     int $maximum,
 ): int {
     $stored = telemetry_model_setting($key);
-    return max($minimum, min(
-        $maximum,
-        $stored === false ? $default : (int) $stored,
-    ));
+    if ($stored === false) {
+        return $default;
+    }
+    if (!ctype_digit($stored) || (int) $stored < $minimum || (int) $stored > $maximum) {
+        throw new \RuntimeException('Invalid telemetry retention setting.');
+    }
+    return (int) $stored;
 }
 
 /**

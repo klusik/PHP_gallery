@@ -647,7 +647,7 @@ function admin_settings_specialized_catalog(): array
             'telemetry_database_enabled',
             'privacy',
             'Database telemetry',
-            'Collect bounded query timing and database operation metrics.',
+            'Collect operation counts, timings, slow queries and failures in Lightweight by default. Choose Full diagnostics under Admin → Telemetry.',
             'admin_telemetry',
             [],
             '',

@@ -8851,6 +8851,21 @@ beispielsweise anonyme Sitzungen, Seitenaufrufe, Fotoöffnungen und begrenzte
 Betrachtungszeit, Clientfehler, gemessene Medienbytes, Browserverteilung und
 Cache-/Datenbankaktivität.
 
+Bei Neuinstallationen und~beim ersten Upgrade auf diese Version verwendet die
+\ui{SQL-Diagnose} standardmäßig \ui{Lightweight}. Dieser Modus speichert Anzahl
+und~Dauer der Operationen, langsame Abfragen und~Fehler nach Route und~Operation
+und~eignet sich für den Produktivbetrieb auf Shared Hosting. \ui{Aus} pausiert
+die Erfassung neuer SQL-Metriken. Die \ui{Vollständige Diagnose} speichert zur
+Fehlersuche auch normalisierte Abfragefingerabdrücke und~Tabellennamen und
+benötigt mehr Datenbankspeicher. Der Einrichtungsassistent verwendet dieselbe
+Vorgabe. Beim Upgrade bleiben deaktivierte SQL-Diagnose und~Telemetrie aus.
+Spätere Einstellungen bleiben gespeichert. Medienübertragungen und~Bytes
+werden unabhängig vom SQL-Modus zusammengefasst. Mit
+\ui{Details zu Medienübertragungen} enthält die Ereignisliste einzelne von~PHP
+erfasste erfolgreiche Übertragungen. Tagesverläufe
+können nach Ablauf der stündlichen Aufbewahrung abgeschlossene Archivtage
+verwenden. Sitzungsdetails haben eine eigene Aufbewahrung.
+
 Das Telemetriesystem ist so ausgelegt, dass es keine unverarbeiteten
 IP-Adressen, Browser-User-Agent-Zeichenfolgen, Referrer-URLs, Namen,
 E-Mail-Adressen, Kontokennungen, Anfrageinhalte oder genauen Besucherorte

@@ -7931,6 +7931,20 @@ otevření fotografií a~omezený čas prohlížení, chyby klientů, naměřen�
 médií, zastoupení prohlížečů a~aktivitu mezipaměti a~databáze, pokud jsou tyto
 kategorie povoleny.
 
+\ui{Diagnostika SQL} má v~nové instalaci a~po prvním přechodu na tuto verzi
+výchozí režim \ui{Lightweight}. Ukládá počty a~časy operací, pomalé dotazy
+a~chyby podle trasy a~operace. Hodí se pro produkční provoz na sdíleném
+hostingu. \ui{Vypnuto} pozastaví sběr nových metrik SQL.
+\ui{Úplná diagnostika} navíc ukládá normalizované otisky dotazů a~názvy
+tabulek pro řešení problémů a~zabírá více místa v~databázi. Průvodce
+nastavením používá stejné výchozí nastavení. Aktualizace respektuje
+vypnutou telemetrii a~diagnostiku SQL. Pozdější volby se ukládají.
+Počty přenosů a~bajtů se agregují nezávisle na režimu SQL. Zapnutím
+\ui{Podrobností přenosů médií} přidáte do nedávných událostí jednotlivé
+úspěšné přenosy pozorované v~PHP. Denní trendy
+mohou po vypršení hodinové retence čerpat celé dny z~dokončeného archivu.
+Údaje o~relacích mají vlastní retenci.
+
 Subsystém telemetrie je navržen tak, aby neukládal nezpracované adresy IP,
 řetězce user-agent prohlížečů, URL odkazujících stránek, jména, e-mailové
 adresy, identifikátory účtů, těla požadavků ani přesné polohy návštěvníků.

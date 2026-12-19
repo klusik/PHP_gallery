@@ -75,6 +75,18 @@ namespace Gallery\Core {
         }
 
         /**
+         * Serve the real settings owner's bulk read separately from writes.
+         * @param string $query Model-owned settings query.
+         * @param ?int $fetchMode Unused fixture fetch mode.
+         * @param int|string|object{}|array<array-key,mixed> ...$fetchModeArgs Unused column index, class, object or constructor arguments.
+         * @return \PDOStatement|false Fixture settings result.
+         */
+        public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+        {
+            return new TelemetryObserverFixtureStatement();
+        }
+
+        /**
          * Report that the isolated autocommit fixture owns no transaction.
          * @return bool False because this fixture never starts transactions.
          */
@@ -93,6 +105,21 @@ namespace Gallery\Core {
          */
         public function __construct()
         {
+        }
+
+        /**
+         * Return the durable settings rows visible to this request.
+         * @param int $mode Unused fixture fetch mode.
+         * @param int|string|object{}|array<array-key,mixed> ...$args Unused column index, class, object or constructor arguments.
+         * @return list<array{setting_key:string,setting_value:string}> Fixture settings.
+         */
+        public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array
+        {
+            $rows = [];
+            foreach ($GLOBALS['telemetry_db_observer_fixture_settings'] as $key => $value) {
+                $rows[] = ['setting_key' => $key, 'setting_value' => $value];
+            }
+            return $rows;
         }
 
         /**
@@ -154,17 +181,24 @@ namespace Gallery\Services {
         return true;
     }
 
-    /** Return deterministic DB telemetry settings without database access.
+    /** Supply the confirmed schema state used by the real settings owner.
      *
-     * @return array<string,string> Telemetry settings keyed by setting identifier.
+     * @return array{state:string} Available fixture settings schema.
      */
-    function telemetry_all_settings(): array
+    function presentation_telemetry_settings_schema_status(): array
     {
-        return $GLOBALS['telemetry_db_observer_fixture_settings'] ?? [
-            'telemetry_enabled' => '1',
-            'telemetry_database_enabled' => '1',
-            'telemetry_slow_query_threshold_ms' => '250',
-        ];
+        return ['state' => 'available'];
+    }
+
+    /**
+     * Admit the verified settings schema.
+     * @param array{state:string} $status Schema observation.
+     * @param string $operation Owning operation.
+     * @return bool Whether the schema is available.
+     */
+    function presentation_schema_render_available(array $status, string $operation): bool
+    {
+        return $status['state'] === 'available';
     }
 
     /**
@@ -250,6 +284,7 @@ namespace {
 
     $root = dirname(__DIR__);
     require_once $root . '/app/models/telemetry.php';
+    require_once $root . '/app/services/telemetry_settings.php';
     require_once $root . '/app/services/database_observer.php';
 
     unset($GLOBALS['cms_telemetry_database_observer_state']);
@@ -261,6 +296,7 @@ namespace {
     $GLOBALS['telemetry_db_observer_fixture_settings'] = [
         'telemetry_enabled' => '1',
         'telemetry_database_enabled' => '1',
+        'telemetry_database_fingerprints_enabled' => '1',
         'telemetry_slow_query_threshold_ms' => '250',
     ];
 
@@ -553,6 +589,7 @@ namespace {
 
     unset($GLOBALS['cms_telemetry_database_observer_state']);
     $GLOBALS['telemetry_db_observer_fixture_settings']['telemetry_database_enabled'] = '0';
+    \Gallery\Services\telemetry_settings_snapshot(true);
     telemetry_observe_db_query(
         'SELECT id FROM images WHERE id = 1',
         1.0,
@@ -572,6 +609,7 @@ namespace {
         'telemetry_database_enabled' => '1',
         'telemetry_slow_query_threshold_ms' => '250',
     ];
+    \Gallery\Services\telemetry_settings_snapshot(true);
     telemetry_observe_db_query(
         'SELECT id FROM galleries WHERE id = 1',
         1.0,
@@ -617,19 +655,24 @@ namespace {
         'Database telemetry persistence must accept request-local aggregate counts instead of one write per executed query.',
     );
 
-    $observerSource = (string) file_get_contents($root
-        . '/app/services/database_observer.php');
+    unset($GLOBALS['cms_telemetry_database_observer_state']);
+    $GLOBALS['telemetry_db_observer_fixture_settings'] = [
+        'telemetry_enabled' => '1',
+        'telemetry_database_enabled' => '1',
+    ];
+    \Gallery\Services\telemetry_settings_snapshot(true);
+    telemetry_observe_db_query('SELECT id FROM images', 300, true);
+    telemetry_observe_db_query('SELECT id FROM galleries WHERE id = 227', 20, false);
+    $lightweight = array_values(telemetry_database_observer_state()['buffer']);
     telemetry_database_observer_contract_assert(
-        php_source_contains(
-            $observerSource,
-            "\$masterEnabled = (string) (\$settings['telemetry_enabled'] ?? '0') === '1';",
-        )
-            && php_source_contains(
-                $observerSource,
-                "\$state['enabled'] = \$masterEnabled && \$databaseEnabled;",
-            ),
-        'Database observer must stop at the request boundary when the telemetry master switch is disabled.',
+        count($lightweight) === 1
+            && $lightweight[0]['query_fingerprint'] === '' && $lightweight[0]['table_name'] === ''
+            && $lightweight[0]['query_count'] === 2 && $lightweight[0]['failed_count'] === 1
+            && $lightweight[0]['slow_count'] === 1 && $lightweight[0]['latency_ms_sum'] === 320
+            && $lightweight[0]['latency_ms_max'] === 300,
+        'Default Lightweight collection must keep exact route totals without exposing fingerprints.',
     );
+    telemetry_flush_db_query_buffer();
 
     $adminControllerSource = (string) file_get_contents($root
         . '/app/controllers/admin_telemetry.php');

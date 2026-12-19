@@ -82,7 +82,7 @@ telemetry_query_profile_contract_assert(
     )
         && php_source_contains(
             $model,
-            "telemetry_model_profiled_report_execute(\$stmt, [\$days], 'daily_trends');",
+            "telemetry_model_profiled_report_execute(\$stmt, \$params, 'daily_trends');",
         )
         && php_source_contains(
             $model,

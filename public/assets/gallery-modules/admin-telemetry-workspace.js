@@ -95,10 +95,15 @@ async function saveTelemetryPreference(form, updateStatus) {
         });
         const result = await response.json();
         const value = result.setting_values?.[input.name];
-        const scalarValid = input.type === 'checkbox'
-            ? value === '0' || value === '1'
-            : typeof value === 'string' && /^\d+$/.test(value)
+        let scalarValid;
+        if (input.type === 'checkbox') {
+            scalarValid = value === '0' || value === '1';
+        } else if (input.tagName === 'SELECT') {
+            scalarValid = Array.from(input.options).some(option => option.value === value);
+        } else {
+            scalarValid = typeof value === 'string' && /^\d+$/.test(value)
                 && Number(value) >= Number(input.min) && Number(value) <= Number(input.max);
+        }
         if (result.confirmed !== true || !scalarValid
             || typeof result.ok !== 'boolean' || typeof result.message !== 'string'
             || response.ok !== result.ok) throw new Error('Unverified telemetry completion.');

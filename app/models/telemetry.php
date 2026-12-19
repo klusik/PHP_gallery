@@ -56,6 +56,30 @@ use function Gallery\Core\db;
 const TELEMETRY_MODEL_DEFAULT_DELETE_BATCH = 2000;
 
 /**
+ * Bound the small request-local settings snapshot, with room for new settings.
+ * Type: integer. Units: settings rows. Scope: one telemetry settings table.
+ * Consumers: collection, SQL observation and Admin settings reads.
+ * Rationale: The installation has a fixed set of policy and maintenance keys.
+ */
+const TELEMETRY_MODEL_SETTINGS_MAX_ROWS = 128;
+
+/**
+ * Bound distinct raw-event groups returned in an authenticated storage report.
+ * Type: integer. Units: event-name/source groups. Scope: one storage report.
+ * Consumers: Admin HTML telemetry export.
+ * Rationale: Covers the built-in event families while bounding unexpected historical names.
+ */
+const TELEMETRY_MODEL_RAW_REPORT_GROUP_LIMIT = 100;
+
+/**
+ * Bound the anonymous ingestion transaction and its multi-row statements.
+ * Type: integer. Units: events per request. Scope: one browser batch.
+ * Consumers: browser ingestion, raw history, session and hourly writes.
+ * Rationale: Keep the existing HTTP admission bound and at most 870 placeholders.
+ */
+const TELEMETRY_MODEL_COLLECTION_BATCH_ROWS = 30;
+
+/**
  * Bound database-query telemetry writes without approaching driver parameter limits.
  * Type: integer.
  * Units: aggregate rows per INSERT (thirteen placeholders per row).
@@ -266,71 +290,165 @@ function telemetry_model_report_query_profile(): array
 }
 
 /**
- * Persist one normalized short-retention telemetry event.
- * @param array<int,mixed> $params Ordered telemetry_events insert parameters.
-
- * @return void No value; persists the supplied telemetry event, setting, or query aggregate.
+ * Persist a browser batch atomically across raw, session and hourly storage.
+ *
+ * @param list<list<scalar|null>> $events Normalized raw event rows in browser order.
+ * @param list<array<string,scalar|null>> $sessions Ordered session deltas.
+ * @param list<list<scalar|null>> $hourly Ordered hourly samples.
+ * @return void Returns after the complete transaction commits.
  */
-function telemetry_model_insert_event(array $params): void
-{
-    $stmt = db()->prepare(
+function telemetry_model_store_collection(
+    array $events,
+    array $sessions,
+    array $hourly,
+): void {
+    $pdo = db();
+    if (!$pdo->beginTransaction()) {
+        throw new \RuntimeException('Telemetry transaction could not start.');
+    }
+    try {
+        telemetry_model_write_collection_rows(
+            $pdo,
         'INSERT INTO telemetry_events (
         occurred_at, received_at, event_name, source, session_hash, request_id, route_name, page_kind,
         gallery_id, image_id, referrer_category, browser_family, browser_major_bucket, os_family, device_type,
         viewport_class, locale_bucket, country_code, duration_ms_capped, value_count, value_bytes, value_ms,
         value_bucket, cache_result, media_variant, http_status, error_kind, sampled_rate, context_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    );
-    $stmt->execute($params);
+            )',
+            $events,
+            29,
+        );
+        telemetry_model_upsert_sessions($pdo, $sessions);
+        telemetry_model_upsert_hourly_metrics($hourly);
+        if (!$pdo->commit()) {
+            throw new \RuntimeException('Telemetry transaction commit was unconfirmed.');
+        }
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
+    }
 }
 
 /**
- * Create or update one normalized anonymous telemetry session row.
- * @param array<int,mixed> $params Ordered telemetry_sessions upsert parameters.
+ * Resolve optional browser-supplied gallery and image references in bulk.
+ *
+ * Missing references are omitted from telemetry without changing browser
+ * receipts. The actual foreign keys still protect against concurrent deletion.
+ *
+ * @param list<int> $galleryIds Distinct positive gallery identifiers.
+ * @param list<int> $imageIds Distinct positive image identifiers.
+ * @return array{gallery_id:array<int,true>,image_id:array<int,true>} Existing references.
+ */
+function telemetry_model_collection_references(array $galleryIds, array $imageIds): array
+{
+    $found = ['gallery_id' => [], 'image_id' => []];
+    foreach (['galleries' => ['gallery_id', $galleryIds], 'images' => ['image_id', $imageIds]]
+        as $table => [$key, $ids]) {
+        if ($ids === []) {
+            continue;
+        }
+        $in = implode(', ', array_fill(0, count($ids), '?'));
+        $stmt = db()->prepare('SELECT id FROM ' . $table . ' WHERE id IN (' . $in . ')');
+        $stmt->execute($ids);
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            $found[$key][(int) $id] = true;
+        }
+    }
+    return $found;
+}
+
+/**
+ * Create or update normalized anonymous telemetry session rows.
+ *
+ * @param PDO $pdo Shared connection with the collection transaction.
+ * @param list<array<string,scalar|null>> $rows Ordered telemetry_sessions upsert rows.
  * @return void Creates the session or advances its counters and last-seen fields.
  */
-function telemetry_model_upsert_session(array $params): void
+function telemetry_model_upsert_sessions(PDO $pdo, array $rows): void
 {
-    $stmt = db()->prepare('INSERT INTO telemetry_sessions (
+    telemetry_model_write_collection_rows($pdo, 'INSERT INTO telemetry_sessions (
         session_hash, started_at, last_seen_at, first_route_name, last_route_name, first_gallery_id, last_gallery_id,
         first_image_id, last_image_id, entry_referrer_category, browser_family, browser_major_bucket, os_family,
         device_type, viewport_class, locale_bucket, country_code, page_view_count, photo_view_count,
         duration_seconds_capped, bounced, exit_route_name, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    )', $rows, 24, '
     ON DUPLICATE KEY UPDATE
-        last_seen_at = VALUES(last_seen_at),
-        last_route_name = VALUES(last_route_name),
-        last_gallery_id = COALESCE(VALUES(last_gallery_id), last_gallery_id),
-        last_image_id = COALESCE(VALUES(last_image_id), last_image_id),
-        page_view_count = page_view_count + VALUES(page_view_count),
-        photo_view_count = photo_view_count + VALUES(photo_view_count),
-        duration_seconds_capped = duration_seconds_capped + VALUES(duration_seconds_capped),
+        last_gallery_id = IF(VALUES(last_seen_at) >= last_seen_at,
+            COALESCE(VALUES(last_gallery_id), last_gallery_id),
+            COALESCE(last_gallery_id, VALUES(last_gallery_id))),
+        last_image_id = IF(VALUES(last_seen_at) >= last_seen_at,
+            COALESCE(VALUES(last_image_id), last_image_id),
+            COALESCE(last_image_id, VALUES(last_image_id))),
         bounced = IF(page_view_count + VALUES(page_view_count) <= 1, 1, 0),
-        exit_route_name = VALUES(exit_route_name),
-        updated_at = VALUES(updated_at)');
-    $stmt->execute($params);
+        page_view_count = LEAST(65535, page_view_count + VALUES(page_view_count)),
+        photo_view_count = LEAST(65535, photo_view_count + VALUES(photo_view_count)),
+        duration_seconds_capped = LEAST(4294967295, duration_seconds_capped + VALUES(duration_seconds_capped)),
+        last_route_name = IF(VALUES(last_seen_at) >= last_seen_at, VALUES(last_route_name), last_route_name),
+        exit_route_name = IF(VALUES(last_seen_at) >= last_seen_at, VALUES(exit_route_name), exit_route_name),
+        last_seen_at = GREATEST(last_seen_at, VALUES(last_seen_at)),
+        updated_at = GREATEST(updated_at, VALUES(updated_at))');
 }
 
 /**
- * Add one normalized sample to an hourly telemetry aggregate row.
- * @param array<int,mixed> $params Ordered telemetry_hourly_metrics upsert parameters.
- * @return void Accumulates the sample and updates the observed extrema.
+ * Add normalized samples to hourly telemetry aggregates.
+ *
+ * @param list<list<scalar|null>> $rows Ordered telemetry_hourly_metrics upsert rows.
+ * @return void Accumulates samples and updates the observed extrema.
  */
-function telemetry_model_upsert_hourly_metric(array $params): void
+function telemetry_model_upsert_hourly_metrics(array $rows): void
 {
-    $stmt = db()->prepare('INSERT INTO telemetry_hourly_metrics (
+    telemetry_model_write_collection_rows(db(), 'INSERT INTO telemetry_hourly_metrics (
         bucket_start, metric_name, route_name, page_kind, gallery_id, image_id, browser_family, os_family,
         device_type, viewport_class, country_code, referrer_category, media_variant, cache_result,
         sample_count, event_count, value_sum, value_min, value_max, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    )', $rows, 20, '
     ON DUPLICATE KEY UPDATE
         sample_count = sample_count + VALUES(sample_count),
         event_count = event_count + VALUES(event_count),
         value_sum = value_sum + VALUES(value_sum),
         value_min = IF(value_min IS NULL, VALUES(value_min), LEAST(value_min, VALUES(value_min))),
         value_max = IF(value_max IS NULL, VALUES(value_max), GREATEST(value_max, VALUES(value_max))),
-        updated_at = VALUES(updated_at)');
-    $stmt->execute($params);
+        updated_at = GREATEST(updated_at, VALUES(updated_at))');
+}
+
+/**
+ * Execute one bounded multi-row statement for an owned collection table.
+ *
+ * @param PDO $pdo Shared collection connection.
+ * @param string $insert Fixed INSERT prefix and column list owned by this model.
+ * @param list<array<array-key,scalar|null>> $rows Values in column order.
+ * @param int $width Number of fields in one row for the target table.
+ * @param string $update Fixed duplicate-key clause, when the table is aggregated.
+ * @return void Empty batches perform no SQL.
+ */
+function telemetry_model_write_collection_rows(
+    PDO $pdo,
+    string $insert,
+    array $rows,
+    int $width,
+    string $update = '',
+): void {
+    if ($rows === []) {
+        return;
+    }
+    if (count($rows) > TELEMETRY_MODEL_COLLECTION_BATCH_ROWS) {
+        throw new InvalidArgumentException('Telemetry collection batch is too large.');
+    }
+    $params = [];
+    foreach ($rows as $row) {
+        if (count($row) !== $width) {
+            throw new InvalidArgumentException('Invalid telemetry collection row width.');
+        }
+        array_push($params, ...array_values($row));
+    }
+    $tuple = '(' . implode(', ', array_fill(0, $width, '?')) . ')';
+    $values = implode(', ', array_fill(0, count($rows), $tuple));
+    $stmt = $pdo->prepare($insert . ' VALUES ' . $values . $update);
+    if ($stmt === false || !$stmt->execute($params)) {
+        throw new \RuntimeException('Telemetry collection statement could not execute.');
+    }
 }
 
 /**
@@ -368,17 +486,52 @@ function telemetry_model_set_setting(
 }
 
 /**
+ * Persist the two settings that select a SQL diagnostic mode atomically.
+ *
+ * @param bool $enabled Whether SQL observations are enabled.
+ * @param bool $fingerprints Whether observations include detailed fingerprints.
+ * @param string $now SQL timestamp shared by both settings.
+ * @return void Persists both values in one statement.
+ */
+function telemetry_model_set_database_mode(bool $enabled, bool $fingerprints, string $now): void
+{
+    $stmt = db()->prepare(
+        'INSERT INTO telemetry_settings (setting_key, setting_value, updated_at)'
+            . " VALUES ('telemetry_database_enabled', ?, ?),"
+            . " ('telemetry_database_fingerprints_enabled', ?, ?)"
+            . ' ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = VALUES(updated_at)',
+    );
+    $stmt->execute([$enabled ? '1' : '0', $now, $fingerprints ? '1' : '0', $now]);
+}
+
+/**
  * Return all telemetry setting rows.
  *
  * @return array<int,array<string,mixed>> Setting rows.
  */
 function telemetry_model_all_settings(): array
 {
-    return db()
+    // Read one extra row to fail closed rather than use a truncated policy.
+    $rows = db()
         ->query(
-            'SELECT setting_key, setting_value FROM telemetry_settings ORDER BY setting_key',
+            'SELECT setting_key, setting_value FROM telemetry_settings ORDER BY setting_key LIMIT '
+                . (TELEMETRY_MODEL_SETTINGS_MAX_ROWS + 1),
         )
         ->fetchAll();
+    if (count($rows) > TELEMETRY_MODEL_SETTINGS_MAX_ROWS) {
+        throw new \RuntimeException('Telemetry settings exceed the supported snapshot size.');
+    }
+    return $rows;
+}
+
+/**
+ * Detect Setup Wizard and other callers holding an active settings transaction.
+ *
+ * @return bool Whether the shared request connection is in a transaction.
+ */
+function telemetry_model_settings_in_transaction(): bool
+{
+    return db()->inTransaction();
 }
 
 /**
@@ -776,10 +929,12 @@ function telemetry_model_report_table_count(string $tableName): int
  * @param int $recentDays Recent growth window in days.
  * @return array<string,mixed> Storage diagnostics keyed as rows for presentation.
  * @param array<string,int> $retentionByTable Configured retention days keyed by the bounded telemetry table names.
+ * @param ?string $checkpoint Exclusive archival checkpoint for hourly deletion.
  */
 function telemetry_model_report_storage_diagnostics(
     int $recentDays = 7,
     array $retentionByTable = [],
+    ?string $checkpoint = null,
 ): array {
     $recentDays = max(1, min(30, $recentDays));
     $tableColumns = [
@@ -792,7 +947,8 @@ function telemetry_model_report_storage_diagnostics(
     ];
 
     $sizeStmt = db()->prepare(
-        'SELECT table_name, COALESCE(data_length, 0) AS data_bytes, COALESCE(index_length, 0) AS index_bytes'
+        'SELECT table_name AS table_name, COALESCE(data_length, 0) AS data_bytes,'
+            . ' COALESCE(index_length, 0) AS index_bytes, data_free AS free_bytes'
             . ' FROM information_schema.tables'
             . ' WHERE table_schema = DATABASE() AND table_name IN ('
             . implode(',', array_fill(0, count($tableColumns), '?'))
@@ -812,6 +968,7 @@ function telemetry_model_report_storage_diagnostics(
         $sizes[$tableName] = [
             'data_bytes' => max(0, (int) ($row['data_bytes'] ?? 0)),
             'index_bytes' => max(0, (int) ($row['index_bytes'] ?? 0)),
+            'free_bytes' => isset($row['free_bytes']) ? max(0, (int) $row['free_bytes']) : null,
         ];
     }
 
@@ -821,6 +978,10 @@ function telemetry_model_report_storage_diagnostics(
             3650,
             (int) ($retentionByTable[$tableName] ?? 3650),
         ));
+        $hourly = $tableName === 'telemetry_hourly_metrics';
+        $eligible = $hourly && $checkpoint !== null
+            ? ', COALESCE(SUM(bucket_start < DATE_SUB(NOW(), INTERVAL ? DAY) AND bucket_start < ?), 0) AS eligible_rows'
+            : '';
         $stmt = db()->prepare(
             'SELECT COUNT(*) AS exact_rows,'
                 . ' MIN('
@@ -835,12 +996,11 @@ function telemetry_model_report_storage_diagnostics(
                 . ', COALESCE(SUM(CASE WHEN '
                 . $timestampColumn
                 . ' < DATE_SUB(NOW(), INTERVAL ? DAY) THEN 1 ELSE 0 END), 0) AS overdue_rows'
-                . ' FROM '
-                . $tableName,
+                . $eligible . ' FROM ' . $tableName,
         );
         telemetry_model_profiled_report_execute(
             $stmt,
-            [$recentDays, $retentionDays],
+            $eligible === '' ? [$recentDays, $retentionDays] : [$recentDays, $retentionDays, $retentionDays, $checkpoint],
             'storage_table_scan',
         );
         $row = $stmt->fetch() ?: [];
@@ -851,14 +1011,43 @@ function telemetry_model_report_storage_diagnostics(
             'exact_rows' => max(0, (int) ($row['exact_rows'] ?? 0)),
             'recent_rows' => max(0, (int) ($row['recent_rows'] ?? 0)),
             'overdue_rows' => max(0, (int) ($row['overdue_rows'] ?? 0)),
+            'eligible_rows' => max(0, (int) ($hourly ? ($row['eligible_rows'] ?? 0) : ($row['overdue_rows'] ?? 0))),
             'oldest_row' => $row['oldest_row'] ?? null,
             'newest_row' => $row['newest_row'] ?? null,
             'data_bytes' => max(0, $dataBytes),
             'index_bytes' => max(0, $indexBytes),
             'total_bytes' => max(0, $dataBytes + $indexBytes),
+            'free_bytes' => $sizes[$tableName]['free_bytes'] ?? null,
         ];
     }
     return $rows;
+}
+
+/**
+ * Group retained detailed events for the on-demand storage diagnostic.
+ *
+ * @param int $recentDays Growth window in days.
+ * @param int $retentionDays Effective raw retention in days.
+ * @return array{groups:list<array<string,mixed>>,truncated:bool} Raw counts by event
+ *     type and source, newest and oldest records, and explicit coverage.
+ */
+function telemetry_model_report_raw_event_cardinality(int $recentDays, int $retentionDays): array
+{
+    $stmt = db()->prepare(
+        'SELECT event_name, source, COUNT(*) AS exact_rows, MIN(occurred_at) AS oldest_row,'
+            . ' MAX(occurred_at) AS newest_row,'
+            . ' SUM(occurred_at >= DATE_SUB(NOW(), INTERVAL ? DAY)) AS recent_rows,'
+            . ' SUM(occurred_at < DATE_SUB(NOW(), INTERVAL ? DAY)) AS overdue_rows'
+            . ' FROM telemetry_events GROUP BY event_name, source'
+            . ' ORDER BY exact_rows DESC, event_name, source LIMIT '
+            . (TELEMETRY_MODEL_RAW_REPORT_GROUP_LIMIT + 1),
+    );
+    telemetry_model_profiled_report_execute($stmt, [$recentDays, $retentionDays], 'storage_raw_groups');
+    $rows = $stmt->fetchAll();
+    return [
+        'groups' => array_slice($rows, 0, TELEMETRY_MODEL_RAW_REPORT_GROUP_LIMIT),
+        'truncated' => count($rows) > TELEMETRY_MODEL_RAW_REPORT_GROUP_LIMIT,
+    ];
 }
 
 /**
@@ -1147,9 +1336,13 @@ function telemetry_model_report_session_summary(
 }
 
 /**
- * Return daily trend report rows.
- * @param int $days Lookback window in days.
+ * Return daily trend report rows from disjoint hourly and finalized daily ranges.
+ *
+ * @param int $days Rolling lookback in days.
  * @param string $trafficSegment Normalized technical traffic segment used to select rows.
+ * @param ?string $checkpoint Exclusive archival checkpoint for fully rebuilt daily rows.
+ * @param int $hourlyDays Configured hourly retention used to choose the archive range.
+ * @param int $dailyDays Configured daily retention used to avoid replacing older hourly coverage.
  * @return list<array{report_date:string,page_views:int|string,
  *     photo_views:int|string,photo_seconds:int|float|string,
  *     client_errors:int|string,media_bytes:int|float|string,
@@ -1159,24 +1352,43 @@ function telemetry_model_report_session_summary(
 function telemetry_model_report_daily_trends(
     int $days,
     string $trafficSegment = 'all',
+    ?string $checkpoint = null,
+    int $hourlyDays = 90,
+    int $dailyDays = 730,
 ): array {
     $segmentSql = telemetry_model_traffic_segment_condition($trafficSegment);
-    $stmt = db()->prepare(
-        'SELECT DATE(bucket_start) AS report_date,
-        SUM(CASE WHEN metric_name = \'public.page_views\' THEN event_count ELSE 0 END) AS page_views,
-        SUM(CASE WHEN metric_name = \'photo.views\' THEN event_count ELSE 0 END) AS photo_views,
-        SUM(CASE WHEN metric_name = \'photo.view_seconds\' THEN value_sum ELSE 0 END) AS photo_seconds,
-        SUM(CASE WHEN metric_name = \'client.errors\' THEN event_count ELSE 0 END) AS client_errors,
-        SUM(CASE WHEN metric_name IN (\'media.image.bytes\', \'media.thumbnail.bytes\') THEN value_sum ELSE 0 END) AS image_bytes,
-        SUM(CASE WHEN metric_name IN (\'media.image.bytes\', \'media.thumbnail.bytes\', \'media.download.bytes\') THEN value_sum ELSE 0 END) AS media_bytes
-        FROM telemetry_hourly_metrics
-        WHERE bucket_start >= DATE_SUB(NOW(), INTERVAL ? DAY)'
-            . $segmentSql
-            . '
-        GROUP BY DATE(bucket_start)
-        ORDER BY report_date ASC',
-    );
-    telemetry_model_profiled_report_execute($stmt, [$days], 'daily_trends');
+    $counts = "SUM(CASE WHEN metric_name = 'public.page_views' THEN event_count ELSE 0 END) AS page_views,
+        SUM(CASE WHEN metric_name = 'photo.views' THEN event_count ELSE 0 END) AS photo_views,
+        SUM(CASE WHEN metric_name = 'photo.view_seconds' THEN value_sum ELSE 0 END) AS photo_seconds,
+        SUM(CASE WHEN metric_name = 'client.errors' THEN event_count ELSE 0 END) AS client_errors,
+        SUM(CASE WHEN metric_name IN ('media.image.bytes', 'media.thumbnail.bytes') THEN value_sum ELSE 0 END) AS image_bytes,
+        SUM(CASE WHEN metric_name IN ('media.image.bytes', 'media.thumbnail.bytes', 'media.download.bytes') THEN value_sum ELSE 0 END) AS media_bytes";
+    $hourly = 'SELECT DATE(bucket_start) AS report_date, ' . $counts
+        . ' FROM telemetry_hourly_metrics WHERE bucket_start >= ';
+    $hourlyGroup = $segmentSql . ' GROUP BY DATE(bucket_start)';
+    $params = [$days];
+    $sql = $hourly . 'DATE_SUB(NOW(), INTERVAL ? DAY)' . $hourlyGroup;
+    if ($checkpoint !== null && $days > $hourlyDays) {
+        $clock = db()->query('SELECT NOW()')->fetchColumn();
+        $now = new \DateTimeImmutable((string) $clock);
+        $start = $now->modify('-' . $days . ' days');
+        // A daily bucket is usable only if the entire local calendar day
+        // belongs to the rolling window. Keep the oldest partial day hourly.
+        if ($start->format('H:i:s') !== '00:00:00') {
+            $start = $start->modify('+1 day');
+        }
+        $from = max($start->format('Y-m-d'), $now->modify('-' . $dailyDays . ' days')->format('Y-m-d'));
+        $to = min($checkpoint, $now->modify('-' . $hourlyDays . ' days')->modify('+1 day')->format('Y-m-d'));
+        if ($from < $to) {
+            $sql = $hourly . '? AND (bucket_start < ? OR bucket_start >= ?)' . $hourlyGroup
+                . ' UNION ALL SELECT bucket_date AS report_date, ' . $counts
+                . ' FROM telemetry_daily_metrics WHERE bucket_date >= ? AND bucket_date < ?'
+                . $segmentSql . ' GROUP BY bucket_date';
+            $params = [$now->modify('-' . $days . ' days')->format('Y-m-d H:i:s'), $from, $to, $from, $to];
+        }
+    }
+    $stmt = db()->prepare($sql . ' ORDER BY report_date ASC');
+    telemetry_model_profiled_report_execute($stmt, $params, 'daily_trends');
     return $stmt->fetchAll();
 }
 
@@ -1521,7 +1733,7 @@ function telemetry_model_report_database_summary(int $days, int $limit): array
 /**
  * Return total database telemetry counters for a report window.
  *
- * @return array{query_count:float,slow_count:float,failed_count:float,first_bucket:?string,last_bucket:?string} Aggregate query, slow, and failed counts with first/last bucket timestamps.
+ * @return array{query_count:float,fingerprinted_query_count:float,slow_count:float,failed_count:float,first_bucket:?string,last_bucket:?string} Database counters, fingerprint coverage and first/last bucket in scope.
  * @param int $days Report lookback or configured retention age in days.
  */
 function telemetry_model_report_database_totals(int $days): array
@@ -1529,6 +1741,7 @@ function telemetry_model_report_database_totals(int $days): array
     $stmt = db()->prepare(
         'SELECT
         COALESCE(SUM(query_count), 0) AS query_count,
+        COALESCE(SUM(CASE WHEN query_fingerprint <> \'\' THEN query_count ELSE 0 END), 0) AS fingerprinted_query_count,
         COALESCE(SUM(slow_count), 0) AS slow_count,
         COALESCE(SUM(failed_count), 0) AS failed_count,
         MIN(bucket_start) AS first_bucket, MAX(bucket_start) AS last_bucket
@@ -1539,6 +1752,7 @@ function telemetry_model_report_database_totals(int $days): array
     $row = $stmt->fetch() ?: [];
     return [
         'query_count' => (float) ($row['query_count'] ?? 0),
+        'fingerprinted_query_count' => (float) ($row['fingerprinted_query_count'] ?? 0),
         'slow_count' => (float) ($row['slow_count'] ?? 0),
         'failed_count' => (float) ($row['failed_count'] ?? 0),
         'first_bucket' => $row['first_bucket'] ?? null,
@@ -1579,6 +1793,7 @@ function telemetry_model_report_database_fingerprints(
         MAX(latency_ms_max) AS max_latency_ms
         FROM telemetry_db_query_metrics
         WHERE bucket_start >= DATE_SUB(NOW(), INTERVAL ? DAY)
+            AND query_fingerprint <> \'\'
         GROUP BY query_fingerprint, route_name, operation, table_name'
             . $having
             . '
@@ -1705,6 +1920,27 @@ function telemetry_model_daily_columns(): string
             . ' referrer_category, media_variant, cache_result, sample_count,'
             . ' event_count, value_sum, value_min, value_max, updated_at'
     );
+}
+
+/**
+ * Read the monotonic size of one complete, unpurged hourly source day.
+ *
+ * @param string $day Calendar day in the aggregate's SQL time basis.
+ * @return ?string Exact signature of row, sample and event counts, or null when empty.
+ */
+function telemetry_model_hourly_day_signature(string $day): ?string
+{
+    $next = date('Y-m-d', strtotime($day . ' +1 day'));
+    $stmt = db()->prepare(
+        'SELECT COUNT(*) AS row_count, SUM(sample_count) AS sample_count,'
+            . ' SUM(event_count) AS event_count FROM telemetry_hourly_metrics'
+            . ' WHERE bucket_start >= ? AND bucket_start < ?',
+    );
+    $stmt->execute([$day, $next]);
+    $row = $stmt->fetch();
+    return (int) $row['row_count'] === 0
+        ? null
+        : implode(':', [$day, $row['row_count'], $row['sample_count'], $row['event_count']]);
 }
 
 /**

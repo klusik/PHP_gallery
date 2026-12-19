@@ -218,13 +218,14 @@ function () {
      * Handle enqueue.
      *
      * @param {Record<string, unknown>} event Client telemetry event to append to the current batch.
-     * @returns {void} Applies session sampling and queues or immediately flushes the event.
+     * @returns {void} Applies per-event sampling and queues or immediately flushes the event.
      */
     function enqueue(event) {
-        const sampleRate = Number(config.sampleRate || 1);
-        if (sampleRate < 1 && Math.random() > sampleRate) {
+        const sampleRate = Number(config.sampleRate ?? 1);
+        if (!(sampleRate > 0) || (sampleRate < 1 && Math.random() >= sampleRate)) {
             return;
         }
+        event.sampled_rate = Math.min(1, sampleRate) * (event.sampled_rate ?? 1);
         queue.push(event);
         if (queue.length >= maxBatchSize) {
             flush();
@@ -324,7 +325,7 @@ function () {
             return false;
         }
         const sampleRate = performanceSamplingRate();
-        return sampleRate >= 1 || Math.random() <= sampleRate;
+        return sampleRate > 0 && (sampleRate >= 1 || Math.random() < sampleRate);
     }
 
     /**
@@ -584,9 +585,13 @@ function () {
     }
 
     window.addEventListener('error', function () {
+        const sampleRate = Number(config.errorSampleRate ?? 1);
+        if (!(sampleRate > 0) || (sampleRate < 1 && Math.random() >= sampleRate)) {
+            return;
+        }
         const event = baseEvent('client.error.javascript');
         event.error_kind = 'javascript_error';
-        event.sampled_rate = Number(config.errorSampleRate || 1);
+        event.sampled_rate = Math.min(1, sampleRate);
         enqueue(event);
     });
 

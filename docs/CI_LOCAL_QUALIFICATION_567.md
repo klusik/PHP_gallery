@@ -86,6 +86,11 @@ wheel cache reuse the declared requirements. Source fingerprints, checked-hash
 validation, installed-version probes and the child exit checks retain the
 qualification boundaries.
 
+Whole-tree syntax discovery excludes the ignored `.agent-local` directory used
+by the prepared environment. Its pinned Qt packages include QML scripts with
+Qt-specific syntax. The same selection rule applies to PHP, JavaScript and
+evaluator-triggered full-tree fallback.
+
 The local widget browser test exposed a shutdown race after the browser
 root exited. The exact descendant identities now drain within the existing
 graceful exit budget. A fault fixture reproduces the former forced termination

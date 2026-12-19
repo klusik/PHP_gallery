@@ -172,11 +172,19 @@ try {
             'Missing, unresolved and symbolic BASIC baselines must BLOCK.',
         );
     }
+    $write('.agent-local/qualification-python/lib/python/site-packages/package.php', '<?php if (');
+    $write('.agent-local/qualification-python/lib/python/site-packages/qt/TraceUtils.js', ".pragma library\n");
     $full = $select(['php'], false);
+    $fullJs = $select(['js', 'mjs'], false);
     $assert(
         count($full['files']) === 19
             && in_array($fixture . '/unchanged.php', $full['files'], true),
-        'Whole-tree syntax must retain every current unchanged PHP source.',
+        'Whole-tree syntax must retain unchanged PHP sources and skip the local qualification environment.',
+    );
+    $assert(
+        count($fullJs['files']) === 13
+            && in_array($fixture . '/unchanged.js', $fullJs['files'], true),
+        'Whole-tree JavaScript syntax must retain unchanged scripts and skip installed Qt sources.',
     );
     $write('scripts/audit_registry.php', '<?php return [];');
     $expanded = $select(['php']);

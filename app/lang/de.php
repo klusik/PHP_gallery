@@ -1996,7 +1996,7 @@ return [
     'admin.telemetry.help_usage' => 'Zählt anonyme Besuche, Seitenaufrufe und geöffnete Fotos.',
     'admin.telemetry.help_performance' => 'Erfasst Stichproben zu Lade- und Medienzeiten im Browser. Sie bilden nicht jeden Besuch vollständig ab.',
     'admin.telemetry.help_cache' => 'Zeichnet gemessene Cache-Treffer und Fehlschläge auf. Dieser Schalter leert den Cache nicht.',
-    'admin.telemetry.help_database' => 'Erfasst normalisierte Abfrage-Fingerabdrücke, Laufzeiten und Fehler ohne rohe Abfrageparameter zu speichern.',
+    'admin.telemetry.help_database' => 'Erfasst Datenbankoperationen, Laufzeit, langsame Abfragen und Fehler pro Route.',
     'admin.telemetry.dnt_help' => 'Beachtet bei der Erfassung öffentlicher Nutzung die Do-Not-Track-Einstellung des Besucherbrowsers.',
     'admin.telemetry.overview_help' => 'Historische Summen bleiben bei pausierter Erfassung verfügbar. Sitzungen sind anonym; die Fotozeit ist durch das eingestellte Limit begrenzt.',
     'admin.telemetry.maintenance_help' => 'Fasst detaillierte Ereignisse zusammen und entfernt abgelaufene Datensätze. Die Aktion ändert gespeicherte Telemetrie; das Öffnen des Tabs führt sie nicht aus.',

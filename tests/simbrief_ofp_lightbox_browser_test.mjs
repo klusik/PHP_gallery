@@ -72,13 +72,6 @@ const html = String.raw`<!doctype html>
   let pageDelay = 0;
   let renderDelay = 0;
   let pageRequests = 0;
-  // Purpose: Let initial ResizeObserver fitting finish before counting navigation work.
-  // Type: integer.
-  // Units: milliseconds.
-  // Scope: The mock OFP viewer's initial fit-settle pause in this browser fixture.
-  // Consumers: The short navigation burst baseline and the later long-page queue setup.
-  // Rationale: A late first-page fit can request the same page and contaminate a keyboard-burst count.
-  const resizeFitSettleMs = 100;
   let pendingPages = 0;
   let maxPendingPages = 0;
   let pendingRenders = 0;
@@ -165,6 +158,23 @@ const html = String.raw`<!doctype html>
   const settled = () => canvas() && document.querySelector('[data-ofp-status]').textContent === '';
   const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
   const afterRender = (oldCount, reason) => waitUntil(() => rendered > oldCount && settled(), reason);
+  const waitForStableFit = async (reason) => {
+      let previous = '';
+      let stableFrames = 0;
+      for (let frame = 0; frame < 80; frame += 1) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const observation = [pageRequests, stage().clientWidth, stage().clientHeight].join(':');
+          if (observation === previous && settled() && pendingPages === 0 && pendingRenders === 0) {
+              stableFrames += 1;
+              // ResizeObserver delivery and its scheduled refit can span consecutive frames.
+              if (stableFrames === 2) return;
+          } else {
+              stableFrames = 0;
+          }
+          previous = observation;
+      }
+      throw new Error('Unstable PDF fit: ' + reason);
+  };
   const press = (name, target = stage(), options = {}) => {
       const event = new KeyboardEvent('keydown', {key: name, bubbles: true, cancelable: true, ...options});
       target.dispatchEvent(event);
@@ -289,7 +299,7 @@ const html = String.raw`<!doctype html>
       unchangedPhoto();
       check(stage().clientWidth > stage().clientHeight, 'Landscape fixture was not landscape');
       wholePage('first A4 portrait page', 595, 842);
-      await pause(resizeFitSettleMs);
+      await waitForStableFit('first-page key burst');
       const initialPageRequests = pageRequests;
       press('ArrowRight');
       for (let i = 0; i < 20; i += 1) press('ArrowRight', stage(), {repeat: true});
@@ -601,6 +611,7 @@ const html = String.raw`<!doctype html>
       button('fit-page').click();
       await afterRender(previousRender, 'return to whole-page fit');
       wholePage('return from actual size', 600, 1100);
+      await waitForStableFit('last-page key boundary');
       const lastPageRequests = pageRequests;
       press('ArrowRight');
       for (let i = 0; i < 20; i += 1) press('ArrowRight', stage(), {repeat: true});
@@ -652,9 +663,10 @@ const html = String.raw`<!doctype html>
           await waitUntil(() => counter() === 'Page ' + page + ' of 150' && settled(), 'held arrow page ' + page);
           pageMatches(page);
       };
-      await pause(resizeFitSettleMs); // Settle any initial ResizeObserver fitting before the queue budget.
+      await waitForStableFit('long document opens');
       maxPendingPages = maxPendingRenders = 0;
       await step('ArrowRight', 2);
+      await waitForStableFit('long-document key burst');
       const beforeBurst = pageRequests;
       for (let i = 0; i < 30; i += 1) press('ArrowRight', stage(), {repeat: true});
       await waitUntil(() => counter() === 'Page 3 of 150' && settled(), 'one accepted repeat burst');
@@ -666,6 +678,7 @@ const html = String.raw`<!doctype html>
       pageMatches(6);
       check(maxPendingPages <= 1 && maxPendingRenders <= 1, 'Held arrow created concurrent PDF work');
       for (const page of [5, 4, 3, 2, 1]) await step('ArrowLeft', page, page !== 5);
+      await waitForStableFit('first-page key boundary');
       const boundaryRequests = pageRequests, boundaryRenders = rendered;
       await pause(170);
       press('ArrowLeft', stage(), {repeat: true});

@@ -8248,6 +8248,20 @@ sidvisningar, öppnade fotografier och begränsad visningstid, klientfel, uppmä
 mediebyte, webbläsarfördelning och cache- och databasaktivitet där kategorierna
 är~aktiverade.
 
+\ui{SQL-diagnostik} använder \ui{Lightweight} som standard vid nyinstallation
+och~första uppgraderingen till den här versionen. Läget sparar antal och~tider
+för åtgärder, långsamma frågor och~fel per rutt och~åtgärd och~passar för
+produktion på delat webbhotell. \ui{Av} pausar nya SQL-mätvärden.
+\ui{Fullständig diagnostik} sparar även normaliserade frågefingeravtryck
+och~tabellnamn för felsökning och~kräver mer databasutrymme.
+Installationsguiden använder samma standardval. Avstängd telemetri och
+SQL-diagnostik förblir avstängda vid uppgraderingen. Senare val sparas.
+Antal medieöverföringar och~byte summeras oberoende av SQL-läge. Med
+\ui{Detaljer om medieöverföringar} visar händelselistan även enskilda lyckade
+överföringar som PHP har observerat. Dagstrender kan hämta hela dagar
+från färdiga arkiv när timlagringen har löpt ut. Sessionsuppgifter har en egen
+lagringstid.
+
 Telemetridelsystemet är utformat för att inte lagra råa IP-adresser, råa
 user-agent-strängar från webbläsare, råa hänvisnings-URL:er, namn,
 e-postadresser, kontoidentifierare, begärandekroppar eller exakta

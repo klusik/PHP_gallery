@@ -209,7 +209,7 @@
 }
 
 .telemetry-switch-label,
-.telemetry-number-field {
+.telemetry-value-field {
     flex: 1;
     align-items: center;
     margin: 0;
@@ -225,12 +225,20 @@
     cursor: pointer;
 }
 
-.telemetry-number-field {
+.telemetry-value-field {
     grid-template-columns: minmax(0, 1fr) 8ch;
 }
 
-.telemetry-number-field input {
+.telemetry-value-field input {
     text-align: end;
+}
+
+.telemetry-value-field:has(select) {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.telemetry-value-field select {
+    inline-size: 100%;
 }
 
 .telemetry-preference [data-telemetry-feedback]:not(:empty) {

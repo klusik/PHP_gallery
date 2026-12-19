@@ -54,6 +54,14 @@ use const Gallery\Models\TELEMETRY_MODEL_QUERY_METRIC_BATCH_ROWS;
 const TELEMETRY_DATABASE_OBSERVER_DRIVER_CODE_MAX = 999_999;
 
 /**
+ * Limit distinct SQL fingerprints collected by one PHP request.
+ * Type: integer. Units: fingerprint groups. Scope: one request buffer.
+ * Consumers: full SQL diagnostics; excess groups use route/operation counters.
+ * Rationale: Ordinary requests can retain detail while large jobs have bounded cardinality.
+ */
+const TELEMETRY_DATABASE_OBSERVER_MAX_FINGERPRINT_GROUPS = 256;
+
+/**
  * Return a privacy-safe SQL operation bucket.
  *
  * @param string $sql Sql value.
@@ -141,6 +149,7 @@ function &telemetry_database_observer_state(): array
             'evaluated' => false,
             'evaluating' => false,
             'enabled' => false,
+            'fingerprints' => false,
             'slow_threshold_ms' => 250,
             'suppressed' => false,
             'shutdown_registered' => false,
@@ -179,22 +188,22 @@ function telemetry_database_observer_enabled(): bool
             && !feature_capability_effective_enabled('telemetry')
         ) {
             $state['enabled'] = false;
-        } elseif (
-            !function_exists(__NAMESPACE__ . '\\telemetry_schema_ready')
-            || !telemetry_schema_ready()
-        ) {
+        } elseif (!function_exists(__NAMESPACE__ . '\telemetry_settings_snapshot')) {
             $state['enabled'] = false;
         } else {
-            $settings = function_exists(__NAMESPACE__
-                . '\telemetry_all_settings')
-                ? telemetry_all_settings()
-                : [];
+            $snapshot = telemetry_settings_snapshot();
+            if ($snapshot['status'] === 'loading') {
+                return false;
+            }
+            $settings = $snapshot['settings'];
             $masterEnabled =
                 (string) ($settings['telemetry_enabled'] ?? '0') === '1';
-            $databaseEnabled =
-                (string) ($settings['telemetry_database_enabled'] ?? '1')
-                === '1';
-            $state['enabled'] = $masterEnabled && $databaseEnabled;
+            $mode = telemetry_database_mode($settings);
+            $state['enabled'] = $snapshot['status'] === 'available'
+                && $masterEnabled && $mode !== 'off'
+                && function_exists(__NAMESPACE__ . '\\telemetry_schema_ready')
+                && telemetry_schema_ready();
+            $state['fingerprints'] = $mode === 'full';
             $threshold = (int) (
                 $settings['telemetry_slow_query_threshold_ms'] ?? 250
             );
@@ -204,7 +213,7 @@ function telemetry_database_observer_enabled(): bool
         $state['enabled'] = false;
     } finally {
         $state['evaluating'] = false;
-        $state['evaluated'] = true;
+        $state['evaluated'] = ($snapshot['status'] ?? '') !== 'loading';
     }
 
     return !empty($state['enabled']);
@@ -320,8 +329,17 @@ function telemetry_observe_db_query(
             request_data('query')['page'] ?? 'unknown',
             80,
         ) ?? 'unknown';
-    $fingerprint = telemetry_sql_fingerprint($sql);
     $state = &telemetry_database_observer_state();
+    $bucketStart = date('Y-m-d H:00:00');
+    $dimensions = [$bucketStart, $routeName, $operation];
+    $fingerprint = $state['fingerprints'] ? telemetry_sql_fingerprint($sql) : '';
+    $key = implode('|', [...$dimensions, $tableName, $fingerprint]);
+    if ($fingerprint === '' || (!isset($state['buffer'][$key])
+        && count($state['buffer']) >= TELEMETRY_DATABASE_OBSERVER_MAX_FINGERPRINT_GROUPS)) {
+        // Empty table/fingerprint keys identify route/operation-only coverage.
+        $fingerprint = $tableName = '';
+        $key = implode('|', [...$dimensions, $tableName, $fingerprint]);
+    }
     $latencyRounded = max(0, (int) round($latencyMs));
     $slow = $latencyRounded >= (int) ($state['slow_threshold_ms'] ?? 250)
         ? 1
@@ -331,10 +349,9 @@ function telemetry_observe_db_query(
         ? max(0, $rowCount)
         : 0;
 
-    $key = implode('|', [$routeName, $operation, $tableName, $fingerprint]);
     if (!isset($state['buffer'][$key])) {
         $state['buffer'][$key] = [
-            'bucket_start' => date('Y-m-d H:00:00'),
+            'bucket_start' => $bucketStart,
             'route_name' => $routeName,
             'operation' => $operation,
             'table_name' => $tableName,

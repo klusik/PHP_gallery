@@ -1318,6 +1318,8 @@ function select_lint_targets(
     return [
         'files' => discover_files($rootPath, $extensions, [
             '.git',
+            // The local qualification runner installs Python and Qt packages here.
+            '.agent-local',
             '.idea',
             '.vscode',
             'cache',

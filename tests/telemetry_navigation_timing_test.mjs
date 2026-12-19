@@ -44,13 +44,14 @@ function noop() {}
  * Run the real collector with an event-loop fixture, not source-string assertions.
  * @param {string} readyState Initial document load state.
  * @param {Object<string, number>|null} navigation Mutable navigation timing entry.
+ * @param {{sampleRate?:number,performanceSampleRate?:number}} sampling Optional sampling configuration.
  * @returns {Object<string, unknown>} Queues and hooks for deterministic post-load assertions.
  */
-function fixture(readyState, navigation) {
+function fixture(readyState, navigation, sampling = {}) {
     const payloads = [], timers = [], listeners = new Map(), storage = new Map();
     const window = {
         PHPGalleryTelemetry: {enabled: true, endpoint: '/usage_collect', routeName: 'gallery', pageKind: 'gallery',
-            galleryId: 1, sampleRate: 1, performanceSampleRate: 1},
+            galleryId: 1, sampleRate: 1, performanceSampleRate: 1, ...sampling},
         PHPGalleryTelemetryLightboxOwner: 'native', innerWidth: 1200,
         crypto: {
             /** Generate one deterministic anonymous fixture ID. @return {string} Local session identity. */
@@ -76,7 +77,9 @@ function fixture(readyState, navigation) {
         /** Report no fallback lightbox DOM. @return {null} No matching node exists. */
         querySelector() { return null; },
     };
-    const context = vm.createContext({Blob, Date, Math, Number, String, console, Element: FixtureElement, window, document,
+    const math = Object.create(Math);
+    math.random = () => 0; // Exercise the exact zero boundary in sampling.
+    const context = vm.createContext({Blob, Date, Math: math, Number, String, console, Element: FixtureElement, window, document,
         navigator: {doNotTrack: '0', userAgent: 'Chrome/120', platform: 'Linux', language: 'en',
             /** Exercise the fetch transport instead of beacon. @return {boolean} Beacon is unavailable. */
             sendBeacon() { return false; },
@@ -140,5 +143,16 @@ for (const entry of [null, {startTime: 0, loadEventEnd: 0}, {startTime: 0, loadE
     const invalid = fixture('complete', entry); invalid.drain();
     assert.equal(pageLoads(invalid.events()).length, 0, 'Unknown or zero timing is not a zero-ms sample.');
 }
+const stopped = fixture('complete', timing, {sampleRate: 0});
+stopped.drain();
+assert.equal(stopped.events().length, 0, 'Zero usage sampling must send no observation even when the draw is zero.');
+const usageOnly = fixture('complete', timing, {sampleRate: 0.5, performanceSampleRate: 0});
+usageOnly.drain();
+assert.ok(usageOnly.events().length > 0);
+assert.equal(pageLoads(usageOnly.events()).length, 0);
+assert.ok(usageOnly.events().every(event => event.sampled_rate === 0.5));
+const combined = fixture('complete', timing, {sampleRate: 0.5, performanceSampleRate: 0.5});
+combined.drain();
+assert.equal(pageLoads(combined.events())[0].sampled_rate, 0.25);
 assert.equal(source, fs.readFileSync(path.join(root, 'public/assets/telemetry.js'), 'utf8'));
 console.log('Navigation timing event-loop fixtures passed.');
