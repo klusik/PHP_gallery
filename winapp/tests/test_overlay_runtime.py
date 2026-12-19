@@ -8,20 +8,26 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
+import ctypes
+from dataclasses import replace
 import json
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
 import time
+import threading
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from PIL import Image
 
 from uploader.flight_data import FlightSample
+from uploader.flight_recorder import FlightRecorder
+from uploader.flight_simbrief import DispatchPlan
+from uploader.flight_telemetry import FlightTelemetry
 from uploader.models import JsonValue
 from uploader.overlay.input import OverlayInput
 from uploader.overlay.runtime import OverlayPortError, OverlayRuntime
@@ -36,6 +42,65 @@ PROJECTION_DEADLINE = 3.0
 PROJECTION_POLL = 0.02
 
 SESSION_ID = "2eb8efaa5ca44f94aaf51dcced6a420a"
+
+
+class ProfileFlightClient:
+    """Model one observable physical subscription for live runtime tests."""
+
+    def __init__(self) -> None:
+        """Initialize an idle, deterministic native stand-in.
+
+        Returns:
+            None: No connection exists until the worker samples.
+        """
+        self.handle = ctypes.c_void_p()
+        self.running = True
+        self.pause_flags = 0
+        self.last_error = ""
+        self.opens = 0
+        self.closes = 0
+        self.connection_generation = 0
+        self.longitude = 14.26
+        self.load = threading.Event()
+        self.hold_close = threading.Event()
+        self.closed = threading.Event()
+
+    def sample(self) -> tuple[FlightSample, dict[str, str | None]]:
+        """Return a fresh native frame on the existing physical connection.
+
+        Returns:
+            tuple[FlightSample, dict[str, str | None]]: One observation, identity and optional flight-load break.
+        """
+        if not self.handle.value:
+            self.opens += 1
+            self.connection_generation += 1
+            self.handle.value = 1
+        now = time.monotonic()
+        self.longitude += 0.00005
+        discontinuity = "flight loaded" if self.load.is_set() else None
+        self.load.clear()
+        return FlightSample(
+            session_elapsed_seconds=0.0, recorded_utc="2026-03-20T12:15:00Z",
+            simulator_elapsed_seconds=now, latitude_deg=50.1, longitude_deg=self.longitude,
+            altitude_m=650.0, agl_m=310.0, ground_speed_mps=62.0, indicated_airspeed_mps=55.0,
+            vertical_speed_mps=0.0, wind_velocity_mps=7.0, wind_direction_deg=280.0,
+            on_ground=False,
+        ), {"simulator": "Fixture MSFS", "aircraft": "Fixture Airframe", "discontinuity": discontinuity}
+
+    def stop(self) -> None:
+        """Hold or acknowledge closure of this exact handle.
+
+        Returns:
+            None: Releases the fake native subscription when the test allows it.
+        Raises:
+            OSError: The fixture is deliberately holding release confirmation.
+        """
+        if self.hold_close.is_set():
+            raise OSError("Held native close")
+        if self.handle.value:
+            self.closes += 1
+            self.handle.value = None
+        self.closed.set()
 
 
 def choose_port() -> int:
@@ -116,6 +181,152 @@ class OverlayRuntimeTests(unittest.TestCase):
                 return state
             time.sleep(PROJECTION_POLL)
         self.fail("The canonical session change did not reach the overlay.")
+
+    def test_profile_acquisition_survives_watcher_and_keeps_simbrief_session_bound(self) -> None:
+        """Exercise the shared worker over the production HTTP source and durable writer.
+
+        Returns:
+            None: Confirms no Watcher requirement, one handle, owned frames,
+                guarded plan replacement and a clean native release fence.
+        """
+        client = ProfileFlightClient()
+        present = threading.Event()
+        telemetry = FlightTelemetry(
+            lambda: "", supported=True, present=present.is_set,
+            factory=lambda _path, _emit: client, reconnect=(PROJECTION_POLL, REQUEST_TIMEOUT),
+            close_retry=(PROJECTION_POLL, PROJECTION_POLL),
+        )
+        runtime = OverlayRuntime(self.root, live_demand=telemetry.set_overlay, acquisition_status=telemetry.diagnostics)
+        runtime.set_source(telemetry.overlay_input)
+        self.addCleanup(telemetry.close, REQUEST_TIMEOUT)
+        self.addCleanup(runtime.close)
+        self.assertEqual(0, client.opens)
+        runtime.configure(True, self.port)
+        self.assertEqual("unavailable", self.state()["freshness"])
+        self.assertFalse((self.root.parent / "flights").exists())
+        with urlopen(self.url + "/overlay", timeout=REQUEST_TIMEOUT) as page:
+            self.assertEqual(200, page.status)
+        present.set()
+        deadline = time.monotonic() + PROJECTION_DEADLINE
+        while telemetry.overlay_input().sample is None and time.monotonic() < deadline:
+            time.sleep(PROJECTION_POLL)
+        view = telemetry.overlay_input()
+        self.assertIsNotNone(view.sample)
+        state = self.wait_for_session(view.session_id)
+        self.assertEqual("live", state["freshness"])
+        self.assertEqual(55.0, state["telemetry"]["indicated_airspeed_mps"])
+        self.assertIsNone(state["flight"]["origin"])
+        self.assertFalse((self.root.parent / "flights").exists())
+
+        recorder = FlightRecorder(self.root.parent / "flights", "fixture", "", lambda _l, _m: None)
+        recorder.bind_telemetry(telemetry)
+        recorder.start()
+        try:
+            deadline = time.monotonic() + PROJECTION_DEADLINE
+            while not recorder.has_report_samples() and time.monotonic() < deadline:
+                time.sleep(PROJECTION_POLL)
+            self.assertTrue(recorder.has_report_samples())
+            recorder.pause()
+            self.assertEqual(view.session_id, self.state()["session_id"])
+            recorder.resume()
+        finally:
+            recorder.stop()
+            recorder.join(REQUEST_TIMEOUT)
+        self.assertTrue(recorder.verify_terminal_checkpoint())
+        self.assertEqual(1, client.opens)
+        self.assertEqual(0, client.closes)
+        self.assertEqual(view.session_id, self.state()["session_id"])
+
+        plan = DispatchPlan("LKPR", "ESSA", "", "", "", "", "", "", "")
+        pending = telemetry.begin_dispatch()
+        telemetry.finish_dispatch(pending, plan)
+        self.assertEqual(plan, telemetry.overlay_input().dispatch)
+        telemetry.clear_dispatch()
+        self.assertIsNone(telemetry.overlay_input().dispatch)
+        outdated = telemetry.begin_dispatch()
+        client.load.set()
+        deadline = time.monotonic() + PROJECTION_DEADLINE
+        while telemetry.overlay_input().session_id == view.session_id and time.monotonic() < deadline:
+            time.sleep(PROJECTION_POLL)
+        self.assertNotEqual(view.session_id, telemetry.overlay_input().session_id)
+        with self.assertRaises(ValueError):
+            telemetry.finish_dispatch(outdated, replace(plan, destination="EDDF"))
+
+        client.hold_close.set()
+        self.addCleanup(client.hold_close.clear)
+        runtime.configure(False, self.port)
+        deadline = time.monotonic() + PROJECTION_DEADLINE
+        while telemetry.diagnostics()["state"] != "close_pending" and time.monotonic() < deadline:
+            time.sleep(PROJECTION_POLL)
+        self.assertEqual("close_pending", telemetry.diagnostics()["state"])
+        runtime.configure(True, self.port)
+        self.assertEqual(1, client.opens)
+        self.assertEqual(0, client.closes)
+        client.hold_close.clear()
+        self.assertTrue(client.closed.wait(REQUEST_TIMEOUT))
+
+    def test_renderer_acknowledgement_is_bounded_same_origin_metadata(self) -> None:
+        """Exercise real HTTP acknowledgements on the public production listener.
+
+        Returns:
+            None: Accepts only aggregate visibility data from the same origin.
+        """
+        self.runtime.configure(True, self.port)
+        state = self.wait_for_session(SESSION_ID)
+        url = self.url + '/api/v1/renderer-status'
+        report = {"configured": 1, "visible": 0, "group_hidden": 0, "phase_hidden": 1,
+                  "hidden": 0, "missing": 0, "geometry": 0, "result": "rendered",
+                  "sequence": state["diagnostic_sequence"]}
+        headers = {"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"}
+        for origin, payload, expected in (
+            ("https://elsewhere.test", report, 403),
+            (self.url, {**report, "detail": "unapproved text"}, 400),
+            (self.url, {**report, "visible": 1}, 400),
+        ):
+            request = Request(url, json.dumps(payload).encode(), {**headers, "Origin": origin})
+            with self.assertRaises(HTTPError) as failure:
+                urlopen(request, timeout=REQUEST_TIMEOUT)
+            self.assertEqual(expected, failure.exception.code)
+            failure.exception.close()
+        request = Request(url, json.dumps(report).encode(), {**headers, "Origin": self.url})
+        with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+            self.assertEqual(204, response.status)
+        diagnostics = self.runtime.diagnostics()["transport"]
+        self.assertEqual(1, diagnostics["renderer"]["phase_hidden"])
+
+    def test_recording_backlog_and_disk_failure_leave_the_live_owner_running(self) -> None:
+        """Preserve live frames while failed recording admissions are fenced.
+
+        Returns:
+            None: A bounded backlog seals the original writer, and a disk error
+                leaves an incomplete session without interrupting the Overlay.
+        """
+        client = ProfileFlightClient()
+        telemetry = FlightTelemetry(lambda: "", supported=True, present=lambda: True, factory=lambda *_args: client)
+        self.addCleanup(telemetry.close, REQUEST_TIMEOUT)
+        telemetry.set_overlay(True)
+        with patch("uploader.flight_telemetry.RECORDING_BUFFER_FRAMES", 2):
+            feed = telemetry.attach_recording(True)
+            deadline = time.monotonic() + PROJECTION_DEADLINE
+            while not feed.failed and time.monotonic() < deadline:
+                time.sleep(PROJECTION_POLL)
+            self.assertTrue(feed.failed)
+            self.assertEqual(2, len(feed.frames))
+            self.assertIsNotNone(telemetry.read_recording(feed))
+            self.assertIsNotNone(telemetry.read_recording(feed))
+            self.assertIsNone(telemetry.read_recording(feed))
+            telemetry.detach_recording(feed)
+        session = telemetry.overlay_input().session_id
+        recorder = FlightRecorder(self.root.parent / "flights", "fixture", "", lambda _l, _m: None)
+        recorder.bind_telemetry(telemetry)
+        with patch.object(recorder, "_write_sample", side_effect=OSError("Fixture disk unavailable")):
+            recorder.start()
+            recorder.join(REQUEST_TIMEOUT)
+        self.assertFalse(recorder.is_alive())
+        self.assertFalse(recorder.verify_terminal_checkpoint())
+        self.assertEqual(session, telemetry.overlay_input().session_id)
+        self.assertEqual(1, client.opens)
+        self.assertEqual(0, client.closes)
 
     def test_explicit_opt_in_and_preview_isolation(self) -> None:
         """Serve a private preview before enabling public output.

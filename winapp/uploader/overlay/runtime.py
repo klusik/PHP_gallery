@@ -10,12 +10,14 @@
 
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
 import secrets
 import threading
 import time
+import traceback
 from typing import Callable
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -28,7 +30,7 @@ from .projection import STATE_VERSION, OverlayProjection
 from .scenarios import SCENARIOS, TEST_FLIGHT, synthetic_state
 from .transport import DEFAULT_PORT, LOOPBACK, STATE_PATH, OverlayTransport, page_selector
 
-# Project at the transport cadence from an existing recorder cache.
+# Project at the transport cadence from the shared acquisition cache.
 # Type: float. Units: seconds. Scope: one enabled overlay runtime.
 # Consumers: OverlayRuntime._project. Rationale: update up to five times per
 # second while keeping all work off the recorder and UI threads.
@@ -112,13 +114,21 @@ class OverlayPortError(OSError):
 class OverlayRuntime:
     """Own public, draft and test output for one WinApp profile."""
 
-    def __init__(self, root: Path, language: str = "en", version: str = "unknown") -> None:
+    def __init__(
+        self, root: Path, language: str = "en", version: str = "unknown", *,
+        live_demand: Callable[[bool], None] | None = None,
+        acquisition_status: Callable[[], dict[str, object]] | None = None,
+    ) -> None:
         """Create an inactive owner without reading files or opening sockets.
 
         Args:
             root (Path): Dedicated profile directory for overlay documents.
             language (str): Current WinApp locale used for renderer labels.
             version (str): Running WinApp version used in source diagnostics.
+            live_demand (Callable[[bool], None] | None): Change this profile's
+                native flight demand when its published source changes state.
+            acquisition_status (Callable[[], dict[str, object]] | None): Read safe
+                native demand, freshness and recent transition metadata.
         Returns:
             None: Defers store and transport setup until explicit use or restore.
         """
@@ -133,6 +143,8 @@ class OverlayRuntime:
         self._enabled = False
         self._closed = False
         self._source: ReadCapture | None = None
+        self._live_demand = live_demand
+        self._acquisition_status = acquisition_status
         self._projector_thread: threading.Thread | None = None
         self._projector_stop = threading.Event()
         self._empty = OverlayProjection().update(None, None, None, None, None)
@@ -144,6 +156,12 @@ class OverlayRuntime:
         self._scenario: _Scenario | None = None
         self._packaged: dict[str, tuple[bytes, str]] = {}
         self._fault_port: int | None = None
+        self._projection_status = "disabled"
+        self._projection_error: str | None = None
+        self._last_projection: str | None = None
+        self._sequence = 0
+        self._published: Document | None = None
+        self._generation = uuid4().hex
 
     @property
     def store(self) -> OverlayProfileStore:
@@ -208,13 +226,48 @@ class OverlayRuntime:
 
     @property
     def has_flight_data(self) -> bool:
-        """Observe recorder freshness separately from HTTP availability.
+        """Observe flight freshness separately from HTTP availability.
 
         Returns:
             bool: Whether current live measurements are available.
         """
         with self._state_lock:
             return self._live["freshness"] == "live"
+
+    @property
+    def flight_status(self) -> str:
+        """Describe acquisition status for the OBS setup controls.
+
+        Returns:
+            str: Stable native acquisition state, or an unavailable status.
+        """
+        status = self._acquisition_status
+        return str(status().get("state", "unavailable")) if status is not None else "unavailable"
+
+    def diagnostics(self) -> dict[str, object]:
+        """Describe the causal stages of the visible live source for support.
+
+        Returns:
+            dict[str, object]: Safe runtime identity, listener, acquisition,
+                projection, published profile and actual renderer evidence.
+        """
+        transport = self._transport
+        acquisition = self._acquisition_status
+        with self._state_lock:
+            snapshot = {
+                "generation": self._generation, "enabled": self._enabled,
+                "port": self._port, "port_fault": self._fault_port,
+                "assets_ready": bool(self._packaged), "profile": self._published,
+                "sequence": self._sequence, "projection": self._projection_status,
+                "projection_error": self._projection_error, "last_projection_utc": self._last_projection,
+                "phase": self._live.get("phase"), "freshness": self._live.get("freshness"),
+            }
+        snapshot["acquisition"] = acquisition() if acquisition is not None else {"state": "unavailable"}
+        delivery = transport.diagnostics() if transport is not None else {}
+        snapshot["transport"] = delivery
+        if not delivery.get("renderer"):
+            snapshot["renderer_evidence"] = "no acknowledgement from the main OBS page"
+        return snapshot
 
     def check_source(self, path: str) -> SourceAvailability:
         """Verify an OBS source on this runtime's actual listener and port.
@@ -315,11 +368,10 @@ class OverlayRuntime:
         return SourceAvailability("ready", status)
 
     def set_source(self, source: ReadCapture | None) -> None:
-        """Attach the existing capture owner without requesting new data.
+        """Bind the profile's passive independent telemetry view.
 
         Args:
-            source (ReadCapture | None): A passive view of the current recorder,
-                or None if no Watcher command owner is available.
+            source (ReadCapture | None): Live observation reader, or None without a source.
         Returns:
             None: The next projection reads the newly attached owner.
         """
@@ -441,6 +493,12 @@ class OverlayRuntime:
             self._live = self._empty
             self._summary = None
             self._summary_visible = False
+            self._projection_status = "waiting" if enabled else "disabled"
+            self._projection_error = None
+            self._last_projection = None
+            self._published = None
+        if self._live_demand is not None:
+            self._live_demand(enabled)
         if enabled:
             self._projector_stop = threading.Event()
             self._projector_thread = threading.Thread(
@@ -466,33 +524,58 @@ class OverlayRuntime:
         projector = OverlayProjection()
         last_good_summary = None
         last_session = None
+        previous: tuple[object, ...] | None = None
         while not stop.is_set():
             with self._state_lock:
                 source = self._source
+            failure = None
             try:
                 view = source() if source is not None else OverlayInput()
                 if not isinstance(view, OverlayInput):
                     view = OverlayInput()
+                if view.session_id != last_session:
+                    last_good_summary = None
                 state = projector.update(
                     view.session_id, view.sample, view.received_at,
                     view.aircraft, view.dispatch,
                 )
                 if view.session_id is not None:
                     last_good_summary = projector.summary()
-            except (RuntimeError, ValueError, TypeError, OSError):
-                logging.debug("Flight overlay projection could not read current data.")
-                state, view = self._empty, OverlayInput()
+            except Exception as error:
+                trace = traceback.extract_tb(error.__traceback__)
+                site = trace[-1] if trace else None
+                source_name = Path(site.filename).name if site is not None else "unknown"
+                owner = source_name if source_name in {"runtime.py", "projection.py", "flight_telemetry.py"} else "dependency"
+                failure = f"{type(error).__name__} {owner}:{site.lineno if site is not None else 0}"
+                state, view, last_good_summary = self._empty, OverlayInput(), None
+            projection = "failed" if failure else str(state.get("freshness", "unavailable"))
+            transition = (projection, state.get("phase"), view.session_id, view.dispatch is not None, failure)
             with self._state_lock:
                 if stop.is_set() or not self._enabled:
                     return
-                if view.session_id is not None and view.session_id != last_session:
+                if view.session_id != last_session:
                     self._summary_visible = False
                     last_session = view.session_id
+                if self._live != state:
+                    self._sequence += 1
                 self._live, self._summary = state, last_good_summary
+                self._projection_status, self._projection_error = projection, failure
+                if projection == "live" and view.sample is not None:
+                    self._last_projection = datetime.now(timezone.utc).isoformat(timespec="seconds")
                 if source is not self._source:
                     self._live, self._summary = self._empty, None
                     last_good_summary = None
                     last_session = None
+            if transition != previous:
+                previous = transition
+                try:
+                    logging.log(
+                        logging.WARNING if failure else logging.INFO,
+                        "[overlay] state=%s phase=%s session=%s plan=%s failure=%s",
+                        *transition,
+                    )
+                except Exception:
+                    pass
             stop.wait(PROJECTION_INTERVAL)
 
     def show_summary(self, visible: bool) -> bool:
@@ -669,6 +752,7 @@ class OverlayRuntime:
             return None
         with self._state_lock:
             enabled, live, scenario = self._enabled, self._live, self._scenario
+            sequence = self._sequence
             preview = self._previews.get(selector.get("preview", ""))
             summary = self._summary if self._summary_visible else None
         widget_id = selector.get("widget")
@@ -703,6 +787,12 @@ class OverlayRuntime:
                 profile = store.published(selector.get("profile"))
             if profile is None:
                 return None
+            if not selector:
+                with self._state_lock:
+                    self._published = {
+                        key: profile[key] for key in ("id", "revision", "width", "height")
+                    }
+                state = {**state, "diagnostic_sequence": sequence}
         return {
             **state, "profile": profile, "widget_id": widget_id,
             "language": self.language,

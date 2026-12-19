@@ -1303,6 +1303,7 @@
         "winapp/uploader/flight_report.py",
         "winapp/uploader/flight_report_translations.py",
         "winapp/uploader/flight_simbrief.py",
+        "winapp/uploader/flight_telemetry.py",
         "winapp/uploader/flight_workflow.py",
         "winapp/uploader/gallery_audio.py",
         "winapp/uploader/gallery_black_matte.py",

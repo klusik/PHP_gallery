@@ -10,6 +10,7 @@
 
 import http.client
 import http.server
+from datetime import datetime, timezone
 import json
 import logging
 import re
@@ -66,6 +67,17 @@ PAGE_SELECTOR = re.compile(
 )
 STATIC_PATHS = ("/overlay.css", "/overlay.js")
 STATE_PATH = "/api/v1/state"
+RENDERER_STATUS_PATH = "/api/v1/renderer-status"
+# Type: int. Units: bytes. Scope: one renderer acknowledgement request.
+# Consumers: _OverlayHandler.do_POST. Rationale: only a few counters are accepted.
+MAX_RENDERER_STATUS_BYTES = 512
+# Type: int. Units: widgets. Scope: each renderer visibility counter.
+# Consumers: _OverlayHandler.do_POST. Rationale: bound diagnostic values for one canvas.
+MAX_RENDERER_WIDGET_COUNT = 1024
+# Type: float. Units: seconds. Scope: renderer acknowledgements per listener.
+# Consumers: _OverlayServer.renderer_status. Rationale: bound diagnostic update rate across viewers.
+RENDERER_STATUS_MIN_INTERVAL = 0.5
+RENDERER_COUNTS = ("configured", "visible", "group_hidden", "phase_hidden", "hidden", "missing", "geometry")
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
     "img-src 'self'; connect-src 'self'; object-src 'none'; "
@@ -169,10 +181,58 @@ class _OverlayServer(http.server.ThreadingHTTPServer):
         self.streams = threading.BoundedSemaphore(MAX_STREAMS)
         self._active: set[socket.socket] = set()
         self._active_lock = threading.Lock()
+        self._diagnostic_lock = threading.Lock()
+        self._renderer_at = 0.0
+        self._diagnostic: dict[str, JsonValue] = {
+            "clients": 0, "connections": 0, "deliveries": 0, "delivery_errors": 0,
+            "last_delivery_utc": None, "renderer": None,
+        }
         super().__init__((LOOPBACK, port), _OverlayHandler)
         port_suffix = "" if self.server_port == 80 else f":{self.server_port}"
         self.host_header = LOOPBACK + port_suffix
         self.origin = "http://" + self.host_header
+
+    def observe(self, event: str) -> None:
+        """Record read-only live transport activity without logging every frame.
+
+        Args:
+            event (str): Internal open, close, delivered or error identifier.
+        Returns:
+            None: Updates the in-memory counters for support export.
+        """
+        with self._diagnostic_lock:
+            counter = {"open": "connections", "delivered": "deliveries", "error": "delivery_errors"}.get(event)
+            if counter is not None:
+                self._diagnostic[counter] = int(self._diagnostic[counter]) + 1
+            if event in {"open", "close"}:
+                self._diagnostic["clients"] = int(self._diagnostic["clients"]) + (1 if event == "open" else -1)
+            elif event == "delivered":
+                self._diagnostic["last_delivery_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def renderer_status(self, report: dict[str, JsonValue]) -> None:
+        """Retain one validated renderer acknowledgement at a bounded rate.
+
+        Args:
+            report (dict[str, JsonValue]): Fixed render outcome, snapshot sequence and widget counts.
+        Returns:
+            None: Updates only local support metadata.
+        """
+        now = time.monotonic()
+        with self._diagnostic_lock:
+            if now - self._renderer_at >= RENDERER_STATUS_MIN_INTERVAL:
+                self._renderer_at = now
+                self._diagnostic["renderer"] = {
+                    **report, "at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                }
+
+    def diagnostics(self) -> dict[str, JsonValue]:
+        """Return a stable copy of bounded live delivery information.
+
+        Returns:
+            dict[str, JsonValue]: Listener counters and the latest verified renderer acknowledgement.
+        """
+        with self._diagnostic_lock:
+            return dict(self._diagnostic)
 
     def server_bind(self) -> None:
         """Claim exclusive socket ownership on Windows before binding.
@@ -324,7 +384,7 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
         """
         self._reply(405)
 
-    do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _reject_mutation
+    do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _reject_mutation
 
     def _authorized(self) -> bool:
         """Validate local routing and reject browser cross-site requests.
@@ -339,6 +399,48 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
                 None, ["none"], ["same-origin"],
             )
         )
+
+    def do_POST(self) -> None:
+        """Accept only the live renderer's same-origin bounded acknowledgement.
+
+        Returns:
+            None: Updates local statistics or rejects the request without changing output.
+        """
+        if self.path != RENDERER_STATUS_PATH:
+            self._reject_mutation()
+            return
+        if (not self._authorized()
+                or self.headers.get_all("Origin") != [self.server.origin]
+                or self.headers.get_all("Sec-Fetch-Site") != ["same-origin"]):
+            self._reply(403)
+            return
+        length = self.headers.get_all("Content-Length") or []
+        if (len(length) != 1 or re.fullmatch(r"[0-9]{1,4}", length[0]) is None
+                or not 0 < int(length[0]) <= MAX_RENDERER_STATUS_BYTES
+                or self.headers.get_all("Content-Type") != ["application/json"]
+                or self.headers.get("Transfer-Encoding") is not None
+                or self.headers.get("Expect") is not None):
+            self._reply(400)
+            return
+        try:
+            report = json.loads(self.rfile.read(int(length[0])))
+        except (OSError, ValueError, RecursionError):
+            self._reply(400)
+            return
+        if (not isinstance(report, dict) or set(report) != {"result", "sequence", *RENDERER_COUNTS}
+                or report["result"] not in ("rendered", "failed", "unavailable")
+                or type(report["sequence"]) is not int or not 0 <= report["sequence"].bit_length() <= 53
+                or report["sequence"] < 0
+                or any(type(report[key]) is not int or not 0 <= report[key] <= MAX_RENDERER_WIDGET_COUNT
+                       for key in RENDERER_COUNTS)
+                or sum(report[key] for key in RENDERER_COUNTS[1:]) != report["configured"]):
+            self._reply(400)
+            return
+        if self.server.snapshot({}) is None and report["result"] != "unavailable":
+            self._reply(409)
+            return
+        self.server.renderer_status(report)
+        self._reply(204)
 
     def do_GET(self) -> None:
         """Admit and serve one bounded, allowlisted read.
@@ -428,20 +530,26 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
         if path == STATE_PATH:
             self._reply(200, body)
         elif self.server.streams.acquire(blocking=False):
+            live = "preview" not in selector and "test" not in selector
+            if live:
+                self.server.observe("open")
             try:
-                self._stream(selector, body)
+                self._stream(selector, body, live)
             finally:
+                if live:
+                    self.server.observe("close")
                 self.server.streams.release()
         else:
             self._reply(503)
 
-    def _stream(self, selector: dict[str, str], initial: bytes) -> None:
+    def _stream(self, selector: dict[str, str], initial: bytes, live: bool) -> None:
         """Stream a full snapshot on connect and replace changes without queues.
 
         Args:
             selector (dict[str, str]): Validated master, profile, widget,
                 preview or test selector owned by this connection.
             initial (bytes): Complete encoded snapshot at connection admission.
+            live (bool): Whether the stream reports actual production delivery.
         Returns:
             None: Finishes on shutdown, stalled I/O or removal of the target.
         """
@@ -450,6 +558,8 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
         try:
             self._headers(200, "text/event-stream; charset=utf-8")
             self.wfile.write(b"data: " + initial + b"\n\n")
+            if live:
+                self.server.observe("delivered")
             while not self.server.stopping.wait(STREAM_TICK):
                 state = self.server.snapshot(selector)
                 if state is None:
@@ -459,13 +569,16 @@ class _OverlayHandler(http.server.BaseHTTPRequestHandler):
                 now = time.monotonic()
                 if current != previous:
                     self.wfile.write(b"data: " + current + b"\n\n")
+                    if live:
+                        self.server.observe("delivered")
                     previous = current
                     heartbeat_at = now + HEARTBEAT_SECONDS
                 elif now >= heartbeat_at:
                     self.wfile.write(b": heartbeat\n\n")
                     heartbeat_at = now + HEARTBEAT_SECONDS
         except (OSError, TypeError, ValueError):
-            return
+            if live and not self.server.stopping.is_set():
+                self.server.observe("error")
 
 
 class OverlayTransport:
@@ -530,6 +643,15 @@ class OverlayTransport:
                 and self._thread is not None and self._thread.is_alive()
                 and not self._server.stopping.is_set()
             )
+
+    def diagnostics(self) -> dict[str, JsonValue]:
+        """Read current listener and client counters without a loopback request.
+
+        Returns:
+            dict[str, JsonValue]: Bounded live activity or empty state when stopped.
+        """
+        server = self._server
+        return server.diagnostics() if server is not None else {}
 
     def read_response(self, port: int, path: str) -> tuple[int, str, bytes]:
         """Read a bounded response over the source's actual loopback route.

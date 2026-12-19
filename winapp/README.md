@@ -604,6 +604,11 @@ and height, and place the source above the simulator capture. The default
 address is `http://127.0.0.1:18765/overlay`. It follows your OBS profile
 selection and is restored when WinApp restarts.
 
+Start MSFS 2020 or 2024 on Windows. The enabled overlay attaches while Watcher
+is idle and works without a gallery connection. An optional SimBrief plan
+adds route and ETA information. Load, replace or clear it in **OBS setup**
+without reopening the Browser Source.
+
 **Test flight** in OBS setup opens a browser preview with simulated data.
 In the Designer, **Preview** follows your working layout, and **Save changes**
 updates OBS when it uses that profile. **Full Flight** is the starter for

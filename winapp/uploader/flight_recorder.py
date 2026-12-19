@@ -35,35 +35,22 @@ from uploader.flight_data import (
     _sample,
     analyze_session,
 )
+from uploader.flight_telemetry import (
+    FLIGHT_NATIVE_CLOSE_RETRY_INITIAL_SECONDS,
+    FLIGHT_NATIVE_CLOSE_RETRY_MAX_SECONDS,
+    FLIGHT_RECONNECT_INITIAL_SECONDS,
+    FLIGHT_RECONNECT_MAX_SECONDS,
+    FLIGHT_SAMPLE_INTERVAL_SECONDS,
+    LIVE_TELEMETRY_MAX_AGE_SECONDS,
+    FlightFrame,
+    FlightTelemetry,
+    RecordingFeed,
+)
+from uploader.flight_simbrief import DispatchPlan
 from uploader.simconnect_flight import SimConnectFlightClient
-from uploader.localization import gettext_noop
 from uploader.windows_game_processes import msfs_running
 from uploader.windows_file_identity import FILE_ATTRIBUTE_REPARSE_POINT
 
-# Initial wait after a disconnected simulator or open failure.
-# Type: float. Units: seconds. Scope: consecutive connection failures.
-# Consumers: FlightRecorder.run. Rationale: avoid repeated native loader attempts.
-FLIGHT_RECONNECT_INITIAL_SECONDS = 2.0
-# Maximum wait between retries while the simulator remains unavailable.
-# Type: float. Units: seconds. Scope: consecutive connection failures.
-# Consumers: FlightRecorder.run. Rationale: bounded quiet recovery without busy spin.
-FLIGHT_RECONNECT_MAX_SECONDS = 30.0
-# Retry failed native close while retaining the recorder's real owner.
-# Type: float. Units: seconds. Scope: one flight recorder closing one handle.
-# Consumers: FlightRecorder.run. Rationale: retry transient close failures
-# without releasing native ownership or spinning the recorder loop.
-FLIGHT_NATIVE_CLOSE_RETRY_INITIAL_SECONDS = 1.0
-# Bound the delay between retries of the same unconfirmed native close.
-# Type: float. Units: seconds. Scope: one flight recorder closing one handle.
-# Consumers: FlightRecorder.run. Rationale: preserve physical ownership while
-# limiting wakeups if the simulator remains unavailable.
-FLIGHT_NATIVE_CLOSE_RETRY_MAX_SECONDS = 30.0
-# Limit accepted frame samples to twenty per second; SimConnect supplies the
-# newest core packet from a bounded queue drain at this requested cadence.
-# Type: float. Units: seconds. Scope: one recorder thread.
-# Consumers: FlightRecorder.run. Rationale: preserve touchdown evidence while
-# bounding file growth below the simulator's native visual-frame frequency.
-FLIGHT_SAMPLE_INTERVAL_SECONDS = 0.05
 # Require uninterrupted dense persisted rows before restoring rollout capture.
 # Type: float. Units: seconds. Scope: one resumed flight session.
 # Consumers: FlightRecorder.from_session.
@@ -75,12 +62,6 @@ FLIGHT_RESUME_DENSE_GAP_LIMIT_SECONDS = FLIGHT_SAMPLE_INTERVAL_SECONDS * 3.0
 # Consumers: FlightRecorder.from_session.
 # Rationale: three dense ground observations exclude an isolated ground row.
 FLIGHT_RESUME_ROLLOUT_GROUND_SAMPLES = 3
-# Expire compact live readings when acquisition stalls rather than show stale
-# instrument values as current flight data.
-# Type: float. Units: seconds. Scope: recorder telemetry display snapshot.
-# Consumers: FlightRecorder.telemetry_snapshot and FlightUI.refresh_telemetry.
-# Rationale: three seconds tolerates dispatch jitter and bounds stale display.
-LIVE_TELEMETRY_MAX_AGE_SECONDS = 3.0
 # Treat this host elapsed gap as a pause or lost cadence.
 # Type: float. Units: seconds. Scope: consecutive samples.
 # Consumers: FlightRecorder._discontinuity.
@@ -346,6 +327,10 @@ class FlightRecorder(threading.Thread):
         self._elapsed_offset = 0.0
         self._checkpoint_lock = threading.Lock()
         self._sample_admission_lock = threading.Lock()
+        self._telemetry: FlightTelemetry | None = None
+        self._feed: RecordingFeed | None = None
+        self._dispatch_lock = threading.Lock()
+        self._initial_live_plan = False
         self._admitted_sample_batches = 0
         self._stopped_with_admitted_samples = False
         self._pending_discontinuity: str | None = None
@@ -578,8 +563,55 @@ class FlightRecorder(threading.Thread):
         self._verified_rollout_elapsed = None
         return policy
 
+    def bind_telemetry(self, telemetry: FlightTelemetry, *, new_session: bool = False) -> None:
+        """Bind an admitted but unstarted recorder to profile flight acquisition.
+
+        Args:
+            telemetry (FlightTelemetry): Profile's independent native acquisition owner.
+            new_session (bool): Save the first admitted live frame's optional plan
+                for a new session. Resumed sessions retain their own OFP.
+        Returns:
+            None: Uses the shared service when this recorder starts.
+        Raises:
+            RuntimeError: Recorder already started.
+        """
+        if self.ident is not None:
+            raise RuntimeError("Cannot rebind a running flight recorder.")
+        self._telemetry = telemetry
+        self._initial_live_plan = new_session
+
+    def set_dispatch(self, plan: DispatchPlan | None) -> None:
+        """Apply an explicit plan change to this exact recording's durable session.
+
+        Args:
+            plan (DispatchPlan | None): Accepted OFP or None to remove it.
+        Returns:
+            None: Fences the optional first-frame plan and applies the explicit choice.
+        """
+        with self._dispatch_lock:
+            self._initial_live_plan = False
+            if plan is not None:
+                plan.save(self.directory)
+            else:
+                (self.directory / "simbrief.json").unlink(missing_ok=True)
+
+    def _save_initial_dispatch(self, feed: RecordingFeed) -> None:
+        """Persist the plan selected for the first admitted observation, if any.
+
+        Args:
+            feed (RecordingFeed): Subscription with a fixed first-frame dispatch snapshot.
+        Returns:
+            None: Saves once unless the user already changed the durable plan explicitly.
+        """
+        if self._initial_live_plan:
+            with self._dispatch_lock:
+                if self._initial_live_plan:
+                    self._initial_live_plan = False
+                    if feed.initial_plan is not None:
+                        feed.initial_plan.save(self.directory)
+
     def stop(self) -> None:
-        """Request graceful stop and wake the cadence wait.
+        """Request graceful stop and fence later recording admission.
 
         Returns:
             None: Prevents later telemetry batches from being admitted, then
@@ -589,6 +621,8 @@ class FlightRecorder(threading.Thread):
             if self._admitted_sample_batches:
                 self._stopped_with_admitted_samples = True
             self.stop_event.set()
+            if self._feed is not None and self._telemetry is not None:
+                self._telemetry.detach_recording(self._feed)
 
     def has_report_samples(self) -> bool:
         """Report whether this session has or is admitting telemetry evidence.
@@ -603,6 +637,7 @@ class FlightRecorder(threading.Thread):
                 self._sample_count > 0
                 or self._admitted_sample_batches > 0
                 or self._stopped_with_admitted_samples
+                or bool(self._feed and self._feed.received)
             )
 
     def pause(self) -> None:
@@ -611,8 +646,11 @@ class FlightRecorder(threading.Thread):
         Returns:
             None: Resumption begins a discontinuous track segment.
         """
-        self.pause_event.set()
-        self._latest_sample = None
+        with self._sample_admission_lock:
+            self.pause_event.set()
+            self._latest_sample = None
+            if self._feed is not None and self._telemetry is not None:
+                self._telemetry.set_recording(self._feed, False)
 
     def resume(self) -> None:
         """Resume acquisition and mark the next sample as discontinuous.
@@ -620,10 +658,13 @@ class FlightRecorder(threading.Thread):
         Returns:
             None: Capture resumes on the next frame opportunity.
         """
-        if self.pause_event.is_set():
-            self.pause_event.clear()
-            if self._pending_discontinuity is None:
-                self._pending_discontinuity = "recorder resumed after pause"
+        with self._sample_admission_lock:
+            if self.pause_event.is_set() and not self.stop_event.is_set():
+                self.pause_event.clear()
+                if self._feed is not None and self._telemetry is not None:
+                    self._telemetry.set_recording(self._feed, True)
+                elif self._pending_discontinuity is None:
+                    self._pending_discontinuity = "recorder resumed after pause"
 
     def diagnostics_snapshot(self) -> dict[str, str | int | float | bool | None]:
         """Read current recorder progress without querying the simulator.
@@ -942,183 +983,124 @@ class FlightRecorder(threading.Thread):
             self.emit("info", "Flight recording: first telemetry sample saved.")
         return True
 
-    def run(self) -> None:
-        """Wait for MSFS 2020/2024, then acquire and checkpoint frame samples.
+    def _record_frame(
+        self, frame: FlightFrame, gap: str | None, persistence: _FlightPersistencePolicy,
+        started: float,
+    ) -> bool:
+        """Persist one admitted observation in its original receipt order.
+
+        Args:
+            frame (FlightFrame): Coherent native frame from the recording mailbox.
+            gap (str | None): Reason this subscriber resumes after a break.
+            persistence (_FlightPersistencePolicy): Existing sparse and dense capture owner.
+            started (float): Recording's monotonic start, independent of the live session.
+        Returns:
+            bool: Whether storage can continue after this observation.
+        """
+        sample = frame.sample(
+            self._elapsed_offset + max(0.0, frame.received_at - started), gap,
+        )
+        self.simulator = frame.simulator or self.simulator
+        self.simulator_build = frame.simulator_build or self.simulator_build
+        self.aircraft = frame.aircraft or self.aircraft
+        retained = persistence.samples_to_persist(sample)
+        mode = "rollout" if persistence.rollout_capture_active else (
+            "final approach" if persistence.final_approach else (
+                "approach" if persistence.high_resolution else "normal"
+            )
+        )
+        if mode != self._capture_mode:
+            self.emit("info", f"Flight capture: {mode}; " + (
+                "target=20 Hz; every acquired frame is retained."
+                if mode != "normal" else
+                "normal 1 Hz storage after sustained taxi or climb away."
+            ))
+            self._capture_mode = mode
+        for persisted_sample in retained:
+            previous = self._last_sample
+            if not self._write_sample(persisted_sample):
+                return False
+            if persistence.high_resolution:
+                self._detail_sample_count += 1
+                if previous is not None:
+                    self._detail_max_gap_seconds = max(
+                        self._detail_max_gap_seconds,
+                        persisted_sample.session_elapsed_seconds - previous.session_elapsed_seconds,
+                    )
+            self._emit_phase_change(persisted_sample)
+        self._latest_sample = None
+        self._latest_sample_received = frame.received_at
+        if not self.pause_event.is_set() and not self.stop_event.is_set() and frame.live:
+            self._latest_sample = sample
+        return True
+
+    def _standalone_telemetry(self) -> FlightTelemetry:
+        """Provide the same acquisition owner to a recorder outside the desktop shell.
 
         Returns:
-            None: Retains ownership through confirmed native close, then
-                persists the read-back terminal session metadata.
+            FlightTelemetry: Idle native service bound only to this recorder.
+        """
+        return FlightTelemetry(
+            lambda: self.dll_path, supported=True, present=msfs_running,
+            factory=SimConnectFlightClient, native_log=self.emit,
+            reconnect=(FLIGHT_RECONNECT_INITIAL_SECONDS, FLIGHT_RECONNECT_MAX_SECONDS),
+            close_retry=(FLIGHT_NATIVE_CLOSE_RETRY_INITIAL_SECONDS, FLIGHT_NATIVE_CLOSE_RETRY_MAX_SECONDS),
+        )
 
+    def run(self) -> None:
+        """Consume ordered admitted frames and checkpoint the durable session.
+
+        Returns:
+            None: Waits for last-demand native release or an independent live
+                owner's handoff, then verifies a successful terminal checkpoint.
         Raises:
-            OSError: Initial storage or the final durable checkpoint fails.
+            OSError: Initial storage or durable checkpoint verification fails.
         """
         self._initialize_storage_budget()
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.started_monotonic = time.monotonic()
+        started = self.started_monotonic = time.monotonic()
         self._checkpoint()
-        client = SimConnectFlightClient(self.dll_path, self.emit)
         persistence = self._new_persistence_policy()
-        failure_count = 0
-        retry_delay = FLIGHT_RECONNECT_INITIAL_SECONDS
-        self.emit(
-            "info", "Flight recorder armed; waiting for valid aircraft telemetry."
-        )
+        self.emit("info", "Flight recorder armed; waiting for valid aircraft telemetry.")
+        telemetry = self._telemetry or self._standalone_telemetry()
+        storage_ok = True
+        feed = None
         try:
-            while not self.stop_event.is_set():
-                if self.pause_event.is_set():
-                    self.stop_event.wait(FLIGHT_SAMPLE_INTERVAL_SECONDS)
-                    continue
-                # Check only before opening; connected capture retains its
-                # native cadence and detects simulator exit through SimConnect.
-                if not client.handle.value and not msfs_running():
-                    self._latest_sample = None
-                    self.stop_event.wait(FLIGHT_RECONNECT_INITIAL_SECONDS)
-                    continue
-                tick = time.monotonic()
-                try:
-                    observation = client.sample()
-                    if observation is None:
-                        self._latest_sample = None
-                        if client.last_error or not client.handle.value:
-                            failure_count += 1
-                            message = client.last_error or (
-                                "Simulator unavailable; reconnecting with backoff."
-                            )
-                            if not self.warnings or self.warnings[-1] != message:
-                                self.warnings.append(message)
-                                self.warnings = self.warnings[-MAX_SESSION_WARNINGS:]
-                                self._checkpoint()
-                            if failure_count == 1:
-                                self.emit(
-                                    "warning",
-                                    message,
-                                )
-                            self.stop_event.wait(retry_delay)
-                            retry_delay = min(
-                                FLIGHT_RECONNECT_MAX_SECONDS,
-                                retry_delay * 2.0,
-                            )
-                    else:
-                        with self._sample_admission_lock:
-                            admitted = not self.stop_event.is_set()
-                            if admitted:
-                                self._admitted_sample_batches += 1
-                        if not admitted:
-                            break
-                        try:
-                            failure_count = 0
-                            retry_delay = FLIGHT_RECONNECT_INITIAL_SECONDS
-                            sample, identity = observation
-                            received = time.monotonic()
-                            sample.session_elapsed_seconds = max(
-                                self._elapsed_offset
-                                + time.monotonic() - self.started_monotonic,
-                                self._elapsed_offset,
-                            )
-                            self.simulator = identity.get("simulator") or self.simulator
-                            self.simulator_build = (
-                                identity.get("simulator_build")
-                                or self.simulator_build
-                            )
-                            self.aircraft = identity.get("aircraft") or self.aircraft
-                            if identity.get("discontinuity"):
-                                sample.discontinuity_before = identity["discontinuity"]
-                            retained = persistence.samples_to_persist(sample)
-                            mode = "rollout" if persistence.rollout_capture_active else (
-                                "final approach" if persistence.final_approach else (
-                                    "approach" if persistence.high_resolution else "normal"
-                                )
-                            )
-                            if mode != self._capture_mode:
-                                self.emit("info", f"Flight capture: {mode}; " + (
-                                    "target=20 Hz; every acquired frame is retained."
-                                    if mode != "normal" else
-                                    "normal 1 Hz storage after sustained taxi or climb away."
-                                ))
-                                self._capture_mode = mode
-                            for persisted_sample in retained:
-                                previous = self._last_sample
-                                if self._write_sample(persisted_sample):
-                                    if persistence.high_resolution:
-                                        self._detail_sample_count += 1
-                                        if previous is not None:
-                                            self._detail_max_gap_seconds = max(
-                                                self._detail_max_gap_seconds,
-                                                persisted_sample.session_elapsed_seconds
-                                                - previous.session_elapsed_seconds,
-                                            )
-                                    self._emit_phase_change(persisted_sample)
-                                else:
-                                    self.stop()
-                                    break
-                            # Publish only once the frame's fields are settled.
-                            # Clear the previous reference before changing its
-                            # timestamp so readers can detect a torn observation.
-                            self._latest_sample = None
-                            self._latest_sample_received = received
-                            if (
-                                not self.pause_event.is_set()
-                                and not self.stop_event.is_set()
-                                and client.running is not False
-                                and client.pause_flags in (None, 0)
-                            ):
-                                self._latest_sample = sample
-                        finally:
-                            with self._sample_admission_lock:
-                                self._admitted_sample_batches -= 1
-                except Exception as exc:
-                    failure_count += 1
-                    retry_delay = min(
-                        FLIGHT_RECONNECT_MAX_SECONDS,
-                        max(FLIGHT_RECONNECT_INITIAL_SECONDS, retry_delay * 2.0),
-                    )
-                    message = f"Flight sample unavailable: {type(exc).__name__}: {exc}"
-                    if not self.warnings or self.warnings[-1] != message:
-                        self.warnings.append(message[:500])
-                        self.warnings = self.warnings[-MAX_SESSION_WARNINGS:]
-                        logging.debug(message, exc_info=True)
-                        self._checkpoint()
-                    self.stop_event.wait(retry_delay)
-                remaining = FLIGHT_SAMPLE_INTERVAL_SECONDS - (
-                    time.monotonic() - tick
-                )
-                self.stop_event.wait(max(0.01, remaining))
-        finally:
-            close_delay = FLIGHT_NATIVE_CLOSE_RETRY_INITIAL_SECONDS
-            previous_close_error = ""
-            while True:
-                try:
-                    client.stop()
+            with self._sample_admission_lock:
+                self._telemetry = telemetry
+                if not self.stop_event.is_set():
+                    feed = self._feed = telemetry.attach_recording(not self.pause_event.is_set(), self.session_id)
+            while feed is not None:
+                item = telemetry.read_recording(feed)
+                if item is None:
                     break
-                except OSError:
-                    close_error = gettext_noop(
-                        "Waiting for SimConnect to release the flight recorder."
-                    )
-                    if close_error != previous_close_error:
-                        self.warnings.append(close_error)
-                        self.warnings = self.warnings[-MAX_SESSION_WARNINGS:]
-                        previous_close_error = close_error
-                        try:
-                            self.emit("warning", close_error)
-                        except Exception:
-                            try:
-                                logging.warning(
-                                    "Flight recorder close warning callback failed.",
-                                    exc_info=True,
-                                )
-                            except Exception:
-                                pass
-                    threading.Event().wait(close_delay)
-                    close_delay = min(
-                        FLIGHT_NATIVE_CLOSE_RETRY_MAX_SECONDS,
-                        close_delay * 2.0,
-                    )
-            self._checkpoint(ended=True)
-            self.completed = True
-            self.emit(
-                "info",
-                f"Flight recording stopped; {self._sample_count} samples saved.",
-            )
+                with self._sample_admission_lock:
+                    self._admitted_sample_batches += 1
+                try:
+                    frame, gap = item
+                    self._save_initial_dispatch(feed)
+                    storage_ok = self._record_frame(frame, gap, persistence, started)
+                    if not storage_ok:
+                        break
+                finally:
+                    with self._sample_admission_lock:
+                        self._admitted_sample_batches -= 1
+        except (OSError, RuntimeError, ValueError) as error:
+            storage_ok = False
+            self.warnings.append("Flight recording storage or admission failed.")
+            logging.error("Flight recording failed (%s).", type(error).__name__)
+        finally:
+            self.stop()
+            telemetry.wait_for_unowned_release()
+        if feed is not None and feed.failed:
+            storage_ok = False
+            self.warnings.append("Flight recording stopped because the persistence backlog exceeded its limit.")
+        self._checkpoint(ended=storage_ok)
+        self.completed = storage_ok
+        if storage_ok:
+            self.emit("info", f"Flight recording stopped; {self._sample_count} samples saved.")
+        else:
+            self.emit("warning", "Flight recording is incomplete; the saved session is available for recovery.")
 
     def finalize(self) -> FlightAnalysis:
         """Stop, wait for the writer, then analyze a stable session.

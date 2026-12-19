@@ -13,6 +13,7 @@
 # License: MIT License (see LICENSE file in repository)
 """Build complete offline support text while filtering local sensitive data."""
 
+import json
 import math
 import os
 import re
@@ -38,6 +39,10 @@ SUPPORT_LOG_TAIL_MAX_BYTES = 65_536
 # Type: int. Units: bytes. Scope: one report log-tail seek.
 # Consumers: read_support_log. Rationale: One preceding byte is sufficient.
 SUPPORT_LOG_BOUNDARY_PROBE_BYTES = 1
+
+# Type: int. Units: files. Scope: the retained Watcher log rotations.
+# Consumers: build_support_report. Rationale: match the existing local rotating handler.
+SUPPORT_LOG_ARCHIVES = 3
 
 # Purpose: Bound each allowlisted metadata value before report formatting.
 # Type: int. Units: characters. Scope: one setting or runtime metadata value.
@@ -438,6 +443,23 @@ def read_support_log(log_path: Path, secrets: Iterable[str] = ()) -> tuple[str, 
     return status, redact_support_text(tail.decode('utf-8', errors='replace'), secrets)
 
 
+def format_overlay_support(snapshot: Mapping[str, object]) -> str:
+    """Present the source pipeline's separately observed stages in support text.
+
+    Args:
+        snapshot (Mapping[str, object]): Credential-free Overlay runtime metadata.
+    Returns:
+        str: Compact bounded owner, delivery and renderer facts for the support report.
+    """
+    fields = ("generation", "enabled", "port", "port_fault", "assets_ready", "profile", "sequence",
+              "acquisition", "projection", "projection_error", "last_projection_utc", "phase",
+              "freshness", "transport", "renderer_evidence")
+    return "\n".join([
+        "OBS Overlay",
+        *(f"{key}: {json.dumps(snapshot[key], ensure_ascii=True)}" for key in fields if key in snapshot),
+    ])
+
+
 def build_support_report(
     diagnostic_text: str,
     settings: Mapping[str, str | int | float | bool | None],
@@ -498,6 +520,14 @@ def build_support_report(
         lines.append(status)
         if status.startswith('status: included;'):
             lines.append(excerpt)
+        for generation in range(1, SUPPORT_LOG_ARCHIVES + 1):
+            archive = log_path.with_name(f"{log_path.name}.{generation}")
+            if archive.is_symlink() or not archive.is_file():
+                continue
+            _, tail = read_support_log(archive, known_secrets)
+            overlay = [line for line in tail.splitlines() if "[overlay]" in line]
+            if overlay:
+                lines.extend((f"Overlay diagnostics from log rotation {generation}", *overlay))
     report = "\n".join(lines)
     if len(report) > SUPPORT_REPORT_MAX_CHARS:
         marker = "\n[REPORT TRUNCATED]"

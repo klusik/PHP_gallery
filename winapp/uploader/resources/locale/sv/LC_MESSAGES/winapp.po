@@ -3083,3 +3083,36 @@ msgstr ""
 
 msgid "Waiting for flight data"
 msgstr "Väntar på flygdata"
+
+msgid "Waiting for Microsoft Flight Simulator"
+msgstr "Väntar på Microsoft Flight Simulator"
+
+msgid "Waiting for SimConnect"
+msgstr "Väntar på SimConnect"
+
+msgid "Live flight telemetry requires Windows"
+msgstr "Flygtelemetri i realtid kräver Windows"
+
+msgid "Simulator paused"
+msgstr "Simulatorn är pausad"
+
+msgid "Flight data is stale"
+msgstr "Flygdata är inaktuella"
+
+msgid "SimConnect is unavailable"
+msgstr "SimConnect är inte tillgängligt"
+
+msgid "Flight data is unavailable"
+msgstr "Flygdata är inte tillgängliga"
+
+msgid "Load SimBrief plan…"
+msgstr "Läs in SimBrief-plan…"
+
+msgid "Clear SimBrief plan"
+msgstr "Ta bort SimBrief-plan"
+
+msgid "SimBrief plan cleared."
+msgstr "SimBrief-planen har tagits bort."
+
+msgid "Could not update the SimBrief plan."
+msgstr "Det gick inte att uppdatera SimBrief-planen."

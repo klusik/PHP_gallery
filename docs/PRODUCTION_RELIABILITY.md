@@ -105,6 +105,11 @@ The controller opens the artifact before committing its response headers.
 The legacy ZIP endpoint refuses oversized requests before allocating an
 archive.
 
+The export job service creates `data/admin-log-exports/.htaccess` when it first
+opens job storage. The release includes the parent guard at `data/.htaccess`.
+Git ignores the generated export guard and the job service's runtime files by
+path.
+
 The job keeps a stable ID high-water mark with bounded keyset reads. It compares
 source fingerprints before and after assembly and stops if the selected rows
 change during either verification pass. Appends above the high-water mark stay

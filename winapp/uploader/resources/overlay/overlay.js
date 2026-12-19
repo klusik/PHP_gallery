@@ -828,6 +828,7 @@
                 width: current ? width : bounded(override.width ?? widget.width, 1, 1, CANVAS_LIMIT),
                 height: current ? height : bounded(override.height ?? widget.height, 1, 1, CANVAS_LIMIT),
                 visible: (override.visible ?? widget.visible) !== false && parent.visible,
+                visibilityReason: !parent.visible ? 'group_hidden' : override.visible === false ? 'phase_hidden' : 'hidden',
                 style: {
                     ...THEME,
                     ...(primitive ? {padding: 0} : {}),
@@ -1227,6 +1228,7 @@
         for (const view of widgets.values()) {
             if (view.retired) continue;
             const {kind, layout} = view;
+            view.missingData = false;
             if (!layout.visible) {
                 setVisibility(view, false);
                 continue;
@@ -1275,6 +1277,7 @@
                 valid = value !== null;
             }
             visible &&= valid || !layout.settings.hide_unavailable;
+            view.missingData = !valid && !visible;
             view.value.hidden = ['landing', 'statistics'].includes(kind) || (valid && value === null);
             const displayed = value ?? '—';
             const measurement = view.value.firstChild;
@@ -1291,6 +1294,52 @@
                 }, Math.max(1, expiry - performance.now()));
             }
         }
+    }
+
+    // Type: number. Units: milliseconds. Scope: the main live OBS page.
+    // Consumers: reportRenderer. Rationale: sample actual DOM visibility without measuring every frame.
+    const RENDERER_REPORT_INTERVAL_MS = 1500;
+    let lastRendererReport = -RENDERER_REPORT_INTERVAL_MS;
+
+    /**
+     * Send bounded aggregate evidence from the rendered live DOM.
+     * @param {Snapshot|null} state Last snapshot associated with the painted result.
+     * @param {string} result Rendered, failed or unavailable outcome.
+     * @returns {void} Reports counts only, without telemetry or profile contents.
+     */
+    function reportRenderer(state, result) {
+        if (location.pathname !== '/overlay' || typeof fetch !== 'function') return;
+        const now = performance.now();
+        if (now - lastRendererReport < RENDERER_REPORT_INTERVAL_MS) return;
+        lastRendererReport = now;
+        const sequence = state?.diagnostic_sequence ?? 0;
+        requestAnimationFrame(() => {
+            if (result === 'rendered' && last?.diagnostic_sequence !== sequence) return;
+            const counts = {configured: 0, visible: 0, group_hidden: 0, phase_hidden: 0, hidden: 0, missing: 0, geometry: 0};
+            if (result === 'rendered') {
+                const bounds = canvas.getBoundingClientRect();
+                for (const view of widgets.values()) {
+                    if (view.retired) continue;
+                    counts.configured++;
+                    if (!view.layout.visible) counts[view.layout.visibilityReason]++;
+                    else if (view.missingData) counts.missing++;
+                    else {
+                        const geometry = view.root.getBoundingClientRect();
+                        const style = getComputedStyle(view.root);
+                        const overlaps = geometry.width > 0 && geometry.height > 0 &&
+                            geometry.left < bounds.right && geometry.right > bounds.left &&
+                            geometry.top < bounds.bottom && geometry.bottom > bounds.top;
+                        if (overlaps && style.visibility !== 'hidden' && Number(style.opacity) > 0) counts.visible++;
+                        else counts.geometry++;
+                    }
+                }
+            }
+            fetch('/api/v1/renderer-status', {
+                method: 'POST', mode: 'same-origin', cache: 'no-store',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({result, sequence, ...counts}),
+            }).catch(() => {});
+        });
     }
 
     /**
@@ -1315,6 +1364,7 @@
         if (!state || state.version !== 1 || !state.profile || !Array.isArray(state.profile.widgets)
             || !Array.isArray(state.profile.groups)) {
             suspend();
+            reportRenderer(state, 'unavailable');
             return;
         }
         last = state;
@@ -1339,6 +1389,7 @@
         }
         recordLanding(state);
         drawWidgets(state);
+        reportRenderer(state, 'rendered');
     }
 
     /**
@@ -1367,11 +1418,13 @@
             try {
                 receive(JSON.parse(event.data));
             } catch (error) {
+                reportRenderer(last, 'failed');
                 suspend();
                 console.warn('Flight overlay snapshot could not be displayed.', error.name);
             }
         });
         source.addEventListener('error', () => {
+            reportRenderer(last, 'unavailable');
             suspend();
             if (source.readyState === EventSource.CLOSED) {
                 source.close();

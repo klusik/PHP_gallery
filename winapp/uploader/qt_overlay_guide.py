@@ -44,12 +44,25 @@ SOURCE_ERRORS = {
     "listener": gettext_noop("The local Overlay server is unavailable."),
 }
 
+FLIGHT_STATUS_LABELS = {
+    "waiting_for_msfs": gettext_noop("Waiting for Microsoft Flight Simulator"),
+    "waiting_for_simconnect": gettext_noop("Waiting for SimConnect"),
+    "dll_unavailable": gettext_noop("SimConnect is unavailable"),
+    "unsupported": gettext_noop("Live flight telemetry requires Windows"),
+    "paused": gettext_noop("Simulator paused"),
+    "stale": gettext_noop("Flight data is stale"),
+    "unavailable": gettext_noop("SimConnect is unavailable"),
+    "sample_failed": gettext_noop("Flight data is unavailable"),
+}
+
 
 class QtOverlayGuide(QDialog):
     """Offer one verified Browser Source with an optional port setting."""
 
     library_changed = Signal()
     test_changed = Signal()
+    simbrief_requested = Signal()
+    simbrief_clear_requested = Signal()
 
     def __init__(
         self, runtime: OverlayRuntime, parent: QWidget | None = None,
@@ -183,6 +196,11 @@ class QtOverlayGuide(QDialog):
         actions.addWidget(self.test_button)
         actions.addStretch(1)
         body.addLayout(actions)
+        plans = QHBoxLayout()
+        plans.addWidget(ActionButton(gettext("Load SimBrief plan…"), self.simbrief_requested.emit))
+        plans.addWidget(ActionButton(gettext("Clear SimBrief plan"), self.simbrief_clear_requested.emit))
+        plans.addStretch(1)
+        body.addLayout(plans)
         page.addWidget(card)
 
         instructions = QLabel(gettext(
@@ -367,6 +385,9 @@ class QtOverlayGuide(QDialog):
         label = self._source_label(None if self._configuring else available)
         if ready and not self.runtime.has_flight_data:
             label += " · " + gettext("Waiting for flight data")
+            reason = FLIGHT_STATUS_LABELS.get(self.runtime.flight_status)
+            if reason:
+                label += "\n" + gettext(reason)
             self.status.setToolTip(gettext("Some widgets stay hidden until flight data is available."))
         else:
             self.status.setToolTip("")
