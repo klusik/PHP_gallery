@@ -1,5 +1,60 @@
 # Patch notes
 
+## Version 1.14.6
+
+PHP Gallery 1.14.6 includes WinApp 2.4.5, which can show live flight data in OBS
+while Watcher is idle. This release also improves local qualification and keeps
+runtime Admin log exports out of Git status.
+
+### Highlights
+
+#### Live flight data in OBS
+
+- Enabled live telemetry at the existing `/overlay` address without starting
+  Watcher, linking a gallery or creating a recording. Starting or stopping a
+  recording during a flight keeps the live overlay session active.
+  [#571](https://github.com/klusik/PHP_gallery/issues/571)
+  [PR #572](https://github.com/klusik/PHP_gallery/pull/572)
+- Made SimBrief plan loading, replacement and clearing available independently
+  of recording. A loaded plan can enrich the current or upcoming flight, while
+  live instruments also work without a plan.
+- Added OBS details to the local **Support diagnostics** export. The report
+  shows the last successful acquisition, projection, delivery and browser
+  acknowledgement, including when a profile hides all widgets.
+
+#### Admin log exports
+
+- Added specific Git ignore entries for the guard and job files created by the
+  Admin log export service. Apache blocks direct HTTP access to stored exports.
+  [#571](https://github.com/klusik/PHP_gallery/issues/571)
+  [PR #572](https://github.com/klusik/PHP_gallery/pull/572)
+
+### Technical Details
+
+- Added a shared, demand-driven flight acquisition owner in
+  `winapp/uploader/flight_telemetry.py`. The recorder consumes ordered frames
+  through a bounded queue and retains its own session identity and timing.
+  Browser acknowledgements add visibility evidence to the bounded, redacted
+  diagnostics.
+- Aligned local WinApp qualification with the pinned Linux CI runtime. Added
+  native Qt and Apache/Chromium preflight, isolated Qt cases, and run-specific
+  progress and prerequisite diagnostics.
+  [#567](https://github.com/klusik/PHP_gallery/issues/567)
+  [PR #570](https://github.com/klusik/PHP_gallery/pull/570)
+- Expanded Qt, recorder and Chromium coverage for the shared acquisition
+  lifecycle, SimBrief changes and overlay visibility. Updated all four manual
+  editions with the standalone overlay workflow.
+
+### User Impact
+
+- Streamers can use their existing OBS source with Watcher idle and start a
+  recording later in the same flight. The local support report helps identify
+  where data stopped reaching the overlay.
+- Administrators using a Git checkout can generate diagnostic and complete log
+  exports while keeping a clean working tree.
+- Maintainers can identify a missing prerequisite before running the full local
+  audit and follow suite progress while it runs.
+
 ## Version 1.14.5
 
 PHP Gallery 1.14.5 includes WinApp 2.4.4, which makes the flight overlay easier
