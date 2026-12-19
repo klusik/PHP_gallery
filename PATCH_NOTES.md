@@ -1,5 +1,67 @@
 # Patch notes
 
+## Version 1.14.7
+
+PHP Gallery 1.14.7 reduces the database work and storage needed for telemetry.
+Lightweight SQL diagnostics and aggregate media statistics are the defaults
+when their collection is enabled.
+
+### Highlights
+
+#### Lightweight telemetry
+
+- Made Lightweight the default SQL diagnostics mode for new installations and
+  the first upgrade to this version. It keeps operation counts, durations,
+  slow queries and failures by route and operation. In **Admin → Telemetry**,
+  administrators can choose **Off**, **Lightweight** or **Full diagnostics**.
+  Full adds normalized query fingerprints and table names for troubleshooting.
+  [#574](https://github.com/klusik/PHP_gallery/issues/574)
+  [PR #576](https://github.com/klusik/PHP_gallery/pull/576)
+- Aggregated successful thumbnail, original image and download transfers by
+  default. Counts, bytes and variants feed the existing reports. The separate
+  **Detailed media transfers** setting can retain individual transfers for
+  troubleshooting.
+- Carried forward collection choices, privacy settings, sampling, retention
+  and existing records. The Setup Wizard uses the same defaults. A later
+  administrator choice of Full survives restarts and upgrades.
+
+### Technical Details
+
+#### Backend and database
+
+- Reduced settings reads through a request-scoped snapshot in
+  `app/services/telemetry_settings.php`. Transactional settings flows read live
+  values. `app/models/telemetry.php` commits browser events, session deltas and
+  hourly counters in one transaction. When storage cannot be verified, the
+  endpoint returns an unconfirmed stored count.
+- Added `database/migrations/202612190001_telemetry_lightweight_defaults.php`.
+  It seeds the two detail flags in one replay-safe statement. Existing master
+  and SQL Off settings continue to pause collection in their respective scopes.
+  Collection requires verified settings storage. The SQL observer retains
+  bounded metrics and excludes raw SQL, parameter values and credentials.
+- Skipped replacement for unchanged provisional days in
+  `app/services/telemetry_rollup.php`. Long-window reports combine finalized
+  archive days with eligible hourly data. The archive checkpoint continues to
+  protect hourly data during maintenance.
+
+#### Admin and testing
+
+- Localized the Telemetry controls and updated all four administrator manuals.
+  Storage diagnostics distinguish retained rows, allocated space and coverage.
+- Verified fresh installation, legacy upgrade, interrupted migration replay
+  and the Full opt-in on MySQL and MariaDB. Stabilized the SimBrief browser
+  fixture by waiting for PDF layout to settle before checking keyboard render
+  counts.
+
+### User Impact
+
+- Browser telemetry submits batches with less database work. The matched
+  400-event fixture executed 421 SQL statements, down from 4,001.
+- Administrators keep media volume and database activity reports with lower
+  storage growth. In the 10,000-media-request fixture, Lightweight added 291
+  data and index pages, down from 1,372. File allocation includes reserved
+  space and is reported separately.
+
 ## Version 1.14.6
 
 PHP Gallery 1.14.6 includes WinApp 2.4.5, which can show live flight data in OBS
