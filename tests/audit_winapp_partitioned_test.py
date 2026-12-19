@@ -306,6 +306,8 @@ class BaselineCanonicalProofTests(unittest.TestCase):
         self.assertTrue(linux_qt_split_enabled(
             "1", "linux", None, None, "", local_integration=True,
         ))
+        with self.assertRaisesRegex(ValueError, "complete canonical partition plan"):
+            linux_qt_split_enabled("1", "linux", None, None, "", local_integration=True, partition_count=13)
         for setting, platform, baseline, windows_mode in (
             (None, "linux", None, ""),
             ("1", "win32", None, ""),

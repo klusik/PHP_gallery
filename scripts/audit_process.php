@@ -43,6 +43,23 @@ const AUDIT_PROCESS_TERMINATION_GRACE_MICROSECONDS = 100000;
 const AUDIT_PROCESS_POOL_POLL_MICROSECONDS = 10000;
 
 /**
+ * Return captured output for an audit or prerequisite diagnostic.
+ * @param array{exit_code:int,stdout:string,stderr:string,timed_out:bool,blocked?:bool,duration:float} $process Captured process result.
+ * @return string Trimmed stdout and stderr joined by one newline when both exist.
+ */
+function audit_process_output(array $process): string
+{
+    $parts = [];
+    if (trim((string) $process['stdout']) !== '') {
+        $parts[] = rtrim((string) $process['stdout']);
+    }
+    if (trim((string) $process['stderr']) !== '') {
+        $parts[] = rtrim((string) $process['stderr']);
+    }
+    return implode("\n", $parts);
+}
+
+/**
  * Resolve the conservative PHP worker count, rejecting invalid configuration.
  *
  * @param ?string $override Explicit setting, or null to read PHP_GALLERY_AUDIT_WORKERS.

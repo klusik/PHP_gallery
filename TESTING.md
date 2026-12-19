@@ -2985,16 +2985,34 @@ candidate changes. Hosted qualification covers its operating systems and
 database combinations independently.
 [Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
 
-On Linux, use CPython 3.14.10 in a dedicated environment, install
-`winapp/requirements.txt`, and point `PHP_GALLERY_PYTHON` to that interpreter.
-Install Xvfb, xauth and the XCB/graphics dependencies listed in the
-[Linux WinApp job](.github/workflows/winapp-gallery-sections.yml).
-Before starting the suites, local integration uses `xvfb-run -a` to check the
-pinned WinApp dependencies and start Qt on XCB. The WinApp suite uses the same
-display setup and `PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT=1` as Linux CI.
-It reads the interpreter's installed bytecode caches and disables bytecode
-writes. A custom `PYTHONPYCACHEPREFIX` is cleared for this suite because it
-can bypass those caches and slow down every isolated Qt process.
+On Linux, use the CPython patch version in `.github/ci-python-version`, PHP
+CLI 8.5 with a `512M` memory limit, Node 22, and the native Linux job's Xvfb,
+xauth, DejaVu Sans and XCB/graphics packages. Install Chromium with a working
+sandbox and configure Apache's PHP module and a dedicated MySQL or MariaDB
+service as described in the disposable fixture instructions.
+[Linux WinApp job](.github/workflows/winapp-gallery-sections.yml) · [Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
+
+Select the pinned base interpreter with `PHP_GALLERY_PYTHON` and prepare or
+refresh the dedicated environment. The command prints its prepared
+interpreter path for later runs. Its cache key includes the interpreter,
+platform architecture and every declared environment input.
+
+```bash
+export PHP_GALLERY_PYTHON
+PHP_GALLERY_PYTHON="$(php scripts/gallery_workflow_run.php --prepare-local-python)"
+php scripts/gallery_workflow_run.php --preflight-local-integration
+php scripts/audit.php --suite=winapp-partitioned --local-winapp
+```
+
+The prerequisite check exercises PHP and Node capabilities, temporary storage,
+the owned database, an Apache PHP request, and the sandboxed Chromium fixture.
+The local and hosted native Linux coordinators share Xvfb at 1280 × 1024 × 24,
+XCB, a proportional font, pinned dependencies and the canonical partition plan.
+The preflight checks the actual screen and font. It refreshes checked-hash
+bytecode for `winapp/tests` and `winapp/uploader` once. The native
+processes read this cache and the installed interpreter cache with bytecode
+writes disabled. Equal-size source changes with a preserved timestamp still
+invalidate checked-hash entries.
 That plan retains all fourteen partitions and runs each native Qt case in
 its own process. Reusing an XCB process across a cohort can crash PySide6
 when the next Photos window is created. Isolated Linux fixtures close the
@@ -3006,6 +3024,23 @@ disposable fixture account for the additional process startups. Each local
 Linux partition wrapper allows 240 seconds. The 101 cases in partition nine
 completed in 202 seconds in the Codex Cloud reproduction. Native fixtures
 and hosted partitions continue to use their existing deadlines.
+
+The local fixture launcher prints the exact run directory. Inspect its compact
+progress with the following command and follow the reported log for a failure.
+
+```bash
+php scripts/audit.php --local-status 'cache/test-audit/local-<run-id>/progress.json'
+```
+
+The progress file identifies the source fingerprint, environment, current suite,
+completed and remaining counts, child exit details, and the complete report
+path. A released progress lease with a running checkpoint means
+`INTERRUPTED`. Restart the complete audit after fixing and verifying the affected
+owners. A prerequisites-only `PASS` leaves qualification incomplete. A full
+run requires successful fixture cleanup, all 18 suites and the final unchanged
+source check. The existing candidate integrity suites now run before functional
+owners in local integration.
+[CI inventory and baseline](docs/CI_LOCAL_QUALIFICATION_567.md).
 
 The authoring audit tests current worktree bytes and changes already committed on the
 branch. It includes staged edits present on disk, unstaged edits, new admitted

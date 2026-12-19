@@ -42,6 +42,14 @@ const PROCESS_SETTLEMENT_TIMEOUT_MS = 5000;
  */
 const PROCESS_POLL_MS = 25;
 
+/**
+ * Allow a synthetic renderer to finish after the browser root exits.
+ * Type: integer. Units: milliseconds. Scope: one test-owned renderer process.
+ * Consumers: startDrainingProcessTree().
+ * Rationale: outlast the first process-table observation while staying within the existing graceful budget.
+ */
+const RENDERER_DRAIN_MS = 150;
+
 const temporaryRoot = await mkdtemp(path.join(tmpdir(), 'php-gallery-browser-owner-'));
 const childPidFile = path.join(temporaryRoot, 'child.pid');
 const childReadyFile = path.join(temporaryRoot, 'child.ready');
@@ -102,6 +110,43 @@ async function startIgnoringProcessTree(withDescendant = true) {
     return {parent, exit, childPid};
 }
 
+/**
+ * Spawn a private browser surrogate whose renderer drains after the root exits.
+ * @returns {Promise<{parent:import('node:child_process').ChildProcess,exit:Promise<number|null>,childPid:number}>} Direct child, exact exit observation and renderer PID.
+ */
+async function startDrainingProcessTree() {
+    await rm(childPidFile, {force: true});
+    await rm(childReadyFile, {force: true});
+    const releaseFile = path.join(temporaryRoot, 'renderer-release');
+    const childSource = [
+        "const fs = require('node:fs');",
+        `fs.writeFileSync(${JSON.stringify(childReadyFile)}, 'ready');`,
+        `const timer = setInterval(() => {`,
+        `    if (!fs.existsSync(${JSON.stringify(releaseFile)})) return;`,
+        "    clearInterval(timer);",
+        `    setTimeout(() => process.exit(0), ${RENDERER_DRAIN_MS});`,
+        `}, ${PROCESS_POLL_MS});`,
+    ].join('\n');
+    const parentSource = [
+        "const {spawn} = require('node:child_process');",
+        "const fs = require('node:fs');",
+        `const child = spawn(process.execPath, ['-e', ${JSON.stringify(childSource)}], {stdio: 'ignore'});`,
+        `const timer = setInterval(() => {`,
+        `    if (!fs.existsSync(${JSON.stringify(childReadyFile)})) return;`,
+        "    clearInterval(timer);",
+        `    fs.writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid));`,
+        `}, ${PROCESS_POLL_MS});`,
+        "process.stdin.once('data', () => {",
+        `    fs.writeFileSync(${JSON.stringify(releaseFile)}, 'release');`,
+        "    process.exit(0);",
+        "});",
+    ].join('\n');
+    const parent = spawn(process.execPath, ['-e', parentSource], {stdio: ['pipe', 'ignore', 'ignore']});
+    const exit = once(parent, 'exit').then(([code]) => code);
+    exit.catch(() => {});
+    return {parent, exit, childPid: await waitForChildPid()};
+}
+
 try {
     assert.equal(browserFailureCategory(Object.assign(new Error('spawn failed'), {code: 'ENOENT'}), 'startup'), 'dependency');
     assert.equal(browserFailureCategory(new ReferenceError('readFixtureResult is not defined'), 'result'), 'application',
@@ -134,6 +179,21 @@ try {
         });
     }
     if (process.platform === 'linux') {
+        const draining = await startDrainingProcessTree();
+        const drainingSnapshot = await captureOwnedProcessTree(draining.parent);
+        assert.ok(drainingSnapshot.has(draining.childPid));
+        try {
+            await closeOwnedBrowser(async method => {
+                assert.equal(method, 'Browser.close');
+                draining.parent.stdin.end('close');
+                return {};
+            }, draining.parent, draining.exit, drainingSnapshot, () => true);
+            assert.equal(draining.parent.exitCode, 0);
+            await assertProcessSettled(draining.childPid);
+        } finally {
+            await terminateOwnedProcessTree(draining.parent, draining.exit, 'draining fixture', drainingSnapshot);
+        }
+
         const tree = await startIgnoringProcessTree();
         const snapshot = await captureOwnedProcessTree(tree.parent);
         assert.ok(snapshot.has(tree.parent.pid), 'Snapshot retains the exact spawned browser process.');

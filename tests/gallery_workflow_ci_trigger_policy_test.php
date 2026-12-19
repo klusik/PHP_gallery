@@ -530,7 +530,7 @@ namespace {
             )
             && str_contains($portableOwner, "PHP_GALLERY_REQUIRE_PILLOW: '1'")
             && str_contains($portableOwner, 'uses: actions/setup-python@v6')
-            && str_contains($portableOwner, "python-version: '3.14.10'")
+            && str_contains($portableOwner, 'python-version-file: .github/ci-python-version')
             && str_contains(
                 $portableOwner,
                 'Install declared WinApp core test dependencies',
@@ -742,7 +742,7 @@ namespace {
         'Exactly one stable browser job must require Chromium independently of the runtime matrix.',
     );
     check(
-        str_contains($browserJob, "python-version: '3.14.10'")
+        str_contains($browserJob, 'python-version-file: .github/ci-python-version')
             && str_contains(
                 $browserJob,
                 'pip install --disable-pip-version-check -c winapp/constraints.txt Pillow',

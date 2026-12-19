@@ -399,7 +399,7 @@ function relative_path(string $path, ?string $rootPath = null): string
  * Parse the supported audit command-line options.
  *
  * @param list<string> $arguments Full command-line argument vector, including the script name.
- * @return array{profile:string,suite:?string,report:?string,json:?string,no_report:bool,help:bool,changed:bool} Normalized audit options; strings are supplied values and flags are booleans.
+ * @return array{profile:string,suite:?string,report:?string,json:?string,no_report:bool,help:bool,changed:bool,local-preflight:bool,local-winapp:bool,local-status:?string} Normalized audit options; strings are supplied values and flags are booleans.
  */
 function parse_options(array $arguments): array
 {
@@ -411,6 +411,9 @@ function parse_options(array $arguments): array
         'no_report' => false,
         'help' => false,
         'changed' => false,
+        'local-preflight' => false,
+        'local-winapp' => false,
+        'local-status' => null,
     ];
 
     for ($index = 1, $count = count($arguments); $index < $count; $index++) {
@@ -427,7 +430,15 @@ function parse_options(array $arguments): array
             $options['changed'] = true;
             continue;
         }
-        foreach (['profile', 'suite', 'report', 'json'] as $name) {
+        if ($argument === '--local-preflight') {
+            $options['local-preflight'] = true;
+            continue;
+        }
+        if ($argument === '--local-winapp') {
+            $options['local-winapp'] = true;
+            continue;
+        }
+        foreach (['profile', 'suite', 'report', 'json', 'local-status'] as $name) {
             $prefix = '--' . $name . '=';
             if (str_starts_with($argument, $prefix)) {
                 $options[$name] = substr($argument, strlen($prefix));
@@ -743,12 +754,12 @@ function resolve_python_command(): ?array
 }
 
 /**
- * Pin the Python patch version used for Linux WinApp qualification.
- * Type: string. Units: Python version. Scope: Linux local-integration Qt.
- * Consumers: audit_linux_winapp_command().
- * Rationale: the successful Linux CI used CPython 3.14.10 with the pinned Qt wheels.
+ * Specify the actual X11 screen used for native Linux WinApp qualification.
+ * Type: string. Units: pixels and color-depth bits. Scope: the disposable Xvfb screen.
+ * Consumers: audit_linux_winapp_command() and its Qt screen probe.
+ * Rationale: the passing native Linux CI used XCB at 1280 by 1024 pixels and 24 bits.
  */
-const AUDIT_WINAPP_LINUX_PYTHON = '3.14.10';
+const AUDIT_WINAPP_LINUX_SCREEN = '1280x1024x24';
 
 /**
  * Select the canonical Linux partition plan from the local integration launcher.
@@ -768,14 +779,31 @@ const AUDIT_WINAPP_LINUX_LOCAL_MODE = '--linux-local-integration';
 const AUDIT_WINAPP_LOCAL_LINUX_PARTITION_SECONDS = 240;
 
 /**
+ * Read the single CPython patch version consumed by Actions and local setup.
+ * @param string $root Repository root owning the Actions version file.
+ * @return string Exact CPython version in major.minor.patch form.
+ * @throws \RuntimeException When the shared pin is unavailable or malformed.
+ */
+function audit_ci_python_version(string $root): string
+{
+    $pinPath = $root . '/.github/ci-python-version';
+    $version = is_readable($pinPath) ? trim((string) file_get_contents($pinPath)) : '';
+    if (preg_match('/^\d+\.\d+\.\d+$/D', $version) !== 1) {
+        throw new \RuntimeException('Expected an exact CPython version in .github/ci-python-version.');
+    }
+    return $version;
+}
+
+/**
  * Prepare and probe the Linux CI display and process isolation before any suite runs.
  *
  * @param list<string>|null $python Resolved Python command prefix, or null when unavailable.
  * @param string $root Repository root owning the WinApp dependency constraints.
- * @return list<string> Validated command prefix for native Qt execution in Xvfb.
+ * @param bool $localIntegration Admit an ordinary local audit and require its dedicated venv.
+ * @return array{command:list<string>,observation:string} Validated Xvfb prefix and measured runtime identity.
  * @throws \RuntimeException When the Linux WinApp environment cannot match CI.
  */
-function audit_linux_winapp_command(?array $python, string $root): array
+function audit_linux_winapp_command(?array $python, string $root, bool $localIntegration): array
 {
     $xvfb = find_executable('xvfb-run');
     $env = find_executable('env');
@@ -789,45 +817,50 @@ function audit_linux_winapp_command(?array $python, string $root): array
     }
 
     $command = [
-        $xvfb, '-a', $env,
+        $xvfb, '-a', '-s', '-screen 0 ' . AUDIT_WINAPP_LINUX_SCREEN, $env,
         '-u', 'PYTHONPYCACHEPREFIX',
-        '-u', 'QT_QPA_PLATFORM',
+        '-u', 'PYTHONPATH',
+        '-u', 'PYTHONOPTIMIZE',
         '-u', 'QT_QPA_PLATFORMTHEME',
         '-u', 'QT_QUICK_BACKEND',
         '-u', 'QT_SCALE_FACTOR',
         '-u', 'QT_SCREEN_SCALE_FACTORS',
+        'QT_QPA_PLATFORM=xcb',
+        'PYTHONDONTWRITEBYTECODE=1',
+        'PYTHONNOUSERSITE=1',
         'PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT=1',
         'PHP_GALLERY_WINAPP_SOURCE_PROFILE=pyside6',
         ...$python,
     ];
     $probe = <<<'PYTHON'
+from compileall import compile_dir
 from importlib.metadata import PackageNotFoundError, version
 import os
 from pathlib import Path
 from platform import python_version
+from py_compile import PycInvalidationMode
 import sys
+from time import perf_counter
 
-from scripts.audit_winapp_partitioned import (
-    LINUX_QT_LOCAL_MODE, LINUX_QT_SPLIT_ENV, linux_qt_split_enabled,
-)
-
-if python_version() != sys.argv[1]:
-    raise SystemExit(f"Use Python {sys.argv[1]} for Linux WinApp Qt (found {python_version()}).")
-if sys.argv[2] != LINUX_QT_LOCAL_MODE or not linux_qt_split_enabled(
-    os.environ.get(LINUX_QT_SPLIT_ENV), sys.platform, os.environ.get("GITHUB_ACTIONS"),
-    os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"), "", local_integration=True,
-):
-    raise SystemExit("The Linux local-integration partition mode is unavailable.")
+expected_version, mode, geometry, partitions = sys.argv[1:]
+if sys.implementation.name != "cpython" or python_version() != expected_version:
+    raise SystemExit(f"Use CPython {expected_version} for Linux WinApp Qt "
+                     f"(found {sys.implementation.name} {python_version()}).")
+if mode and sys.prefix == sys.base_prefix:
+    raise SystemExit("Select the dedicated Linux WinApp qualification virtual environment.")
 
 pins = {}
-for path in ("winapp/constraints.txt", "winapp/requirements-qt.txt"):
+for path in ("winapp/constraints.txt", "winapp/requirements-qt.txt", ".github/ci-linux-python-constraints.txt"):
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         package, separator, pinned = line.partition("==")
-        if separator and not package.startswith("#") and ";" not in pinned:
-            pins[package] = pinned
-packages = ("Pillow", "pystray", "reportlab", "pypdf", "polib", "charset-normalizer", "six",
+        value, _, marker = pinned.partition(";")
+        if separator and not package.startswith("#") and marker.strip() in ('', 'sys_platform == "linux"'):
+            pins[package] = value.strip()
+packages = ("Pillow", "pystray", "python-xlib", "reportlab", "pypdf", "polib", "charset-normalizer", "six",
             "PySide6-Essentials", "shiboken6")
 for package in packages:
+    if package not in pins:
+        raise SystemExit(f"Missing qualification pin for {package}.")
     try:
         installed = version(package)
     except PackageNotFoundError:
@@ -836,17 +869,46 @@ for package in packages:
         raise SystemExit(f"{package}: expected {pins[package]}, found {installed}. "
                          "Install winapp/requirements.txt with the selected Python.")
 
+from PySide6.QtGui import QFontDatabase, QFontInfo
 from PySide6.QtWidgets import QApplication
 
 app = QApplication([])
 if app.platformName() != "xcb" or app.primaryScreen() is None:
     raise SystemExit("Expected the xcb Qt backend and a working Xvfb screen.")
-screen = app.primaryScreen().size()
+screen = app.primaryScreen()
+observed = f"{screen.size().width()}x{screen.size().height()}x{screen.depth()}"
+if observed != geometry:
+    raise SystemExit(f"Expected Xvfb screen {geometry}, found {observed}.")
+font = QFontInfo(app.font())
+if not QFontDatabase.hasFamily("DejaVu Sans") or font.fixedPitch():
+    raise SystemExit(f"Install fonts-dejavu-core and enable a proportional Qt desktop font "
+                     f"(found {font.family()}).")
+
+# Refresh only repository Python bytecode. Installed packages keep their own cache.
+# A checked source hash invalidates equal-length edits with preserved timestamps.
+cache_start = perf_counter()
+for source in ("winapp/tests", "winapp/uploader"):
+    if not compile_dir(source, quiet=1, force=True, invalidation_mode=PycInvalidationMode.CHECKED_HASH):
+        raise SystemExit(f"Could not prepare checked source bytecode for {source}.")
+from scripts.audit_winapp_partitioned import (
+    LINUX_QT_LOCAL_MODE, LINUX_QT_SPLIT_ENV, linux_qt_split_enabled,
+)
+
+if not linux_qt_split_enabled(
+    os.environ.get(LINUX_QT_SPLIT_ENV), sys.platform, os.environ.get("GITHUB_ACTIONS"),
+    os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"),
+    os.environ.get("PHP_GALLERY_AUDIT_WINAPP_WINDOWS_MODE", ""),
+    local_integration=mode == LINUX_QT_LOCAL_MODE, partition_count=int(partitions),
+):
+    raise SystemExit("The Linux WinApp partition mode is unavailable.")
 print(f"Linux WinApp Qt preflight: Python {python_version()}, Qt {version('PySide6-Essentials')}, "
-      f"xcb {screen.width()}×{screen.height()}, CI process split.")
+      f"xcb {observed}, {font.family()}, CI process split, "
+      f"checked source bytecode {perf_counter() - cache_start:.2f}s.")
 PYTHON;
     $result = run_process([
-        ...$command, '-c', $probe, AUDIT_WINAPP_LINUX_PYTHON, AUDIT_WINAPP_LINUX_LOCAL_MODE,
+        ...$command, '-c', $probe, audit_ci_python_version($root),
+        $localIntegration ? AUDIT_WINAPP_LINUX_LOCAL_MODE : '',
+        AUDIT_WINAPP_LINUX_SCREEN, (string) AUDIT_WINAPP_PARTITION_COUNT,
     ], $root);
     if ($result['exit_code'] !== 0 || $result['timed_out']) {
         $details = trim(audit_process_output($result));
@@ -854,8 +916,7 @@ PYTHON;
             $details === '' ? 'The disposable Xvfb display did not start.' : $details,
         );
     }
-    fwrite(STDOUT, trim($result['stdout']) . "\n");
-    return $command;
+    return ['command' => $command, 'observation' => trim($result['stdout'])];
 }
 
 /**

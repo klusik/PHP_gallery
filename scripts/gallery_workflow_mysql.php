@@ -128,6 +128,7 @@ try {
                 '--audit-php-regression',
                 '--audit',
                 '--audit-local-integration',
+                '--preflight-local-integration',
                 '--release',
                 '--route-probes',
                 '--loader-benchmark',

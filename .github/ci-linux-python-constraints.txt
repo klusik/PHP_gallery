@@ -1,0 +1,13 @@
+# Project: PHP Gallery
+# Repository: https://github.com/klusik/PHP_gallery
+# File: .github/ci-linux-python-constraints.txt
+# Module Type: Linux qualification dependency constraints
+# Purpose: Pin the Linux-only transitive tray dependency in qualified test environments.
+# Responsibilities: Keep the native X11 and portable Linux evidence on the observed dependency.
+# Author: Rudolf Klusal
+# License: MIT License (see LICENSE file in repository)
+
+# Type: package version constraint. Units: semantic version. Scope: Linux qualification.
+# Consumers: Linux native WinApp, portable CI and the local environment setup.
+# Rationale: match the resolved X11 dependency in the working Python 3.14.10 environment.
+python-xlib==0.33; sys_platform == "linux"

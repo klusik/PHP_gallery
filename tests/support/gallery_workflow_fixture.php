@@ -36,6 +36,14 @@ const SERVER_READY_POLL_MICROSECONDS = 50000;
  */
 const PROCESS_STOP_POLL_MICROSECONDS = 50000;
 
+/**
+ * Encode expiration of the fixture owner's subprocess deadline.
+ * Type: int. Units: process status. Scope: disposable fixture children.
+ * Consumers: Fixture::run() and the local qualification launcher outcome.
+ * Rationale: match the conventional 124 timeout status used by the central process runner.
+ */
+const WORKFLOW_CHILD_TIMEOUT_STATUS = 124;
+
 /** A fresh database and copied application; no active config or writable installation data is read. */
 final class Fixture
 {
@@ -95,7 +103,6 @@ final class Fixture
         );
         file_put_contents($this->directory . '/.workflow-owner', $this->token);
         validateFixture($this->directory, $this->token);
-        $this->copyApplication();
         validateDatabaseName($this->database);
         $this->server = new \PDO(
             'mysql:host=127.0.0.1;port='
@@ -112,6 +119,8 @@ final class Fixture
                 . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',
         );
         $this->createdDatabase = true;
+        // Verify database admission before copying the checkout into an owned fixture.
+        $this->copyApplication();
         $port = freePort();
         $this->url = 'http://127.0.0.1:' . $port;
         $configuration = [
@@ -377,8 +386,11 @@ final class Fixture
                     echo trim($line) . "\n";
             }
         }
+        if ($status['running']) {
+            throw new \RuntimeException($label . ' timed out (private child output suppressed).', WORKFLOW_CHILD_TIMEOUT_STATUS);
+        }
         check(
-            !$status['running'] && $status['exitcode'] === 0,
+            $status['exitcode'] === 0,
             $label . ' failed (private child output suppressed).',
         );
     }
