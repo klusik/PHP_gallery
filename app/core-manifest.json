@@ -1,6 +1,6 @@
 {
     "version": "1.14.7",
-    "generated_at": "2026-12-19T17:12:57+00:00",
+    "generated_at": "2026-12-19T18:00:55+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -949,7 +949,7 @@
         "public/assets/gallery-modules/viewer-favourites.js": "sha256:edc6185f9f3a4e9771e6c2ed8cb72ee9e32b12fdb1b83f74e7752fa75c434fd1",
         "public/assets/gallery-modules/votes.js": "sha256:16603785ac7791cb9f034dc738a7427db7fd207ea334c02104925f79394dabcf",
         "public/assets/gallery-modules/zip-stream-writer.js": "sha256:ce94d4ddbb24349911c8295a713a4d00f9e37a08342e6babfcee99c97b53cddc",
-        "public/assets/gallery.js": "sha256:5fd3a9aaa600ceb91ef38fe66899e985397b00638b1d1e0e12e546965a5fd9b8",
+        "public/assets/gallery.js": "sha256:d6440ee4fb0f883a77e67e93fe5b8924b5d677a74ab525b3429732415079199a",
         "public/assets/link-icons/LICENSE.bootstrap-icons.md": "sha256:05495f1909a3994235a7e09fd258ad2d698243a715d9064c4322c487ee782687",
         "public/assets/link-icons/README.md": "sha256:addf01ef2e77738a7470f38a7da5c14aa77a4f1b080b81cdf1b5f29875cc9008",
         "public/assets/link-icons/brands.svg": "sha256:9f8d56ae72c3ce3a9c8c2536688464b0ff2651616af208048856ca884a8ebeda",
@@ -1024,7 +1024,7 @@
         "reset.php": "sha256:27202e2849b07721750fcc4cf9c836a26384dc17f86c5a03d104a24e099e190b",
         "scripts/.htaccess": "sha256:b741d7040da86fbe953ec19a9ab69eefbd548fbcf42dc6d01c16cf6ee6441997",
         "scripts/AGENTS.md": "sha256:eb07b4996cbd07cf7969baa57a13cc7881c3ea777900317dbe3b7cd9d4e297ee",
-        "scripts/admin_import_contracts.php": "sha256:6b7e026e6c95bc0079d65639cee6843522f1957cae9eb3e7b6d1cc7c61861402",
+        "scripts/admin_import_contracts.php": "sha256:ed0cb8b3e3b929641afe9db8a16b0adeb8e8927b68cdcac652f267a9e5b27393",
         "scripts/application_update.php": "sha256:f25b8bee1823cdf213eb695824b89292ec968c85a273f424820c2002e8dadea3",
         "scripts/audit.php": "sha256:0252af405ccd44ff879ffe323f10e0053f97d7239672a7d628f2920f5f6a26ea",
         "scripts/audit_authoring_environment.php": "sha256:d7cc1e3d69956582a8846f711dc1802cad925480b65149e591847b7912ce6ec9",

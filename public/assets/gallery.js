@@ -99,7 +99,7 @@ import { setupAdminDuplicatePhotoDetector } from './gallery-modules/admin-duplic
 import { setupAdminStorageStatistics } from './gallery-modules/admin-storage-statistics.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminGalleryReport } from './gallery-modules/admin-gallery-report.js?v=20261214-stage5b-qualification-r3';
 import { setupGalleryConsistency } from './gallery-modules/gallery-consistency.js?v=20261214-stage5b-qualification-r3';
-import { setupAdminCron } from './gallery-modules/admin-cron.js?v=20261214-stage5b-operations-v1';
+import { setupAdminCron } from './gallery-modules/admin-cron.js?v=20261219-cron-wait-v1';
 import { setupAdminMaintenanceCenter } from './gallery-modules/admin-maintenance-center.js?v=20261214-stage5b-operations-v1';
 import { setupAdminGalleryBenchmark } from './gallery-modules/admin-gallery-benchmark.js?v=20261214-stage5b-progress-r1';
 import { setupAdminSearchDiagnostics } from './gallery-modules/admin-search-diagnostics.js?v=20260913-search-diagnostics-v1-20261203-r1';
