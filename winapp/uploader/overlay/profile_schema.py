@@ -9,6 +9,7 @@
 
 import json
 import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import cast
 from uuid import UUID, uuid4
@@ -602,6 +603,101 @@ def profile_elements(profile: JsonObject) -> list[JsonObject]:
     ]
 
 
+def _fit_element(
+    entry: JsonObject, scale: float, offset: tuple[float, float],
+) -> None:
+    """Scale only authored geometry and pixel lengths in a layout record.
+
+    Args:
+        entry (JsonObject): Base element or sparse phase override to update.
+        scale (float): Uniform ratio for both axes.
+        offset (tuple[float, float]): Centering offset for root-level positions.
+    Returns:
+        None: Updates existing fields in place without materializing overrides.
+    """
+    for key, shift in zip(("x", "y"), offset):
+        if key in entry:
+            entry[key] = max(-MAX_POSITION, min(MAX_POSITION, entry[key] * scale + shift))
+    for key in ("width", "height"):
+        if key in entry:
+            entry[key] = max(1, min(MAX_CANVAS_SIZE, entry[key] * scale))
+    _fit_style(entry.get("style", {}), scale)
+
+
+def _fit_style(style: JsonObject, scale: float) -> None:
+    """Scale authored pixel lengths while preserving inherited style fields.
+
+    Args:
+        style (JsonObject): Mutable style or theme fields for one layout scope.
+        scale (float): Uniform geometry ratio.
+    Returns:
+        None: Scales font size, padding, spacing, border width and radius.
+    """
+    for key in (STYLE_SIZES | {"font_size"}) & style.keys():
+        style[key] = max(int(key == "font_size"), min(MAX_STYLE_SIZE, style[key] * scale))
+
+
+def resize_canvas(profile: JsonObject, width: int, height: int, fit: bool) -> JsonObject:
+    """Resize one canvas with an optional centered, uniform layout transform.
+
+    Args:
+        profile (JsonObject): Complete validated profile layout.
+        width (int): New width in canvas pixels.
+        height (int): New height in canvas pixels.
+        fit (bool): Scale the layout to fit both axes and center the result.
+    Returns:
+        JsonObject: Detached profile retaining identities, visibility, locks
+            and sparse phase inheritance.
+    """
+    width = number_field(width, 1, MAX_CANVAS_SIZE, integral=True)
+    height = number_field(height, 1, MAX_CANVAS_SIZE, integral=True)
+    result = deepcopy(profile)
+    old_width, old_height = profile["width"], profile["height"]
+    result.update(width=width, height=height)
+    if not fit or (width, height) == (old_width, old_height):
+        return result
+    scale = min(width / old_width, height / old_height)
+    center = ((width - old_width * scale) / 2, (height - old_height * scale) / 2)
+    offsets = {}
+    for entry in profile_elements(result):
+        offset = (0.0, 0.0) if entry.get("group_id") else center
+        offsets[entry["id"]] = offset
+        _fit_element(entry, scale, offset)
+    for phase in result["overrides"].values():
+        for key, override in phase.items():
+            _fit_element(override, scale, offsets[key])
+    _fit_style(result["theme"], scale)
+    return result
+
+
+def canvas_has_overflow(profile: JsonObject) -> bool:
+    """Check canvas bounds in the base layout and every authored phase.
+
+    Args:
+        profile (JsonObject): Complete validated composition with local positions.
+    Returns:
+        bool: Whether any widget extends outside the canvas, including hidden
+            widgets that could become visible in another phase.
+    """
+    for phase in ({}, *profile["overrides"].values()):
+        groups = {item["id"]: {**item, **phase.get(item["id"], {})} for item in profile["groups"]}
+        for base in profile["widgets"]:
+            widget = {**base, **phase.get(base["id"], {})}
+            x, y = widget["x"], widget["y"]
+            parent_id = widget.get("group_id")
+            while parent_id is not None:
+                parent = groups[parent_id]
+                x += parent["x"]
+                y += parent["y"]
+                parent_id = parent.get("group_id")
+            if (
+                x < 0 or y < 0 or x + widget["width"] > profile["width"]
+                or y + widget["height"] > profile["height"]
+            ):
+                return True
+    return False
+
+
 def _asset_settings(profile: JsonObject) -> list[JsonObject]:
     """Find image settings that may carry base or phase-specific assets.
 
@@ -666,11 +762,15 @@ class ProfileDocument:
     history: dict[str, list[JsonObject]] = field(default_factory=dict)
 
     @classmethod
-    def from_json(cls, value: JsonObject) -> "ProfileDocument":
-        """Read a versioned library and migrate the prior placement table.
+    def from_json(
+        cls, value: JsonObject, *, recover_local: bool = False,
+    ) -> "ProfileDocument":
+        """Read a library, migrating legacy placement and repairing optional local fields.
 
         Args:
             value (JsonObject): Parsed durable state or archive profile document.
+            recover_local (bool): Repair unusable selection and output settings
+                in a local library while validating all profile records.
         Returns:
             ProfileDocument: Isolated and fully validated current library.
         """
@@ -698,11 +798,25 @@ class ProfileDocument:
             if legacy:
                 raw = {**raw, "folder_id": placements.get(key, raw.get("folder_id"))}
             profiles[key] = normalize_profile(raw)
+        try:
+            selected = optional_identity(value.get("selected"))
+        except ValueError:
+            if not recover_local:
+                raise
+            selected = None
+        if (legacy or recover_local) and selected not in profiles:
+            selected = next(iter(profiles), None)
+        try:
+            settings = normalize_service_settings(value.get("settings", {}))
+        except ValueError:
+            if not recover_local:
+                raise
+            settings = normalize_service_settings({})
         document = cls(
             profiles=profiles,
             folders=folders,
-            selected=optional_identity(value.get("selected")),
-            settings=normalize_service_settings(value.get("settings", {})),
+            selected=selected,
+            settings=settings,
             drafts={
                 key: normalize_profile(row)
                 for key, row in object_fields(value.get("drafts", {})).items()
@@ -712,8 +826,6 @@ class ProfileDocument:
                 for key, rows in object_fields(value.get("history", {})).items()
             },
         )
-        if legacy and document.selected not in document.profiles:
-            document.selected = next(iter(document.profiles), None)
         document.validate()
         return document
 

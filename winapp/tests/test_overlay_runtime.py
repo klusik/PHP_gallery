@@ -14,6 +14,7 @@ import socket
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from uuid import uuid4
@@ -145,6 +146,78 @@ class OverlayRuntimeTests(unittest.TestCase):
         error.exception.close()
         self.assertEqual(error.exception.code, 404)
         self.assertIsNone(self.state(f"?preview={preview}")["session_id"])
+
+    def test_active_output_recovers_after_the_last_profile_is_removed(self) -> None:
+        """Keep the one stable URL serviceable through empty-library recovery.
+
+        Returns:
+            None: The default publication is restored while a removed pinned
+                identity remains absent, including after desktop restart.
+        """
+        for item in self.runtime.store.list_profiles():
+            self.runtime.store.delete_profile(item["id"])
+        self.assertIsNone(self.runtime.store.selected_profile_id)
+        self.runtime.configure(True, self.port)
+        initial = self.state()["profile"]
+        listener = self.runtime._transport
+        self.runtime.store.delete_profile(initial["id"])
+        replacement = self.state()["profile"]
+        self.assertNotEqual(initial["id"], replacement["id"])
+        self.assertEqual("Full Flight", replacement["name"])
+        self.assertIs(listener, self.runtime._transport)
+        missing = self.runtime.check_source(f"/overlay/profile/{initial['id']}")
+        self.assertEqual(("composition", 404), (missing.reason, missing.status))
+        self.runtime.close()
+        reopened = OverlayRuntime(self.root)
+        self.addCleanup(reopened.close)
+        reopened.restore()
+        self.assertEqual(replacement, self.state()["profile"])
+        self.assertTrue(reopened.check_source("/overlay").ready)
+
+    def test_source_check_refuses_an_http_shell_without_usable_state(self) -> None:
+        """Verify the actual JSON response rather than just shell availability.
+
+        Returns:
+            None: Refuses readiness if JSON encoding fails or yields a wrong composition.
+        """
+        self.runtime.configure(True, self.port)
+        with patch("uploader.overlay.transport._document", side_effect=ValueError("Invalid fixture state")):
+            with urlopen(self.url + "/overlay", timeout=REQUEST_TIMEOUT) as response:
+                self.assertEqual(200, response.status)
+            availability = self.runtime.check_source("/overlay")
+        self.assertEqual(("state", 503), (availability.reason, availability.status))
+        with patch("uploader.overlay.transport._document", return_value=b'{"version":1,"profile":null}'):
+            availability = self.runtime.check_source("/overlay")
+        self.assertEqual(("context", 200), (availability.reason, availability.status))
+        self.assertTrue(self.runtime.check_source("/overlay").ready)
+
+    def test_source_check_accepts_a_selection_that_commits_during_the_probe(self) -> None:
+        """Verify the exact replacement layout when the selection changes mid-read.
+
+        Returns:
+            None: Keeps readiness when the same owned route serves the new profile.
+        """
+        another = self.runtime.store.create_from_template("IFR Airliner")
+        self.runtime.configure(True, self.port)
+        transport = self.runtime._transport
+        read = transport.read_response
+
+        def select_before_state(port: int, path: str) -> tuple[int, str, bytes]:
+            """Commit a second profile just before the probe reads real JSON.
+
+            Args:
+                port (int): Port passed to the existing HTTP probe.
+                path (str): Requested shell, state or asset route.
+            Returns:
+                tuple[int, str, bytes]: Unmodified response from the loopback server.
+            """
+            if path == "/api/v1/state":
+                self.runtime.store.select_profile(another["id"])
+            return read(port, path)
+
+        with patch.object(transport, "read_response", side_effect=select_before_state):
+            self.assertTrue(self.runtime.check_source("/overlay").ready)
+        self.assertEqual(another, self.state()["profile"])
 
     def test_synthetic_source_and_new_session_are_isolated(self) -> None:
         """Keep synthetic state independent from a real local fixture session.

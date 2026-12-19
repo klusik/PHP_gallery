@@ -2185,9 +2185,6 @@ msgstr " (ärvt)"
 msgid "Active OBS profile"
 msgstr "Aktiv OBS-profil"
 
-msgid "Active OBS profile changed."
-msgstr "Den aktiva OBS-profilen har ändrats."
-
 msgid "Add widget"
 msgstr "Lägg till widget"
 
@@ -2211,12 +2208,6 @@ msgstr "Utetemperatur"
 
 msgid "Appearance"
 msgstr "Utseende"
-
-msgid "Apply"
-msgstr "Verkställ"
-
-msgid "Apply or discard this draft before switching to Live."
-msgstr "Verkställ eller kassera utkastet innan du växlar till liveläget."
 
 msgid "Approach"
 msgstr "Inflygning"
@@ -2248,9 +2239,6 @@ msgstr "Rambredd"
 msgid "Bring forward"
 msgstr "Flytta framåt"
 
-msgid "Browser preview"
-msgstr "Förhandsvisning i webbläsaren"
-
 msgid "Canvas height"
 msgstr "Arbetsytans höjd"
 
@@ -2277,9 +2265,6 @@ msgstr "Stigning"
 
 msgid "Collapse all"
 msgstr "Dölj alla undernivåer"
-
-msgid "Composed overlay"
-msgstr "Sammansatt överlägg"
 
 msgid "Content"
 msgstr "Innehåll"
@@ -2347,31 +2332,17 @@ msgstr "Destination"
 msgid "Destination folder"
 msgstr "Målmapp"
 
-msgid "Discard draft"
-msgstr "Kassera utkast"
-
 msgid "Display time (seconds)"
 msgstr "Visningstid (sekunder)"
 
 msgid "Distance remaining"
 msgstr "Återstående sträcka"
 
-msgid "Draft discarded."
-msgstr "Utkastet har kasserats."
-
-msgid "Draft saved to preview. Apply to update OBS."
-msgstr ""
-"Utkastet har sparats för förhandsvisning. Välj Verkställ för att uppdatera "
-"OBS."
-
 msgid "Drag to move. Hold Ctrl while dropping to copy."
 msgstr "Dra för att flytta. Håll ned Ctrl när du släpper för att kopiera."
 
 msgid "Duplicate"
 msgstr "Duplicera"
-
-msgid "Each completed change is published in Live mode."
-msgstr "I liveläget publiceras varje färdig ändring."
 
 msgid "Ease"
 msgstr "Mjuk"
@@ -2387,9 +2358,6 @@ msgstr "Mjuk inbromsning"
 
 msgid "Edit text…"
 msgstr "Redigera text…"
-
-msgid "Enable live overlay output"
-msgstr "Aktivera direktutdata för överlägget"
 
 msgid "Enter a short, nonempty name."
 msgstr "Ange ett kort namn."
@@ -2429,12 +2397,6 @@ msgstr "Flygstatistik"
 
 msgid "Flight statistics are not available yet."
 msgstr "Flygstatistiken är inte tillgänglig än."
-
-msgid "Flight statistics are visible in configured widgets."
-msgstr "Flygstatistiken visas i de konfigurerade widgetarna."
-
-msgid "Flight statistics hidden."
-msgstr "Flygstatistiken har dolts."
 
 msgid "Flight time"
 msgstr "Flygtid"
@@ -2538,18 +2500,6 @@ msgstr "Layoutfas"
 msgid "Linear"
 msgstr "Linjär"
 
-msgid "Live"
-msgstr "Live"
-
-msgid "Live change published."
-msgstr "Liveändringen har publicerats."
-
-msgid "Live overlay output disabled."
-msgstr "Direktutdata för överlägget är inaktiverade."
-
-msgid "Live overlay output enabled."
-msgstr "Direktutdata för överlägget är aktiverade."
-
 msgid "Local port"
 msgstr "Lokal port"
 
@@ -2573,9 +2523,6 @@ msgstr "Metriska"
 
 msgid "Missing data"
 msgstr "Data saknas"
-
-msgid "Mode"
-msgstr "Läge"
 
 msgid "Move to folder"
 msgstr "Flytta till mapp"
@@ -2609,9 +2556,6 @@ msgstr "Normal"
 
 msgid "North Up"
 msgstr "Norr upp"
-
-msgid "OBS Browser Source documentation"
-msgstr "OBS-dokumentation för webbläsarkällan"
 
 msgid "OBS setup"
 msgstr "Konfigurera OBS"
@@ -2661,9 +2605,6 @@ msgstr "Överläggsprofiler"
 msgid "Overlay properties"
 msgstr "Överläggsegenskaper"
 
-msgid "Overlay revision published."
-msgstr "Överläggsversionen har publicerats."
-
 msgid "Overlay URL"
 msgstr "Överläggets URL"
 
@@ -2676,20 +2617,11 @@ msgstr "Inre marginal"
 msgid "Parked"
 msgstr "Parkerat"
 
-msgid "Pinned profile"
-msgstr "Fäst profil"
-
 msgid "Planned route color"
 msgstr "Färg på planerad rutt"
 
-msgid "Portrait"
-msgstr "Stående"
-
 msgid "Preflight"
 msgstr "Före flygning"
-
-msgid "Preview edits stay private until you apply them."
-msgstr "Ändringarna stannar i förhandsvisningen tills du verkställer dem."
 
 msgid "Profile actions"
 msgstr "Profilåtgärder"
@@ -2711,9 +2643,6 @@ msgstr "Överläggets publiceringshistorik"
 
 msgid "Published revision"
 msgstr "Publicerad version"
-
-msgid "Recovered unpublished draft."
-msgstr "Det opublicerade utkastet har återställts."
 
 msgid "Redo"
 msgstr "Gör om"
@@ -2757,9 +2686,6 @@ msgstr "Version {number} · {width} × {height}"
 
 msgid "Route progress"
 msgstr "Förlopp längs rutten"
-
-msgid "Save output settings"
-msgstr "Spara utdatainställningar"
 
 msgid "Search widgets"
 msgstr "Sök widgetar"
@@ -2821,9 +2747,6 @@ msgstr "Välj utgångspunkt"
 msgid "Static text"
 msgstr "Statisk text"
 
-msgid "Synthetic data is available at the test URL."
-msgstr "Syntetiska data är tillgängliga på testadressen."
-
 msgid "Synthetic scenario"
 msgstr "Syntetiskt scenario"
 
@@ -2832,9 +2755,6 @@ msgstr "Start"
 
 msgid "Taxi"
 msgstr "Taxning"
-
-msgid "Test overlay"
-msgstr "Testöverlägg"
 
 msgid "Test source stopped."
 msgstr "Testkällan har stoppats."
@@ -2884,9 +2804,6 @@ msgstr "URL"
 msgid "URL copied."
 msgstr "URL:en har kopierats."
 
-msgid "Use for OBS"
-msgstr "Använd för OBS"
-
 msgid "Vertical speed"
 msgstr "Vertikalhastighet"
 
@@ -2898,9 +2815,6 @@ msgstr "Widgetar"
 
 msgid "Width"
 msgstr "Bredd"
-
-msgid "Width × height"
-msgstr "Bredd × höjd"
 
 msgid "Wind"
 msgstr "Vind"
@@ -2991,112 +2905,17 @@ msgstr ""
 "Windows kunde inte stänga uppladdaren. Stäng den via fönstret eller "
 "meddelandefältet, eller försök tvångsavsluta igen."
 
-msgid "Draft"
-msgstr "Utkast"
-
 msgid "Delete"
 msgstr "Ta bort"
 
 msgid "Restore backup"
 msgstr "Återställ säkerhetskopia"
 
-msgid "1. Enable live output"
-msgstr "1. Aktivera liveutdata"
-
-msgid "2. Add a Browser Source"
-msgstr "2. Lägg till en webbläsarkälla"
-
-msgid ""
-"In OBS, add a Browser Source above the simulator capture. Paste this URL and"
-" enter the width and height shown here."
-msgstr ""
-"Lägg till en webbläsarkälla ovanför simulatorbilden i OBS. Klistra in "
-"webbadressen och ange bredden och höjden som visas här."
-
-msgid "3. Test in OBS"
-msgstr "3. Testa i OBS"
-
-msgid ""
-"Start a test and copy its URL above. When done, stop the test and use the "
-"live URL in OBS."
-msgstr ""
-"Starta ett test och kopiera webbadressen ovan. Stoppa sedan testet och "
-"använd webbadressen för livekällan i OBS."
-
-msgid "Follows the profile marked ‘Use for OBS’ in the designer."
-msgstr "Följer den profil som markerats med ”Använd för OBS” i designern."
-
-msgid "Keeps the same profile when you select a different one for OBS."
-msgstr "Behåller samma profil när du väljer en annan för OBS."
-
-msgid "Single widget"
-msgstr "Enskild widget"
-
-msgid ""
-"Add one source per widget to arrange them in OBS. Update the OBS dimensions "
-"when you resize a widget or the composed canvas."
-msgstr ""
-"Lägg till en källa per widget för att placera dem i OBS. Uppdatera måtten i "
-"OBS när du ändrar storlek på en widget eller hela arbetsytan."
-
 msgid "Draft preview"
 msgstr "Förhandsvisning av utkast"
 
-msgid ""
-"Use Browser preview in the designer to check private edits. Apply the draft "
-"when it is ready for OBS."
-msgstr ""
-"Kontrollera privata ändringar med webbläsarförhandsvisningen i designern. "
-"Verkställ utkastet när det är redo för OBS."
-
-msgid ""
-"Uses a separate URL with simulated data. Use a live source URL for actual "
-"flights."
-msgstr ""
-"Använder en separat webbadress med simulerade data. Använd en livekälla för "
-"faktiska flygningar."
-
-msgid "Empty source"
-msgstr "Tom källa"
-
-msgid ""
-"Keep WinApp running and enable live output. Check the URL, width and height "
-"in OBS. Empty areas should show the simulator beneath."
-msgstr ""
-"Låt WinApp vara igång och aktivera liveutdata. Kontrollera webbadress, bredd"
-" och höjd i OBS. Simulatorbilden ska synas genom tomma områden."
-
-msgid "Stopped after restart or scene change"
-msgstr "Avbrott efter omstart eller scenbyte"
-
-msgid ""
-"Open the Browser Source properties in OBS and refresh the cache of the "
-"current page."
-msgstr ""
-"Öppna webbläsarkällans egenskaper i OBS och uppdatera cachen för den "
-"aktuella sidan."
-
-msgid "Local port in use"
-msgstr "Lokal port används redan"
-
-msgid ""
-"Close the service using the port or save a free port in Setup. Update the "
-"URL in OBS."
-msgstr ""
-"Stäng tjänsten som använder porten eller spara en ledig port under "
-"Inställning. Uppdatera webbadressen i OBS."
-
 msgid "Setup"
 msgstr "Inställning"
-
-msgid "Source types"
-msgstr "Källtyper"
-
-msgid "Troubleshooting"
-msgstr "Felsökning"
-
-msgid "Widget · {name}"
-msgstr "Widget · {name}"
 
 msgid "FLIGHT OVERLAY"
 msgstr "FLYGÖVERLÄGG"
@@ -3125,17 +2944,142 @@ msgstr "Livedata"
 msgid "Preview widget"
 msgstr "Förhandsvisa widget"
 
-msgid "Open source"
-msgstr "Öppna källan"
+msgid "Advanced"
+msgstr "Avancerat"
 
-msgid "Live source"
-msgstr "Livekälla"
+msgid "Canvas size"
+msgstr "Arbetsytans storlek"
 
-msgid "Test source"
-msgstr "Testkälla"
+msgid "Change canvas size"
+msgstr "Ändra arbetsytans storlek"
 
-msgid "Source unavailable"
-msgstr "Källan är inte tillgänglig"
+msgid "Change size…"
+msgstr "Ändra storlek…"
 
-msgid "Profile unavailable"
-msgstr "Profilen är inte tillgänglig"
+msgid "Changes discarded."
+msgstr "Ändringarna har förkastats."
+
+msgid "Changes saved."
+msgstr "Ändringarna har sparats."
+
+msgid "Could not change the canvas size. Try again."
+msgstr "Arbetsytans storlek kunde inte ändras. Försök igen."
+
+msgid "Could not select the OBS profile."
+msgstr "OBS-profilen kunde inte väljas."
+
+msgid "Could not undo the resize. The profile may have changed."
+msgstr "Storleksändringen kunde inte ångras. Profilen kan ha ändrats."
+
+msgid "Current display ({width} × {height})"
+msgstr "Aktuell bildskärm ({width} × {height})"
+
+msgid "Disabled · URL inactive"
+msgstr "Avstängd · webbadressen är inaktiv"
+
+msgid "Discard changes"
+msgstr "Förkasta ändringar"
+
+msgid "Each edit will update OBS."
+msgstr "Varje ändring visas i OBS."
+
+msgid "Enable Overlay"
+msgstr "Aktivera overlay"
+
+msgid "Error"
+msgstr "Fel"
+
+msgid "Existing layout"
+msgstr "Befintlig layout"
+
+msgid "Fit layout proportionally"
+msgstr "Anpassa layouten proportionellt"
+
+msgid ""
+"In OBS, add a Browser Source, paste the URL and enter the width and height "
+"above. Place the source above the simulator capture."
+msgstr ""
+"Lägg till en webbläsarkälla i OBS, klistra in webbadressen och ange bredden "
+"och höjden ovan. Placera källan ovanför simulatorbilden."
+
+msgid "Keep pixel positions and sizes"
+msgstr "Behåll pixelpositioner och storlekar"
+
+msgid "OBS Browser Source help"
+msgstr "Hjälp för webbläsarkällor i OBS"
+
+msgid "OBS profile"
+msgstr "OBS-profil"
+
+msgid "Overlay port {port} is unavailable. Change it in Advanced."
+msgstr ""
+"Port {port} för overlay är inte tillgänglig. Ändra den under Avancerat."
+
+msgid "Overlay renderer files could not be loaded."
+msgstr "Filerna för att visa overlay kunde inte läsas in."
+
+msgid "Preview"
+msgstr "Förhandsvisning"
+
+msgid "Publish each edit"
+msgstr "Publicera varje ändring"
+
+msgid "Ready"
+msgstr "Klar"
+
+msgid "Recovered unsaved changes."
+msgstr "Osparade ändringar har återställts."
+
+msgid "Save changes"
+msgstr "Spara ändringar"
+
+msgid "Save or discard your changes before turning on automatic publishing."
+msgstr ""
+"Spara eller förkasta dina ändringar innan du aktiverar automatisk "
+"publicering."
+
+msgid "Save port"
+msgstr "Spara port"
+
+msgid "Set size"
+msgstr "Ange storlek"
+
+msgid "Some widgets extend beyond the canvas in at least one layout."
+msgstr "Vissa widgetar ligger delvis utanför arbetsytan i minst en layout."
+
+msgid "Some widgets stay hidden until flight data is available."
+msgstr "Vissa widgetar visas först när flygdata finns."
+
+msgid "Starting…"
+msgstr "Startar…"
+
+msgid "Test flight running"
+msgstr "Testflygning pågår"
+
+msgid "The local Overlay server is unavailable."
+msgstr "Den lokala overlayservern är inte tillgänglig."
+
+msgid "The selected source is unavailable."
+msgstr "Den valda källan är inte tillgänglig."
+
+msgid "The source could not load its layout."
+msgstr "Källan kunde inte läsa in sin layout."
+
+msgid "The source returned a different layout."
+msgstr "Källan levererade en annan layout."
+
+msgid "Try again"
+msgstr "Försök igen"
+
+msgid "Unsaved changes"
+msgstr "Osparade ändringar"
+
+msgid ""
+"Use the same width and height in the OBS Browser Source. These usually match"
+" the OBS Base Canvas."
+msgstr ""
+"Använd samma bredd och höjd i webbläsarkällan. De motsvarar vanligtvis "
+"grundupplösningen i OBS."
+
+msgid "Waiting for flight data"
+msgstr "Väntar på flygdata"

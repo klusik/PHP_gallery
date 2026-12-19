@@ -23,7 +23,7 @@ ReadValue = TypeVar("ReadValue")
 # Purpose: Bound replaceable visual results waiting on the Qt event loop.
 # Type: int. Units: events. Scope: one read lane.
 # Consumers: QtReadLane.
-# Rationale: Four matches the existing Tk thumbnail publication backpressure.
+# Rationale: Four slots bound the queue while keeping the receiver responsive.
 RESULT_LIMIT = 4
 # Purpose: Recheck cancellation when a GUI publication queue stays full.
 # Type: float. Units: seconds. Scope: a worker's interruptible queue wait.

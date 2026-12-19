@@ -213,8 +213,7 @@ class ToggleSwitch(QCheckBox):
         state = 'disabled' if not self.isEnabled() else 'focus' if self.hasFocus() else 'normal'
         artwork = _switch_pixmap(self.isChecked(), state, self.devicePixelRatioF())
         if artwork.isNull():
-            # Stable source-mode fallback follows the same owner as native Tk:
-            # Pillow can be repaired with a usable Boolean control still present.
+            # Keep the native Qt choice usable while Pillow is unavailable.
             super().paintEvent(event)
             return
         option = QStyleOptionButton()

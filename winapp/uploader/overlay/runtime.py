@@ -10,21 +10,23 @@
 
 from copy import deepcopy
 from dataclasses import dataclass
+import json
 import logging
 from pathlib import Path
 import secrets
 import threading
 import time
 from typing import Callable
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from ..models import JsonValue
 from .input import OverlayInput
 from .profiles import OverlayProfileStore
 from .profile_schema import MAX_TCP_PORT, asset_references
-from .projection import OverlayProjection
+from .projection import STATE_VERSION, OverlayProjection
 from .scenarios import SCENARIOS, TEST_FLIGHT, synthetic_state
-from .transport import DEFAULT_PORT, LOOPBACK, OverlayTransport
+from .transport import DEFAULT_PORT, LOOPBACK, STATE_PATH, OverlayTransport, page_selector
 
 # Project at the transport cadence from an existing recorder cache.
 # Type: float. Units: seconds. Scope: one enabled overlay runtime.
@@ -71,6 +73,27 @@ class _Scenario:
     session_id: str
 
 
+@dataclass(frozen=True)
+class SourceAvailability:
+    """Describe the verified source or the reason it cannot currently be used."""
+
+    reason: str
+    status: int | None = None
+
+    @property
+    def ready(self) -> bool:
+        """Report whether the renderer route, context and assets were verified.
+
+        Returns:
+            bool: True only for a usable OBS source.
+        """
+        return self.reason == "ready"
+
+
+class OverlayRendererError(OSError):
+    """Report that the packaged Browser Source renderer could not be loaded."""
+
+
 class OverlayPortError(OSError):
     """Report a failure to activate the exact configured local listener."""
 
@@ -89,17 +112,19 @@ class OverlayPortError(OSError):
 class OverlayRuntime:
     """Own public, draft and test output for one WinApp profile."""
 
-    def __init__(self, root: Path, language: str = "en") -> None:
+    def __init__(self, root: Path, language: str = "en", version: str = "unknown") -> None:
         """Create an inactive owner without reading files or opening sockets.
 
         Args:
             root (Path): Dedicated profile directory for overlay documents.
             language (str): Current WinApp locale used for renderer labels.
+            version (str): Running WinApp version used in source diagnostics.
         Returns:
             None: Defers store and transport setup until explicit use or restore.
         """
         self.root = root
         self.language = language
+        self.version = version
         self._lifecycle = threading.RLock()
         self._state_lock = threading.Lock()
         self._store: OverlayProfileStore | None = None
@@ -173,6 +198,122 @@ class OverlayRuntime:
         """
         return self.store.settings()
 
+    def has_saved_library(self) -> bool:
+        """Check whether startup has a local overlay generation to recover.
+
+        Returns:
+            bool: Whether current or previous profile bytes are present.
+        """
+        return (self.root / "profiles.json").is_file() or (self.root / "profiles.previous.json").is_file()
+
+    @property
+    def has_flight_data(self) -> bool:
+        """Observe recorder freshness separately from HTTP availability.
+
+        Returns:
+            bool: Whether current live measurements are available.
+        """
+        with self._state_lock:
+            return self._live["freshness"] == "live"
+
+    def check_source(self, path: str) -> SourceAvailability:
+        """Verify an OBS source on this runtime's actual listener and port.
+
+        Args:
+            path (str): Stable, pinned profile or widget, or synthetic OBS route.
+        Returns:
+            SourceAvailability: HTTP verification outcome without exposing
+                private preview capabilities or telemetry.
+        """
+        selector = page_selector(path)
+        if selector is None or "preview" in selector:
+            return SourceAvailability("composition")
+        simulated = "test" in selector
+        with self._lifecycle:
+            settings = self.settings()
+            transport, port = self._transport, int(settings["port"])
+            with self._state_lock:
+                enabled = self._enabled
+                fault = self._fault_port
+                scenario = self._scenario
+            expected = self._snapshot(selector)
+        if simulated and scenario is None:
+            return SourceAvailability("test_stopped")
+        if not simulated and not enabled:
+            if fault == port:
+                return SourceAvailability("port")
+            return SourceAvailability("listener" if settings["enabled"] else "disabled")
+        if transport is None or not transport.serves_port(port):
+            result = SourceAvailability("listener")
+        else:
+            try:
+                result = self._verify_source(transport, port, path, selector, expected)
+            except OSError:
+                result = SourceAvailability("listener")
+        if not result.ready:
+            profile = expected.get("profile") if expected is not None else None
+            profile_id = profile["id"] if isinstance(profile, dict) else selector.get("profile")
+            logging.warning(
+                "Overlay source check failed: output=%s profile=%s widget=%s "
+                "enabled=%s published=%s port=%s http=%s reason=%s version=%s",
+                "test" if simulated else "flight", profile_id, selector.get("widget"),
+                enabled, profile is not None, port, result.status, result.reason, self.version,
+            )
+        return result
+
+    def _verify_source(
+        self, transport: OverlayTransport, port: int, path: str,
+        selector: dict[str, str], expected: Document | None,
+    ) -> SourceAvailability:
+        """Confirm the shipped shell, state and static assets through HTTP.
+
+        Args:
+            transport (OverlayTransport): Current listener owned by this runtime.
+            port (int): Exact configured port.
+            path (str): OBS page admitted by the transport route table.
+            selector (dict[str, str]): Matching public JSON state selector.
+            expected (Document | None): Expected profile, widget and data source.
+        Returns:
+            SourceAvailability: Verification outcome with the observed HTTP status.
+        """
+        status, mime, content = transport.read_response(port, path)
+        if expected is None:
+            return SourceAvailability("composition", status)
+        if status != 200 or (content, mime) != self._packaged["/"]:
+            return SourceAvailability("renderer", status)
+        query = urlencode(selector)
+        url = f"{STATE_PATH}?{query}" if query else STATE_PATH
+        status, mime, content = transport.read_response(port, url)
+        if status != 200 or not mime.startswith("application/json"):
+            return SourceAvailability("state", status)
+        try:
+            state = json.loads(content)
+        except ValueError:
+            return SourceAvailability("state", status)
+        if (
+            not isinstance(state, dict) or type(state.get("version")) is not int
+            or state["version"] != STATE_VERSION
+            or state.get("synthetic") is not ("test" in selector)
+        ):
+            return SourceAvailability("context", status)
+        if state.get("profile") != expected.get("profile") or state.get("widget_id") != expected.get("widget_id"):
+            # A publication or selection can change between the shell and state reads.
+            current = self._snapshot(selector)
+            if (
+                current is None or state.get("profile") != current.get("profile")
+                or state.get("widget_id") != current.get("widget_id")
+            ):
+                return SourceAvailability("context", status)
+        for asset_path, asset in self._packaged.items():
+            if asset_path == "/":
+                continue
+            status, mime, content = transport.read_response(port, asset_path)
+            if status != 200 or (content, mime) != asset:
+                return SourceAvailability("renderer", status)
+        if not transport.serves_port(port):
+            return SourceAvailability("listener")
+        return SourceAvailability("ready", status)
+
     def set_source(self, source: ReadCapture | None) -> None:
         """Attach the existing capture owner without requesting new data.
 
@@ -192,15 +333,14 @@ class OverlayRuntime:
             None: Starts eligible live output or retains an actionable port fault.
         """
         with self._lifecycle:
-            if self._closed or not (self.root / "profiles.json").is_file():
+            if self._closed or not self.has_saved_library():
                 return
             settings = self.settings()
             if settings["enabled"] is True:
                 try:
-                    self._listen(int(settings["port"]))
-                    self._set_live(True)
-                except OverlayPortError as error:
-                    logging.warning("Flight overlay port %d is unavailable.", error.port)
+                    self.configure(True, int(settings["port"]))
+                except OverlayPortError:
+                    return
 
     def configure(self, enabled: bool, port: int) -> None:
         """Save consent and an exact port with recoverable bind failure.
@@ -250,20 +390,26 @@ class OverlayRuntime:
             OverlayTransport: Running transport for this exact port.
         Raises:
             OverlayPortError: The port cannot be bound.
-            OSError: A required packaged resource is unreadable.
+            OverlayRendererError: A required packaged resource is unreadable.
         """
         if not self._packaged:
             resource = Path(__file__).parent.parent / "resources" / "overlay"
-            self._packaged = {
-                path: ((resource / filename).read_bytes(), mime)
-                for path, (filename, mime) in ASSETS.items()
-            }
+            try:
+                self._packaged = {
+                    path: ((resource / filename).read_bytes(), mime)
+                    for path, (filename, mime) in ASSETS.items()
+                }
+            except OSError as error:
+                raise OverlayRendererError("Could not load the overlay renderer.") from error
         transport = OverlayTransport(self._snapshot, self._assets, port=port)
         try:
             transport.start()
         except OSError as error:
             with self._state_lock:
                 self._fault_port = port
+            logging.warning(
+                "Overlay could not bind: port=%s errno=%s version=%s", port, error.errno, self.version,
+            )
             raise OverlayPortError(port) from error
         return transport
 
@@ -468,6 +614,7 @@ class OverlayRuntime:
             if self._closed:
                 raise ValueError("The overlay has closed.")
             if phase is not None:
+                self.store.ensure_selection()
                 self._listen(int(self.settings()["port"]))
             with self._state_lock:
                 self._scenario = (

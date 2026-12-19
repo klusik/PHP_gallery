@@ -42,7 +42,7 @@ from datetime import datetime, timedelta, timezone
 
 from PIL import Image, ImageDraw
 
-from native_qt_fixture import NativeQtTestCase
+from native_qt_fixture import NativeQtTestCase, linux_qt_case_isolation_enabled
 from qualify_loopback_authority import (
     FIXTURE_ACCESS_LIFETIME_SECONDS, FIXTURE_ADMIN_ID,
     FIXTURE_CALLBACK_WAIT_SECONDS, FIXTURE_GALLERY_ID,
@@ -558,8 +558,8 @@ class _NativeQtAppFixture(NativeQtTestCase):
         """Release only the Qt application owned by the native fixture child.
 
         Returns:
-            None: Releases native scenes and icon caches. The Windows child
-                retains the application until ordinary interpreter shutdown.
+            None: Releases native scenes and icon caches. Windows and isolated
+                Linux children retain the application through interpreter shutdown.
         """
         if cls._native_report is not None:
             return
@@ -568,7 +568,7 @@ class _NativeQtAppFixture(NativeQtTestCase):
         application.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
         qt_icon.cache_clear()
         _switch_pixmap.cache_clear()
-        if sys.platform == 'win32':
+        if sys.platform == 'win32' or linux_qt_case_isolation_enabled():
             # One QApplication belongs to this process. Follow the production
             # quit lifecycle and keep it alive through wrapper cleanup instead
             # of explicitly destroying it for reuse inside this interpreter.
@@ -12273,8 +12273,8 @@ class QtWidePhotosViewportTests(_NativeQtAppFixture):
                     ratio_end = final_ratio.mapTo(heading, QPoint(final_ratio.width(), 0)).x()
                     gap = photos._gallery_heading_actions.x() - ratio_end
                     self.assertGreaterEqual(gap, 0)
-                    # The Tk title consumes spare width. Leave only the existing
-                    # heading and format gutters between the two action groups.
+                    # The title consumes spare width. Leave only the heading
+                    # and format gutters between the two action groups.
                     self.assertLessEqual(
                         gap, heading.layout().horizontalSpacing() + photos._format_row.layout().spacing()
                         + photos._format_actions.layout().horizontalSpacing() * 2,

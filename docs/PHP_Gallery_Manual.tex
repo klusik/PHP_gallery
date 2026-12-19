@@ -3600,32 +3600,34 @@ inherit gallery visibility, and~contain no~raw telemetry.
 
 \subsubsection{Streaming a flight overlay in OBS}
 
-At the top of Settings, the \ui{Flight overlay} card opens
-\ui{Overlay designer} and \ui{OBS setup}. During a detected flight, choose
-\ui{Overlay} beside SimBrief to open the designer. In OBS setup, enable live
-output and save the port. Add a Browser Source in OBS, paste the copied
-address, enter the shown dimensions and place it above the simulator
-capture. OBS setup uses the~selected profile or~widget from the~designer
-and the~active published profile from Settings. Start \ui{Test flight}
-to~get a~\ui{Test source} URL for the~published layout. Use \ui{Live source}
-for actual telemetry. See \ui{Source types} for the~available sources.
+Open \ui{OBS setup} from the~\ui{Flight overlay} card in~Settings
+or from the~Designer. Choose an~\ui{OBS profile} and \ui{Canvas size},
+turn on~\ui{Enable Overlay}, and wait for~\ui{Ready}. In~OBS, add
+a~Browser Source, paste the~copied address and enter the~displayed
+width and height. Place the~source above the~simulator capture.
+With the~default port, the~address is \url{http://127.0.0.1:18765/overlay}.
+The~source follows profile changes and is~restored when WinApp restarts.
 
-In~the designer, \ui{Browser preview} follows the~selected draft.
-\ui{Test flight} previews it with synthetic data from an~automatic flight
-or a~selected scenario. Use \ui{Preview phase} to~view the~layout for
-the~phase selected in~the editor.
+Use \ui{Change size…} to~choose a~preset or enter custom dimensions.
+The~canvas usually matches the~OBS Base Canvas. Fit the~layout
+proportionally or retain its current pixel positions and sizes.
+If WinApp reports a~port conflict, choose a~free port in~\ui{Advanced}.
 
-Choose \ui{New profile} and~\ui{Full Flight} for~a~layout that follows
-the~confirmed flight phase. After touchdown, the~layout shows confirmed landing
-readings through rollout and~early taxi. Use \ui{Use for~OBS} to~select your
-new copy for~the~composed source. Existing profiles keep their saved layouts.
-Use \ui{Show flight statistics} in~OBS setup when measured totals are~available.
+\ui{Test flight} in~OBS setup opens the~selected profile in~a~browser
+with labeled test data. Use \ui{Stop test} to~end the~preview. The~address
+copied to~OBS continues to~show actual flight data. Data-dependent widgets
+may~be~hidden while WinApp waits for~a~flight.
 
-Drag the designer splitters to resize the canvas, layers and properties.
-Draft edits stay private until \ui{Apply}. Live mode publishes completed
-edits as they are made. Profile files, folders and custom images are stored
-locally and can travel together in a profile archive. Use \ui{Troubleshooting}
-in OBS setup for steps to recover a source after restart or a scene change.
+In~the Designer, \ui{Preview} follows the~working layout.
+\ui{Save changes} updates the~OBS source if it uses that profile.
+Use \ui{Preview phase} to~view a~selected layout or \ui{Test flight}
+to~run a~simulated flight in~the private preview. Choose \ui{New profile}
+and \ui{Full Flight} for~a~starter that follows the~confirmed flight phase.
+After touchdown, confirmed landing readings stay visible through rollout
+and early taxi. \ui{Show flight statistics} is available in~the advanced
+OBS settings when measured totals exist. Profile archives can carry
+layouts, folders and custom images together.
+
 
 \subsection{Choose an~upload method}
 \index{upload methods}

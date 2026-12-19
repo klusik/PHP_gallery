@@ -11,6 +11,7 @@
 import logging
 import threading
 from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
@@ -23,7 +24,7 @@ from .profile_schema import (
     DIGEST, HISTORY_LIMIT, MAX_DOCUMENT_BYTES, MAX_NAME_LENGTH, SCHEMA_VERSION,
     JsonObject, ProfileDocument, asset_references, clone_profile,
     identity, json_bytes, name_field, normalize_profile, normalize_service_settings,
-    object_fields, optional_identity, parse_json, revision_field,
+    object_fields, optional_identity, parse_json, resize_canvas, revision_field,
 )
 from .profile_templates import DEFAULT_STARTER_TEMPLATE, starter_profile, starter_templates
 
@@ -119,6 +120,22 @@ def _push_revision(document: ProfileDocument, key: str) -> None:
     del history[:-HISTORY_LIMIT]
 
 
+def _publish_layout(document: ProfileDocument, key: str, layout: JsonObject) -> None:
+    """Replace one publication, keeping history and advancing its revision.
+
+    Args:
+        document (ProfileDocument): Detached generation prepared for commit.
+        key (str): Stable identity of the profile being edited.
+        layout (JsonObject): Validated complete next layout at the old revision.
+    Returns:
+        None: Advances history and publication only when the layout changed.
+    """
+    if layout != document.profiles[key]:
+        _push_revision(document, key)
+        layout["revision"] = revision_field(layout["revision"]) + 1
+        document.profiles[key] = layout
+
+
 def _widget_index(document: ProfileDocument) -> dict[str, tuple[JsonObject, JsonObject]]:
     """Index the immutable published layout selected by each standalone URL.
 
@@ -133,6 +150,16 @@ def _widget_index(document: ProfileDocument) -> dict[str, tuple[JsonObject, Json
         for profile in document.profiles.values()
         for widget in profile["widgets"]
     }
+
+
+@dataclass(frozen=True)
+class CanvasChange:
+    """Retain the exact previous and accepted layouts for a safe size undo."""
+
+    before: JsonObject
+    before_draft: JsonObject | None
+    after: JsonObject
+    after_draft: JsonObject | None
 
 
 class OverlayProfileStore:
@@ -171,14 +198,15 @@ class OverlayProfileStore:
         )
 
     def _load(self) -> ProfileDocument:
-        """Load current data, migrate version one and recover unreadable snapshots.
+        """Recover the library while retaining damaged local configuration.
 
         Returns:
             ProfileDocument: A durable or newly initialized local library.
         """
         try:
-            raw = parse_json(read_bounded(self.path, MAX_DOCUMENT_BYTES, owned=True))
-            document = ProfileDocument.from_json(raw)
+            payload = read_bounded(self.path, MAX_DOCUMENT_BYTES, owned=True)
+            raw = parse_json(payload)
+            document = ProfileDocument.from_json(raw, recover_local=True)
         except FileNotFoundError:
             document = self._recovered_library()
         except ValueError:
@@ -188,7 +216,14 @@ class OverlayProfileStore:
             document = self._recovered_library()
         else:
             if raw.get("version") == SCHEMA_VERSION:
-                return document
+                if (
+                    raw.get("selected") == document.selected
+                    and raw.get("settings", document.settings) == document.settings
+                ):
+                    return document
+                self.recovery_path = self.path.with_name(f"profiles.recovery-{uuid4().hex}.json")
+                atomic_write_bytes(self.recovery_path, payload, require_sync=True)
+                logging.warning("Repaired optional overlay settings and retained the original.")
         self._write(self.path, document)
         return document
 
@@ -202,9 +237,9 @@ class OverlayProfileStore:
             raw = parse_json(read_bounded(self._previous, MAX_DOCUMENT_BYTES, owned=True))
             previous = ProfileDocument.from_json(raw)
         except (FileNotFoundError, ValueError):
-            starter = starter_profile(DEFAULT_STARTER_TEMPLATE, DEFAULT_STARTER_TEMPLATE, None)
-            key = identity(starter["id"])
-            return ProfileDocument(profiles={key: starter}, selected=key)
+            result = ProfileDocument()
+            self._ensure_selected(result)
+            return result
         previous.settings["enabled"] = False
         return previous
 
@@ -228,8 +263,10 @@ class OverlayProfileStore:
         Args:
             candidate (ProfileDocument): Detached fully owned next generation.
         Returns:
-            None: Replaces the live library after validated atomic publication.
+            None: Publishes one verified generation with a usable enabled source.
         """
+        if candidate.settings["enabled"]:
+            self._ensure_selected(candidate)
         candidate.validate()
         if candidate == self._data:
             return
@@ -238,6 +275,34 @@ class OverlayProfileStore:
         self._widgets = _widget_index(candidate)
         self._published_assets = self._asset_index(candidate)
         self._data = candidate
+
+    @staticmethod
+    def _ensure_selected(document: ProfileDocument) -> None:
+        """Select an existing profile or use the library's standard starter.
+
+        Args:
+            document (ProfileDocument): Detached library to prepare for output.
+        Returns:
+            None: Leaves the library with a selected published layout.
+        """
+        if document.selected in document.profiles:
+            return
+        if not document.profiles:
+            starter = starter_profile(DEFAULT_STARTER_TEMPLATE, DEFAULT_STARTER_TEMPLATE, None)
+            document.profiles[identity(starter["id"])] = starter
+        document.selected = next(iter(document.profiles))
+
+    def ensure_selection(self) -> None:
+        """Recover a usable published selection for a separately opted-in test.
+
+        Returns:
+            None: Persists a starter only if the library is empty.
+        """
+        with self._lock:
+            if self._data.selected not in self._data.profiles:
+                candidate = deepcopy(self._data)
+                self._ensure_selected(candidate)
+                self._commit(candidate)
 
     @property
     def selected_profile_id(self) -> str | None:
@@ -339,13 +404,13 @@ class OverlayProfileStore:
             return self._data.settings.copy()
 
     def set_settings(self, enabled: bool, port: int) -> None:
-        """Persist explicit owner settings without changing any publication.
+        """Persist explicit owner settings and ensure an enabled composition.
 
         Args:
             enabled (bool): Whether the user allows live overlay exposure.
             port (int): Exact requested IPv4 loopback port.
         Returns:
-            None: Commits the bounded setting values together.
+            None: Commits bounded settings with a starter if output needs one.
         """
         settings = normalize_service_settings({"enabled": enabled, "port": port})
         with self._lock:
@@ -503,13 +568,70 @@ class OverlayProfileStore:
         with self._lock:
             normalized = self._admit_draft(key, draft, expected_revision)
             candidate = deepcopy(self._data)
-            if normalized != candidate.profiles[key]:
-                _push_revision(candidate, key)
-                normalized["revision"] = revision_field(normalized["revision"]) + 1
-                candidate.profiles[key] = normalized
+            _publish_layout(candidate, key, normalized)
             candidate.drafts.pop(key, None)
             self._commit(candidate)
             return deepcopy(candidate.profiles[key])
+
+    def set_canvas_size(
+        self, profile_id: str, expected_revision: int, width: int, height: int, fit: bool,
+    ) -> CanvasChange:
+        """Resize the public layout and rebase any private edit as one generation.
+
+        Args:
+            profile_id (str): Selected layout identity.
+            expected_revision (int): Publication shown when the size was chosen.
+            width (int): Requested width in canvas pixels.
+            height (int): Requested height in canvas pixels.
+            fit (bool): Uniformly fit both layouts to the new canvas.
+        Returns:
+            CanvasChange: Detached before and after layouts for an exact undo.
+        Raises:
+            ValueError: The profile revision changed before resizing.
+        """
+        key = identity(profile_id)
+        with self._lock:
+            before = self._data.profiles[key]
+            if before["revision"] != expected_revision:
+                raise ValueError("The published layout changed before resizing.")
+            private = self._data.drafts.get(key)
+            candidate = deepcopy(self._data)
+            resized = normalize_profile(resize_canvas(before, width, height, fit))
+            _publish_layout(candidate, key, resized)
+            after = candidate.profiles[key]
+            if private is not None:
+                draft = normalize_profile(resize_canvas(private, width, height, fit))
+                draft["revision"] = after["revision"]
+                candidate.drafts[key] = draft
+            self._commit(candidate)
+            return deepcopy(CanvasChange(before, private, after, candidate.drafts.get(key)))
+
+    def undo_canvas_size(self, change: CanvasChange) -> None:
+        """Restore both exact previous layouts if neither has since been edited.
+
+        Args:
+            change (CanvasChange): Resize accepted by the shared profile store.
+        Returns:
+            None: Commits the former dimensions as a new recoverable revision.
+        Raises:
+            ValueError: A later edit owns the current public or private layout.
+        """
+        key = identity(change.after["id"])
+        with self._lock:
+            if (
+                self._data.profiles.get(key) != change.after
+                or self._data.drafts.get(key) != change.after_draft
+            ):
+                raise ValueError("The layout changed after its canvas was resized.")
+            candidate = deepcopy(self._data)
+            former = {**deepcopy(change.before), "revision": change.after["revision"]}
+            _publish_layout(candidate, key, former)
+            if change.before_draft is not None:
+                candidate.drafts[key] = {
+                    **deepcopy(change.before_draft),
+                    "revision": candidate.profiles[key]["revision"],
+                }
+            self._commit(candidate)
 
     def update_profile(
         self, profile_id: str, profile: JsonObject, expected_revision: int | None = None,

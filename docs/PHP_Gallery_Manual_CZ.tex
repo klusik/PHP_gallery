@@ -3588,33 +3588,34 @@ telemetrii.
 
 \subsubsection{Letový overlay v OBS}
 
-Karta \ui{Letový overlay} na začátku Nastavení otevírá \ui{Návrhář overlaye}
-a \ui{Nastavení OBS}. Při zjištěném letu otevřete návrhář také volbou
-\ui{Overlay} vedle SimBriefu. V~nastavení OBS zapněte živý výstup a uložte
-port. V~OBS přidejte zdroj prohlížeče nad záznam simulátoru, vložte
-zkopírovanou adresu a zadejte zobrazené rozměry. Průvodce OBS pracuje
-s~profilem nebo widgetem vybraným v~návrháři. Z~Nastavení se otevře pro
-aktivní publikovaný profil. Volbou \ui{Testovací let} zpřístupníte
-\ui{Testovací zdroj} publikovaného rozložení. Pro skutečnou telemetrii
-použijte \ui{Produkční zdroj}. Dostupné zdroje popisuje záložka \ui{Typy zdrojů}.
+Otevřete \ui{Nastavení OBS} z~karty \ui{Letový overlay} v~Nastavení nebo
+z~návrháře. Vyberte \ui{Profil pro OBS} a~\ui{Rozměry plátna}, zapněte
+\ui{Povolit overlay} a~počkejte na~stav \ui{Připraveno}. V~OBS přidejte
+zdroj prohlížeče, vložte zkopírovanou adresu a~zadejte uvedenou šířku
+a~výšku. Umístěte zdroj nad záznam simulátoru. Při výchozím portu
+platí adresa \url{http://127.0.0.1:18765/overlay}. Zdroj sleduje změny
+profilu a~obnoví se~po~restartu WinApp.
 
-Náhled v~prohlížeči sleduje rozpracovaný profil vybraný v~návrháři.
-\ui{Testovací let} jej zobrazí s~daty automatického letu nebo vybraného
-scénáře. \ui{Náhled fáze} zobrazí rozložení fáze vybrané v~editoru.
+Volbou \ui{Změnit rozměry…} vyberte předvolbu nebo zadejte vlastní
+rozměry. Plátno obvykle odpovídá základnímu rozlišení plátna v~OBS.
+Rozložení můžete proporcionálně přizpůsobit nebo zachovat pozice a~velikosti
+v~pixelech. Při konfliktu portu vyberte volný port v~záložce \ui{Pokročilé}.
 
-Volbou \ui{Nový profil} a~\ui{Celý let} vytvoříte kompozici, která sleduje
-potvrzenou fázi letu. Po dosednutí zobrazuje potvrzená měření během dojezdu
-a~na začátku pojíždění. Volbou \ui{Použít pro OBS} vyberete kopii pro
-kompozitní zdroj. Stávající profily si ponechají uložená rozložení. Jakmile
-jsou k~dispozici naměřené souhrny, zvolte v~nastavení OBS
-\ui{Zobrazit statistiky letu}.
+\ui{Testovací let} v~Nastavení OBS otevře zvolený profil v~prohlížeči
+s~označenými testovacími daty. Náhled ukončíte volbou \ui{Zastavit test}.
+Zdroj vložený do~OBS nadále zobrazuje skutečná letová data. Některé widgety
+se~zobrazí až~po~přijetí letových dat.
 
-Tažením dělicích příček upravíte velikost plátna, vrstev a vlastností.
-Úpravy v~režimu Koncept se projeví v~OBS po zvolení \ui{Použít}.
-Živý režim zveřejňuje dokončené úpravy průběžně. Profily, složky a vlastní
-obrázky jsou uložené místně a lze je přenášet společně v~archivu. Postup
-obnovení zdroje po restartu nebo změně scény najdete v~záložce
-\ui{Řešení potíží}.
+V~návrháři sleduje \ui{Náhled} rozpracované rozložení. Volba
+\ui{Uložit změny} aktualizuje zdroj OBS, pokud používá tento profil.
+Volbou \ui{Náhled fáze} ověříte příslušné rozložení a~volbou
+\ui{Testovací let} zobrazíte simulovaný let v~soukromém náhledu.
+Volbami \ui{Nový profil} a~\ui{Celý let} vytvoříte výchozí rozložení,
+které sleduje potvrzenou fázi letu. Údaje z~dosednutí zůstanou viditelné
+během dojezdu a~na~začátku pojíždění. Naměřené souhrny můžete zobrazit
+volbou \ui{Zobrazit statistiky letu} v~pokročilém nastavení OBS.
+Archiv profilu může obsahovat rozložení, složky i~vlastní obrázky.
+
 
 \subsection{Výběr způsobu nahrávání}
 \index{z00283@způsoby nahrávání}

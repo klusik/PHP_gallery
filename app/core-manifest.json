@@ -1,6 +1,6 @@
 {
     "version": "1.14.4",
-    "generated_at": "2026-12-18T19:08:01+00:00",
+    "generated_at": "2026-12-19T02:40:36+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -1017,9 +1017,9 @@
         "scripts/AGENTS.md": "sha256:eb07b4996cbd07cf7969baa57a13cc7881c3ea777900317dbe3b7cd9d4e297ee",
         "scripts/admin_import_contracts.php": "sha256:6b7e026e6c95bc0079d65639cee6843522f1957cae9eb3e7b6d1cc7c61861402",
         "scripts/application_update.php": "sha256:f25b8bee1823cdf213eb695824b89292ec968c85a273f424820c2002e8dadea3",
-        "scripts/audit.php": "sha256:2b402b54aef4bd66df6bd95ce118d8992e18271c6090e9fcad9e179bcc15143f",
+        "scripts/audit.php": "sha256:d00f8648d6c43d91e46e2f8f4dfaf9fdbe3c12765dba20ebb9ebfdf3eac92add",
         "scripts/audit_authoring_environment.php": "sha256:d7cc1e3d69956582a8846f711dc1802cad925480b65149e591847b7912ce6ec9",
-        "scripts/audit_lib.php": "sha256:74187299676c4d74a05329a5195fcbb377a15be8cc55cd9b8a250ce3dd4fca7a",
+        "scripts/audit_lib.php": "sha256:66c0236e86a4ec666eeda7f1635702e436fb069358c045320b2495e8561c6ae1",
         "scripts/audit_loader_benchmark.php": "sha256:b9426cf2ef06837958dcbff07192b9799c9ceedf5c4f06c7b1df844712fe5514",
         "scripts/audit_performance.php": "sha256:f300ae6d1ad8a3fc96050d4f3a4b12213784f32328ee3ac7e9c1e7c8dd1641cc",
         "scripts/audit_performance_registry.php": "sha256:7e7b1403f048f0a9e355d812c17e4bbaa232e68205c081cdac6286a2934ea6ac",
@@ -1044,7 +1044,7 @@
         "scripts/create_admin.php": "sha256:668ae947cc9e9b0b914c62df5904ccf41a5cce6413185e47fdeba05c31351ae5",
         "scripts/gallery_workflow_ci.php": "sha256:ed8d8969ae9d46cb2bb243ef6719201efc7ef3fd7d40441c327705c477431b22",
         "scripts/gallery_workflow_mysql.php": "sha256:2dacbfa09c91315c213a3d2677d67c619132cf107d4e062de7b14ead7ae9e0bc",
-        "scripts/gallery_workflow_run.php": "sha256:7affe660a61805a50795f2b040a3e69b93273efd6b641d4cda9323d40ccb14aa",
+        "scripts/gallery_workflow_run.php": "sha256:a24c661bde73ca974a2ca45cee366ddbbea94e95d882a4d54baa2ea2f36cede5",
         "scripts/generate_manifest.php": "sha256:b1ce2037b4bfc92a38e8884866f5026df340ef1bf6e7dcd87937e6ab0e5ef029",
         "scripts/generate_production_files.php": "sha256:8f3971d70ff378c4eaa7ac824eb22865e7e6a296d1542a98263847101de9ca44",
         "scripts/generate_runtime_modules.php": "sha256:39024fe6ca22d9f2fed8ce1a71a000408c453851c533883ea56d3c03ebd96ee8",

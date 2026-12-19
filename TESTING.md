@@ -2985,6 +2985,28 @@ candidate changes. Hosted qualification covers its operating systems and
 database combinations independently.
 [Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
 
+On Linux, use CPython 3.14.10 in a dedicated environment, install
+`winapp/requirements.txt`, and point `PHP_GALLERY_PYTHON` to that interpreter.
+Install Xvfb, xauth and the XCB/graphics dependencies listed in the
+[Linux WinApp job](.github/workflows/winapp-gallery-sections.yml).
+Before starting the suites, local integration uses `xvfb-run -a` to check the
+pinned WinApp dependencies and start Qt on XCB. The WinApp suite uses the same
+display setup and `PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT=1` as Linux CI.
+It reads the interpreter's installed bytecode caches and disables bytecode
+writes. A custom `PYTHONPYCACHEPREFIX` is cleared for this suite because it
+can bypass those caches and slow down every isolated Qt process.
+That plan retains all fourteen partitions and runs each native Qt case in
+its own process. Reusing an XCB process across a cohort can crash PySide6
+when the next Photos window is created. Isolated Linux fixtures close the
+widgets, drain deferred deletion and retain the QApplication through process
+exit. Explicit application destruction in an isolated Photos case caused
+Python garbage collection to crash after unittest had reported success.
+The Linux local coordinator and
+disposable fixture account for the additional process startups. Each local
+Linux partition wrapper allows 240 seconds. The 101 cases in partition nine
+completed in 202 seconds in the Codex Cloud reproduction. Native fixtures
+and hosted partitions continue to use their existing deadlines.
+
 The authoring audit tests current worktree bytes and changes already committed on the
 branch. It includes staged edits present on disk, unstaged edits, new admitted
 paths, deletions and moves. It checks PHP and JavaScript syntax, changed

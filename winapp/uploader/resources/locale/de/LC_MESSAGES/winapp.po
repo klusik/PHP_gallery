@@ -2264,9 +2264,6 @@ msgstr " (geerbt)"
 msgid "Active OBS profile"
 msgstr "Aktives OBS-Profil"
 
-msgid "Active OBS profile changed."
-msgstr "Das aktive OBS-Profil wurde geändert."
-
 msgid "Add widget"
 msgstr "Widget hinzufügen"
 
@@ -2290,14 +2287,6 @@ msgstr "Außentemperatur"
 
 msgid "Appearance"
 msgstr "Darstellung"
-
-msgid "Apply"
-msgstr "Anwenden"
-
-msgid "Apply or discard this draft before switching to Live."
-msgstr ""
-"Wenden Sie den Entwurf an oder verwerfen Sie ihn, bevor Sie in den Live-"
-"Modus wechseln."
 
 msgid "Approach"
 msgstr "Anflug"
@@ -2329,9 +2318,6 @@ msgstr "Rahmenbreite"
 msgid "Bring forward"
 msgstr "Nach vorne"
 
-msgid "Browser preview"
-msgstr "Browservorschau"
-
 msgid "Canvas height"
 msgstr "Leinwandhöhe"
 
@@ -2358,9 +2344,6 @@ msgstr "Steigflug"
 
 msgid "Collapse all"
 msgstr "Alle einklappen"
-
-msgid "Composed overlay"
-msgstr "Zusammengesetztes Overlay"
 
 msgid "Content"
 msgstr "Inhalt"
@@ -2430,22 +2413,11 @@ msgstr "Ziel"
 msgid "Destination folder"
 msgstr "Zielordner"
 
-msgid "Discard draft"
-msgstr "Entwurf verwerfen"
-
 msgid "Display time (seconds)"
 msgstr "Anzeigedauer (Sekunden)"
 
 msgid "Distance remaining"
 msgstr "Verbleibende Strecke"
-
-msgid "Draft discarded."
-msgstr "Entwurf verworfen."
-
-msgid "Draft saved to preview. Apply to update OBS."
-msgstr ""
-"Der Entwurf ist für die Vorschau gespeichert. Wählen Sie „Anwenden“, um OBS "
-"zu aktualisieren."
 
 msgid "Drag to move. Hold Ctrl while dropping to copy."
 msgstr ""
@@ -2453,9 +2425,6 @@ msgstr ""
 
 msgid "Duplicate"
 msgstr "Duplizieren"
-
-msgid "Each completed change is published in Live mode."
-msgstr "Im Live-Modus wird jede abgeschlossene Änderung veröffentlicht."
 
 msgid "Ease"
 msgstr "Sanft"
@@ -2471,9 +2440,6 @@ msgstr "Sanfter Auslauf"
 
 msgid "Edit text…"
 msgstr "Text bearbeiten…"
-
-msgid "Enable live overlay output"
-msgstr "Live-Overlay-Ausgabe aktivieren"
 
 msgid "Enter a short, nonempty name."
 msgstr "Geben Sie einen kurzen Namen ein."
@@ -2513,12 +2479,6 @@ msgstr "Flugstatistik"
 
 msgid "Flight statistics are not available yet."
 msgstr "Die Flugstatistik ist noch nicht verfügbar."
-
-msgid "Flight statistics are visible in configured widgets."
-msgstr "Die Flugstatistik wird in den konfigurierten Widgets angezeigt."
-
-msgid "Flight statistics hidden."
-msgstr "Flugstatistik ausgeblendet."
 
 msgid "Flight time"
 msgstr "Flugzeit"
@@ -2622,18 +2582,6 @@ msgstr "Layoutphase"
 msgid "Linear"
 msgstr "Linear"
 
-msgid "Live"
-msgstr "Live"
-
-msgid "Live change published."
-msgstr "Live-Änderung veröffentlicht."
-
-msgid "Live overlay output disabled."
-msgstr "Live-Overlay-Ausgabe deaktiviert."
-
-msgid "Live overlay output enabled."
-msgstr "Live-Overlay-Ausgabe aktiviert."
-
 msgid "Local port"
 msgstr "Lokaler Port"
 
@@ -2657,9 +2605,6 @@ msgstr "Metrisch"
 
 msgid "Missing data"
 msgstr "Fehlende Daten"
-
-msgid "Mode"
-msgstr "Modus"
 
 msgid "Move to folder"
 msgstr "In Ordner verschieben"
@@ -2693,9 +2638,6 @@ msgstr "Normal"
 
 msgid "North Up"
 msgstr "Norden oben"
-
-msgid "OBS Browser Source documentation"
-msgstr "OBS-Dokumentation zur Browserquelle"
 
 msgid "OBS setup"
 msgstr "OBS einrichten"
@@ -2745,9 +2687,6 @@ msgstr "Overlay-Profile"
 msgid "Overlay properties"
 msgstr "Overlay-Eigenschaften"
 
-msgid "Overlay revision published."
-msgstr "Overlay-Version veröffentlicht."
-
 msgid "Overlay URL"
 msgstr "Overlay-URL"
 
@@ -2760,20 +2699,11 @@ msgstr "Innenabstand"
 msgid "Parked"
 msgstr "Geparkt"
 
-msgid "Pinned profile"
-msgstr "Angeheftetes Profil"
-
 msgid "Planned route color"
 msgstr "Farbe der geplanten Route"
 
-msgid "Portrait"
-msgstr "Hochformat"
-
 msgid "Preflight"
 msgstr "Vor dem Flug"
-
-msgid "Preview edits stay private until you apply them."
-msgstr "Änderungen bleiben auf die Vorschau beschränkt, bis Sie sie anwenden."
 
 msgid "Profile actions"
 msgstr "Profilaktionen"
@@ -2795,9 +2725,6 @@ msgstr "Veröffentlichungsverlauf des Overlays"
 
 msgid "Published revision"
 msgstr "Veröffentlichte Version"
-
-msgid "Recovered unpublished draft."
-msgstr "Unveröffentlichter Entwurf wiederhergestellt."
 
 msgid "Redo"
 msgstr "Wiederholen"
@@ -2840,9 +2767,6 @@ msgstr "Version {number} · {width} × {height}"
 
 msgid "Route progress"
 msgstr "Fortschritt auf der Route"
-
-msgid "Save output settings"
-msgstr "Ausgabeeinstellungen speichern"
 
 msgid "Search widgets"
 msgstr "Widgets suchen"
@@ -2904,9 +2828,6 @@ msgstr "Vorlage"
 msgid "Static text"
 msgstr "Statischer Text"
 
-msgid "Synthetic data is available at the test URL."
-msgstr "Unter der Test-URL sind synthetische Daten verfügbar."
-
 msgid "Synthetic scenario"
 msgstr "Synthetisches Szenario"
 
@@ -2915,9 +2836,6 @@ msgstr "Start"
 
 msgid "Taxi"
 msgstr "Rollen"
-
-msgid "Test overlay"
-msgstr "Test-Overlay"
 
 msgid "Test source stopped."
 msgstr "Testquelle gestoppt."
@@ -2967,9 +2885,6 @@ msgstr "URL"
 msgid "URL copied."
 msgstr "URL kopiert."
 
-msgid "Use for OBS"
-msgstr "Für OBS verwenden"
-
 msgid "Vertical speed"
 msgstr "Vertikalgeschwindigkeit"
 
@@ -2981,9 +2896,6 @@ msgstr "Widgets"
 
 msgid "Width"
 msgstr "Breite"
-
-msgid "Width × height"
-msgstr "Breite × Höhe"
 
 msgid "Wind"
 msgstr "Wind"
@@ -3077,114 +2989,17 @@ msgstr ""
 "Windows konnte den Uploader nicht schließen. Schließen Sie ihn im Fenster "
 "oder Infobereich, oder versuchen Sie „Beenden erzwingen“ erneut."
 
-msgid "Draft"
-msgstr "Entwurf"
-
 msgid "Delete"
 msgstr "Löschen"
 
 msgid "Restore backup"
 msgstr "Sicherung wiederherstellen"
 
-msgid "1. Enable live output"
-msgstr "1. Live-Ausgabe aktivieren"
-
-msgid "2. Add a Browser Source"
-msgstr "2. Browserquelle hinzufügen"
-
-msgid ""
-"In OBS, add a Browser Source above the simulator capture. Paste this URL and"
-" enter the width and height shown here."
-msgstr ""
-"Fügen Sie in OBS eine Browserquelle über der Simulatoraufnahme hinzu. Fügen "
-"Sie diese URL ein und geben Sie die angezeigte Breite und Höhe ein."
-
-msgid "3. Test in OBS"
-msgstr "3. In OBS testen"
-
-msgid ""
-"Start a test and copy its URL above. When done, stop the test and use the "
-"live URL in OBS."
-msgstr ""
-"Starten Sie einen Test und kopieren Sie die URL oben. Stoppen Sie danach den"
-" Test und verwenden Sie die Live-URL in OBS."
-
-msgid "Follows the profile marked ‘Use for OBS’ in the designer."
-msgstr "Folgt dem im Designer mit „Für OBS verwenden“ markierten Profil."
-
-msgid "Keeps the same profile when you select a different one for OBS."
-msgstr "Behält dasselbe Profil bei, wenn Sie ein anderes für OBS auswählen."
-
-msgid "Single widget"
-msgstr "Einzelnes Widget"
-
-msgid ""
-"Add one source per widget to arrange them in OBS. Update the OBS dimensions "
-"when you resize a widget or the composed canvas."
-msgstr ""
-"Fügen Sie je Widget eine Quelle hinzu, um die Widgets in OBS anzuordnen. "
-"Passen Sie die Maße in OBS an, wenn sich die Größe des Widgets oder der "
-"Arbeitsfläche ändert."
-
 msgid "Draft preview"
 msgstr "Entwurfsvorschau"
 
-msgid ""
-"Use Browser preview in the designer to check private edits. Apply the draft "
-"when it is ready for OBS."
-msgstr ""
-"Prüfen Sie private Änderungen über die Browservorschau im Designer. "
-"Übernehmen Sie den Entwurf, sobald er für OBS bereit ist."
-
-msgid ""
-"Uses a separate URL with simulated data. Use a live source URL for actual "
-"flights."
-msgstr ""
-"Verwendet eine eigene URL mit simulierten Daten. Verwenden Sie für echte "
-"Flüge die URL einer Live-Quelle."
-
-msgid "Empty source"
-msgstr "Leere Quelle"
-
-msgid ""
-"Keep WinApp running and enable live output. Check the URL, width and height "
-"in OBS. Empty areas should show the simulator beneath."
-msgstr ""
-"Lassen Sie WinApp geöffnet und aktivieren Sie die Live-Ausgabe. Prüfen Sie "
-"URL, Breite und Höhe in OBS. In leeren Bereichen sollte der Simulator "
-"sichtbar sein."
-
-msgid "Stopped after restart or scene change"
-msgstr "Unterbrechung nach Neustart oder Szenenwechsel"
-
-msgid ""
-"Open the Browser Source properties in OBS and refresh the cache of the "
-"current page."
-msgstr ""
-"Öffnen Sie in OBS die Eigenschaften der Browserquelle und aktualisieren Sie "
-"den Cache der aktuellen Seite."
-
-msgid "Local port in use"
-msgstr "Lokaler Port belegt"
-
-msgid ""
-"Close the service using the port or save a free port in Setup. Update the "
-"URL in OBS."
-msgstr ""
-"Beenden Sie den Dienst, der den Port belegt, oder speichern Sie unter "
-"„Einrichtung“ einen freien Port. Aktualisieren Sie die URL in OBS."
-
 msgid "Setup"
 msgstr "Einrichtung"
-
-msgid "Source types"
-msgstr "Quelltypen"
-
-msgid "Troubleshooting"
-msgstr "Problembehebung"
-
-msgid "Widget · {name}"
-msgstr "Widget · {name}"
 
 msgid "FLIGHT OVERLAY"
 msgstr "FLUGOVERLAY"
@@ -3213,17 +3028,146 @@ msgstr "Livedaten"
 msgid "Preview widget"
 msgstr "Widget-Vorschau"
 
-msgid "Open source"
-msgstr "Quelle öffnen"
+msgid "Advanced"
+msgstr "Erweitert"
 
-msgid "Live source"
-msgstr "Live-Quelle"
+msgid "Canvas size"
+msgstr "Leinwandgröße"
 
-msgid "Test source"
-msgstr "Testquelle"
+msgid "Change canvas size"
+msgstr "Leinwandgröße ändern"
 
-msgid "Source unavailable"
-msgstr "Quelle nicht verfügbar"
+msgid "Change size…"
+msgstr "Größe ändern…"
 
-msgid "Profile unavailable"
-msgstr "Profil nicht verfügbar"
+msgid "Changes discarded."
+msgstr "Änderungen verworfen."
+
+msgid "Changes saved."
+msgstr "Änderungen gespeichert."
+
+msgid "Could not change the canvas size. Try again."
+msgstr "Leinwandgröße konnte nicht geändert werden. Versuchen Sie es erneut."
+
+msgid "Could not select the OBS profile."
+msgstr "OBS-Profil konnte nicht ausgewählt werden."
+
+msgid "Could not undo the resize. The profile may have changed."
+msgstr ""
+"Größenänderung konnte nicht rückgängig gemacht werden. Das Profil wurde "
+"möglicherweise geändert."
+
+msgid "Current display ({width} × {height})"
+msgstr "Aktueller Bildschirm ({width} × {height})"
+
+msgid "Disabled · URL inactive"
+msgstr "Deaktiviert · URL inaktiv"
+
+msgid "Discard changes"
+msgstr "Änderungen verwerfen"
+
+msgid "Each edit will update OBS."
+msgstr "Jede Änderung wird in OBS übernommen."
+
+msgid "Enable Overlay"
+msgstr "Overlay aktivieren"
+
+msgid "Error"
+msgstr "Fehler"
+
+msgid "Existing layout"
+msgstr "Vorhandenes Layout"
+
+msgid "Fit layout proportionally"
+msgstr "Layout proportional anpassen"
+
+msgid ""
+"In OBS, add a Browser Source, paste the URL and enter the width and height "
+"above. Place the source above the simulator capture."
+msgstr ""
+"Fügen Sie in OBS eine Browserquelle hinzu, fügen Sie die URL ein und geben "
+"Sie die oben angezeigte Breite und Höhe ein. Platzieren Sie die Quelle über "
+"der Simulatoraufnahme."
+
+msgid "Keep pixel positions and sizes"
+msgstr "Pixelpositionen und -größen beibehalten"
+
+msgid "OBS Browser Source help"
+msgstr "Hilfe zur OBS-Browserquelle"
+
+msgid "OBS profile"
+msgstr "OBS-Profil"
+
+msgid "Overlay port {port} is unavailable. Change it in Advanced."
+msgstr ""
+"Overlay-Port {port} ist nicht verfügbar. Ändern Sie ihn unter Erweitert."
+
+msgid "Overlay renderer files could not be loaded."
+msgstr ""
+"Die Dateien zur Darstellung des Overlays konnten nicht geladen werden."
+
+msgid "Preview"
+msgstr "Vorschau"
+
+msgid "Publish each edit"
+msgstr "Jede Änderung veröffentlichen"
+
+msgid "Ready"
+msgstr "Bereit"
+
+msgid "Recovered unsaved changes."
+msgstr "Ungespeicherte Änderungen wurden wiederhergestellt."
+
+msgid "Save changes"
+msgstr "Änderungen speichern"
+
+msgid "Save or discard your changes before turning on automatic publishing."
+msgstr ""
+"Speichern oder verwerfen Sie Ihre Änderungen, bevor Sie die automatische "
+"Veröffentlichung aktivieren."
+
+msgid "Save port"
+msgstr "Port speichern"
+
+msgid "Set size"
+msgstr "Größe übernehmen"
+
+msgid "Some widgets extend beyond the canvas in at least one layout."
+msgstr "In mindestens einem Layout ragen Widgets über die Leinwand hinaus."
+
+msgid "Some widgets stay hidden until flight data is available."
+msgstr "Einige Widgets bleiben bis zum Empfang von Flugdaten ausgeblendet."
+
+msgid "Starting…"
+msgstr "Wird gestartet…"
+
+msgid "Test flight running"
+msgstr "Testflug läuft"
+
+msgid "The local Overlay server is unavailable."
+msgstr "Der lokale Overlay-Server ist nicht verfügbar."
+
+msgid "The selected source is unavailable."
+msgstr "Die ausgewählte Quelle ist nicht verfügbar."
+
+msgid "The source could not load its layout."
+msgstr "Die Quelle konnte ihr Layout nicht laden."
+
+msgid "The source returned a different layout."
+msgstr "Die Quelle hat ein anderes Layout geliefert."
+
+msgid "Try again"
+msgstr "Erneut versuchen"
+
+msgid "Unsaved changes"
+msgstr "Ungespeicherte Änderungen"
+
+msgid ""
+"Use the same width and height in the OBS Browser Source. These usually match"
+" the OBS Base Canvas."
+msgstr ""
+"Verwenden Sie diese Breite und Höhe in der OBS-Browserquelle. Sie "
+"entsprechen meist der OBS-Basisleinwand."
+
+msgid "Waiting for flight data"
+msgstr "Warten auf Flugdaten"

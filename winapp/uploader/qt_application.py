@@ -484,7 +484,7 @@ class QtWindow(QMainWindow):
         self._connections = connections
         self.capture: QtCapture | None = None
         self._game_presence: GamePresence | None = None
-        self._overlay = OverlayRuntime(profile / "overlay", current_language())
+        self._overlay = OverlayRuntime(profile / "overlay", current_language(), version)
         self._overlay_designer: OverlayDesigner | None = None
         self._overlay_guide: QtOverlayGuide | None = None
         self._overlay_restore_lane: QtReadLane[bool] | None = None
@@ -752,7 +752,7 @@ class QtWindow(QMainWindow):
         self._restore_layout()
         self._refresh_capture_context()
         self.operator.refresh()
-        if (self._overlay.root / "profiles.json").is_file():
+        if self._overlay.has_saved_library():
             self._overlay_restore_lane = QtReadLane[bool](
                 lambda _value: None, self._overlay_restore_finished, self,
             )
@@ -811,28 +811,34 @@ class QtWindow(QMainWindow):
         self._overlay_designer.raise_()
         self._overlay_designer.activateWindow()
 
-    def _open_overlay_guide(
-        self, profile_id: str | None = None, widget_id: str | None = None,
-    ) -> None:
-        """Open OBS setup for the composition supplied by the entry point.
+    def _open_overlay_guide(self) -> None:
+        """Open the same OBS source and profile selector from either entry point.
 
-        Args:
-            profile_id (str | None): The designer profile, or None from Settings.
-            widget_id (str | None): Individual widget when opened from its layer.
         Returns:
-            None: Reuses the guide with the requested Browser Source selected.
+            None: Reuses the setup dialog on its main page.
         """
         try:
             if self._overlay_guide is None:
                 self._overlay_guide = QtOverlayGuide(self._overlay, self)
-                self._overlay_guide.test_flight.changed.connect(self._refresh_overlay_context)
-            self._overlay_guide.set_context(profile_id, widget_id)
+                self._overlay_guide.test_changed.connect(self._refresh_overlay_context)
+                self._overlay_guide.library_changed.connect(self._overlay_setup_changed)
+            self._overlay_guide.tabs.setCurrentIndex(0)
+            self._overlay_guide.refresh()
         except (OSError, ValueError):
             self._show_operation_status(gettext("Could not open OBS setup."))
             return
         self._overlay_guide.show()
         self._overlay_guide.raise_()
         self._overlay_guide.activateWindow()
+
+    def _overlay_setup_changed(self) -> None:
+        """Synchronize the Designer after an OBS profile or canvas change.
+
+        Returns:
+            None: Refreshes an existing editor without opening one for setup.
+        """
+        if self._overlay_designer is not None:
+            self._overlay_designer.refresh_publication()
 
     def _refresh_overlay_context(self) -> None:
         """Refresh open native surfaces after a publication or test change.
@@ -3455,7 +3461,7 @@ class QtWindow(QMainWindow):
         if self._overlay_restore_lane is not None:
             self._overlay_restore_lane.close()
         if self._overlay_guide is not None:
-            self._overlay_guide.hide()
+            self._overlay_guide.shutdown()
         if self._overlay_designer is not None:
             self._overlay_designer.shutdown()
         self._overlay.close()

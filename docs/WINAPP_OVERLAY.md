@@ -54,29 +54,35 @@ security and cross-origin policies. All admitted operations are read-only.
 
 ## Setup and editing
 
-Open **Overlay designer** from the **Flight overlay** card at the top of
-Settings or **Overlay** beside SimBrief in a detected flight. **OBS setup** from
-Settings opens the active published composition. Open it from the designer
-toolbar for the selected profile or from the layer actions for one widget.
-In **Setup**, save the live-output settings, then copy the displayed Browser
-Source URL and enter its dimensions in OBS. **Open source** uses that same
-address. Place the source above the simulator capture in the scene. **Source types**
-explains each destination. **Troubleshooting** covers an empty source, a
-restart or scene change and a port conflict.
+Open **OBS setup** from the **Flight overlay** card in Settings or from
+the Designer. Choose the **OBS profile** and **Canvas size**, then turn on
+**Enable Overlay**. WinApp starts the local listener and checks that its page,
+layout data and renderer files are available. When setup shows **Ready**, copy
+the URL into an OBS Browser Source, enter the displayed width and height, and
+place the source above the simulator capture.
 
-The composed source follows the profile marked **Use for OBS**. A profile URL remains
-pinned through renames and folder moves. A standalone URL uses the widget's
-base dimensions and follows its phase visibility and appearance. To use
-phase-specific position or size, place the widget in a composed source. Update
-the dimensions in OBS after changing the respective base canvas or widget
-dimensions. [OBS Browser Source documentation](https://obsproject.com/kb/browser-source)
+The address is `http://127.0.0.1:18765/overlay` with the default port. WinApp
+restores the selected profile, port and enabled output at startup. The same
+Browser Source follows profile changes while the listener is running.
+**Waiting for flight data** means the source is ready and data-dependent widgets
+may be hidden. For a conflicting port, choose an unused port under **Advanced**
+and update the OBS address.
 
-Choose **New profile** and **Full Flight** for a general-purpose composition.
-New libraries start with this profile selected. To switch the composed source
-to a new copy, select **Use for OBS**, or copy its pinned profile URL. With the
-Watcher recording, the published source follows the confirmed flight phase.
-Existing profiles retain their saved layouts, IDs and private drafts. To use
-updated factory layouts, create an independent copy from **New profile**.
+Choose a preset or enter a custom size. The canvas usually matches the OBS
+Base Canvas. Enter the same dimensions in the Browser Source. **Fit layout
+proportionally** centers the layout, scales its geometry uniformly and
+preserves the phase-specific overrides. **Keep pixel positions and sizes**
+leaves the geometry at its current pixel values. WinApp shows potential
+clipping before saving. Setup offers **Undo** for the most recent resize until
+the layout changes again. The Designer edits the same canvas through the
+profile properties and uses its regular Undo and Redo actions.
+
+A new library starts with **Full Flight**. **New profile** makes an independent
+starter copy. Select that copy in OBS setup to show its saved layout. The
+existing explicit Browser Source routes remain available to configurations
+that use them. Profile and widget identities survive renames and folder moves.
+A standalone widget uses its base dimensions and follows its phase visibility
+and appearance. [OBS Browser Source documentation](https://obsproject.com/kb/browser-source)
 
 | Starter | Composition |
 | --- | --- |
@@ -87,40 +93,32 @@ updated factory layouts, create an independent copy from **New profile**.
 | Landing Only | A single contact card during the applicable ground phases when confirmed evidence is available. |
 | Empty | A blank canvas for a custom composition. |
 
-**Draft** is the initial edit mode. Drafts are recovered locally and remain
-private until **Apply** publishes a complete revision. **Discard draft**
-recovers the published generation. **Live** publishes each completed edit as
-one revision. Continuous geometry gestures commit at release. Undo and redo
-track editor actions, and the published history retains ten prior revisions
-per profile. A historical layout opens as a draft for inspection and can be
-published through the same controls.
+Edits are recoverable and appear immediately in the Designer's private
+**Preview**. **Save changes** publishes a complete layout and updates OBS if
+the profile is selected. **Discard changes** restores the last saved layout.
+The profile actions menu contains **Advanced → Publish each edit** and
+**Published history**. Continuous geometry gestures commit at release. Undo
+and Redo retain editor actions, and the history retains ten prior publications
+per profile. Open a historical layout in the Designer to inspect it before saving.
 
-The designer allocates the most workspace to the canvas. Drag the splitters
-to adjust the space for profiles, layers or properties. Its canvas edits
-virtual pixels, with independent grid visibility, grid snapping, smart-guide
-visibility and object snapping. The same browser renderer backs the private
-preview and the OBS output. Qt Essentials has no embedded QtWebEngine. The
-PySide6 6.10.3 Addons wheels add downloads of about 165 MB on Windows x64 and
-171 MB on Linux x64. The browser preview uses the existing local browser so
-the installer retains its Qt Essentials dependency set and avoids introducing
-a second HTML renderer.
+Drag the Designer splitters to adjust the canvas, layers and properties.
+The canvas edits virtual pixels with independent grid visibility, grid
+snapping, smart-guide visibility and object snapping. The private preview and
+OBS use the same local browser renderer. The Designer uses Qt Essentials and
+opens the preview in the default browser.
 
-**Browser preview** follows the selected draft through profile changes and
-completed edits. **Preview widget** in the layer actions opens a preview
-pinned to that widget. **Test flight** feeds the open draft preview with
-synthetic telemetry. **Automatic flight** runs the existing phase examples
-in order. Pick an individual phase, missing data or stale data in the
-scenario selector to inspect it directly. **Preview phase** uses a fixed
-sample for the layout selected in the editor. Use **Browser preview** to
-follow the running test again. The preview tab title shows the profile,
-draft, data source and rendered phase.
+**Preview** follows the selected private layout through profile changes and
+completed edits. **Preview widget** opens one widget. **Test flight** in the
+Designer feeds the private preview with synthetic data. Pick **Automatic
+flight**, a phase, missing data or stale data in the scenario selector.
+**Preview phase** uses a fixed sample for the editor's current phase.
+Use **Preview** again to follow the running flight. The preview title shows
+the profile, data source and phase.
 
-In OBS setup, **Test flight** offers **Test source** URLs for the active
-selection, including pinned profiles and individual widgets. These sources
-use published revisions and display a synthetic label. Use **Live source**
-for actual telemetry. **Stop test** withdraws the test addresses. If a source
-started while WinApp was offline, refresh the current page from its OBS
-properties after the listener starts.
+**Test flight** in OBS setup opens a browser preview of the selected OBS
+profile using labeled test data. **Stop test** ends it. The address copied to
+OBS continues to show actual flight data. If OBS was opened while WinApp was
+offline, refresh its Browser Source once the app is running.
 
 ## Data, layouts and persistence
 

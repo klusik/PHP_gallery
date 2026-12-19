@@ -15,7 +15,7 @@ from PySide6.QtCore import QMimeData, QPoint, QSize, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QDrag, QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox,
-    QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+    QDialogButtonBox, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox,
     QTabWidget, QTreeWidget, QVBoxLayout, QWidget,
 )
@@ -25,7 +25,7 @@ from .overlay.profile_schema import (
     DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH, DEFAULT_OVERSHOOT,
     DEFAULT_TRANSITION_MS, MAX_CANVAS_SIZE, MAX_LANDING_SECONDS, MAX_MAP_ZOOM,
     MAX_NAME_LENGTH, MAX_OVERSHOOT, MAX_POSITION, MAX_STYLE_SIZE,
-    MAX_TRANSITION_MS, MIN_MAP_ZOOM,
+    MAX_TRANSITION_MS, MIN_MAP_ZOOM, canvas_has_overflow, resize_canvas,
 )
 from .overlay.runtime import OverlayPortError, OverlayRuntime
 from .overlay.scenarios import SCENARIOS, TEST_FLIGHT
@@ -190,7 +190,6 @@ def fit_overlay_dialog(dialog: QDialog, preferred: QSize | None = None) -> None:
 # Type: tuple[int, int, int]. Units: selected property units, min/max/decimals.
 # Scope: OverlayInspector. Consumers: geometry, appearance and content controls.
 # Rationale: display large layouts and allow subpixel positions where needed.
-CANVAS_RANGE = (1, MAX_CANVAS_SIZE, 0)
 POSITION_RANGE = (-MAX_POSITION, MAX_POSITION, 2)
 SIZE_RANGE = (1, MAX_CANVAS_SIZE, 2)
 OPACITY_RANGE = (0, 1, 2)
@@ -201,14 +200,150 @@ OVERSHOOT_RANGE = (0, MAX_OVERSHOOT, 2)
 DURATION_RANGE = (1, MAX_LANDING_SECONDS, 0)
 ZOOM_RANGE = (MIN_MAP_ZOOM, MAX_MAP_ZOOM, 2)
 
-# Initial canvas dimensions associated with each aspect ratio preset.
-# Type: dict[str, tuple[int, int]]. Units: virtual canvas pixels.
-# Scope: OverlayDesigner. Consumers: the canvas preset dropdown.
-# Rationale: common OBS sizes remain editable as custom dimensions.
-PRESETS = {
-    "16:9": (DEFAULT_CANVAS_WIDTH, DEFAULT_CANVAS_HEIGHT), "21:9": (2520, 1080),
-    gettext_noop("Portrait"): (DEFAULT_CANVAS_HEIGHT, DEFAULT_CANVAS_WIDTH),
-}
+# Type: tuple[tuple[int, int], ...]. Units: canvas pixels.
+# Scope: Overlay Designer and OBS Setup. Consumers: CanvasSizeDialog.
+# Rationale: offer common streaming canvases along with custom dimensions.
+PRESETS = (
+    (1280, 720), (DEFAULT_CANVAS_WIDTH, DEFAULT_CANVAS_HEIGHT), (2560, 1440),
+    (2560, 1080), (3440, 1440), (3840, 2160),
+)
+
+
+class CanvasSizeDialog(QDialog):
+    """Choose one pixel size and how to carry existing layout geometry forward."""
+
+    def __init__(
+        self, profile: Profile, parent: QWidget, private: Profile | None = None,
+    ) -> None:
+        """Build the same canvas size control for both Overlay entry points.
+
+        Args:
+            profile (Profile): Layout currently shown on the invoking surface.
+            parent (QWidget): Overlay surface on the relevant display.
+            private (Profile | None): Separate recoverable draft to consider
+                when sizing an OBS publication.
+        Returns:
+            None: Waits for the user to confirm the proposed size and fit.
+        """
+        super().__init__(parent)
+        self.setWindowTitle(gettext("Canvas size"))
+        self._profile = profile
+        self._private = private
+        outer = QVBoxLayout(self)
+        form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        outer.addLayout(form)
+        self.preset = QComboBox()
+        self.preset.addItem(gettext("Custom"), None)
+        for width, height in PRESETS:
+            self.preset.addItem(f"{width} × {height}", (width, height))
+        screen = parent.screen()
+        if screen is not None and screen.devicePixelRatio() == 1.0:
+            size = screen.size()
+            if 1 <= size.width() <= MAX_CANVAS_SIZE and 1 <= size.height() <= MAX_CANVAS_SIZE:
+                self.preset.addItem(
+                    gettext("Current display ({width} × {height})").format(
+                        width=size.width(), height=size.height(),
+                    ), (size.width(), size.height()),
+                )
+        self.preset.setAccessibleName(gettext("Canvas preset"))
+        self.preset.setCurrentIndex(self._preset_index((profile["width"], profile["height"])))
+        self.preset.activated.connect(self._select_preset)
+        form.addRow(gettext("Canvas preset"), self.preset)
+        self.width_field = QSpinBox()
+        self.height_field = QSpinBox()
+        for label, field, key in (
+            (gettext("Canvas width"), self.width_field, "width"),
+            (gettext("Canvas height"), self.height_field, "height"),
+        ):
+            field.setRange(1, MAX_CANVAS_SIZE)
+            field.setValue(profile[key])
+            field.setAccessibleName(label)
+            field.valueChanged.connect(self._dimensions_changed)
+            form.addRow(label, field)
+        self.fit = QComboBox()
+        self.fit.addItem(gettext("Fit layout proportionally"), True)
+        self.fit.addItem(gettext("Keep pixel positions and sizes"), False)
+        self.fit.currentIndexChanged.connect(self._update_warning)
+        form.addRow(gettext("Existing layout"), self.fit)
+        hint = QLabel(gettext(
+            "Use the same width and height in the OBS Browser Source. "
+            "These usually match the OBS Base Canvas.",
+        ))
+        hint.setWordWrap(True)
+        outer.addWidget(hint)
+        self.warning = QLabel()
+        self.warning.setWordWrap(True)
+        self.warning.setObjectName("status")
+        outer.addWidget(self.warning)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(gettext("Cancel"))
+        buttons.addButton(gettext("Set size"), QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        outer.addWidget(buttons)
+        self._update_warning()
+
+    def _select_preset(self, index: int) -> None:
+        """Apply paired dimensions from the chosen preset.
+
+        Args:
+            index (int): Activated preset row.
+        Returns:
+            None: Updates the two fields or focuses the custom input.
+        """
+        pair = self.preset.itemData(index)
+        if pair is None:
+            self.width_field.setFocus()
+            self.width_field.selectAll()
+        else:
+            with QSignalBlocker(self.width_field), QSignalBlocker(self.height_field):
+                self.width_field.setValue(pair[0])
+                self.height_field.setValue(pair[1])
+        self._update_warning()
+
+    def _dimensions_changed(self) -> None:
+        """Reflect typed dimensions in the preset chooser.
+
+        Returns:
+            None: Updates size preview and the potential clipping warning.
+        """
+        self.preset.setCurrentIndex(self._preset_index(self.values()[:2]))
+        self._update_warning()
+
+    def _preset_index(self, dimensions: tuple[int, int]) -> int:
+        """Find a preset using value comparison of the native combo row data.
+
+        Args:
+            dimensions (tuple[int, int]): Current width and height in canvas pixels.
+        Returns:
+            int: Matching row index, or the Custom row for unmatched dimensions.
+        """
+        return next((
+            index for index in range(self.preset.count())
+            if self.preset.itemData(index) == dimensions
+        ), 0)
+
+    def _update_warning(self) -> None:
+        """Show clipping before accepting the new size and layout policy.
+
+        Returns:
+            None: Updates the warning for the publication and any private draft.
+        """
+        profiles = (self._profile,) if self._private is None else (self._profile, self._private)
+        overflow = any(canvas_has_overflow(resize_canvas(item, *self.values())) for item in profiles)
+        self.warning.setText(
+            gettext("Some widgets extend beyond the canvas in at least one layout.") if overflow else "",
+        )
+        self.warning.setVisible(overflow)
+
+    def values(self) -> tuple[int, int, bool]:
+        """Read the selected canvas dimensions and layout strategy.
+
+        Returns:
+            tuple[int, int, bool]: Width, height and whether to fit the layout.
+        """
+        return self.width_field.value(), self.height_field.value(), self.fit.currentData()
 
 WIDGETS = {
     "flight": (gettext_noop("Flight information"), "info"),
@@ -258,8 +393,6 @@ class Field:
 
 
 LAYOUT_FIELDS = (
-    Field("canvas", "width", gettext_noop("Canvas width"), DEFAULT_CANVAS_WIDTH, number_range=CANVAS_RANGE),
-    Field("canvas", "height", gettext_noop("Canvas height"), DEFAULT_CANVAS_HEIGHT, number_range=CANVAS_RANGE),
     Field("element", "name", gettext_noop("Name"), ""),
     Field("element", "x", "X", 0, number_range=POSITION_RANGE),
     Field("element", "y", "Y", 0, number_range=POSITION_RANGE),
@@ -502,7 +635,7 @@ class OverlayInspector(QTabWidget):
     modified = Signal(str, str, object, bool)
     asset_requested = Signal()
     clear_asset_requested = Signal()
-    preset_requested = Signal(int, int)
+    canvas_size_requested = Signal()
     reset_phase_requested = Signal()
 
     def __init__(self) -> None:
@@ -529,12 +662,10 @@ class OverlayInspector(QTabWidget):
             form.setSpacing(PANEL_SPACING)
             outer.addLayout(form)
             if fields is LAYOUT_FIELDS:
-                self.preset = QComboBox()
-                self.preset.addItem(gettext("Custom"), None)
-                for label, dimensions in PRESETS.items():
-                    self.preset.addItem(gettext(label), dimensions)
-                self.preset.activated.connect(self._select_preset)
-                form.addRow(gettext("Canvas preset"), self.preset)
+                self.canvas_size = ActionButton("", self.canvas_size_requested.emit, icon="fit")
+                self.canvas_size.setAccessibleName(gettext("Change canvas size"))
+                self.canvas_size.setToolTip(gettext("Change canvas size"))
+                form.addRow(gettext("Canvas size"), self.canvas_size)
             for spec in fields:
                 self._add_field(form, spec)
             if fields is LAYOUT_FIELDS:
@@ -551,18 +682,6 @@ class OverlayInspector(QTabWidget):
             scroll.setWidget(host)
             scroll.setFrameShape(QScrollArea.Shape.NoFrame)
             self.addTab(scroll, caption)
-
-    def _select_preset(self, index: int) -> None:
-        """Emit dimensions together so an aspect preset is one transaction.
-
-        Args:
-            index (int): Activated profile preset combo row.
-        Returns:
-            None: Ignores the custom marker.
-        """
-        pair = self.preset.itemData(index)
-        if not self._syncing and pair is not None:
-            self.preset_requested.emit(*pair)
 
     def _add_field(self, form: QFormLayout, spec: Field) -> None:
         """Create a native field with an adjacent contextual inheritance reset.
@@ -768,11 +887,9 @@ class OverlayInspector(QTabWidget):
         entry = by_id.get(identity, {})
         kind = entry.get("kind")
         profile_scope = not identities
-        dimensions = (profile["width"], profile["height"])
-        preset_visible = profile_scope
         form = self._controls[0].form
-        form.setRowVisible(self.preset, preset_visible)
-        self.preset.setCurrentIndex(max(0, self.preset.findData(dimensions)))
+        form.setRowVisible(self.canvas_size, profile_scope)
+        self.canvas_size.setText(f"{profile['width']} × {profile['height']}")
         override = profile["overrides"].get(phase, {}).get(identity, {})
         self.reset_phase.setVisible(
             any(entry in profile["overrides"].get(phase, {}) for entry in identities),
@@ -824,7 +941,7 @@ class OverlayInspector(QTabWidget):
         Returns:
             bool: True when the field edits a legitimate current target.
         """
-        if spec.section in {"canvas", "transitions"}:
+        if spec.section == "transitions":
             return profile_scope
         if spec.section == "style":
             return profile_scope or bool(entry)
@@ -854,8 +971,6 @@ class OverlayInspector(QTabWidget):
             tuple[Value, bool]: Display scalar and flag for explicit ownership.
         """
         key, section = spec.key, spec.section
-        if section == "canvas":
-            return profile.get(key, spec.default), True
         if section == "transitions":
             return profile["transitions"].get(key, spec.default), True
         if not entry:

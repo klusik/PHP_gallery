@@ -19,7 +19,7 @@ from threading import Event, Lock
 import unittest
 from unittest import mock
 
-from native_qt_fixture import NativeQtTestCase
+from native_qt_fixture import NativeQtTestCase, linux_qt_case_isolation_enabled
 from uploader import http_transport
 from uploader.ai import heartbeat as ai_heartbeat
 from uploader.ai import worker as ai_worker
@@ -78,13 +78,17 @@ class QtAiWindowCloseTests(NativeQtTestCase):
         """Release Qt application resources after the exact native case.
 
         Returns:
-            None: Deletes deferred widgets and retires the fixture application.
+            None: Deletes deferred widgets. An isolated Linux child lets the
+                interpreter retire the application.
         """
         if cls._native_report is not None:
             return
         application = cls.application
         application.closeAllWindows()
         application.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        if linux_qt_case_isolation_enabled():
+            application.quit()
+            return
         application.shutdown()
         cls.application = None
 
