@@ -420,6 +420,25 @@ or affordance. Persistent subsystem data is preserved on OFF by default.
 
 ## Admin Dashboard and Maintenance
 
+Configuration Audit ownership: `app/services/configuration_audit_engine.php`
+evaluates selected global Admin Settings registry entries, telemetry settings,
+feature-capability settings, and explicit domain inputs; the registry allowlist
+and safe-reset allowlist are in `configuration_audit_policy.php`. The audit
+uses canonical defaults, normalization and effective-value readers, including
+capability dependencies, and persists only a redacted sanitized projection.
+`app/services/configuration_audit.php` owns bounded evaluation/publication and
+the fingerprint-checked reset, acknowledgement and recall actions;
+`app/models/configuration_audit.php` owns SQL and transactions. The singleton
+snapshot and per-account acknowledgements are created by
+`database/migrations/202612190002_configuration_audit.php`. The existing
+request scheduler runs it on a 60-second eligibility threshold;
+`app/controllers/admin_configuration_audit.php` owns authenticated detail,
+action and export responses, while `app/views/admin_configuration_audit.php`
+renders the closed summary and finding rows. Ordinary Dashboard reads only
+project saved summary metadata. See
+`docs/ADMIN_SETTINGS_INVENTORY.md`, `docs/REQUEST_SCHEDULER.md` and the schema
+notes in `DATABASE.md` for exact coverage, reset limits and semantics.
+
 | Task | Primary files | Notes |
 | --- | --- | --- |
 | Dashboard route | `app/controllers/admin_dashboard.php`, handler `cms_admin` | Main admin landing route. |

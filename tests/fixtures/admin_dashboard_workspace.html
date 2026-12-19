@@ -11,7 +11,14 @@ License: MIT
 -->
 <html lang="en"><meta charset="utf-8"><title>Dashboard fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-chip.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-disclosure.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-field.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-surface.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-table.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-dashboard.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-cinematic.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-feature-settings.css">
@@ -31,6 +38,8 @@ button, .button, input[type="submit"] { background: rgb(1, 2, 3); }
 </div></nav>
 <section id="admin-tab-overview" class="panel admin-tab-panel is-active" data-admin-tab-panel>
 <div data-dashboard-read="overview" data-endpoint="/fixture-overview" data-error="Summary unavailable" data-retry="Retry">Loading summary</div>
+<div data-configuration-audit data-detail-url="/fixture-audit" data-export-url="/fixture-audit-export" data-csrf="fixture" data-confirm-restore="Restore this setting?" data-confirm-restore-thumbnail="Restore thumbnails and refresh revision?" data-confirm-ignore="Ignore forever until recall or state changes?" data-confirm-recall-all="Recall all?" data-request-failed="Request failed" data-working="Updating" data-saved="Updated" data-stale="Stale" data-outcome-invalid="Invalid" data-outcome-unavailable="Unavailable" data-count-template="{total} total · {non_default} changed · {active} active · {acknowledged} acknowledged · {issues} issues · {recommendations} recommendations · {critical} critical" data-last-success-template="Last evaluation: {value}" data-last-success-never="Not evaluated yet" data-last-success-unavailable="Evaluation time unavailable" data-freshness-fresh="Current" data-freshness-stale="Out of date" data-freshness-failed="Failed" data-freshness-never="Never" data-freshness-unavailable="Unavailable">
+<details class="ui-disclosure" data-configuration-audit-disclosure><summary class="ui-disclosure__summary">Configuration audit <span data-audit-counts aria-live="polite">2 issues · 1 recommendations</span><span data-audit-freshness>Current</span><time data-audit-last-success data-last-success-at="">Not evaluated yet</time></summary><div class="admin-configuration-audit-toolbar"><span class="ui-feedback" data-ui-state="info" data-audit-status role="status"></span><a class="ui-button ui-button--quiet" data-audit-export href="/fixture-audit-export">Export JSON</a></div><div data-audit-detail><p>Loading</p></div></details></div>
 <div class="admin-action-grid"><article class="admin-action-card"><strong>Settings</strong><span>Global preferences</span><div class="nav"><a href="#settings">Open</a></div></article></div>
 </section>
 <section id="admin-tab-galleries" class="panel admin-tab-panel" data-admin-tab-panel><div data-dashboard-read="galleries" data-endpoint="/fixture-galleries" data-error="Galleries unavailable" data-retry="Retry"><p class="muted" role="status">Loading galleries</p></div></section>
@@ -79,6 +88,8 @@ const BUTTON_DESKTOP_MIN_HEIGHT = 28;
 const BUTTON_TOUCH_MIN_HEIGHT = 44;
 let assertions = 0, summaryReads = 0, galleryReads = 0, releaseSummary = null, releaseGalleries = null, primaryClicks = 0;
 let contentSaveMode = 'success', contentWrites = 0, releaseContentSave = null;
+let auditReads = 0, auditWrites = 0, auditRestored = false, auditAcknowledged = false, auditConfirms = false, lastAuditConfirmation = '', auditFailNext = true, auditStaleNext = false, auditExports = 0;
+window.confirm = /** Confirm only when the scenario explicitly authorizes it. @param {string} message Localized confirmation text. @return {boolean} Deterministic fixture decision. */ message => { auditConfirms = Boolean(message); lastAuditConfirmation = message; return window.auditConfirmationDecision === true; };
 let scheduleWrites = 0;
 const contentPersisted = {
     dev_mode_enabled:false,
@@ -87,6 +98,8 @@ const contentPersisted = {
 };
 /** Assert fixture behavior. @param {boolean} value Expected result. @param {string} message Failure context. @return {void} Counts successful checks. */
 function check(value, message) { if (!value) throw new Error(message); assertions++; }
+/** Open More before activating an action as a user would. @param {string} action Action code. @return {void} Opens native details and clicks its control. */
+function clickAuditAction(action) { const button = document.querySelector(`[data-audit-action="${action}"]`); button?.closest('details')?.setAttribute('open', ''); button?.click(); }
 /** Wait for an observable condition. @param {function():boolean} predicate DOM or request condition. @param {number} timeoutMs Maximum observation duration in milliseconds; ordinary UI waits use 1600 and checkpoint polling uses 6000. @return {Promise<void>} Resolves on success or throws a bounded failure. */
 async function until(predicate, timeoutMs = 1600) { const deadline = Date.now() + timeoutMs; while (Date.now() < deadline) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 10)); } throw new Error('Fixture timeout'); }
 /** Activate a production tab. @param {string} name Surface name. @return {void} Clicks the native link. */
@@ -122,6 +135,28 @@ function clickSelection(input, checked, shiftKey = false) {
 window.fetch = /** Confine production reads to owned fixture data. @param {string|URL} url Request URL. @param {RequestInit} options Options. @return {Promise<Response>} Held response or safe first-party asset. */ async (url, options = {}) => {
     const path = new URL(url, location.href).pathname;
     if (path.startsWith('/public/assets/')) return originalFetch(url, options);
+    if (path === '/fixture-audit-export') {
+        auditExports++;
+        return new Response(JSON.stringify({app_version:'fixture-version',freshness:'fresh',coverage:['public_thumbnail_rendering_mode'],findings:[{setting:'public_thumbnail_rendering_mode',label:'Public thumbnails',reason:'legacy_thumbnail_jpeg',reason_text:'Legacy rendering',value_format:'value'}]}), {headers:{'Content-Type':'application/json','Content-Disposition':'attachment; filename="configuration-audit.json"'}});
+    }
+    if (path === '/fixture-audit') {
+        if (options.method === 'POST') {
+            check(options.credentials === 'same-origin' && options.headers.Accept === 'application/json'
+                && options.body.get('csrf_token') === 'fixture', 'Audit action retains same-origin authorization and CSRF payload');
+            auditWrites++;
+            if (auditStaleNext) { auditStaleNext = false; return new Response(JSON.stringify({ok:false,outcome:'stale'}), {status:409,headers:{'Content-Type':'application/json'}}); }
+            if (options.body.get('action') === 'restore') auditRestored = true;
+            if (['snooze','ignore'].includes(options.body.get('action'))) auditAcknowledged = true;
+            if (['recall_all','recall'].includes(options.body.get('action'))) { auditAcknowledged = false; auditRestored = false; }
+            return new Response(JSON.stringify({ok:true,outcome:'ok',audit:{counts:{total:2,non_default:2,issues:auditAcknowledged ? 1 : 2,recommendations:1,critical:1,active:auditAcknowledged ? 1 : 2,acknowledged:auditAcknowledged ? 1 : 0},freshness:'fresh',last_success_at:1700000000}}), {headers:{'Content-Type':'application/json'}});
+        }
+        auditReads++;
+        if (auditFailNext) { auditFailNext = false; return new Response(JSON.stringify({ok:false}), {status:503,headers:{'Content-Type':'application/json'}}); }
+        const actions = auditAcknowledged ? '<button type="button" class="ui-button ui-button--quiet admin-configuration-audit-action" data-audit-action="recall">Recall</button>' : (auditRestored ? '' : '<button type="button" class="ui-button ui-button--quiet admin-configuration-audit-action" data-audit-action="restore" data-confirm="1" data-confirm-message="Restore Public thumbnails from Legacy to default Modern? Only future thumbnail layout is affected.">Restore default</button>') + '<button type="button" class="ui-button ui-button--quiet admin-configuration-audit-action" data-audit-action="snooze">Ignore for 7 days</button><button type="button" class="ui-button ui-button--quiet admin-configuration-audit-action" data-audit-action="ignore" data-confirm="1">Ignore forever</button>';
+        const html = `<div class="admin-configuration-audit-controls"><label class="ui-field"><span class="ui-field__label">Search findings</span><input class="ui-field__control" type="search" placeholder="Search" data-audit-search></label><label class="ui-field"><span class="ui-field__label">Filter</span><select class="ui-field__control" data-audit-filter><option value="active" selected>Active</option><option value="missing">Missing</option><option value="invalid">Invalid</option><option value="legacy">Legacy</option><option value="acknowledged">Acknowledged</option><option value="all">All</option><option value="category:media">Media</option></select></label><button type="button" class="ui-button ui-button--quiet admin-configuration-audit-action" data-audit-action="recall_all" data-confirm="1" ${auditAcknowledged ? "" : "disabled"}>RCL</button><a class="ui-button ui-button--quiet admin-configuration-audit-export" data-audit-export href="/fixture-audit-export">Export JSON</a></div><div class="admin-configuration-audit-table-wrap"><table class="ui-table admin-configuration-audit-table"><thead><tr><th class="ui-table__heading" scope="col">Setting</th><th class="ui-table__heading" scope="col">Finding</th><th class="ui-table__heading" scope="col">Effective / default</th><th class="ui-table__heading" scope="col">Actions</th></tr></thead><tbody><tr class="ui-table__row" data-audit-finding="rule.public_thumbnail_rendering_mode" data-fingerprint="${'a'.repeat(64)}" data-audit-setting="public_thumbnail_rendering_mode" data-audit-group="media" data-audit-severity="critical" data-audit-status="recommendation" data-audit-ack="${auditAcknowledged ? 'snoozed' : 'none'}"><th class="ui-table__row-heading admin-configuration-audit-setting" scope="row">Public thumbnails</th><td class="ui-table__cell"><div class="admin-configuration-audit-state-line"><span class="ui-chip-badge admin-configuration-audit-status" data-ui-state="danger">Recommendation</span><span class="admin-configuration-audit-critical">Critical</span></div></td><td class="ui-table__cell admin-configuration-audit-values">Legacy<small>Default: Modern</small></td><td class="ui-table__cell"><div class="ui-table__actions admin-configuration-audit-actions" role="group"><a class="ui-button ui-button--quiet admin-configuration-audit-configure" href="/index.php?page=admin_settings&section=media">Configure</a><details class="ui-disclosure ui-disclosure--popover admin-configuration-audit-more"><summary class="ui-disclosure__summary">More</summary><div class="ui-disclosure__body admin-configuration-audit-more-content"><span>Legacy JPEG thumbnail compatibility.</span><span>Configured</span>${actions}</div></details></div></td></tr></tbody></table></div>`;
+        return new Response(JSON.stringify({ok:true,html,audit:{freshness:'fresh',last_success_at:1700000000,counts:{total:2,non_default:2,issues:auditAcknowledged ? 1 : 2,recommendations:1,critical:1,active:auditAcknowledged ? 1 : 2,acknowledged:auditAcknowledged ? 1 : 0}}}), {headers:{'Content-Type':'application/json'}});
+    }
+
     if (path === '/fixture-media-schedule') {
         check(options.method === 'POST' && options.credentials === 'same-origin'
             && options.redirect === 'error' && options.cache === 'no-store'
@@ -209,6 +244,63 @@ try {
     setupAdminBulkSelection();
     setupAdminDashboardWorkspace(); setupAdminDashboardWorkspace();
     check(summaryReads === 0 && galleryReads === 0, 'Initialization schedules reads after paint instead of blocking it');
+    const auditDisclosure = document.querySelector('[data-configuration-audit-disclosure]');
+    check(!auditDisclosure.open && auditReads === 0, 'Configuration Audit starts closed and performs no detail request');
+    const auditUrl = location.href;
+    auditDisclosure.querySelector('summary').click();
+    await until(/** Wait for a bounded retry control. @return {boolean} Whether retry is present. */ () => Boolean(document.querySelector('[data-audit-retry]')));
+    check(auditReads === 1 && location.href === auditUrl, 'Failed audit reads stay in place and expose retry');
+    document.querySelector('[data-audit-retry]').click();
+    await until(/** Wait for the lazy audit detail. @return {boolean} Whether the finding is rendered. */ () => Boolean(document.querySelector('[data-audit-finding]')));
+    check(auditReads === 2 && document.querySelector('[data-audit-last-success]').textContent.includes('2023-11-14'), 'Audit retry refreshes full counts and a real UTC last-success timestamp');
+    check(document.querySelector('[data-audit-action="recall_all"]').disabled, 'RCL is disabled when no findings are acknowledged');
+    auditDisclosure.open = false; auditDisclosure.querySelector('summary').click();
+    await until(/** Wait for refreshed details after reopening. @return {boolean} Whether detail remains present. */ () => Boolean(document.querySelector('[data-audit-finding]')));
+    check(auditReads === 2, 'Closing and reopening retains a completed detail response');
+    const auditFilter = document.querySelector('[data-audit-filter]'); auditFilter.value = 'acknowledged'; auditFilter.dispatchEvent(new Event('change', {bubbles:true}));
+    check(document.querySelector('[data-audit-finding]').hidden, 'Audit status filters operate on current finding rows');
+    auditFilter.value = 'missing'; auditFilter.dispatchEvent(new Event('change', {bubbles:true}));
+    check(document.querySelector('[data-audit-finding]').hidden, 'Missing status filter excludes unrelated findings');
+    auditFilter.value = 'invalid'; auditFilter.dispatchEvent(new Event('change', {bubbles:true}));
+    check(document.querySelector('[data-audit-finding]').hidden, 'Invalid and conflict filter excludes unrelated findings');
+    auditFilter.value = 'legacy'; auditFilter.dispatchEvent(new Event('change', {bubbles:true}));
+    check(document.querySelector('[data-audit-finding]').hidden, 'Legacy filter excludes unrelated findings');
+    auditFilter.value = 'category:media'; auditFilter.dispatchEvent(new Event('change', {bubbles:true}));
+    check(!document.querySelector('[data-audit-finding]').hidden, 'Category filter selects its matching group');
+    auditFilter.value = 'all'; auditFilter.dispatchEvent(new Event('change', {bubbles:true}));
+    document.querySelector('[data-audit-search]').value = 'no match'; document.querySelector('[data-audit-search]').dispatchEvent(new Event('input', {bubbles:true}));
+    check(document.querySelector('[data-audit-finding]').hidden, 'Audit search filters rows without a request');
+    document.querySelector('[data-audit-search]').value = ''; document.querySelector('[data-audit-search]').dispatchEvent(new Event('input', {bubbles:true}));
+    window.auditConfirmationDecision = false; clickAuditAction('restore');
+    check(auditConfirms && lastAuditConfirmation.includes('Legacy') && lastAuditConfirmation.includes('Modern') && lastAuditConfirmation.includes('future'), 'Restore cancellation shows current value, target default and consequence without sending a mutation');
+    window.auditConfirmationDecision = true; clickAuditAction('restore');
+    await until(/** Wait for restored finding detail. @return {boolean} Whether the existing action row remains. */ () => auditWrites === 1 && auditReads === 3 && Boolean(document.querySelector('[data-audit-action="snooze"]')));
+    check(lastAuditConfirmation.includes('future') && auditWrites === 1 && auditReads === 3, 'Thumbnail restore shows its explicit consequence and refreshes the finding');
+    clickAuditAction('snooze');
+    await until(/** Wait for acknowledged state to render. @return {boolean} Whether recall control is present. */ () => Boolean(document.querySelector('[data-audit-action="recall"]')));
+    check(auditWrites === 2 && auditReads === 4 && document.querySelector('[data-audit-counts]').textContent.includes('1 issues'), 'Server-confirmed seven-day ignore refreshes findings and summary counts');
+    document.querySelector('[data-audit-action="recall_all"]').click();
+    await until(/** Wait for RCL to refresh the finding state. @return {boolean} Whether restore returns. */ () => Boolean(document.querySelector('[data-audit-action="restore"]')));
+    check(auditWrites === 3 && auditReads === 5 && location.href === auditUrl, 'RCL completes in place and recalls acknowledged findings');
+    clickAuditAction('ignore');
+    await until(/** Wait for permanent acknowledgement. @return {boolean} Whether recall control is restored. */ () => Boolean(document.querySelector('[data-audit-action="recall"]')));
+    check(auditWrites === 4 && auditReads === 6 && lastAuditConfirmation === 'Ignore forever until recall or state changes?', 'Permanent ignore requires explicit confirmation and refreshes server state');
+    clickAuditAction('recall');
+    await until(/** Wait for individual recall. @return {boolean} Whether restore returns. */ () => Boolean(document.querySelector('[data-audit-action="restore"]')));
+    check(auditWrites === 5 && auditReads === 7 && document.activeElement?.dataset.auditAction === 'restore', 'Individual recall is confirmed by the server and focus returns to the available row action');
+    const exportResponse = await fetch(document.querySelector('[data-audit-export]')?.href || '/fixture-audit-export', {credentials:'same-origin',headers:{Accept:'application/json'}});
+    const exportPayload = await exportResponse.json();
+    check(exportResponse.ok && auditExports === 1 && exportPayload.coverage.length === 1
+        && !JSON.stringify(exportPayload).includes('fingerprint') && !JSON.stringify(exportPayload).includes('secret'), 'Explicit JSON export contains coverage and omits fingerprint and secret fields');
+    auditStaleNext = true; clickAuditAction('snooze');
+    await until(/** Wait for stale detail recovery. @return {boolean} Whether status is announced. */ () => auditWrites === 6 && auditReads === 8);
+    check(document.querySelector('[data-audit-status]')?.textContent === 'Stale' && location.href === auditUrl, 'Stale actions announce the conflict and refresh server state without navigating');
+    await originalFetch('/__viewport?width=390');
+    const auditTableWrap = document.querySelector('.admin-configuration-audit-table-wrap');
+    const auditAction = document.querySelector('[data-audit-action="restore"]');
+    check(getComputedStyle(auditTableWrap).overflowX === 'auto'
+        && parseFloat(getComputedStyle(auditAction).minHeight) >= BUTTON_TOUCH_MIN_HEIGHT, 'Narrow audit tables scroll locally and retain accessible action touch targets');
+    await originalFetch('/__viewport?width=1280');
     await until(/** Observe the held summary request. @return {boolean} Whether a read started. */ () => releaseSummary !== null);
     document.querySelector('#primary-action').click();
     check(primaryClicks === 1 && !document.querySelector('#summary-ready'), 'Primary actions remain usable while totals are pending');

@@ -148,6 +148,7 @@ function runtime_dynamic_dependency_reviewed_sites(): array
     Gallery\Models\viewer_lifecycle_model_transaction|variable_callable|$operation()
     Gallery\Models\viewer_registration_model_independent_transaction|variable_callable|$operation()
     Gallery\Models\viewer_registration_model_transaction|variable_callable|$operation()
+    Gallery\Models\configuration_audit_model_transaction|variable_callable|$write()
     Gallery\Services\admin_log_archive_register_request_trigger|variable_callable|$loadDependencies()
     Gallery\Services\request_scheduler_register_visit|variable_callable|$loadDependencies()
     Gallery\Services\request_scheduler_snapshot|variable_callable|$loadDependencies()

@@ -33,7 +33,7 @@ const REQUEST_SCHEDULER_TOKEN_BYTES = 32;
 
 /**
  * Bound private scheduler coordination reads.
- * Type: int. Units: bytes. Scope: the seven-task dispatch receipt and ticket.
+ * Type: int. Units: bytes. Scope: the registered dispatch receipts and ticket.
  * Consumers: request_scheduler_read_state.
  * Rationale: 16 KiB covers fixed IDs and scalar receipts without reading
  * arbitrary growing files during visitor requests or one-second Admin polls.

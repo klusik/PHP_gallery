@@ -52,6 +52,7 @@ use function Gallery\Core\run_migrations;
 use function Gallery\Core\url_for;
 use function Gallery\Core\verify_csrf;
 use function Gallery\Services\admin_dashboard_notice_messages;
+use function Gallery\Services\configuration_audit_read;
 use function Gallery\Services\admin_dashboard_view_model;
 use function Gallery\Services\maintenance_center_dashboard_status;
 use function Gallery\Services\admin_database_usage_recompute_statistics;
@@ -158,6 +159,20 @@ function cms_admin(): void
     );
     $dashboardModel['maintenance_loaded'] = false;
     $dashboardModel['requested_maintenance_tab'] = $requestedMaintenanceTab;
+    try {
+        $dashboardModel['configuration_audit'] = configuration_audit_read(
+            $dashboardActorId > 0 && is_array($dashboardUser) && empty($dashboardUser['support_access'])
+                ? $dashboardActorId : null,
+            false,
+        );
+    } catch (Throwable) {
+        $dashboardModel['configuration_audit'] = [
+            'freshness' => 'failed',
+            'counts' => [],
+        ];
+    }
+    $dashboardModel['configuration_audit']['csrf'] = empty($dashboardUser['support_access']) ? csrf_token() : '';
+    $dashboardModel['configuration_audit']['read_only'] = !empty($dashboardUser['support_access']);
     $dashboardModel['notices'] = admin_dashboard_notice_messages(
         $_GET,
         (string) flash_message('admin_notice'),

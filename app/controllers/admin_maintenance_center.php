@@ -289,7 +289,10 @@ function cms_admin_maintenance_center(): void
         $model = maintenance_center_page_model($actorId);
     }
     $model['csrf_token'] = csrf_token();
+    $model['configuration_audit'] = \Gallery\Services\configuration_audit_schedule(time());
     $model['dashboard_url'] = url_for('admin');
+    $model['configuration_audit_url'] = url_for('admin') . '#admin-configuration-audit';
+    $model['cron_url'] = url_for('admin_cron_overview');
     $model['installation_url'] = url_for('admin_maintenance_center');
     $model['tools_url'] = url_for('admin_maintenance_center', ['tab' => 'tools']);
     $model['consistency_url'] = url_for('admin_maintenance_center', [

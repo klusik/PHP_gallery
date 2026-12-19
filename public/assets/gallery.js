@@ -86,7 +86,7 @@ import { setupAdminTelemetryWorkspace } from './gallery-modules/admin-telemetry-
 import { setupAdminTagsWorkspace } from './gallery-modules/admin-tags-workspace.js?v=20261214-tags-ui-v1';
 import { setupAdminFeatures } from './gallery-modules/admin-features.js?v=20261214-features-ui-v2';
 import { setupAdminSettingsWorkspace } from './gallery-modules/admin-settings-workspace.js?v=20261214-settings-feedback-v3';
-import { setupAdminDashboardWorkspace } from './gallery-modules/admin-dashboard-workspace.js?v=20261214-stage5b-qualification-r3';
+import { setupAdminDashboardWorkspace } from './gallery-modules/admin-dashboard-workspace.js?v=20261219-configuration-audit-v7';
 import { setupAdminSetupWizard } from './gallery-modules/admin-setup-wizard.js?v=20261009-visual-editor-overlay-routing-20261203-r1-stage5a';
 import { setupAdminLanguageSelectorDesign } from './gallery-modules/admin-language-selector-design.js?v=20261002-theme-language-v1-20261203-r1';
 import { setupAdminSmartGalleries } from './gallery-modules/admin-smart-galleries.js?v=20261214-ui-stage5b-smart-rules-v1';

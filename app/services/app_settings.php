@@ -47,6 +47,8 @@ use function Gallery\Models\app_settings_model_get;
 use function Gallery\Models\app_settings_model_set_many_with_activation;
 use function Gallery\Models\app_settings_model_set;
 
+require_once __DIR__ . '/configuration_audit_policy.php';
+
 /**
  * Application settings service.
  *
@@ -479,6 +481,7 @@ function app_setting(string $key, ?string $default = null): ?string
 function set_app_setting(string $key, string $value): void
 {
     app_settings_model_set($key, $value, now_sql());
+    configuration_audit_app_settings_changed([$key]);
 
     if (
         !isset($GLOBALS['cms_app_settings_cache'])
@@ -507,6 +510,7 @@ function set_app_settings_atomically(array $settings, callable $activate): void
         now_sql(),
         $activate,
     );
+    configuration_audit_app_settings_changed(array_keys($settings));
     app_settings_reset_request_cache();
 }
 
@@ -527,6 +531,7 @@ function delete_app_settings(array $keys): void
         return;
     }
     app_settings_model_delete($keys);
+    configuration_audit_app_settings_changed($keys);
 
     if (
         !isset($GLOBALS['cms_app_settings_cache'])

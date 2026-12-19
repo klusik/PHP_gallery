@@ -399,6 +399,7 @@ export function setupAdminDashboardWorkspace() {
     }
     setupAdminGalleryFeatures();
     setupAdminGalleryQuickAccess();
+    setupConfigurationAudit(root);
 
     /**
      * Describe the current displayed hierarchy without consulting storage.
@@ -448,6 +449,7 @@ export function setupAdminDashboardWorkspace() {
         }
         setupAdminGalleryFeatures();
         setupAdminGalleryQuickAccess();
+    setupConfigurationAudit(root);
     }
 
     /**
@@ -576,4 +578,196 @@ export function setupAdminDashboardWorkspace() {
         observer.observe(panel, {attributes: true, attributeFilter: ['hidden']});
     }
     scheduleVisibleReads();
+}
+
+
+/**
+ * Load Configuration Audit details on demand and submit scoped actions in place.
+ * @param {HTMLElement} root Dashboard workspace that owns the audit disclosure.
+ * @return {void} Binds one disclosure, delegated actions, safe retry and in-place updates.
+ */
+function setupConfigurationAudit(root) {
+    const audit = root.querySelector('[data-configuration-audit]');
+    if (!(audit instanceof HTMLElement) || audit.dataset.auditBound === '1') return;
+    audit.dataset.auditBound = '1';
+    const disclosure = audit.querySelector('[data-configuration-audit-disclosure]');
+    const detail = audit.querySelector('[data-audit-detail]');
+    const status = audit.querySelector('[data-audit-status]');
+    let loaded = false;
+    let request = null;
+    const setStatus = (message, state = 'info') => {
+        if (!status) return;
+        status.textContent = message;
+        status.dataset.uiState = state;
+    };
+    const load = async () => {
+        if (request) request.abort();
+        const controller = new AbortController();
+        request = controller;
+        const oldSearch = detail?.querySelector('[data-audit-search]')?.value || '';
+        const oldFilter = detail?.querySelector('[data-audit-filter]')?.value || 'active';
+        const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const focusedAction = focused?.dataset.auditAction || '';
+        const focusedFinding = focused?.closest('[data-audit-finding]')?.getAttribute('data-audit-finding') || '';
+        const focusedControl = focused?.matches('[data-audit-search]') ? 'search' : focused?.matches('[data-audit-filter]') ? 'filter' : '';
+        if (detail) detail.setAttribute('aria-busy', 'true');
+        try {
+            const response = await fetch(audit.dataset.detailUrl, {credentials: 'same-origin', headers: {Accept: 'application/json'}, signal: controller.signal});
+            const payload = await response.json();
+            if (request !== controller || controller.signal.aborted) return false;
+            if (!response.ok || !payload.ok || typeof payload.html !== 'string') throw new Error('read');
+            if (detail) detail.innerHTML = payload.html;
+            const newSearch = detail?.querySelector('[data-audit-search]');
+            const newFilter = detail?.querySelector('[data-audit-filter]');
+            if (newSearch) { newSearch.value = oldSearch; newSearch.dispatchEvent(new Event('input', {bubbles: true})); }
+            if (newFilter) {
+                newFilter.value = oldFilter;
+                if (!newFilter.value) newFilter.value = 'active';
+                newFilter.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+            if (focusedControl === 'search') newSearch?.focus();
+            else if (focusedControl === 'filter') newFilter?.focus();
+            else if (focusedFinding && focusedAction) detail?.querySelector(`[data-audit-finding="${CSS.escape(focusedFinding)}"] [data-audit-action="${CSS.escape(focusedAction)}"]`)?.focus();
+            const counts = payload.audit?.counts || {};
+            const countNode = audit.querySelector('[data-audit-counts]');
+            const countValues = {
+                total: counts.total ?? 0,
+                non_default: counts.non_default ?? 0,
+                active: counts.active ?? 0,
+                acknowledged: counts.acknowledged ?? 0,
+                issues: counts.issues ?? 0,
+                recommendations: counts.recommendations ?? 0,
+                critical: counts.critical ?? 0,
+            };
+            if (countNode) countNode.textContent = (audit.dataset.countTemplate || '{total} total')
+                .replace(/\{(total|non_default|active|acknowledged|issues|recommendations|critical)\}/g,
+                    (_, key) => String(countValues[key]));
+            const freshness = payload.audit?.freshness || 'unavailable';
+            const freshnessNode = audit.querySelector('[data-audit-freshness]');
+            if (freshnessNode) freshnessNode.textContent = audit.dataset['freshness' + freshness.replace(/^./, c => c.toUpperCase())] || freshness;
+            const lastSuccess = audit.querySelector('[data-audit-last-success]');
+            if (lastSuccess) {
+                const epoch = payload.audit?.last_success_at;
+                if (epoch === null || epoch === undefined) {
+                    lastSuccess.hidden = true;
+                    lastSuccess.textContent = freshness === 'never'
+                        ? audit.dataset.lastSuccessNever || ''
+                        : audit.dataset.lastSuccessUnavailable || '';
+                    lastSuccess.removeAttribute('datetime');
+                    lastSuccess.dataset.lastSuccessAt = '';
+                } else {
+                    const date = new Date(Number(epoch) * 1000);
+                    const value = date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+                    lastSuccess.hidden = false;
+                    lastSuccess.textContent = (audit.dataset.lastSuccessTemplate || '{value}')
+                        .replace('{value}', value);
+                    lastSuccess.dateTime = date.toISOString();
+                    lastSuccess.dataset.lastSuccessAt = String(epoch);
+                }
+            }
+            loaded = true;
+            setStatus('', 'info');
+            return true;
+        } catch (error) {
+            if (error?.name === 'AbortError' || request !== controller || controller.signal.aborted) return false;
+            loaded = false;
+            setStatus(audit.dataset.requestFailed || 'Could not load details.', 'error');
+            if (detail && !detail.querySelector('[data-audit-retry]')) {
+                const button = document.createElement('button');
+                button.type = 'button'; button.className = 'ui-button ui-button--secondary';
+                button.dataset.auditRetry = ''; button.textContent = audit.dataset.retryLabel || '';
+                detail.replaceChildren(button);
+            }
+            return false;
+        } finally {
+            if (request === controller) {
+                detail?.removeAttribute('aria-busy');
+                request = null;
+            }
+        }
+    };
+    disclosure?.addEventListener('toggle', /** Load lazily or cancel a read when the disclosure closes. @return {void} */ () => {
+        if (disclosure.open && !loaded) void load();
+        if (!disclosure.open && request) {
+            request.abort();
+            request = null;
+            detail?.removeAttribute('aria-busy');
+        }
+    });
+    const applyAuditFilters = () => {
+        const query = audit.querySelector('[data-audit-search]')?.value.trim().toLocaleLowerCase() || '';
+        const choice = audit.querySelector('[data-audit-filter]')?.value || 'active';
+        let visible = false;
+        for (const row of audit.querySelectorAll('[data-audit-finding]')) {
+            const status = row.dataset.auditStatus || '';
+            const statusMatch = (choice === 'all')
+                || (choice === 'active' && row.dataset.auditAck === 'none')
+                || (choice === 'customized' && status === 'customized')
+                || (choice === 'recommendations' && status === 'recommendation')
+                || (choice === 'missing' && ['missing_optional', 'missing_required'].includes(status))
+                || (choice === 'invalid' && ['invalid', 'conflicting'].includes(status))
+                || (choice === 'legacy' && status === 'legacy')
+                || (choice === 'acknowledged' && row.dataset.auditAck !== 'none')
+                || (choice.startsWith('category:') && row.dataset.auditGroup === choice.slice(9));
+            const searchable = (row.dataset.auditSetting + ' ' + row.textContent).toLocaleLowerCase();
+            row.hidden = !statusMatch || (query !== '' && !searchable.includes(query));
+            if (!row.hidden) visible = true;
+        }
+        const table = audit.querySelector('[data-audit-table]');
+        const noMatches = audit.querySelector('[data-audit-no-matches]');
+        if (table) table.hidden = !visible;
+        if (noMatches) noMatches.hidden = visible;
+    };
+    audit.addEventListener('input', /** Apply the local finding search after each edit. @param {Event} event Native input event. @return {void} Updates visibility without a request. */ event => {
+        if (event.target instanceof HTMLInputElement && event.target.matches('[data-audit-search]')) applyAuditFilters();
+    });
+    audit.addEventListener('change', /** Apply the selected local finding filter. @param {Event} event Native change event. @return {void} Updates visibility without a request. */ event => {
+        if (event.target instanceof HTMLSelectElement && event.target.matches('[data-audit-filter]')) applyAuditFilters();
+    });
+    audit.addEventListener('click', /** Submit one confirmed finding action or retry its read. @param {MouseEvent} event Native click event. @return {Promise<void>} Completes the authenticated action/read lifecycle. */ async event => {
+        const target = event.target instanceof Element ? event.target.closest('button[data-audit-action], button[data-audit-retry]') : null;
+        if (!(target instanceof HTMLButtonElement)) return;
+        if (target.hasAttribute('data-audit-retry')) { void load(); return; }
+        if (audit.dataset.readOnly === '1') return;
+        const action = target.dataset.auditAction || '';
+        const row = target.closest('[data-audit-finding]');
+        const messageKey = action === 'restore' ? 'confirmRestore' : action === 'ignore' ? 'confirmIgnore' : 'confirmRecallAll';
+        let confirmation = target.dataset.confirmMessage || audit.dataset[messageKey] || '';
+        if (action === 'restore' && row?.dataset.auditSetting === 'public_thumbnail_rendering_mode' && !target.dataset.confirmMessage) confirmation = audit.dataset.confirmRestoreThumbnail || confirmation;
+        if (target.dataset.confirm === '1' && !window.confirm(confirmation)) return;
+        target.disabled = true;
+        setStatus(audit.dataset.working || '', 'saving');
+        try {
+            const body = new URLSearchParams({
+                csrf_token: audit.dataset.csrf || '', action, finding_id: row?.dataset.auditFinding || '',
+                fingerprint: row?.dataset.fingerprint || '', confirmed: target.dataset.confirm === '1' ? '1' : '0',
+            });
+            const response = await fetch(audit.dataset.detailUrl, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', Accept: 'application/json'}, body});
+            const payload = await response.json();
+            if (response.status === 409 || payload.outcome === 'stale') {
+                const staleMessage = audit.dataset.stale || '';
+                loaded = false;
+                await load();
+                setStatus(staleMessage, 'warning');
+                return;
+            }
+            if (!response.ok || !payload.ok) {
+                const key = payload.outcome === 'invalid' ? 'outcomeInvalid' : payload.outcome === 'unavailable' ? 'outcomeUnavailable' : 'requestFailed';
+                setStatus(audit.dataset[key] || audit.dataset.requestFailed || '', 'error');
+                return;
+            }
+            loaded = false;
+            if (await load()) {
+                setStatus(audit.dataset.saved || '', 'success');
+                const selector = row ? `[data-audit-finding="${CSS.escape(row.dataset.auditFinding || '')}"]:not([hidden]) [data-audit-action]` : '';
+                const restored = selector ? audit.querySelector(selector) : null;
+                if (restored instanceof HTMLElement) restored.closest('details')?.setAttribute('open', '');
+                (restored instanceof HTMLElement ? restored : disclosure?.querySelector('summary'))?.focus();
+            }
+            audit.dispatchEvent(new CustomEvent('configuration-audit-updated', {bubbles: true, detail: payload.audit || {}}));
+        } catch {
+            setStatus(audit.dataset.requestFailed || 'The request could not be completed. Try again.', 'error');
+        } finally { target.disabled = false; }
+    });
+    if (disclosure?.open) void load();
 }

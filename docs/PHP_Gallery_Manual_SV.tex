@@ -8519,6 +8519,7 @@ följder.
 Under \ui{Underhåll > Cronöversikt} visas en kompakt sorterbar tabell med
 uppdateringskontroll, loggarkivering, webbplats- och cacheunderhåll,
 rensning av uppdateringsrester, telemetrilagring och engångsräkning av bilagor.
+Konfigurationsgranskningen visas också som en schemalagd uppgift.
 Varje ägare lämnar sitt verkliga intervall, nästa möjliga körning och bevis
 för senaste försök. Okända uppgifter förblir okända; godkännande är inte
 slutförande. Vanliga PHP-sidbesök, även sökrobotar, ger den gemensamma
@@ -8540,6 +8541,31 @@ parentes.
 Jobbnamnen länkar till befintliga inställningar eller kontroller. En saknad
 nästa tid förklaras som avstängd, klar eller ingen väntande rensning;
 okänt används bara när underlag inte är tillgängligt.
+
+Konfigurationsgranskningen använder samma schemaläggare med en 60-sekunders
+behörighetströskel. Den tunna förloppsindikatorn i Cronöversikten visar tiden
+som gått mot tröskeln, inte granskningskörningens längd. Dashboard-sammanfattningen
+läser den senast sparade ögonblicksbilden; när detaljerna öppnas hämtas fynd
+utan att starta en fullständig granskning. Återställ, ignorera och återkalla
+uppdaterar de öppna detaljerna utan att ladda om sidan. Delegerad support kan
+läsa detaljer men inte ändra eller exportera granskningsdata. Fynd jämför
+utvalda globala
+inställningar, telemetrialternativ, funktionsberoenden och vissa
+domäninställningar med standard- och effektiva värden från deras befintliga
+ägare. Ogiltiga, motstridiga, obligatoriskt saknade, rekommenderade och äldre
+värden har olika klassificeringar. Hemligheter och serversökvägar visas bara
+som säker status eller förekomstinformation. Återställ standardvärde är
+begränsat till en liten uttrycklig lista och kontrollerar det aktuella fyndet
+igen innan den kanoniska ägaren sparar. Ignorera i sju dagar upphör enligt
+serverns tid; permanent ignorering kräver bekräftelse. Bekräftelser tillhör
+varje administratör; RCL återkallar endast den administratörens bekräftelser.
+Permanent ignorering av kritiska fynd avvisas, men den nuvarande åtgärdsvägen
+tillåter att de skjuts upp i sju dagar. En uttrycklig JSON-export utelämnar
+hemlighetsvärden, fingeravtryck och aktörsuppgifter. Misslyckad eller aldrig
+körd granskning visas som sådan; vid fel behålls den senaste lyckade
+ögonblicksbilden. Granskningen täcker en begränsad uppsättning och undersöker
+inte godtyckliga inställningar, gallerispecifika värden eller
+telemetrihändelser.
 
 \ui{Valfri hosting-cron} skapar eller förnyar en kopierbar skyddad URL och
 kan återkalla den. Installationsundermappar och frågerouting utan

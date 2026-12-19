@@ -8228,7 +8228,8 @@ závažných akcí.
 V~nabídce \ui{Údržba > Přehled cronu} je kompaktní řaditelná tabulka
 automatických
 aktualizací, archivace protokolů, údržby webu a~cache, odložených souborů
-aktualizátoru, retence telemetrie a~jednorázového doplnění počtů příloh.
+aktualizátoru, retence telemetrie, jednorázového doplnění počtů příloh
+a~auditu konfigurace.
 Každý vlastník poskytuje skutečný interval, nejbližší časovou možnost a~doklady
 posledního pokusu. Neznámý stav zůstává neznámý; přijetí neznamená dokončení.
 Běžné PHP návštěvy včetně robotů dávají společnému scheduleru příležitost předat
@@ -8248,6 +8249,29 @@ Budoucí hodnoty zachovají přesný čas a~v~závorce doplní zbývající dobu
 Názvy úloh odkazují na jejich stávající nastavení či ovládání. Chybějící další
 termín se vysvětlí jako vypnuto, dokončeno nebo nic nečeká na úklid;
 neznámý údaj zůstává vyhrazen nedostupným dokladům.
+
+Audit konfigurace používá stejný scheduler s~časovou podmínkou 60~sekund.
+Tenký indikátor v~Přehledu cronu ukazuje uplynulý čas k~této podmínce,
+nikoli dobu vyhodnocování. Souhrn na Nástěnce čte poslední uložený snímek;
+rozbalení načte podrobnosti nálezů bez spuštění úplného auditu.
+Akce obnovení, ignorování a~odvolání aktualizují otevřené podrobnosti bez
+opětovného načtení stránky. Delegovaný přístup podpory smí podrobnosti číst,
+ale nemůže audit měnit ani exportovat. Nálezy porovnávají vybraná globální
+nastavení, předvolby telemetrie, závislosti
+funkcí a~konkrétní doménovou konfiguraci s~výchozími a~účinnými hodnotami
+řešenými jejich stávajícími vlastníky. Neplatné, rozporné, povinně chybějící,
+doporučené a~zastaralé hodnoty mají odlišné klasifikace. Tajné údaje a~cesty
+na serveru se zobrazují pouze jako bezpečný stav či informace o~přítomnosti.
+Obnovení výchozí hodnoty je dostupné jen pro výslovný malý seznam a~před
+uložením přes kanonického vlastníka znovu ověří aktuální nález. Ignorování na
+sedm dní vyprší podle času serveru; trvalé ignorování vyžaduje potvrzení.
+Potvrzení náleží jednotlivému správci; RCL vrátí pouze jeho potvrzení.
+Trvalé ignorování kritických nálezů je blokováno; současná akční cesta však
+umožňuje jejich dočasné odložení na sedm dní. Výslovný export JSON vynechává tajné hodnoty,
+otisky i~údaje o~správci. Neúspěšné či dosud nespouštěné vyhodnocení je takto
+označeno; chyba zachová poslední úspěšný snímek. Audit pokrývá omezený soubor
+nastavení a~nekontroluje libovolné klíče, nastavení galerií ani telemetrické
+události.
 
 Sbalená část \ui{Volitelný cron hostingu} vytvoří či obnoví kopírovatelnou
 chráněnou URL a~umožní její zneplatnění. Respektuje podadresář instalace

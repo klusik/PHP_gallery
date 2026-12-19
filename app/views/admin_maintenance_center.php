@@ -76,6 +76,10 @@ function view_maintenance_center_json(?array $value): string
  *   active_tab?: string,
  *   tools_html?: string,
  *   storage_maintenance_url?: string,
+ *   configuration_audit?: array{enabled:bool,cadence:int,next_at:?int,last_at:?int,
+ *     state:string,detail:string,progress_from_at:?int},
+ *   configuration_audit_url?: string,
+ *   cron_url?: string,
  *   dashboard_url?: string
  * } $model Prepared workflow state, navigation URLs, CSRF token, and endpoints.
  * @return void Outputs the Maintenance Center page.
@@ -495,6 +499,15 @@ function view_render_admin_maintenance_center_page(array $model): void
         'tools_url' => (string) ($model['tools_url'] ?? ''),
         'consistency_url' => (string) ($model['consistency_url'] ?? ''),
     ], (string) ($model['active_tab'] ?? 'installation'));
+
+    if (isset($model['configuration_audit'])) {
+        $audit = $model['configuration_audit'];
+        echo '<p class="muted"><a href="' . e($model['configuration_audit_url'] ?? '')
+            . '">' . e(t('admin.cron.task.configuration_audit', 'Configuration Audit')) . '</a>'
+            . ' · ' . e($audit['detail'] ?: t('admin.cron.unknown', 'Unknown'))
+            . ' · <a href="' . e($model['cron_url'] ?? '') . '">'
+            . e(t('admin.cron.title', 'Cron Overview')) . '</a></p>';
+    }
 
     if (($model['active_tab'] ?? '') === 'tools') {
         echo '<div data-admin-dashboard-workspace data-maintenance-center-tools>'

@@ -11,6 +11,37 @@
  */
 declare(strict_types=1);
 namespace Gallery\Services {
+    /** Supply optional audit timing without reading a database in the transport test.
+     * @param int $now Scheduler UTC observation epoch.
+     * @return array{enabled:bool,cadence:int,next_at:?int,last_at:?int,state:string,
+     *     detail:string,progress_from_at:?int} Controlled audit schedule.
+     */
+    function configuration_audit_schedule(int $now): array
+    {
+        return [
+            'enabled' => $GLOBALS['scheduler_audit_enabled'],
+            'cadence' => CONFIGURATION_AUDIT_FIXTURE_CADENCE,
+            'next_at' => $now + CONFIGURATION_AUDIT_FIXTURE_CADENCE,
+            'last_at' => $now, 'state' => 'idle', 'detail' => '', 'progress_from_at' => $now,
+        ];
+    }
+
+    /** Capture the scheduler's audit execution without replacing scheduler coordination.
+     * @return array{ok:bool,done:bool} Result of the selected fixture slice.
+     */
+    function configuration_audit_run(): array
+    {
+        ++$GLOBALS['scheduler_audit_runs'];
+        return ['ok' => true, 'done' => true];
+    }
+
+    /** Match the issue's audit cadence in the isolated scheduler transport case.
+     * Type: int. Units: seconds. Scope: Configuration Audit fixture.
+     * Consumers: configuration_audit_schedule and its admission assertions.
+     * Rationale: 60 seconds is the explicit interval being exercised.
+     */
+    const CONFIGURATION_AUDIT_FIXTURE_CADENCE = 60;
+
     /** Read only fixture settings. @param string $key Semantic key. @param string $default Absent-key fallback. @return string Saved fixture scalar or fallback. */
     function app_setting(string $key, string $default = ''): string
     {
@@ -137,6 +168,8 @@ namespace {
     $GLOBALS['scheduler_transport_ok'] = true;
     $GLOBALS['scheduler_claim_busy'] = false;
     $GLOBALS['scheduler_claim_unknown'] = false;
+    $GLOBALS['scheduler_audit_enabled'] = false;
+    $GLOBALS['scheduler_audit_runs'] = 0;
     try {
         foreach (['GET', 'HEAD'] as $method) {
             scheduler_check(\Gallery\Services\request_scheduler_visit_allowed('gallery', $method), 'Crawler-compatible HTML visit rejected.');
@@ -144,7 +177,8 @@ namespace {
                 && !\Gallery\Services\request_scheduler_visit_allowed('admin_update', $method, true),
                 'Updater page recovery or passive checkpoint isolation regressed.');
         }
-        foreach (['media', 'thumb', 'site_maintenance_cron', 'request_scheduler_cron', 'admin_cron_status'] as $page) {
+        foreach (['media', 'thumb', 'site_maintenance_cron', 'request_scheduler_cron', 'admin_cron_status',
+            'admin_configuration_audit', 'admin_configuration_audit_export'] as $page) {
             scheduler_check(!\Gallery\Services\request_scheduler_visit_allowed($page, 'GET'), 'Passive/private route admitted.');
         }
         scheduler_check(!\Gallery\Services\request_scheduler_visit_allowed('home', 'POST')
@@ -270,6 +304,15 @@ namespace {
             && $GLOBALS['scheduler_owner_runs'] === 2
             && count($GLOBALS['scheduler_dispatched']) === $before,
             'Finished-response scheduling depends on a loopback transport or repeats work.');
+        $GLOBALS['scheduler_audit_enabled'] = true;
+        $audit = \Gallery\Services\request_scheduler_observe_task('configuration_audit', $now);
+        scheduler_check($audit['next_at'] === $now + \Gallery\Services\CONFIGURATION_AUDIT_FIXTURE_CADENCE
+            && $audit['cadence'] === \Gallery\Services\CONFIGURATION_AUDIT_FIXTURE_CADENCE
+            && \Gallery\Services\request_scheduler_tick(null, '', true, 'configuration_audit')['outcome'] === 'skipped',
+            'The audit missed its one-minute eligibility threshold.');
+        $run = \Gallery\Services\request_scheduler_tick(null, 'configuration_audit', true);
+        scheduler_check($run['outcome'] === 'completed' && $GLOBALS['scheduler_audit_runs'] === 1,
+            'An explicit Configuration Audit did not execute exactly once through the scheduler.');
         echo "PASS central scheduler passive state, fair admission, cadence, locks, tickets, retries, direct after-response execution and hosting token lifecycle\n";
         $jobId = '20300101000000-abcdef123456';
         mkdir($directory . '/cache/updates/jobs/' . $jobId, 0700, true);

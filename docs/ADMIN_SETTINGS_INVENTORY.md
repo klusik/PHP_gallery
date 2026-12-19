@@ -65,6 +65,114 @@ registry for settings surfaced by the central hub. It records stable IDs,
 canonical keys, ownership, current/default resolvers, validation metadata,
 migration status, sensitivity and specialized routes.
 
+## Configuration Audit coverage and actions
+
+Configuration Audit consumes the existing owners; it is not a second registry
+of default values. `configuration_audit_policy.php` explicitly selects these
+Admin Settings registry IDs (the resolved canonical storage key is audited for
+each):
+
+```text
+base_url, site_name, public_language, public_language_selector_enabled,
+public_language_selector_languages, public_language_selector_design,
+url_rewrite_enabled, public_home_search_enabled, theme_page_width,
+theme_gallery_description_layout, theme_breadcrumb_style, pagination_enabled,
+pagination_columns, pagination_rows, home_gallery_grid_columns,
+home_gallery_grid_rows, tag_page_gallery_grid_columns,
+tag_page_gallery_grid_rows, tag_page_gallery_description_layout,
+theme_hero_tag_visible_limit, theme_hero_tag_sort_mode,
+theme_gallery_info_motion_ms, theme_admin_side_panel_motion_ms,
+public_thumbnail_rendering_mode, gallery_pdf_render_dpi,
+theme_lightbox_browsing_mode, exif_gps_maps_default_enabled,
+thumbnail_background_warmup_enabled, admin_legacy_upload_navigation_enabled,
+download_archive_pdf_global, download_archive_music_global,
+music_show_file_extensions, admin_upload_client_format_mode,
+admin_upload_auto_rename_enabled, browser_upload_enabled,
+browser_upload_default_worker_count, browser_upload_max_worker_count,
+browser_upload_hard_worker_cap, browser_upload_batch_size_policy,
+browser_upload_zip_size_threshold_ratio, browser_upload_max_items_per_batch,
+browser_upload_max_zip_batch_bytes, browser_thumbnail_rebuild_source_chunk_bytes,
+seo_request_guard_enabled, seo_request_guard_logging_enabled, dev_mode_enabled,
+remote_favicon_discovery_enabled, gallery_trash_enabled,
+gallery_trash_auto_purge_enabled, gallery_trash_retention_days,
+gallery_trash_purge_batch, application_autoupdate_enabled,
+site_maintenance_enabled
+```
+
+Additional coverage is sourced from `telemetry_admin_editable_setting_definitions()`
+(the 14 editable telemetry preferences), every feature registry entry whose
+storage source is `feature_flag` (including absent keys for coverage, but only
+explicit stored values produce capability findings), and the domain policy:
+`thumbnail_compatibility_mode`, `password_reset_enabled`,
+`password_reset_transport`, `password_reset_smtp_host`,
+`password_reset_smtp_username`, `password_reset_smtp_password`,
+`application_autoupdate_interval_seconds`,
+`site_maintenance_window_minutes`, and `galleries_root`.
+Google sign-in configuration contributes the status IDs `google_login.enabled`,
+`google_login.client_id`, and `google_login.client_secret`; only an enabled but
+incomplete configuration produces a finding, and credential contents are
+never included. The two scheduler preferences resolve defaults and effective
+values through their existing option/validation services. The gallery storage
+root is reported as a critical missing-required condition when absent.
+Maintenance credentials and ZIP cache path checks remain with their current
+operational owners.
+The old `experimental_upload_*` and
+`experimental_thumbnail_rebuild_source_chunk_bytes` keys are included only
+when present, as retired-key findings. Coverage is the union of the actual
+resolved registry keys and those policy inputs; it excludes per-gallery/per-user
+values, arbitrary configuration-file contents, telemetry events, filesystem
+inspection, and unregistered app settings. Telemetry coverage is unavailable
+when its settings schema cannot be inspected.
+
+Each pass uses one bounded bulk app-settings read (up to 1,024 rows and 4,096
+bytes per value) and a two-second monotonic work budget. The persisted
+sanitized snapshot is limited to 128 KiB. Expired acknowledgements are removed
+in batches of at most 256 per evaluation; this is a cleanup batch size, not a
+claim about measured table size or total account cardinality.
+
+Defaults, accepted values, and effective-value provenance come from the
+canonical Admin Settings entry/resolver, capability policy, telemetry
+definitions, or named domain service. `explicit`, `default`, `environment`,
+`fallback`, and `configured` identify how the displayed effective value was
+obtained; they do not imply that every owner has a historical default. Status
+values for credentials and paths disclose presence/configuration only. Invalid
+values use the owning fallback and are reported as invalid; a recommendation
+may differ from both current and default values. Cross-setting checks include
+upload worker ordering, feature dependencies, required HTTPS base URL for
+cooperative galleries, required SMTP host when SMTP delivery is active, and
+telemetry retention/detail recommendations. Classifications include
+customized, missing optional/required, invalid, conflicting, recommendation,
+legacy, not applicable, and unknown/unavailable. Severity is rule-specific.
+The legacy thumbnail finding reports the opt-in JPEG compatibility mode.
+The persisted critical count is computed independently of the active
+acknowledgement count.
+
+Restore default is deliberately limited to the four keys in
+`CONFIGURATION_AUDIT_RESTORABLE`: `admin_legacy_upload_navigation_enabled`,
+`admin_upload_auto_rename_enabled`, `gallery_pdf_render_dpi`, and
+`public_thumbnail_rendering_mode`. The action locks the explicit app-setting
+row, rechecks the published finding fingerprint, calls the existing Settings
+normalizer/save owner and verifies the stored result. Other findings link to
+their specialized owner or are status-only; no generic reset is inferred from
+coverage. This excludes credentials, environment/config-file values, settings
+without an isolated safe owner action, and coupled owner changes.
+
+Finding fingerprints cover rule version, identity/reason/status/severity,
+safe effective/default/recommended values, provenance and relevant rule state.
+Only a changed sanitized payload is rewritten; a relevant changed fingerprint
+retires its acknowledgement. Ignore for seven days expires after exactly
+604,800 server-clock seconds; Ignore forever requires explicit confirmation.
+Acknowledgements belong to the acting administrator. RCL recalls that account's
+acknowledgements, not other administrators' choices. Critical findings remain
+counted independently of active acknowledgements; permanent Ignore is blocked
+for them, though the current action path allows a seven-day snooze. Actions use
+authenticated in-place requests and refresh the open details without a page
+reload. Export is an
+explicit authenticated JSON download containing safe values/statuses and
+counts, but omitting fingerprints, actor IDs, route parameters, and underlying
+secret values. Support-access sessions can read details but are read-only and
+cannot export.
+
 ## Compact Settings workspace
 
 General groups website address/name, Admin/public languages and navigation

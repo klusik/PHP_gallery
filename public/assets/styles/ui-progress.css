@@ -38,6 +38,9 @@
     border-radius: var(--ui-control-radius);
 }
 
+/* Thin measured timing marks fit inside dense schedule table cells. */
+.ui-progress__bar--thin { block-size: 3px; border-width: 0; border-radius: 2px; }
+
 :is(.ui-progress__bar, .thumbnail-progress-bar)::-webkit-progress-bar { background: transparent; }
 :is(.ui-progress__bar, .thumbnail-progress-bar)::-webkit-progress-value { background: currentColor; }
 :is(.ui-progress__bar, .thumbnail-progress-bar)::-moz-progress-bar { background: currentColor; }

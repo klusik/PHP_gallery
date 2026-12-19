@@ -166,6 +166,12 @@ return [
             'Gallery\\Services\\admin_log_export_jobs_maintenance_run',
             'Gallery\\Services\\admin_log_export_jobs_scheduler_status',
         ],
+        // The minute evaluator and its configuration owners load only after
+        // scheduler admission or an explicit authenticated write.
+        'configuration-audit-work' => [
+            'Gallery\\Services\\configuration_audit_run',
+            'Gallery\\Services\\configuration_audit_action',
+        ],
         'updater-work' => [
             'Gallery\\Services\\application_update_background_chain_start',
             'Gallery\\Services\\application_update_background_chain_run',
@@ -557,6 +563,7 @@ return [
             'Gallery\\Models\\maintenance_center_model_mutation_owner',
         ],
         'Gallery\\Services\\request_scheduler_execute_owner' => [
+            'Gallery\\Services\\configuration_audit_run',
             'Gallery\\Services\\admin_log_archive_maintenance_run',
             'Gallery\\Services\\admin_log_export_jobs_maintenance_run',
             'Gallery\\Services\\application_update_background_chain_start',
@@ -568,6 +575,9 @@ return [
             'Gallery\\Services\\application_update_run_scheduled_cache_cleanup',
             'Gallery\\Services\\site_maintenance_telemetry_worker_run',
             'Gallery\\Services\\gallery_attachment_usage_background_start',
+        ],
+        'Gallery\\Controllers\\cms_admin_configuration_audit' => [
+            'Gallery\\Services\\configuration_audit_action',
         ],
 
         // The Maintenance task loader selects the complete attachment owner

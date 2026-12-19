@@ -24,11 +24,12 @@ owners from visitor opportunities, with one background task per tick.
 | `cache` | Cache lifecycle visitor/scheduler owner and existing scheduler/chain receipts | Existing 30-second refresh, foreground priority, capacity and checkpoint policy, mutation/site locks and bounded worker slices. Existing cache-chain resumption remains supported. |
 | `update_cache` | `updates_jobs/cleanup.php`, `cache/updates/cache-gc.json` | Separately eligible detached updater trash, with persisted retry/idle deadline; no automatic admission when detached trash is absent. Updater start lock, safe relative paths, active-pointer refusal, deletion budget and rollback protection remain in its owner. |
 | `telemetry` | `telemetry_rollup.php`, telemetry settings and latest `telemetry_job_runs` row | Independent installed interval/retry policy, capability/collection preference, schema policy, DB-scoped nonblocking lock and bounded retention/rollup. Status reports actual job evidence. |
+| `configuration_audit` | `configuration_audit.php`, singleton `configuration_audit_state` and per-account acknowledgement rows | 60-second eligibility threshold, shared visitor/optional hosting admission and one bounded evaluation under a nonblocking database lock. Freshness and last successful evaluation come from the audit owner; a failed or superseded pass preserves the last published snapshot. |
+| `attachments` | `gallery_attachment_usage.php`, `gallery_attachment_usage.background_state` | One-shot initial reconciliation, not an invented periodic inventory. Completion is terminal; tickets, owner exclusion and failure retry preserve resumption. No files are scanned to render status. |
 
 The telemetry owner reads retention and its checkpoints under its database lock.
 An unchanged provisional daily archive performs no replacement. An interrupted
 replacement can replay before the hourly purge uses the durable checkpoint.
-| `attachments` | `gallery_attachment_usage.php`, `gallery_attachment_usage.background_state` | One-shot initial reconciliation, not an invented periodic inventory. Completion is terminal; tickets, owner exclusion and failure retry preserve resumption. No files are scanned to render status. |
 
 The integrated scheduled-publication owner from #284 remains a distinct tiny
 foreground phase inside the same lifecycle entry, before discovery/rendering.
@@ -83,6 +84,12 @@ Maintenance & archives, and the export job link opens the live Admin log.
 The other tasks link to Updates, dashboard Media and cache, Telemetry, or
 Maintenance Center for the one-shot attachment reconciliation.
 Controls use the shared 16 px outline icons and compact rounded surfaces.
+Configuration Audit appears as a normal scheduled task. Its thin progress
+indicator represents elapsed time from the previous success toward the
+60-second eligibility threshold; it does not measure evaluation execution or
+promise that a request will arrive at the deadline. The Dashboard audit summary
+reads stored counts only. Findings load on explicit disclosure, and do not
+trigger a synchronous full evaluation.
 Sort Task, Cadence, Next eligible, Last run or State. Sort keys use normalized
 values, unknown times sort after known times, and stable name/ID ties avoid
 jitter. Details remain in compact contextual text/tooltips.

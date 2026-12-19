@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 namespace Gallery\Services;
 
+require_once __DIR__ . '/configuration_audit_policy.php';
+
 /**
  * Keep SQL fingerprints as short-lived technical diagnostics.
  * Type: integer.
@@ -223,6 +225,11 @@ function telemetry_set_setting(string $key, string $value): void
     telemetry_assert_settings_write_available();
     try {
         telemetry_model_set_setting($key, $value, now_sql());
+        if ($key === 'telemetry_database_fingerprints_enabled'
+            || isset(telemetry_admin_editable_setting_definitions()[$key])
+        ) {
+            configuration_audit_mark_changed();
+        }
     } finally {
         // A connection failure can leave the result of an autocommit write unknown.
         telemetry_settings_snapshot(true);
@@ -454,6 +461,7 @@ function telemetry_admin_setting_save(string $id, mixed $value): string
         telemetry_assert_settings_write_available();
         try {
             telemetry_model_set_database_mode($normalized !== 'off', $normalized === 'full', now_sql());
+            configuration_audit_mark_changed();
         } finally {
             telemetry_settings_snapshot(true);
         }

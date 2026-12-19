@@ -15,6 +15,17 @@
 .cron-task a { color: inherit; text-decoration: none; }
 .cron-task a:hover { color: var(--ui-accent); }
 .cron-task a:focus-visible { outline: 2px solid var(--ui-focus-ring); outline-offset: 2px; }
+.cron-row-detail { position: relative; display: inline-block; vertical-align: middle; }
+.cron-row-detail > .ui-disclosure__summary {
+    width: var(--ui-control-height);
+    min-width: var(--ui-control-height);
+    min-height: var(--ui-control-height);
+    justify-content: center;
+    padding: 0;
+}
+.cron-row-detail .admin-menu-icon { display: block; width: 16px; height: 16px; }
+.cron-row-detail .ui-disclosure__body { min-width: min(18rem, 70vw); white-space: normal; }
+.cron-row-detail .ui-disclosure__body p { margin: 0; }
 .cron-note { position: relative; margin-bottom: .65rem; color: var(--ui-text-muted); }
 /* Anchor to the start of the note if the trigger is at its right edge. */
 .cron-help { position: static; }
@@ -23,10 +34,11 @@
 .cron-table-scroll table { margin: 0; }
 .cron-table-scroll .ui-table :is(th, td) {
     white-space: nowrap;
-    padding: 2px .5rem;
-    height: 32px;
+    padding: 0 .5rem;
+    height: 28px;
     line-height: 1.15;
 }
+.cron-wait-progress { width: min(12rem, 100%); margin-top: 2px; }
 
 .cron-overview .cron-icon svg { width: 16px; height: 16px; display: block; margin: 0; }
 .cron-icon span[hidden] { display: none; }
@@ -47,4 +59,11 @@
 @media (max-width: 640px) {
     .cron-host-controls label { flex-basis: 100%; }
     .cron-table-scroll .ui-table :is(th, td) { padding-inline: .35rem; }
+}
+@media (max-width: 700px), (pointer: coarse) {
+    .cron-row-detail > .ui-disclosure__summary {
+        width: var(--ui-touch-height);
+        min-width: var(--ui-touch-height);
+        min-height: var(--ui-touch-height);
+    }
 }

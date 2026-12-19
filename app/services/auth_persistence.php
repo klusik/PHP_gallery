@@ -917,6 +917,7 @@ function admin_support_route_allowed(
     $readable = [
         'admin',
         'admin_dashboard_fragment',
+        'admin_configuration_audit',
         'admin_browser_i18n',
         'admin_gallery_features_plan',
         'admin_diagnostics',

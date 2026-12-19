@@ -178,6 +178,7 @@ $registry = [
         'admin_log_archive_retention_db_test.php',
         'admin_log_archive_scheduler_database_test.php',
         'admin_log_export_job_load_test.php',
+        'configuration_audit_database_test.php',
     ],
 
     // These are explicit suites. Conventional test discovery only runs their
@@ -256,6 +257,12 @@ $registry = [
             'extensions' => ['pdo_mysql'],
             'missing_status' => 'BLOCKED',
             'reason' => 'Independent retention exercises an isolated real database in a child without ZipArchive.',
+        ],
+        'configuration_audit_database_test.php' => [
+            'extensions' => ['pdo_mysql'],
+            'missing_status' => 'BLOCKED',
+            'timeout' => 90,
+            'reason' => 'Exercises real Configuration Audit publication, acknowledgement, invalidation and scope boundaries on the migrated disposable workflow database.',
         ],
         'admin_log_archive_pipeline_test.php' => [
             'extensions' => ['zip'],

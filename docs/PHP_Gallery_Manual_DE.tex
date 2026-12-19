@@ -9145,6 +9145,7 @@ oder anderen folgenreichen Aktionen.
 Unter \ui{Wartung > Cron-Übersicht} zeigt eine kompakte sortierbare Tabelle
 Updateprüfung, Protokollarchivierung, Website- und Cache-Wartung,
 Updater-Abfallbereinigung, Telemetrieaufbewahrung und einmalige Anhangszähler.
+Außerdem erscheint die Konfigurationsprüfung als geplante Aufgabe.
 Jeder Eigentümer liefert sein wirksames Intervall, die nächste mögliche
 Ausführung und tatsächliche Versuchsbelege. Unbekannte Angaben bleiben
 unbekannt; Annahme bedeutet keinen Abschluss. Normale PHP-Seitenbesuche,
@@ -9167,6 +9168,34 @@ Zeit und ergänzen die verbleibende Dauer in Klammern.
 Aufgabennamen verlinken vorhandene Einstellungen oder Steuerungen. Fehlende
 Folgetermine erscheinen als deaktiviert, abgeschlossen oder keine ausstehende
 Bereinigung; unbekannt bleibt nicht verfügbaren Belegen vorbehalten.
+
+Die Konfigurationsprüfung verwendet denselben Scheduler mit einer
+60-Sekunden-Zulässigkeitsschwelle. Der dünne Fortschrittsbalken in der
+Cron-Übersicht zeigt die verstrichene Zeit bis zu dieser Schwelle, nicht die
+Ausführungsdauer der Prüfung. Die Dashboard-Zusammenfassung liest den letzten
+gespeicherten Snapshot; das Öffnen der Details lädt Befunde, ohne eine komplette
+Prüfung zu starten. Wiederherstellen, Ignorieren und Zurückrufen aktualisieren
+die geöffneten Details ohne Seitenneuladen. Delegierter Supportzugriff darf
+Details lesen, Auditdaten aber weder ändern noch exportieren. Befunde
+vergleichen ausgewählte globale Einstellungen,
+Telemetrieoptionen, Funktionsabhängigkeiten und bestimmte
+Domänenkonfigurationen mit den von ihren bestehenden Eigentümern aufgelösten
+Standard- und Effektivwerten. Ungültige, widersprüchliche, erforderliche,
+fehlende, empfohlene und veraltete Werte haben unterschiedliche Einstufungen.
+Geheimnisse und Serverpfade werden nur als sicherer Status oder als
+Vorhandensein dargestellt. Standard wiederherstellen ist auf eine kleine
+ausdrückliche Liste beschränkt und prüft den aktuellen Befund erneut, bevor der
+zuständige Eigentümer speichert. Sieben Tage ignorieren endet nach Serverzeit;
+dauerhaftes Ignorieren erfordert eine Bestätigung. Bestätigungen gelten je
+Administrator; RCL ruft nur dessen Bestätigungen zurück. Kritische Befunde
+werden für dauerhaftes Ignorieren abgelehnt; der aktuelle Aktionspfad erlaubt
+für sie jedoch das siebentägige Zurückstellen. Ein ausdrücklich angeforderter
+JSON-Export lässt
+Geheimwerte, Fingerprints und Akteurdaten aus. Fehlgeschlagene oder noch nie
+ausgeführte Prüfungen werden entsprechend angezeigt; bei einem Fehler bleibt
+der letzte erfolgreiche Snapshot erhalten. Die Prüfung deckt einen begrenzten
+Einstellungsbestand ab und untersucht weder beliebige Schlüssel noch
+galeriespezifische Einstellungen oder Telemetrieereignisse.
 
 \ui{Optionaler Hosting-Cron} erstellt oder erneuert eine kopierbare geschützte
 URL und kann sie widerrufen. Unterverzeichnisse und Query-Routing ohne
