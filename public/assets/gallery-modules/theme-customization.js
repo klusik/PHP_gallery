@@ -25,8 +25,54 @@ const visualEditorLoads = new WeakMap();
 export function setupThemeAdvancedAppearance(form) {
     const rows = [...form.querySelectorAll('[data-theme-advanced-control]')];
     const preview = form.querySelector('[data-theme-preview-page]');
+    const componentInputs = rows.flatMap(row => {
+        const input = row.querySelector('[data-theme-component-presets]');
+        return input ? [{input, presets: JSON.parse(input.dataset.themeComponentPresets)}] : [];
+    });
+    const tagPreview = preview?.querySelector('[data-theme-tag-preview]');
+    const tagPresets = rows.flatMap(row => {
+        const input = row.querySelector('[data-theme-tag-presets]');
+        return input ? [{input, presets: JSON.parse(input.dataset.themeTagPresets)}] : [];
+    });
+    const tagInputs = rows.flatMap(row => [...row.querySelectorAll('[data-theme-tag-token]')]);
+    const tagTokens = new Set([
+        ...tagInputs.map(input => input.dataset.themeTagToken),
+        ...tagPresets.flatMap(({presets}) => Object.values(presets).flatMap(values => Object.keys(values))),
+    ]);
+    const componentTokens = new Set(componentInputs.flatMap(({presets}) =>
+        Object.values(presets).flatMap(values => Object.keys(values))));
     const syncPreview = () => {
         if (!(preview instanceof HTMLElement)) return;
+        for (const token of componentTokens) preview.style.removeProperty(token);
+        for (const {input, presets} of componentInputs) {
+            for (const [token, value] of Object.entries(presets[input.value] || {})) {
+                preview.style.setProperty(token, value);
+            }
+        }
+        if (tagPreview instanceof HTMLElement) {
+            for (const token of tagTokens) tagPreview.style.removeProperty(token);
+            for (const {input, presets} of tagPresets) {
+                for (const [token, value] of Object.entries(presets[input.value] || {})) {
+                    tagPreview.style.setProperty(token, value);
+                }
+            }
+            for (const input of tagInputs) {
+                if (input.value === '') continue;
+                if (input.hasAttribute('data-theme-tag-color')) {
+                    const value = input.value.trim();
+                    if (/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(value)) {
+                        tagPreview.style.setProperty(input.dataset.themeTagToken, value);
+                    }
+                } else if (Number.isInteger(input.valueAsNumber)) {
+                    const value = Math.max(Number(input.min), Math.min(Number(input.max), input.valueAsNumber));
+                    tagPreview.style.setProperty(input.dataset.themeTagToken, value + input.dataset.unit);
+                }
+            }
+            for (const chip of tagPreview.querySelectorAll('[data-public-tag-pill]')) {
+                chip.style.paddingInline = tagPreview.style.getPropertyValue('--theme-tag-padding-x');
+                chip.style.paddingBlock = tagPreview.style.getPropertyValue('--theme-tag-padding-y');
+            }
+        }
         const values = Object.fromEntries(rows.map(row => {
             const input = row.querySelector('[data-theme-advanced-value]');
             return [row.dataset.themeAdvancedKey, input?.type === 'checkbox' ? (input.checked ? '1' : '0') : input?.value];
@@ -45,6 +91,7 @@ export function setupThemeAdvancedAppearance(form) {
         row.dataset.themeAdvancedReady = '1';
         const value = row.querySelector('[data-theme-advanced-value]');
         const slider = row.querySelector('[data-theme-advanced-slider]');
+        const tagRadiusRange = row.querySelector('[data-theme-tag-radius-range]');
         const output = row.querySelector('[data-theme-advanced-output]');
         const reset = row.querySelector('[data-theme-advanced-reset]');
         if (!(value instanceof HTMLInputElement || value instanceof HTMLSelectElement)) return;
@@ -56,8 +103,15 @@ export function setupThemeAdvancedAppearance(form) {
                 value.value = slider.value = String(normalized);
                 if (output) output.textContent = `${normalized}${output.dataset.unit || ''}`;
             }
+            if (tagRadiusRange instanceof HTMLInputElement) {
+                tagRadiusRange.value = value.value || tagRadiusRange.max;
+            }
             syncPreview();
         };
+        tagRadiusRange?.addEventListener('input', () => {
+            value.value = tagRadiusRange.value;
+            sync(value);
+        });
         [value, slider].filter(Boolean).forEach(input => {
             input.addEventListener('input', () => sync(input));
             input.addEventListener('change', () => sync(input, true));
@@ -417,7 +471,7 @@ export function setupOptionalThemeVisualEditor(root, text) {
     const loading = (async () => {
         let workspace;
         try {
-            workspace = await import('./theme-visual-editor.js?v=20261220-stage5-adoption-v1');
+            workspace = await import('./theme-visual-editor.js?v=20261220-stage6-appearance-v1');
         } catch {
             root.dataset.visualEditorLoadState = 'failed';
             setThemeVisualEditorAvailability(root, 'preview_module_unavailable');

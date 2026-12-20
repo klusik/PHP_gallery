@@ -50,7 +50,7 @@
 import {
     setupAdminNavigation,
 } from './gallery-modules/admin-navigation.js?v=20261027-responsive-v2';
-import { setupThemeOverrideForm } from './gallery-modules/theme-form.js?v=20261220-stage5-adoption-v1';
+import { setupThemeOverrideForm } from './gallery-modules/theme-form.js?v=20261220-stage6-appearance-v1';
 import { setupAdminPublicWidgets } from './gallery-modules/admin-public-widgets.js?v=20261220-stage5-adoption-v1';
 import { setupPublicContentWidgets } from './gallery-modules/public-content-widgets.js?v=20261220-stage5-adoption-v1';
 import { setupHeroTagDisclosure } from './gallery-modules/hero-tags.js?v=20261005-hero-info-panel-v2-20261203-r1';

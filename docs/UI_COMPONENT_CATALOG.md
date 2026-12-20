@@ -11,6 +11,14 @@ Use [ADMIN_DESIGN.md](ADMIN_DESIGN.md) for visual requirements.
 
 ## Ownership and precedence
 
+Theme → Appearance → Advanced appearance can set shared component density,
+control height, radius, panel transparency and elevation. The default emits
+no overrides. Density adjusts field and surface padding. The roomy geometry
+preset makes canonical desktop controls 32 px high and retains the 44 px
+narrow/coarse minimum. The opacity override applies to translucent surfaces.
+Photographic surfaces retain their dedicated contrast treatment. The catalog
+renders saved presets with its active, light and dark palettes.
+
 `ui-tokens.css` owns the built-in canvas, ink, panel, controls and typography on
 the Admin document root. On public documents, `base.css`, the generated Theme
 stylesheet and public Custom CSS supply the palette inputs. Both contexts use
@@ -220,7 +228,16 @@ installed Theme palette used by previews. Admin entry uses `--ui-chip-admin-*`
 and badges use status tokens and the existing feedback roles. Changing a public
 chip token leaves the other surfaces independent. That is the component
 boundary for #184. It preserves tag URLs, sort, limits, and installed Custom CSS
-for Stage 6's eventual appearance controls.
+when appearance controls are left at their defaults.
+
+Theme → Appearance → Cards & tags can select a public preset and override
+individual tag geometry, typography, fill, border, and interaction colors.
+The public document emits scoped, normalized declarations. Clear an input to
+follow the preset, or reset the preset to recover the installed cascade.
+The inspector uses `[data-public-tag-pill]` for links and read-only labels.
+It offers verified card, hero, or photo selectors when available. Passive
+overflow and disclosure remain separate native variants. Managed CSS remains
+a draft until Save overrides, and installed CSS precedence is unchanged.
 
 ```html
 <nav class="ui-tabs ui-tabs--segments" aria-label="Sort galleries">

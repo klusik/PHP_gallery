@@ -43,12 +43,13 @@ const VISUAL_PREVIEW_PRESETS = [
 
 /**
  * Select bounded property groups appropriate to the selected public element type.
- * Type: Readonly<Record<'text'|'linkButton'|'media'|'card'|'layout'|'hero'|'header',ReadonlyArray<string>>>.
+ * Type: Readonly<Record<'text'|'linkButton'|'media'|'card'|'layout'|'hero'|'header'|'tagPill',ReadonlyArray<string>>>.
  * Units: CSS property names. Scope: one selected element context profile.
  * Consumers: Stage3 property-control construction and per-property reset actions.
  * Rationale: show relevant appearance controls without exposing arbitrary CSS declarations.
  */
 const VISUAL_PROFILE_PROPERTIES = Object.freeze({
+    tagPill: Object.freeze(['color', 'background-color', 'font-size', 'font-weight', 'border-radius', 'border-width', 'border-style', 'border-color', 'padding']),
     text: Object.freeze(['color', 'font-size', 'font-weight', 'line-height', 'text-align', 'text-decoration', 'margin']),
     linkButton: Object.freeze(['color', 'background-color', 'font-size', 'font-weight', 'line-height', 'text-align', 'text-decoration', 'border-radius', 'border-width', 'border-style', 'border-color', 'box-shadow', 'padding', 'margin']),
     media: Object.freeze(['width', 'height', 'object-fit', 'object-position', 'border-radius']),
@@ -61,9 +62,10 @@ const VISUAL_PROFILE_PROPERTIES = Object.freeze({
 /**
  * Classify an actual selected element into the smallest useful visual property profile.
  * @param {Element} element Selected element in the public preview document.
- * @returns {{key:'text'|'linkButton'|'media'|'card'|'layout'|'hero'|'header',properties:ReadonlyArray<string>}} Profile key and its safe CSS properties.
+ * @returns {{key:'text'|'linkButton'|'media'|'card'|'layout'|'hero'|'header'|'tagPill',properties:ReadonlyArray<string>}} Profile key and its safe CSS properties.
  */
 function visualElementProfile(element) {
+    if (element.matches('[data-public-tag-pill]')) return {key: 'tagPill', properties: VISUAL_PROFILE_PROPERTIES.tagPill};
     if (element.matches('img,video,picture,svg')) return {key: 'media', properties: VISUAL_PROFILE_PROPERTIES.media};
     if (element.matches('a,button')) return {key: 'linkButton', properties: VISUAL_PROFILE_PROPERTIES.linkButton};
     if (element.matches('header,.site-header')) return {key: 'header', properties: VISUAL_PROFILE_PROPERTIES.header};
@@ -173,6 +175,10 @@ function visualInitialPreviewUrl(value) {
  */
 function visualStableSelector(element) {
     const doc = element.ownerDocument;
+    if (element.matches('[data-public-tag-pill]')) {
+        const selector = '[data-public-tag-pill]';
+        return {selector, count: doc.querySelectorAll(selector).length};
+    }
     const candidates = [];
     if (element.id && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(element.id)) candidates.push(`#${element.id}`);
     for (const name of ['data-testid', 'data-gallery-id', 'data-image-id', 'data-role']) {
@@ -1662,7 +1668,10 @@ export function setupThemeVisualEditor(root, text) {
             const profile = visualElementProfile(target);
             const managedSelector = visualManagedSelector(target, locator.selector);
             const managedMatchCount = target.ownerDocument.querySelectorAll(managedSelector).length;
-            const canonicalIdentity = visualCanonicalIdentitySelector(target);
+            const tagContext = profile.key === 'tagPill'
+                ? ['.public-photo-tag-footer', '.gallery-card', '.hero'].find(selector => target.closest(selector))
+                : null;
+            const canonicalIdentity = profile.key === 'tagPill' ? null : visualCanonicalIdentitySelector(target);
             const uniqueManagedSelector = canonicalIdentity
                 ? visualManagedSelector(target, canonicalIdentity)
                 : null;
@@ -1674,12 +1683,15 @@ export function setupThemeVisualEditor(root, text) {
                     && target.ownerDocument.querySelectorAll(uniqueManagedSelector).length === 1
                     ? uniqueManagedSelector
                     : null,
+                contextSelector: tagContext ? visualManagedSelector(target, `${tagContext} ${locator.selector}`) : null,
                 profile,
             };
             syncResizeHandles();
             inspector.hidden = false;
             inspector.dataset.mode = 'inspect';
-            inspectorTitle.textContent = isBackground ? label('visualEditorBackgroundLabel') : visualElementLabel(target);
+            inspectorTitle.textContent = profile.key === 'tagPill'
+                ? label('visualEditorProfileTagPillLabel')
+                : isBackground ? label('visualEditorBackgroundLabel') : visualElementLabel(target);
             selectorText.textContent = managedSelector;
             matchCount.textContent = `${label('visualEditorMatchesLabel')}: ${managedMatchCount}`;
             styleButton.disabled = !cssDraft.valid;
@@ -1691,12 +1703,17 @@ export function setupThemeVisualEditor(root, text) {
             allOption.value = 'all';
             allOption.textContent = label('visualEditorAllMatchesLabel');
             targetScope.append(allOption);
-            if (selectedTarget.uniqueSelector) {
+            if (selectedTarget.contextSelector) {
+                const contextOption = document.createElement('option');
+                contextOption.value = 'context';
+                contextOption.textContent = label('visualEditorTagContextLabel');
+                targetScope.append(contextOption);
+            } else if (selectedTarget.uniqueSelector) {
                 const uniqueOption = document.createElement('option');
                 uniqueOption.value = 'only';
                 uniqueOption.textContent = label('visualEditorOnlyThisLabel');
                 targetScope.append(uniqueOption);
-            } else {
+            } else if (profile.key !== 'tagPill') {
                 const unavailableOption = document.createElement('option');
                 unavailableOption.value = 'only';
                 unavailableOption.disabled = true;
@@ -1799,6 +1816,7 @@ export function setupThemeVisualEditor(root, text) {
         function selectedCssSelector() {
             if (!selectedTarget) return '';
             if (targetScope.value === 'only' && selectedTarget.uniqueSelector) return selectedTarget.uniqueSelector;
+            if (targetScope.value === 'context' && selectedTarget.contextSelector) return selectedTarget.contextSelector;
             return selectedTarget.selector;
         }
 

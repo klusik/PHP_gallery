@@ -414,6 +414,15 @@ body.admin-image-order-active {
 }
 
 /* Shows the selected public page width in the compact admin preview. */
+.theme-preview-component-sample {
+    --panel: var(--preview-panel);
+    --ink: var(--preview-hero-text);
+    --accent: var(--preview-accent);
+    --radius: var(--preview-radius);
+    --ui-button-radius: var(--ui-control-radius);
+    color: var(--ui-text);
+}
+
 .theme-preview-page[data-preview-width="default"] {
     width: 82%;
     margin-right: auto;
@@ -546,6 +555,20 @@ body.admin-image-order-active {
     color: var(--preview-hero-text);
     font-size: 1.25rem;
     line-height: 1.1;
+}
+
+.theme-preview-tag-sample {
+    --panel: var(--preview-panel);
+    --field: var(--preview-panel);
+    --accent: var(--preview-accent);
+    --accent-dark: var(--preview-accent-dark);
+    --ink: var(--preview-hero-text);
+}
+
+.theme-preview-tag-sample .tag-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-chip-public-gap, .35rem);
 }
 
 /* Mirrors the public tag style using accent colors. */

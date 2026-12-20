@@ -354,6 +354,8 @@ function render_admin_theme_appearance_tab(
     $siteName = site_name();
     $globalDescriptionLayout = theme_gallery_description_layout();
     $preview = array_replace($theme, [
+        'component_appearance_css' => \Gallery\Services\theme_component_appearance_declarations($theme),
+        'public_tag_appearance_css' => \Gallery\Services\theme_public_tag_appearance_declarations($theme),
         'site_name' => $siteName,
         'page_width' => $pageWidthMode,
         'page_width_custom' => $customPageWidth,

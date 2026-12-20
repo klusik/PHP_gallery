@@ -1967,7 +1967,7 @@ return [
     'admin.theme.language.interface_group' => 'Sprachen der Oberfläche',
     'admin.theme.appearance.save_scope_hint' => 'Schalter werden sofort gespeichert. Andere Änderungen mit Design speichern übernehmen.',
     'admin.theme.appearance.switch_refused' => 'Diese Einstellung konnte nicht geändert werden. Laden Sie ihren gespeicherten Zustand neu.',
-    'admin.theme.advanced.hint' => 'Nur die öffentliche Galeriedarstellung. Jede Rücksetzung betrifft ein Steuerelement. Änderungen an Abständen, Typografie und Schatten mit Design speichern übernehmen.',
+    'admin.theme.advanced.hint' => 'Darstellung gemeinsamer Komponenten und der öffentlichen Galerie. Jedes Zurücksetzen betrifft eine Einstellung. Änderungen mit Design speichern übernehmen.',
     'admin.telemetry.tab_overview' => 'Übersicht',
     'admin.telemetry.tab_collection' => 'Erfassung und Datenschutz',
     'admin.telemetry.tab_storage' => 'Verlauf und Wartung',

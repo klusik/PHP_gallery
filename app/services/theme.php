@@ -190,8 +190,173 @@ function theme_settings(): array
 }
 
 /**
- * Describe the bounded public appearance controls owned by Theme.
- * @return array<string,array{default:string,min:int,max:int,unit:string}> Stable keys and their persisted defaults and numeric limits; selectors use zero numeric bounds.
+ * Define production CSS values for each bounded shared-component preset.
+ *
+ * The default uses the original cascade. Roomy controls add 4 px to the
+ * desktop target and preserve the separate narrow/coarse minimum. Translucent
+ * presets increase panel coverage for legibility and retain the photo fallback.
+ *
+ * @return array<string,array<string,array<string,string>>> Preference, preset and CSS token values.
+ */
+function theme_component_appearance_presets(): array
+{
+    return [
+        'component_density' => [
+            'default' => [],
+            'compact' => ['--ui-field-padding-x' => '6px', '--ui-surface-padding' => '8px'],
+            'roomy' => ['--ui-field-padding-x' => '12px', '--ui-surface-padding' => '16px'],
+        ],
+        'component_geometry' => [
+            'default' => [],
+            'roomy' => ['--ui-control-height' => '32px'],
+        ],
+        'component_radius' => [
+            'default' => [],
+            'square' => ['--theme-component-radius' => '0px'],
+            'soft' => ['--theme-component-radius' => '8px'],
+        ],
+        'component_translucency' => [
+            'default' => [],
+            'subdued' => ['--theme-component-panel-coverage' => '70%'],
+            'opaque' => ['--theme-component-panel-coverage' => '100%'],
+        ],
+        'component_elevation' => [
+            'default' => [],
+            'none' => ['--theme-component-shadow' => 'none'],
+            'soft' => [
+                '--theme-component-shadow' => '0 4px 12px color-mix(in srgb, var(--ink) 10%, transparent)',
+            ],
+        ],
+    ];
+}
+
+/**
+ * Serialize validated preset declarations for a document or a preview scope.
+ *
+ * @param array<string,mixed> $settings Theme values keyed by preference.
+ * @return string CSS declarations consisting solely of registered literals.
+ */
+function theme_component_appearance_declarations(array $settings): string
+{
+    $css = '';
+    foreach (theme_component_appearance_presets() as $key => $presets) {
+        $value = $settings[$key] ?? null;
+        if (!is_string($value) || !isset($presets[$value])) {
+            continue;
+        }
+        foreach ($presets[$value] as $token => $literal) {
+            $css .= $token . ':' . $literal . ';';
+        }
+    }
+    return $css;
+}
+
+/**
+ * Define public tag controls and provider-independent CSS transport types.
+ *
+ * Numeric limits protect narrow tag rows while allowing square corners,
+ * pill shapes, readable type, and realistic padding and wrapping.
+ *
+ * @return array<string,array{default:string,min:int,max:int,unit:string,token?:string,color?:bool,presets?:array<string,array<string,string>>}> Tag preferences.
+ */
+function theme_public_tag_appearance_definitions(): array
+{
+    $controls = [
+        'tag_style' => [
+            'default' => 'default',
+            'min' => 0,
+            'max' => 0,
+            'unit' => '',
+            'presets' => [
+                'default' => [],
+                'pill' => ['--theme-tag-radius' => '999px'],
+                'soft' => ['--theme-tag-radius' => '6px', '--theme-tag-border' => 'transparent'],
+                'outline' => ['--theme-tag-bg' => 'transparent'],
+                'minimal' => [
+                    '--theme-tag-bg' => 'transparent',
+                    '--theme-tag-border-width' => '0px',
+                ],
+            ],
+        ],
+    ];
+    // Type: bounded number or enum. Units: px, or unitless weight.
+    // Scope: public chips. Consumers: service normalization, Theme inputs, preview and CSS generation.
+    // Bounds: radius 0–32, x 0–16, y 0–8, gap 0–16, type 11–22, weight 400–700, border 0–3.
+    // Rationale: usable typography and bounded multi-row geometry in cards and overlays.
+    foreach ([
+        'tag_radius' => ['radius', 0, 32, 'px'],
+        'tag_padding_x' => ['padding-x', 0, 16, 'px'],
+        'tag_padding_y' => ['padding-y', 0, 8, 'px'],
+        'tag_gap' => ['gap', 0, 16, 'px'],
+        'tag_font_size' => ['font-size', 11, 22, 'px'],
+        'tag_font_weight' => ['font-weight', 400, 700, ''],
+        'tag_border_width' => ['border-width', 0, 3, 'px'],
+    ] as $key => [$suffix, $min, $max, $unit]) {
+        $controls[$key] = [
+            'default' => '',
+            'min' => $min,
+            'max' => $max,
+            'unit' => $unit,
+            'token' => $suffix === 'gap' ? '--ui-chip-public-gap' : '--theme-tag-' . $suffix,
+        ];
+    }
+    $controls['tag_border_style'] = [
+        'default' => 'default',
+        'min' => 0,
+        'max' => 0,
+        'unit' => '',
+        'presets' => [
+            'default' => [],
+            'solid' => ['--theme-tag-border-style' => 'solid'],
+            'dashed' => ['--theme-tag-border-style' => 'dashed'],
+            'dotted' => ['--theme-tag-border-style' => 'dotted'],
+        ],
+    ];
+    foreach ([
+        'tag_text' => 'text',
+        'tag_background' => 'bg',
+        'tag_border' => 'border',
+        'tag_hover_background' => 'hover-bg',
+        'tag_hover_border' => 'hover-border',
+        'tag_focus' => 'focus',
+    ] as $key => $suffix) {
+        $controls[$key] = [
+            'default' => '',
+            'min' => 0,
+            'max' => 0,
+            'unit' => '',
+            'token' => '--theme-tag-' . $suffix,
+            'color' => true,
+        ];
+    }
+    return $controls;
+}
+
+/**
+ * Serialize public tag settings with direct controls taking precedence over the preset.
+ *
+ * @param array<string,mixed> $settings Theme values keyed by preference.
+ * @return string CSS declarations limited to the public tag role tokens.
+ */
+function theme_public_tag_appearance_declarations(array $settings): string
+{
+    $css = '';
+    foreach (theme_public_tag_appearance_definitions() as $key => $definition) {
+        $raw = $settings[$key] ?? null;
+        $value = theme_advanced_appearance_value($key, is_string($raw) ? $raw : null);
+        foreach ($definition['presets'][$value] ?? [] as $token => $literal) {
+            $css .= $token . ':' . $literal . ';';
+        }
+        if ($value !== '' && isset($definition['token'])) {
+            $css .= $definition['token'] . ':' . $value . $definition['unit'] . ';';
+        }
+    }
+    return $css;
+}
+
+/**
+ * Describe the bounded shared-component and public appearance controls owned by Theme.
+ * @return array<string,array{default:string,min:int,max:int,unit:string,presets?:array<string,array<string,string>>,token?:string,color?:bool}> Stable keys and their persisted defaults and numeric limits; selectors use zero numeric bounds.
  */
 function theme_advanced_appearance_definitions(): array
 {
@@ -200,7 +365,17 @@ function theme_advanced_appearance_definitions(): array
     // Units: CSS pixels for spacing, percent for type, named presets and boolean digits for selectors.
     // Scope: public Theme appearance only. Consumers: normalization and the Appearance editor.
     // Rationale: 0-64px gaps, 0-48px padding and 80-140% type allow useful adjustments without unbounded layouts.
-    return [
+    $components = [];
+    foreach (theme_component_appearance_presets() as $key => $presets) {
+        $components[$key] = [
+            'default' => 'default',
+            'min' => 0,
+            'max' => 0,
+            'unit' => '',
+            'presets' => $presets,
+        ];
+    }
+    return $components + theme_public_tag_appearance_definitions() + [
         'gallery_grid_gap' => [
             'default' => '16',
             'min' => 0,
@@ -239,7 +414,7 @@ function theme_advanced_appearance_definitions(): array
  * Normalize one advanced public appearance value with a safe default for corrupt storage.
  * @param string $key Canonical short Theme key from the advanced registry.
  * @param string|null $value Stored or controller-validated scalar submission; null means unset.
- * @return string Canonical bounded integer, shadow preset or boolean digit; throws for an unknown key.
+ * @return string Canonical bounded integer, hex color, preset or boolean digit; throws for an unknown key.
  */
 function theme_advanced_appearance_value(string $key, ?string $value): string
 {
@@ -250,6 +425,14 @@ function theme_advanced_appearance_value(string $key, ?string $value): string
         );
     }
     $value = trim($value ?? '');
+    if (isset($definition['presets'])) {
+        return isset($definition['presets'][$value]) ? $value : $definition['default'];
+    }
+    if (!empty($definition['color'])) {
+        return preg_match('/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iD', $value) === 1
+            ? strtolower($value)
+            : $definition['default'];
+    }
     if ($key === 'card_shadow') {
         return in_array($value, ['default', 'none', 'soft', 'raised'], true)
             ? $value

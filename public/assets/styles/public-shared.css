@@ -862,12 +862,14 @@
 }
 
 /* Type: CSS lengths. Units: em, rem and px. Scope: public tag scrollbars.
- * Consumers: hero and gallery-card tag lists. Each row uses 1.35em of text
- * plus .2rem padding and 2px border. Only adjacent rows need the .28rem gap. */
+ * Consumers: hero and gallery-card tag lists. Keep the 1.35 line height,
+ * include both padding and border edges, and add gaps only between rows. */
 .public-page [data-hero-tags][data-hero-tag-scrollbar-enabled="1"] {
     --hero-tag-scrollbar-height: calc(
-        (1.35em + .2rem + 2px) * var(--hero-tag-scrollbar-rows)
-        + .28rem * (var(--hero-tag-scrollbar-rows) - 1)
+        (1.35 * var(--theme-tag-font-size, 1em)
+            + 2 * var(--theme-tag-padding-y, .1rem)
+            + 2 * var(--theme-tag-border-width, 1px)) * var(--hero-tag-scrollbar-rows)
+        + var(--ui-chip-public-gap, .28rem) * (var(--hero-tag-scrollbar-rows) - 1)
     );
 }
 

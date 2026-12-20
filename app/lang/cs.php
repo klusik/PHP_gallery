@@ -2020,7 +2020,7 @@ return [
     'admin.theme.language.interface_group' => 'Jazyky rozhraní',
     'admin.theme.appearance.save_scope_hint' => 'Přepínače se ukládají ihned. Ostatní změny použijte tlačítkem Uložit vzhled.',
     'admin.theme.appearance.switch_refused' => 'Tuto volbu se nepodařilo změnit. Obnovte její uložený stav.',
-    'admin.theme.advanced.hint' => 'Pouze vzhled veřejné galerie. Každé obnovení vrátí jeden ovládací prvek. Změny mezer, písma a stínování použijte tlačítkem Uložit vzhled.',
+    'admin.theme.advanced.hint' => 'Vzhled sdílených komponent a veřejné galerie. Každé obnovení vrátí jednu volbu. Změny použijete tlačítkem Uložit motiv.',
     'admin.telemetry.tab_overview' => 'Přehled',
     'admin.telemetry.tab_collection' => 'Sběr a soukromí',
     'admin.telemetry.tab_storage' => 'Historie a údržba',

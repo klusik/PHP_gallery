@@ -282,7 +282,7 @@ namespace {
             array_slice($photoTags, 0, $tagCount),
         );
         preg_match_all(
-            '/<a class="ui-chip ui-chip--link tag" href="([^"]*)" title="([^"]*)">([^<]*)<\/a>/u',
+            '/<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="([^"]*)" title="([^"]*)">([^<]*)<\/a>/u',
             $previewHtml,
             $links,
             PREG_SET_ORDER,

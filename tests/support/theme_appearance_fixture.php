@@ -165,7 +165,11 @@ namespace {
             ],
             'site_name' => \Gallery\Services\site_name(),
             'theme_gallery_description_layout' => 'horizontal',
-            'preview' => ['gallery_description_layout' => 'horizontal'],
+            'preview' => [
+                'gallery_description_layout' => 'horizontal',
+                'component_appearance_css' => '',
+                'public_tag_appearance_css' => '',
+            ],
             'theme_background_url' => '',
             'switch_defaults' => \Gallery\Services\theme_appearance_switch_defaults(),
             'preference_url' => '/fixture-theme-appearance',

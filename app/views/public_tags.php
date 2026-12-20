@@ -254,7 +254,7 @@ function view_render_tag_list(array $viewModel): void
         $name = (string) ($item['name'] ?? '');
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="ui-chip ui-chip--link tag" href="'
+                '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                     . e($href)
                     . '" title="'
                     . e($name)
@@ -263,7 +263,7 @@ function view_render_tag_list(array $viewModel): void
                     . '</a>';
         } else {
             echo
-                '<span class="ui-chip ui-chip--metadata tag" title="'
+                '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill title="'
                     . e($name)
                     . '">'
                     . e($name)
@@ -287,7 +287,7 @@ function view_render_tag_list(array $viewModel): void
             $name = (string) ($item['name'] ?? '');
             if (is_string($href) && $href !== '') {
                 echo
-                    '<a class="ui-chip ui-chip--link tag" href="'
+                    '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                         . e($href)
                         . '" title="'
                         . e($name)
@@ -296,7 +296,7 @@ function view_render_tag_list(array $viewModel): void
                         . '</a>';
             } else {
                 echo
-                    '<span class="ui-chip ui-chip--metadata tag" title="'
+                    '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill title="'
                         . e($name)
                         . '">'
                         . e($name)
@@ -522,7 +522,7 @@ function view_render_public_gallery_card_tag_items(array $items): void
         $name = (string) ($item['name'] ?? '');
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="ui-chip ui-chip--link tag" href="'
+                '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                     . e($href)
                     . '" title="'
                     . e($name)
@@ -531,7 +531,7 @@ function view_render_public_gallery_card_tag_items(array $items): void
                     . '</a>';
         } else {
             echo
-                '<span class="ui-chip ui-chip--metadata tag" title="'
+                '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill title="'
                     . e($name)
                     . '">'
                     . e($name)
@@ -558,14 +558,14 @@ function view_render_compact_tag_list(array $viewModel): void
         $href = $item['href'] ?? null;
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="ui-chip ui-chip--link tag" href="'
+                '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                     . e($href)
                     . '">'
                     . e((string) ($item['name'] ?? ''))
                     . '</a>';
         } else {
             echo
-                '<span class="ui-chip ui-chip--metadata tag">'
+                '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill>'
                     . e((string) ($item['name'] ?? ''))
                     . '</span>';
         }

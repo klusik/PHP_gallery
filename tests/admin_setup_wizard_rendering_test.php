@@ -842,7 +842,7 @@ namespace {
     admin_setup_wizard_render_assert(
         str_contains(
             $wizardJavascript,
-            './theme-form.js?v=20261220-stage5-adoption-v1',
+            './theme-form.js?v=20261220-stage6-appearance-v1',
         ),
         'Wizard must version the Theme preview dependency so a cached pre-export module cannot break gallery.js.',
     );

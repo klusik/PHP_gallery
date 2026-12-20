@@ -138,6 +138,8 @@ namespace {
                 [
                     'body_class' => $bodyClass,
                     'user' => $user,
+                    'admin_component_appearance_css' => '--ui-control-height:32px;',
+                    'admin_side_panel_motion_ms' => 260,
                     'anonymous_preview' => $anonymousPreview,
                     'public_preview_url' => $anonymousPreview
                         ? '/gallery/photos?lang=en'
@@ -431,6 +433,11 @@ namespace {
         );
     }
     $standaloneAdmin = cascade_styles('admin-page', $authenticatedUser, false, $overrideUrl);
+    cascade_require(
+        $adminXPath->query('/html[@style="--admin-side-panel-motion-duration:260ms;--ui-control-height:32px;"]')->length === 1
+            && $publicHeaderXPath->query('/html[contains(@style,"--ui-control-height")]')->length === 0,
+        'Only the standalone Admin root consumes the validated Admin component declarations.',
+    );
     cascade_require(
         $adminXPath->query('/html[@class="admin-document"]')->length === 1
             && $publicHeaderXPath->query('/html[@class="admin-document"]')->length === 0

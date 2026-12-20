@@ -501,5 +501,20 @@ function cms_theme_css(): void
     echo 'table:where(:not(.ui-table)){border-color:var(--line);border-radius:var(--radius);}';
     echo 'th:where(:not(.ui-table__heading,.ui-table__row-heading)){background:var(--field);color:var(--ink);}';
     echo $updatePendingCss;
+    $componentCss = \Gallery\Services\theme_component_appearance_declarations($theme);
+    if ($componentCss !== '') {
+        echo ':root{' . $componentCss . '}';
+    }
+    $publicTagCss = \Gallery\Services\theme_public_tag_appearance_declarations($theme);
+    if ($publicTagCss !== '') {
+        $tagScopes = 'body.public-page :where(.tag-list,.tag.ui-chip,[data-hero-tags],[data-hero-tags-content],.public-photo-tag-footer)';
+        echo $tagScopes . '{' . $publicTagCss . '}';
+        foreach (['x' => 'inline', 'y' => 'block'] as $axis => $property) {
+            $token = '--theme-tag-padding-' . $axis;
+            if (str_contains($publicTagCss, $token . ':')) {
+                echo ':where(body.public-page) .tag:where(.ui-chip){padding-' . $property . ':var(' . $token . ');}';
+            }
+        }
+    }
     echo \Gallery\Services\theme_advanced_appearance_css($theme);
 }

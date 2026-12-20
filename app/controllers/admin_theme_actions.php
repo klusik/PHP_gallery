@@ -340,7 +340,9 @@ function admin_theme_process_post(
         );
         redirect_to(url_for('admin_theme', [
             'saved' => 1,
-            'appearance_subtab' => 'admin-theme-appearance-subtab-advanced',
+            'appearance_subtab' => isset(\Gallery\Services\theme_public_tag_appearance_definitions()[$_POST['reset_theme_advanced']])
+                ? 'admin-theme-appearance-subtab-gallery-tags'
+                : 'admin-theme-appearance-subtab-advanced',
         ])
             . '#admin-theme-tab-appearance');
         return;
