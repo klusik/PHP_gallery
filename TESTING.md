@@ -3042,6 +3042,53 @@ source check. The existing candidate integrity suites now run before functional
 owners in local integration.
 [CI inventory and baseline](docs/CI_LOCAL_QUALIFICATION_567.md).
 
+#### Failure inventory and repair batches
+
+Build the inventory from saved JSON and read the compact console summary first.
+
+```bash
+mkdir -p cache/test-audit/repair-before
+php scripts/failure_inventory.php cache/test-audit/repair-before \
+  'cache/test-audit/local-<run-id>/report.json' path/to/integration-diagnostics.json
+```
+
+Pass paths to the reports you actually have. The importer accepts central audit
+reports (including PHP, Node, Chromium and embedded WinApp results), standalone
+WinApp test reports, local progress and Chromium checkpoints, and hosted
+integration diagnostic JSON. Use the run's `progress.json` in place of its final
+report if the run stopped early. Keep its referenced `task-*.json` beside it for
+the completed child results. Include other independently retained reports even
+when one report is missing or corrupt. Result rows contain evidence pointers
+and only the identity, assertion details and diagnostic fields provided by the
+producer. Keep raw artifacts private and read linked logs as needed. Review
+inventories before external sharing because retained evidence can contain
+sensitive text even after redaction of recognized credentials.
+
+Batch failed, timed-out and previously blocked cases after restoring their
+prerequisites. Add other relevant ordinary suite IDs explicitly when needed.
+
+```bash
+php scripts/gallery_workflow_run.php --audit-diagnostics \
+  cache/test-audit/repair-before/failure-inventory.json node-full
+```
+
+The same disposable fixture and runtime preflight apply. PHP regressions,
+packaging, Node and Chromium use registered child IDs where available. Other
+owners, including partitioned WinApp, run the complete owning suite to retain
+their discovery and isolation contracts. An explicit additional suite always
+runs whole. Hosted-only outcomes, missing reports and interrupted unexecuted
+suites require operator selection of a suitable local owner. Use reports of the
+same candidate or of a repair candidate with the same immutable comparison
+base. Reports cannot supply commands or admit capacity workloads.
+
+Build a second inventory from the selected batch's final report, then run
+`php scripts/failure_inventory.php --compare BEFORE.json AFTER.json`. A resolved
+case requires a unique explicit child PASS with matching suite, test identity,
+base and environment. Skips, unmatched environments, incomplete outputs and
+unexecuted tests cannot resolve a case. Diagnostic output carries no
+qualification authority. Stabilize the complete diff before the final
+local-integration, authoring and protected BASIC/FULL gates.
+
 The authoring audit tests current worktree bytes and changes already committed on the
 branch. It includes staged edits present on disk, unstaged edits, new admitted
 paths, deletions and moves. It checks PHP and JavaScript syntax, changed

@@ -121,7 +121,8 @@ foreach ([
     [
         $runnerSource,
         "['--development', '--audit-quick', '--audit-php-regression',"
-            . " '--audit-gallery-request', '--audit', '--audit-local-integration', '--preflight-local-integration', '--release', '--route-probes']",
+            . " '--audit-gallery-request', '--audit', '--audit-local-integration', '--audit-diagnostics',"
+            . " '--preflight-local-integration', '--release', '--route-probes']",
     ],
     [
         $mysqlSource,

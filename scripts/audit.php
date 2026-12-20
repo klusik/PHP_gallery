@@ -314,6 +314,8 @@ if ($options['help']) {
       --report <path>    Also write Markdown to the given path.
       --json <path>      Also write JSON to the given path.
       --no-report        Do not persist reports or logs.
+      --diagnostic-inventory FILE  Select a diagnostic batch in the local fixture.
+      --diagnostic-extra SUITES    Add comma-separated ordinary local suite IDs.
       --local-preflight  Run only the local-integration prerequisites inside the disposable fixture.
       --local-winapp      Use the canonical Linux display and isolation for --suite=winapp-partitioned.
       --local-status <progress.json>  Read one local audit's compact progress and liveness.
@@ -385,6 +387,14 @@ $isLocalIntegrationProfile = $profileLabel === 'local-integration';
 $tracksWorktree = $isAuthoringProfile || $isLocalIntegrationProfile;
 $localPreflightOnly = $options['local-preflight'];
 $localWinAppOnly = $options['local-winapp'];
+$diagnosticInventory = $options['diagnostic-inventory'];
+$diagnosticSelection = [];
+if (($diagnosticInventory !== null && (!$isLocalIntegrationProfile || $localPreflightOnly
+        || $options['no_report'] || $options['changed']))
+    || ($diagnosticInventory === null && $options['diagnostic-extra'] !== null)) {
+    fwrite(STDERR, "BLOCKED Diagnostic selection requires a reporting local-integration fixture run.\n");
+    exit(2);
+}
 if ($localPreflightOnly && !$isLocalIntegrationProfile) {
     fwrite(STDERR, "BLOCKED --local-preflight requires --profile=local-integration.\n");
     exit(2);
@@ -617,6 +627,40 @@ $sourceIdentity = $tracksWorktree
         $requestedSourceBase !== '' ? $requestedSourceBase : 'HEAD',
     );
 $authoringIdentityDuration = microtime(true) - $authoringIdentityStarted;
+if ($diagnosticInventory !== null) {
+    require_once __DIR__ . '/audit_failure_inventory.php';
+    try {
+        $contents = is_file($diagnosticInventory) ? @file_get_contents($diagnosticInventory) : false;
+        $inventory = is_string($contents) ? json_decode($contents, true, flags: JSON_THROW_ON_ERROR) : null;
+        $diagnosticSelection = PhpGallery\Audit\failure_inventory_select(
+            is_array($inventory) ? $inventory : [],
+            $suiteIds,
+            $options['diagnostic-extra'] === null ? [] : explode(',', $options['diagnostic-extra']),
+            $sourceIdentity,
+        );
+        $priorHeads = [];
+        foreach ($inventory['occurrences'] as $occurrence) {
+            $head = $occurrence['source']['head_sha'] ?? null;
+            if (isset($occurrence['suite']) && array_key_exists($occurrence['suite'], $diagnosticSelection)
+                && in_array($occurrence['status'] ?? null, ['FAIL', 'ERROR', 'TIMEOUT', 'BLOCKED'], true)
+                && is_string($head) && $head !== $sourceIdentity['head_sha']) {
+                $priorHeads[$head] = true;
+            }
+        }
+        foreach (array_keys($priorHeads) as $head) {
+            // The selector has already checked the full SHA and exact base.
+            $ancestry = run_process([$git, 'merge-base', '--is-ancestor', $sourceIdentity['comparison_base'], $head], $root);
+            if ($ancestry['exit_code'] !== 0 || $ancestry['timed_out']) {
+                throw new InvalidArgumentException('Reported candidate is unavailable or outside the verified comparison base.');
+            }
+        }
+        $suiteIds = array_keys($diagnosticSelection);
+        $profileLabel = 'local-diagnostics';
+    } catch (InvalidArgumentException|JsonException $exception) {
+        fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . "\n");
+        exit(2);
+    }
+}
 if ($isAuthoringProfile && !$authoringEnvironment['php_usable']) {
     $sourceIdentity['blocker'] = 'Source identity is unavailable until PHP prerequisites are met.';
 }
@@ -808,7 +852,7 @@ if ($isLocalIntegrationProfile) {
     if ($persistReports) {
         $localProgress = new PhpGallery\Audit\LocalAuditProgress(
             $runDirectory, $startedAt->format(DATE_ATOM), $localStartedClock,
-            $suiteIds, $sourceIdentity, $environment, $localPreflightOnly,
+            $suiteIds, $sourceIdentity, $environment, $localPreflightOnly, $diagnosticInventory !== null,
         );
         fwrite(STDOUT, 'Progress: ' . relative_path($runDirectory, $root) . "/progress.json\n");
     }
@@ -926,7 +970,7 @@ function audit_run_php_regression(
     string $suiteId = 'php-regression',
     ?array $shard = null,
 ): array {
-    global $root, $isLocalIntegrationProfile;
+    global $root, $isLocalIntegrationProfile, $diagnosticSelection;
     $started = microtime(true);
     $testDirectory = $root . '/tests';
     $label = match ($suiteId) {
@@ -1009,6 +1053,14 @@ function audit_run_php_regression(
             static fn(string $name): string => $testDirectory . '/' . $name,
             $selectedNames,
         );
+    }
+    $selectedChildren = $diagnosticSelection[$suiteId] ?? null;
+    if ($selectedChildren !== null) {
+        $eligible = array_combine(array_map('basename', $files), $files);
+        if (array_diff($selectedChildren, array_keys($eligible)) !== []) {
+            return task_result($suiteId, $label, STATUS_BLOCKED, 0.0, [], 'Unknown PHP diagnostic test ID.');
+        }
+        $files = array_values(array_intersect_key($eligible, array_fill_keys($selectedChildren, true)));
     }
     sort($files, SORT_STRING);
     if ($files === []) {
@@ -1142,6 +1194,7 @@ function audit_run_php_regression(
             'timed_out' => $process['timed_out'],
             'duration_seconds' => round((float) $process['duration'], 4),
             'serial' => !empty($requirements[$name]['serial']),
+            'environment_problem' => ($process['blocked'] ?? false) === true && is_file($file),
         ];
         if ($metricRecord['present']) {
             if ($metricRecord['valid']) {
@@ -1158,7 +1211,6 @@ function audit_run_php_regression(
                 $testResult['metrics_error'] = $metricRecord['error'];
             }
         }
-        $testResults[] = $testResult;
         $log[] =
             '['
             . $status
@@ -1188,7 +1240,9 @@ function audit_run_php_regression(
                 . ($status === STATUS_BLOCKED ? ' ' . trim($output) : '');
             $log[] = '[stdout] ' . rtrim($process['stdout']);
             $log[] = '[stderr] ' . rtrim($process['stderr']);
+            $testResult['reason'] = $status === STATUS_BLOCKED ? trim($output) : $reason;
         }
+        $testResults[] = $testResult;
         if (in_array($status, [STATUS_SKIP, STATUS_BLOCKED], true)) {
             $reason = preg_replace('/\s+/', ' ', trim($output));
             $gaps[] = $name . ': ' . $reason;
@@ -1944,8 +1998,15 @@ function audit_run_node_suite(
     ?string $node,
     ?string $browser = null,
 ): array {
-    global $root, $runDirectory, $isLocalIntegrationProfile;
+    global $root, $runDirectory, $isLocalIntegrationProfile, $diagnosticSelection;
     $started = microtime(true);
+    $selectedChildren = $diagnosticSelection[$suiteId] ?? null;
+    if ($selectedChildren !== null) {
+        if (array_diff($selectedChildren, array_keys($definitions)) !== []) {
+            return task_result($suiteId, $label, STATUS_BLOCKED, 0.0, [], 'Unknown Node diagnostic test ID.');
+        }
+        $definitions = array_intersect_key($definitions, array_fill_keys($selectedChildren, true));
+    }
     if ($node === null) {
         return task_result(
             $suiteId,
@@ -1999,6 +2060,7 @@ function audit_run_node_suite(
         || $suiteId === 'browser-linking';
     $jobs = [];
     $outputs = [];
+    $testResults = [];
 
     foreach ($definitions as $name => $definition) {
         $file = $root . '/tests/' . $name;
@@ -2006,6 +2068,7 @@ function audit_run_node_suite(
             $counts['blocked']++;
             $problems[] = $name . ': registered file is missing.';
             $log[] = '[BLOCKED] ' . $name . ' - registered file is missing';
+            $testResults[] = ['name' => $name, 'status' => STATUS_BLOCKED, 'reason' => 'Registered file is missing.'];
             continue;
         }
 
@@ -2025,6 +2088,10 @@ function audit_run_node_suite(
                 === 'disabled'
                     ? 'Chromium explicitly disabled by PHP_GALLERY_BROWSER'
                     : 'no Chrome/Chromium/Edge executable detected';
+                $testResults[] = [
+                    'name' => $name, 'status' => $requiredBrowser ? STATUS_BLOCKED : STATUS_SKIP,
+                    'reason' => $reason, 'environment_problem' => true,
+                ];
                 $gaps[] = $name . ': ' . $reason;
                 if ($requiredBrowser) {
                     $problems[] =
@@ -2057,12 +2124,12 @@ function audit_run_node_suite(
         $outputs[$name] = $temporaryOutput;
     }
     $jobNames = array_keys($jobs);
-    $testResults = [];
     foreach (run_process_pool($jobs, $root, $workers) as $index => $process) {
         $name = $jobNames[$index];
         $timeout = $jobs[$name]['timeout'];
         $temporaryOutput = $outputs[$name];
         $status = process_status($process, $requiredBrowser || $isLocalIntegrationProfile);
+        $resultIndex = count($testResults);
         $testResults[] = [
             'name' => $name,
             'status' => $status,
@@ -2072,6 +2139,13 @@ function audit_run_node_suite(
         ];
         audit_record_slow_check('Node ' . $name, (float) $process['duration']);
         $output = audit_process_output($process);
+        if (preg_match_all('/^BROWSER PHASE ([a-z0-9-]+)$/m', $output, $browserPhases) > 0) {
+            $testResults[$resultIndex]['phase'] = end($browserPhases[1]);
+        }
+        if ($status === STATUS_FAIL) {
+            $detail = PhpGallery\Audit\node_failure_detail($output);
+            $testResults[$resultIndex]['reason'] = $detail !== '' ? $detail : null;
+        }
         if ($temporaryOutput !== null && is_file($temporaryOutput)) {
             @unlink($temporaryOutput);
         }
@@ -2092,8 +2166,8 @@ function audit_run_node_suite(
         if ($process['timed_out']) {
             $counts['failed']++;
             $problem = $name . ': timed out after ' . $timeout . ' seconds.';
-            if (preg_match_all('/^BROWSER PHASE ([a-z0-9-]+)$/m', $output, $browserPhases) > 0) {
-                $lastBrowserPhase = end($browserPhases[1]);
+            if (isset($testResults[$resultIndex]['phase'])) {
+                $lastBrowserPhase = $testResults[$resultIndex]['phase'];
                 if (is_string($lastBrowserPhase) && $lastBrowserPhase !== '') {
                     $problem .= ' Last browser stage: ' . $lastBrowserPhase . '.';
                 }
@@ -2111,7 +2185,7 @@ function audit_run_node_suite(
         if ((int) $process['exit_code'] !== 0) {
             $counts['failed']++;
             $problem = $name . ': exit code ' . $process['exit_code'] . '.';
-            $detail = \PhpGallery\Audit\node_failure_detail($output);
+            $detail = $testResults[$resultIndex]['reason'] ?? '';
             if ($detail !== '') {
                 $problem .= ' ' . $detail;
             }
@@ -4763,7 +4837,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     );
     fwrite(STDOUT, \PhpGallery\Audit\render_console_problems($task));
     fflush(STDOUT);
-    if ($isLocalIntegrationProfile && $task['status'] !== STATUS_PASS
+    if ($isLocalIntegrationProfile && $diagnosticInventory === null && $task['status'] !== STATUS_PASS
         && in_array($suiteId, $profiles['candidate-preflight'], true)) {
         break;
     }
@@ -4987,6 +5061,7 @@ $report = [
     'duration_seconds' => round($duration, 4),
     'source' => $sourceIdentity,
     'environment' => $environment,
+    'platform' => PHP_OS_FAMILY . '/' . php_uname('m'),
     'tasks' => $tasks,
     'slowest' => $slowChecks,
     'report_files' => [
@@ -4995,6 +5070,14 @@ $report = [
         'run_directory' => relative_path($runDirectory, $root),
     ],
 ];
+
+if (getenv('GITHUB_ACTIONS') === 'true') {
+    $report['diagnostic_run'] = [
+        'id' => getenv('GITHUB_RUN_ID') ?: null,
+        'attempt' => getenv('GITHUB_RUN_ATTEMPT') ?: null,
+        'job' => getenv('GITHUB_JOB') ?: null,
+    ];
+}
 
 if ($profileLabel === 'hosted-full-db') {
     $database = (string) getenv('GALLERY_WORKFLOW_CI_DATABASE');

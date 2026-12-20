@@ -139,8 +139,10 @@ Avoid new MVC baseline debt.
 Use the disposable fixture's local prerequisite check and focused tests during
 edits. Before feature pushes or protected dispatch require `local-integration`
 and `authoring` on the same Git candidate. Fix missing or failing local coverage.
-Follow run-specific progress JSON and open only relevant failure logs. Diagnose
-interruptions/timeouts with focused checks, then repeat the complete audit.
+Use the [compact failure inventory](TESTING.md#failure-inventory-and-repair-batches)
+and one targeted repair batch first. Follow run-specific progress JSON and open
+linked detail logs only as needed. Diagnose interruptions and timeouts with
+focused checks before qualifying the stable candidate.
 [Local qualification](TESTING.md#agent-execution-rule) requires complete local
 JSON and a matching authoring fingerprint before hosted qualification.
 
