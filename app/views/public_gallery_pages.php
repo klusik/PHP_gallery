@@ -810,7 +810,7 @@ function view_render_quick_photo_tag_popover(array $viewModel): void
     $closeLabel = t('quick_photo_tags.close', 'Close photo tags');
 
     echo
-        '<section class="quick-photo-tag-popover" data-quick-photo-tag-popover'
+        '<section class="quick-photo-tag-popover ui-surface ui-surface--media ui-surface--elevated" data-quick-photo-tag-popover'
             . ' data-quick-tag-url="'
             . e((string) ($viewModel['quick_tag_url'] ?? ''))
             . '" data-quick-tag-csrf="'
@@ -824,25 +824,25 @@ function view_render_quick_photo_tag_popover(array $viewModel): void
             . '<div class="quick-photo-tag-entry"><label class="visually-hidden"'
             . ' for="quick-photo-tag-input">'
             . e($inputLabel)
-            . '</label><input id="quick-photo-tag-input" type="text"'
+            . '</label><input class="ui-field__control" id="quick-photo-tag-input" type="text"'
             . ' data-quick-photo-tag-input autocomplete="off"'
             . ' aria-autocomplete="list" aria-controls="quick-photo-tag-options"'
             . ' aria-expanded="false" placeholder="'
             . e($inputLabel)
-            . '"><button type="button" data-quick-photo-tag-add'
+            . '"><button type="button" class="ui-button ui-button--icon" data-quick-photo-tag-add'
             . ' aria-label="'
             . e($addLabel)
             . '" title="'
             . e($addLabel)
-            . '">+</button><button type="button" data-quick-photo-tag-close'
+            . '">+</button><button type="button" class="ui-button ui-button--quiet ui-button--icon" data-quick-photo-tag-close'
             . ' aria-label="'
             . e($closeLabel)
             . '" title="'
             . e($closeLabel)
-            . '">×</button></div>'
-            . '<div class="quick-photo-tag-options" id="quick-photo-tag-options"'
+            . '">' . view_admin_menu_icon('close') . '</button></div>'
+            . '<div class="quick-photo-tag-options ui-chip-suggestions" id="quick-photo-tag-options"'
             . ' data-quick-photo-tag-options role="listbox" hidden></div>'
-            . '<p class="quick-photo-tag-status" data-quick-photo-tag-status'
+            . '<p class="quick-photo-tag-status ui-feedback" data-ui-state="info" data-quick-photo-tag-status'
             . ' id="quick-photo-tag-status" role="status" aria-live="polite"></p>'
             . '</section>';
 }
@@ -1059,13 +1059,13 @@ function view_render_gallery_download_dialog(): void
                     . ' data-download-status role="status"'
                     . ' aria-atomic="true" tabindex="-1"></p>'
                 . "\n                    " . '<footer class="gallery-download-footer">'
-                    . "\n                        " . '<details class="gallery-media-widget gallery-download-contents"'
+                    . "\n                        " . '<details class="gallery-media-widget gallery-download-contents ui-disclosure"'
                         . ' data-download-contents hidden>'
-                        . "\n                            " . '<summary aria-controls="gallery-download-files-panel">'
+                        . "\n                            " . '<summary class="ui-disclosure__summary" aria-controls="gallery-download-files-panel">'
                             . view_music_control_icon('document')
                             . '<span>' . e($contentsLabel) . '</span>'
                         . '</summary>'
-                        . "\n                            " . '<div class="gallery-media-body"'
+                        . "\n                            " . '<div class="gallery-media-body ui-disclosure__body"'
                             . ' id="gallery-download-files-panel" role="region"'
                             . ' aria-label="' . e($filesLabel) . '">'
                             . "\n                                " . '<ul class="gallery-download-files" role="list"'

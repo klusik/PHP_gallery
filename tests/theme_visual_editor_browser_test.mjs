@@ -103,7 +103,7 @@ function serveVisualAvailabilityFixture(response, scenario) {
 <button type="submit" name="css_override_action" value="save" form="css-form">Save</button>
 <button type="button" data-css-override-clear-draft>Clear</button><button type="button" data-css-override-undo-clear-draft hidden>Undo</button><p data-css-override-status></p><p data-css-override-message></p></section>
 <pre id="results"></pre><script type="module">
-import {setupThemeCssOverrideEditor,setupThemeAdvancedAppearance,setupOptionalThemeVisualEditor} from '${prefix}/public/assets/gallery-modules/theme-customization.js?v=20261010-visual-editor-draft-availability';
+import {setupThemeCssOverrideEditor,setupThemeAdvancedAppearance,setupOptionalThemeVisualEditor} from '${prefix}/public/assets/gallery-modules/theme-customization.js?v=20261220-stage5-adoption-v1';
 const root=document.querySelector('[data-css-override-editor]');
 const text=root.querySelector('textarea');
 const initialUrl=location.href;
@@ -332,8 +332,8 @@ window.__visualKeyboardCompletion=null;
 window.__visualKeyboardPublishRequest=request=>{window.__visualKeyboardPendingRequest=request;};
 </script>
 <script type="module">
-import {setupThemeCssOverrideEditor, setupOptionalThemeVisualEditor} from '/public/assets/gallery-modules/theme-customization.js?v=20261010-visual-editor-draft-availability';
-import {setupThemeVisualEditor} from '/public/assets/gallery-modules/theme-visual-editor.js?v=20261010-visual-editor-draft-availability';
+import {setupThemeCssOverrideEditor, setupOptionalThemeVisualEditor} from '/public/assets/gallery-modules/theme-customization.js?v=20261220-stage5-adoption-v1';
+import {setupThemeVisualEditor} from '/public/assets/gallery-modules/theme-visual-editor.js?v=20261220-stage5-adoption-v1';
 import {applyVisualCssDraftChanges, parseVisualCssDraft, serializeVisualCssDraft, visualCssDraftSelectorIsValid} from '/public/assets/gallery-modules/theme-visual-css-draft.js?v=20261009-visual-editor-overlay-routing';
 import {classifyVisualCssResizeProfile, createVisualCssResizeTransaction} from '/public/assets/gallery-modules/theme-visual-css-resize.js?v=20261009-visual-editor-overlay-routing';
 const root=document.querySelector('[data-css-override-editor]');

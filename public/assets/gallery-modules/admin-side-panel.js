@@ -33,9 +33,9 @@
 import { setupImageBulkMoveFields, confirmImageBulkSubmission } from './admin-bulk-actions.js?v=20261214-stage5-editor-r1';
 import { setupGallerySearchPickers } from './searchable-gallery-picker.js?v=20260519-gallery-picker-v1-20261203-r1';
 import { setupBackToTopButton, teardownBackToTopButton } from './back-to-top.js?v=20261023-compact-scroll-v2-20261203-r1';
-import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261216-p2d-assets-v1';
-import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261214-stage5b-qualification-r3';
-import { refreshPublicWidgetFloatingGeometry } from './public-content-widgets.js?v=20261023-discovery-clearance-v1';
+import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261220-stage5-adoption-v1';
+import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261220-stage5-adoption-v1';
+import { refreshPublicWidgetFloatingGeometry } from './public-content-widgets.js?v=20261220-stage5-adoption-v1';
 import { activateAdminTabInRoot, activeAdminTabId, setupAdminTabsInRoot } from './admin-tabs.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
 import { setupAdminImageReordering } from './admin-image-reordering.js?v=20261214-stage5b-qualification-r3';
@@ -45,8 +45,8 @@ import { appendUploadProgressLog, escapeHtmlAttribute, escapeHtmlText, i18n, i18
 import {
     browserUploadRequested, browserUploadZipSelected, configureBrowserUploadProgress,
     runBrowserGalleryUpload, updateBrowserUploadPhase, retireBrowserGalleryReceipt,
-} from './admin-browser-upload.js?v=20260618-large-original-v5';
-import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20260618-large-original-v5';
+} from './admin-browser-upload.js?v=20261220-stage5-adoption-v1';
+import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20261220-stage5-adoption-v1';
 import { setupAdminSmartGalleries } from './admin-smart-galleries.js?v=20261214-ui-stage5b-smart-rules-v1';
 import { completeAdminMutation, replaceOwnedPublicGalleryFragments } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {ADMIN_PANEL_MOTION_MS as adminSidePanelMotionDurationMs} from './admin-panel-policy.js?v=20261012-pdf-fields-v1';
@@ -1542,7 +1542,7 @@ function ensureAdminGallerySidePanel() {
                     <p class="admin-kicker" data-admin-side-panel-kicker>Admin shortcut</p>
                     <h2 id="admin-side-panel-title" data-admin-side-panel-title>Add gallery here</h2>
                 </div>
-                <button type="button" class="button secondary" data-admin-side-panel-close>${escapeHtmlText(i18n('admin.side_panel.close', 'Close'))}</button>
+                <button type="button" class="button secondary ui-button ui-button--secondary" data-admin-side-panel-close>${escapeHtmlText(i18n('admin.side_panel.close', 'Close'))}</button>
             </header>
             <div class="admin-side-panel-status visually-hidden" data-admin-side-panel-status aria-live="polite"></div>
             <div class="admin-side-panel-body" data-admin-side-panel-body></div>

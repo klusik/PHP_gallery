@@ -51,7 +51,15 @@ const routes = new Map([
     ['/admin-core.js', 'public/assets/gallery-modules/admin-core.js'],
     ['/admin-mutation-completion.js', 'public/assets/gallery-modules/admin-mutation-completion.js'],
     ['/base.css', 'public/assets/styles/base.css'],
+    ['/ui-tokens.css', 'public/assets/styles/ui-tokens.css'],
+    ['/ui-field.css', 'public/assets/styles/ui-field.css'],
+    ['/ui-surface.css', 'public/assets/styles/ui-surface.css'],
+    ['/ui-help.css', 'public/assets/styles/ui-help.css'],
+    ['/ui-disclosure.css', 'public/assets/styles/ui-disclosure.css'],
+    ['/ui-feedback.css', 'public/assets/styles/ui-feedback.css'],
+    ['/ui-chip.css', 'public/assets/styles/ui-chip.css'],
     ['/public.css', 'public/assets/styles/public.css'],
+    ['/ui-button.css', 'public/assets/styles/ui-button.css'],
 ]);
 
 /**
@@ -107,9 +115,16 @@ async function capturePictureManager(tools) {
             const option = panel.querySelector('[data-gallery-id="777"]');
             const box = panel.getBoundingClientRect();
             const row = option.getBoundingClientRect();
+            const clear = panel.querySelector('[data-gallery-search-picker-clear]').getBoundingClientRect();
+            const tokens = getComputedStyle(document.documentElement);
+            const target = parseFloat(tokens.getPropertyValue(
+                matchMedia('(max-width: 700px), (pointer: coarse)').matches
+                    ? '--ui-touch-height' : '--ui-control-height',
+            ));
             const atOption = document.elementFromPoint((row.left + row.right) / 2, (row.top + row.bottom) / 2);
             return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
                 && row.bottom <= box.bottom && option.contains(atOption)
+                && clear.width >= target && clear.height >= target
                 && getComputedStyle(panel).backdropFilter.startsWith('blur(')
                 && getComputedStyle(panel.parentElement).backdropFilter === 'none';
         })()`);

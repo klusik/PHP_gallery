@@ -144,6 +144,7 @@ async function checkPublicContent(evaluate, browser, options) {
     const sortLinks = '.public-subgallery-sort-button';
     const sortCurrent = sortLinks + '[href="#default"]';
     const sortInactive = sortLinks + '[href="#asc"]';
+    const pagination = 'nav[aria-label="Gallery pages"]';
     const link = {part: 'ui-chip', tag: 'a', variants: ['ui-chip--link'],
         attrs: {href: true, role: null}, named: true, contrast: 'text'};
     const disclosure = {part: 'ui-chip', tag: 'summary', variants: ['ui-chip--disclosure'],
@@ -157,6 +158,24 @@ async function checkPublicContent(evaluate, browser, options) {
         part: 'breadcrumbs__current', tag: 'span', attrs: {'aria-current': 'page', tabindex: null, href: null},
         contrast: 'text',
     });
+    await expectPart(registry, evaluate, pagination, 'navigation', {
+        part: 'ui-navigation', tag: 'nav', variants: ['ui-navigation--pagination'], named: true,
+    });
+    await expectPart(registry, evaluate, pagination + ' [aria-current="page"]', 'navigation', {
+        part: 'ui-navigation__position', tag: 'span', attrs: {tabindex: null, href: null}, contrast: 'text',
+    });
+    await expectPart(registry, evaluate, pagination + ' [aria-disabled="true"]', 'navigation', {
+        part: 'ui-navigation__position', tag: 'span', attrs: {tabindex: null, href: null},
+    });
+    await expectPart(registry, evaluate, pagination + ' a[href="#page-two"]', 'navigation', {
+        part: 'ui-navigation__link', tag: 'a', named: true, contrast: 'text',
+    });
+    if (narrow) {
+        const heights = await evaluate(`Array.from(document.querySelectorAll(
+            ${JSON.stringify(pagination + ' > :is(a, [aria-current], [aria-disabled])')}
+        ), item => item.getBoundingClientRect().height)`);
+        assert.ok(heights.every(height => height >= options.minimumTouchTarget), 'pagination keeps touch geometry');
+    }
     for (const selector of [cardLink, heroLink, metadataLink]) {
         await expectPart(registry, evaluate, selector, 'chip', link);
     }

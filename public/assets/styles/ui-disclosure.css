@@ -17,10 +17,7 @@
     border-radius: var(--ui-surface-radius);
 }
 
-/* Keep the server-rendered archive controls usable until their markup migrates. */
-.ui-disclosure__summary,
-:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
-    > summary:where(:not(.ui-disclosure__summary, [hidden])) {
+.ui-disclosure__summary {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -31,13 +28,9 @@
     list-style: none;
 }
 
-.ui-disclosure__summary::-webkit-details-marker,
-:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
-    > summary:where(:not(.ui-disclosure__summary))::-webkit-details-marker { display: none; }
+.ui-disclosure__summary::-webkit-details-marker { display: none; }
 
-.ui-disclosure__summary::before,
-:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
-    > summary:where(:not(.ui-disclosure__summary))::before {
+.ui-disclosure__summary::before {
     content: "";
     flex: none;
     width: .43em;
@@ -47,15 +40,11 @@
     transform: rotate(-45deg);
 }
 
-.ui-disclosure[open] > .ui-disclosure__summary::before,
-:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)[open]
-    > summary:where(:not(.ui-disclosure__summary))::before { transform: rotate(45deg); }
+.ui-disclosure[open] > .ui-disclosure__summary::before { transform: rotate(45deg); }
 
 .ui-disclosure__summary[hidden] { display: none; }
 
-.ui-disclosure__summary:focus-visible,
-:where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
-    > summary:where(:not(.ui-disclosure__summary)):focus-visible {
+.ui-disclosure__summary:focus-visible {
     outline: 2px solid var(--ui-focus-ring);
     outline-offset: 2px;
 }
@@ -64,6 +53,16 @@
     padding: 8px 10px;
     border-top: 1px solid var(--ui-border);
 }
+
+/* Nested disclosures separate groups with a single line inside their surface. */
+.ui-disclosure--flat {
+    background: transparent;
+    border: 0;
+    border-block-start: 1px solid var(--ui-border);
+    border-radius: 0;
+}
+
+.ui-disclosure--flat > .ui-disclosure__body { border-top: 0; }
 
 /* A native disclosure can anchor a choice panel instead of expanding in flow. */
 .ui-disclosure--popover {
@@ -82,19 +81,9 @@
     background: var(--ui-surface-subtle);
 }
 
-:where(.admin-page) .admin-log-archive-evidence > summary:where(:not(.ui-disclosure__summary)) {
-    min-height: max(var(--ui-touch-height), var(--ui-control-height));
-}
-
 @media (max-width: 700px), (pointer: coarse) {
-    .ui-disclosure__summary,
-    :where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics)
-        > summary:where(:not(.ui-disclosure__summary)) {
+    .ui-disclosure__summary {
         min-height: max(var(--ui-touch-height), var(--ui-control-height));
-    }
-
-    :where(.admin-page) .admin-log-archive-policy-editor > summary:where(:not(.ui-disclosure__summary)) {
-        min-width: var(--ui-touch-height);
     }
 }
 
@@ -105,9 +94,7 @@
         border-color: CanvasText;
     }
 
-    .ui-disclosure__summary:focus-visible,
-    :where(.admin-page) :is(.admin-log-archive-policy-editor, .admin-log-archive-diagnostics, .admin-log-archive-evidence)
-        > summary:where(:not(.ui-disclosure__summary)):focus-visible {
+    .ui-disclosure__summary:focus-visible {
         outline-color: Highlight;
     }
 }

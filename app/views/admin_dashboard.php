@@ -1020,7 +1020,7 @@ function view_render_admin_exif_gps_defaults_card(
             . e(t('admin.dashboard.content_enabled', 'Enabled'))
             . '</span></label></div>';
     echo
-        '<div class="admin-content-actions"><button type="submit" class="secondary" aria-label="'
+        '<div class="admin-content-actions"><button type="submit" class="secondary ui-button ui-button--secondary" aria-label="'
             . e(
                 t('admin.dashboard.content_save', 'Save') . ': '
                     . t('admin.dashboard.content_gps_title', 'GPS maps'),
@@ -1091,6 +1091,7 @@ function view_render_admin_url_rewrite_card(
         ? $model['url_rewrite_compatibility']
         : [];
     $status = (string) ($compatibility['status'] ?? 'unknown');
+    $needsAttention = in_array($status, ['unsupported', 'unknown'], true);
     $statusLabels = [
         'disabled' => t(
             'admin.dashboard.url_rewrite_status_disabled',
@@ -1132,12 +1133,10 @@ function view_render_admin_url_rewrite_card(
                     'admin.dashboard.content_rewrite_title',
                     'Clean public URLs',
                 ))
-                . '</strong><small class="admin-content-status'
-                . (
-                    in_array($status, ['unsupported', 'unknown'], true)
-                        ? ' is-attention'
-                        : ''
-                )
+                . '</strong><small class="admin-content-status ui-chip-badge'
+                . ($needsAttention ? ' is-attention' : '')
+                . '" data-ui-state="'
+                . ($needsAttention ? 'caution' : ($status === 'supported' ? 'positive' : 'neutral'))
                 . '"><span class="admin-content-status-label">'
                 . e(t(
                     'admin.dashboard.url_rewrite_detected_status',
@@ -1146,9 +1145,9 @@ function view_render_admin_url_rewrite_card(
                 . '</span> '
                 . e($statusLabels[$status] ?? $statusLabels['unknown'])
                 . '</small></div>';
-        if (in_array($status, ['unsupported', 'unknown'], true)) {
+        if ($needsAttention) {
             echo
-                '<span class="admin-content-status is-attention">'
+                '<span class="admin-content-status is-attention ui-feedback" data-ui-state="warning">'
                     . e($reason)
                     . '</span>';
         }
@@ -1157,7 +1156,7 @@ function view_render_admin_url_rewrite_card(
             'admin.dashboard.url_rewrite_hint',
             'Clean public URLs are enabled by default. Disable them only when your hosting cannot route rewritten paths.',
         )];
-        if (!in_array($status, ['unsupported', 'unknown'], true)) {
+        if (!$needsAttention) {
             $help[] = $reason;
         }
         view_render_admin_dashboard_compact_help(
@@ -1176,7 +1175,7 @@ function view_render_admin_url_rewrite_card(
         echo ($enabled ? ' checked' : '')
                 . '> <span>'
                 . e(t('admin.dashboard.content_enabled', 'Enabled'))
-                . '</span></label></div><div class="admin-content-actions"><button type="submit" class="secondary" aria-label="'
+                . '</span></label></div><div class="admin-content-actions"><button type="submit" class="secondary ui-button ui-button--secondary" aria-label="'
                 . e(
                     t('admin.dashboard.content_save', 'Save') . ': '
                         . t(
@@ -1218,7 +1217,8 @@ function view_render_admin_url_rewrite_card(
             ))
             . '</span></label>';
     echo
-        '<small><strong>'
+        '<small class="ui-feedback" data-ui-state="'
+            . ($needsAttention ? 'warning' : 'info') . '"><strong>'
             . e(t(
                 'admin.dashboard.url_rewrite_detected_status',
                 'Detected status:',
@@ -1229,7 +1229,7 @@ function view_render_admin_url_rewrite_card(
             . e($reason)
             . '</small>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="secondary ui-button ui-button--secondary">'
             . e(t('admin.dashboard.url_rewrite_save', 'Save URL rewrite'))
             . '</button></form>';
 }
@@ -1263,7 +1263,7 @@ function view_render_admin_navdata_maintenance_card(
 
     echo
         '<article class="admin-maintenance-card admin-navdata-update-card'
-            . ($returnPage === 'admin' ? ' admin-content-group' : '')
+            . ($returnPage === 'admin' ? ' admin-content-group' : ' ui-surface')
             . '" data-navdata-card data-navdata-return-page="'
             . e($returnPage)
             . '">';
@@ -1285,14 +1285,14 @@ function view_render_admin_navdata_maintenance_card(
 
     if (!$flightNavdataReady) {
         echo
-            '<p class="admin-navdata-import-note">'
+            '<p class="admin-navdata-import-note ui-feedback" data-ui-state="warning">'
                 . e(t(
                     'admin.dashboard.flight_navdata_requires_migration',
                     'Run database migrations before importing flight-map navdata.',
                 ))
                 . '</p>';
         echo
-            '<button type="button" class="secondary" disabled>'
+            '<button type="button" class="secondary ui-button ui-button--secondary" disabled>'
                 . e(t('admin.dashboard.update_navdata', 'Update navdata'))
                 . '</button></article>';
         return;
@@ -1312,11 +1312,11 @@ function view_render_admin_navdata_maintenance_card(
             . e($returnPage)
             . '">';
     echo
-        '<button type="submit" data-navdata-update-submit>'
+        '<button type="submit" class="ui-button" data-navdata-update-submit>'
             . e(t('admin.dashboard.update_navdata', 'Update navdata'))
             . '</button>';
     echo
-        '<div class="admin-navdata-update-status" data-navdata-update-status role="status" aria-live="polite" hidden><span class="admin-navdata-update-spinner" aria-hidden="true"></span><span data-navdata-status-text>'
+        '<div class="admin-navdata-update-status ui-feedback" data-ui-state="info" data-navdata-update-status role="status" aria-live="polite" hidden><span class="admin-navdata-update-spinner" aria-hidden="true"></span><span data-navdata-status-text>'
             . e(t(
                 'admin.dashboard.navdata_update_in_progress',
                 'Downloading and importing navigation data in the background. You can use other pages.',
@@ -1367,9 +1367,9 @@ function view_render_admin_navdata_maintenance_card(
             . e($scopeHint) . '</p>';
     }
     echo
-        '<details class="admin-navdata-import-details"><summary>'
+        '<details class="admin-navdata-import-details ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
             . e(t('admin.navdata.import_details', 'Import details'))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     if ($returnPage === 'admin') {
         echo '<p class="muted">' . e($scopeHint) . '</p>';
     }
@@ -1404,7 +1404,7 @@ function view_render_admin_navdata_maintenance_card(
                 'admin.navdata.refresh_schedule',
                 'When this widget is visible, data older than a week refreshes in the background.',
             ))
-            . '</p></details>';
+            . '</p></div></details>';
     echo '</article>';
 }
 
@@ -1471,7 +1471,7 @@ function view_render_admin_devmode_card(
             ))
             . '</span></label>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="secondary ui-button ui-button--secondary">'
             . e(t('admin.dashboard.devmode_save', 'Save dev mode'))
             . '</button></form>';
 }

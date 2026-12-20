@@ -409,7 +409,7 @@ function view_render_admin_theme_custom_css_tab(array $viewModel): void
     ob_start();
     foreach ($errors as $error) {
         echo
-            '<p class="notice error theme-custom-css-error" role="alert">'
+            '<p class="notice error theme-custom-css-error ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
                 . e((string) $error)
                 . '</p>';
     }
@@ -584,7 +584,8 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
             !== (string) ($state['revision'] ?? '');
     $notice = (array) ($model['notice'] ?? []);
     foreach ($errors as $error) {
-        echo '<p class="notice error" role="alert">' . e($error) . '</p>';
+        echo '<p class="notice error ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
+            . e($error) . '</p>';
     }
     $background = (array) (
         $model['background'] ?? [
@@ -1435,14 +1436,15 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
             ))
             . '"';
     echo
-        '></span><p id="theme-visual-editor-availability" role="status" aria-live="polite" data-visual-editor-availability data-visual-editor-reason="preview_not_initialized">'
+        '></span><p id="theme-visual-editor-availability" class="ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-visual-editor-availability data-visual-editor-reason="preview_not_initialized">'
             . e(t(
                 'admin.theme.overrides.visual_editor_preview_not_initialized',
                 'Visual editor is not ready. Enable JavaScript and reload the page; Manual CSS remains available.',
             ))
             . '</p>';
     echo
-        '<p role="status" aria-live="polite" data-css-override-status>'
+        '<p class="ui-feedback" data-ui-state="' . ($dirty ? 'unsaved' : 'saved')
+            . '" role="status" aria-live="polite" data-css-override-status>'
             . e(
                 $dirty
                     ? t(
@@ -1453,7 +1455,8 @@ function view_render_admin_theme_css_editor(array $model, array $errors): void
             )
             . '</p>';
     echo
-        '<p role="alert" data-css-override-message>'
+        '<p class="ui-feedback" data-ui-state="' . (!empty($notice['ok']) ? 'success' : 'error')
+            . '" role="alert" data-css-override-message>'
             . e((string) ($notice['message'] ?? ''))
             . '</p>';
     echo
@@ -1895,11 +1898,12 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
     echo
         '<p class="theme-layout-hint">'
             . e((string) ($labels['thumbnail_rendering_scope_note'] ?? ''))
-            . '</p><details class="theme-layout-details"><summary>'
+            . '</p><details class="theme-layout-details ui-disclosure ui-disclosure--flat">'
+            . '<summary class="ui-disclosure__summary">'
             . e((string) ($labels['renderer_details'] ?? 'Rendering details'))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
-        '<p class="muted" id="admin-public-thumbnail-rendering-help"><strong>'
+        '<p class="theme-layout-hint" id="admin-public-thumbnail-rendering-help"><strong>'
             . e(
                 (string) (
                     $labels['thumbnail_rendering_responsive_title'] ?? ''
@@ -1909,7 +1913,7 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
             . e((string) ($labels['thumbnail_rendering_responsive_help'] ?? ''))
             . '</p>';
     echo
-        '<p class="muted"><strong>'
+        '<p class="theme-layout-hint"><strong>'
             . e(
                 (string) (
                     $labels['thumbnail_rendering_progressive_title'] ?? ''
@@ -1923,10 +1927,10 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
             )
             . '</p>';
     echo
-        '<p class="muted" id="admin-public-thumbnail-rendering-transfer">'
+        '<p class="theme-layout-hint" id="admin-public-thumbnail-rendering-transfer">'
             . e((string) ($labels['thumbnail_rendering_transfer_note'] ?? ''))
             . '</p>';
-    echo '</details>';
+    echo '</div></details>';
     echo '</fieldset>';
     echo '</div>';
     $layoutCardsHtml = (string) ob_get_clean();
@@ -2098,16 +2102,17 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
 
     echo '</div>';
     echo
-        '<details class="theme-layout-details theme-layout-reset"><summary>'
+        '<details class="theme-layout-details theme-layout-reset ui-disclosure ui-disclosure--flat">'
+            . '<summary class="ui-disclosure__summary">'
             . e(
                 (string) (
                     $labels['reset_grid_details']
                     ?? 'Reset individual gallery grids'
                 ),
             )
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
-        '<div class="bulk-row"><button type="submit" class="ui-button ui-button--secondary" name="reset_all_gallery_grid_overrides" value="1" formnovalidate onclick="return confirm(&quot;'
+        '<button type="submit" class="ui-button ui-button--secondary" name="reset_all_gallery_grid_overrides" value="1" formnovalidate onclick="return confirm(&quot;'
             . e((string) ($labels['reset_gallery_grids_confirm'] ?? ''))
             . '&quot;);">'
             . e(
@@ -2116,12 +2121,12 @@ function view_render_admin_theme_layout_tab(array $viewModel): void
                     ?? 'Reset all custom gallery grids'
                 ),
             )
-            . '</button></div>';
+            . '</button>';
     echo
-        '<p class="muted">'
+        '<p class="theme-layout-hint">'
             . e((string) ($labels['reset_gallery_grids_hint'] ?? ''))
             . '</p>';
-    echo '</details>';
+    echo '</div></details>';
     $layoutGridsHtml = (string) ob_get_clean();
     render_admin_subtab_panel(
         'admin-theme-layout-subtab-grids',
@@ -2645,9 +2650,10 @@ function view_render_admin_theme_media_tab(array $viewModel): void
             . e((string) ($labels['gallery_background_fallback_hint'] ?? ''))
             . '</p>';
     echo
-        '<details class="theme-media-details"><summary>'
+        '<details class="theme-media-details ui-disclosure ui-disclosure--flat">'
+            . '<summary class="ui-disclosure__summary">'
             . e((string) ($labels['maintenance_title'] ?? 'Maintenance'))
-            . '</summary><p class="theme-media-hint">'
+            . '</summary><div class="ui-disclosure__body"><p class="theme-media-hint">'
             . e(
                 (string) (
                     $labels['reset_backgrounds_hint']
@@ -2661,7 +2667,7 @@ function view_render_admin_theme_media_tab(array $viewModel): void
                     ?? 'Reset all gallery backgrounds'
                 ),
             )
-            . '</button></details></fieldset>';
+            . '</button></div></details></fieldset>';
     $mediaBackgroundHtml = (string) ob_get_clean();
     render_admin_subtab_panel(
         'admin-theme-media-subtab-background',
@@ -3834,7 +3840,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-language-card ui-surface ui-surface--translucent admin-language-packs"><legend>'
+        '<fieldset class="theme-language-card ui-surface ui-surface--translucent admin-language-packs"><legend id="theme-language-packs-title">'
             . e(t(
                 'admin.theme.language.detected_legend',
                 'Supported language packs',
@@ -3848,17 +3854,18 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             ))
             . '</p>';
     echo
-        '<div class="admin-language-table-wrap"><table class="admin-table admin-language-table"><thead><tr><th>'
+        '<div class="admin-language-table-wrap" tabindex="0" role="region" aria-labelledby="theme-language-packs-title">'
+            . '<table class="admin-table admin-language-table ui-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t('admin.theme.language.pack_language', 'Language'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.theme.language.pack_code', 'Code'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.theme.language.pack_format', 'Format'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.theme.language.pack_strings', 'Strings'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('admin.theme.language.coverage', 'Coverage'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.theme.language.pack_status', 'Status'))
             . '</th></tr></thead><tbody>';
     foreach ($languagePacks as $languagePack) {
@@ -3868,15 +3875,15 @@ function view_render_admin_theme_language_tab(array $viewModel): void
         $formatLabel = (string) ($languagePack['format_label'] ?? '');
         $statusLabel = (string) ($languagePack['status_label'] ?? '');
         echo
-            '<tr><td>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                 . e((string) ($languagePack['name'] ?? ''))
-                . '</td><td><code>'
+                . '</th><td class="ui-table__cell"><code>'
                 . e($packCode)
-                . '</code></td><td>'
+                . '</code></td><td class="ui-table__cell">'
                 . e($formatLabel)
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . (int) ($languagePack['string_count'] ?? 0)
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . e(t(
                     'admin.theme.language.coverage_ratio',
                     '{translated} / {total}',
@@ -3885,7 +3892,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
                         'total' => (int) $packCoverage['default_count'],
                     ],
                 ))
-                . '</td><td>'
+                . '</td><td class="ui-table__cell">'
                 . e($statusLabel)
                 . '</td></tr>';
     }
@@ -3976,17 +3983,18 @@ function view_render_admin_theme_language_tab(array $viewModel): void
         || !empty($languageCoverage['extra_keys'])
     ) {
         echo
-            '<details class="admin-language-key-details"><summary>'
+            '<details class="admin-language-key-details ui-disclosure ui-disclosure--flat">'
+                . '<summary class="ui-disclosure__summary">'
                 . e(t(
                     'admin.theme.language.show_key_differences',
                     'Show missing and extra keys',
                 ))
-                . '</summary>';
+                . '</summary><div class="ui-disclosure__body">';
         if (!empty($languageCoverage['missing_keys'])) {
             echo
                 '<p class="muted"><strong>'
                     . e(t('admin.theme.language.missing_keys', 'Missing keys'))
-                    . '</strong></p><code class="admin-language-key-list">'
+                    . '</strong></p><code class="admin-language-key-list ui-surface ui-surface--subtle">'
                     . e(implode("\n", array_slice(
                         (array) $languageCoverage['missing_keys'],
                         0,
@@ -3998,7 +4006,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             echo
                 '<p class="muted"><strong>'
                     . e(t('admin.theme.language.extra_keys', 'Extra keys'))
-                    . '</strong></p><code class="admin-language-key-list">'
+                    . '</strong></p><code class="admin-language-key-list ui-surface ui-surface--subtle">'
                     . e(implode("\n", array_slice(
                         (array) $languageCoverage['extra_keys'],
                         0,
@@ -4006,7 +4014,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
                     )))
                     . '</code>';
         }
-        echo '</details>';
+        echo '</div></details>';
     }
     echo
         '<label>'
@@ -4022,12 +4030,13 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             ))
             . '</p>';
     echo
-        '<details class="theme-language-details theme-language-import"><summary>'
+        '<details class="theme-language-details theme-language-import ui-disclosure ui-disclosure--flat">'
+            . '<summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.theme.language.import_label',
                 'Import replacement JSON',
             ))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
         '<label>'
             . e(t(
@@ -4044,14 +4053,15 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             . '&quot;);">'
             . e(t('admin.theme.language.import_pack', 'Import JSON'))
             . '</button></div>';
-    echo '</details></fieldset>';
+    echo '</div></details></fieldset>';
     echo
-        '<details class="theme-language-details admin-language-conventions"><summary>'
+        '<details class="theme-language-details admin-language-conventions ui-disclosure ui-disclosure--flat">'
+            . '<summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.theme.language.conventions_legend',
                 'Key naming conventions',
             ))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
         '<p class="muted">'
             . e(t(
@@ -4102,7 +4112,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
                 'operational logs and log export',
             ))
             . '</li>';
-    echo '</ul></details>';
+    echo '</ul></div></details>';
     $languageEditorHtml = ob_get_clean();
     render_admin_subtab_panel(
         'admin-theme-language-subtab-editor',
@@ -4112,7 +4122,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
 
     ob_start();
     echo
-        '<fieldset class="theme-language-card ui-surface ui-surface--translucent admin-language-diagnostics"><legend>'
+        '<fieldset class="theme-language-card ui-surface ui-surface--translucent admin-language-diagnostics"><legend id="theme-language-diagnostics-title">'
             . e(t(
                 'admin.theme.language.diagnostics_legend',
                 'Missing translation diagnostics',
@@ -4127,7 +4137,7 @@ function view_render_admin_theme_language_tab(array $viewModel): void
             . '</p>';
     if (!$missingTranslations) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'admin.theme.language.diagnostics_empty',
                     'No missing translations have been recorded in this admin session.',
@@ -4135,30 +4145,31 @@ function view_render_admin_theme_language_tab(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<div class="admin-language-table-wrap"><table class="admin-table admin-language-table"><thead><tr><th>'
+            '<div class="admin-language-table-wrap" tabindex="0" role="region" aria-labelledby="theme-language-diagnostics-title">'
+                . '<table class="admin-table admin-language-table ui-table"><thead><tr><th class="ui-table__heading" scope="col">'
                 . e(t('admin.theme.language.diagnostics_key', 'Key'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t(
                     'admin.theme.language.diagnostics_active',
                     'Active language',
                 ))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t(
                     'admin.theme.language.diagnostics_fallback',
                     'Fallback used',
                 ))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('admin.theme.language.diagnostics_seen', 'Last seen'))
                 . '</th></tr></thead><tbody>';
         foreach ($missingTranslations as $missingTranslation) {
             echo
-                '<tr><td><code>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row"><code>'
                     . e((string) ($missingTranslation['key'] ?? ''))
-                    . '</code></td><td>'
+                    . '</code></th><td class="ui-table__cell">'
                     . e((string) ($missingTranslation['active_language'] ?? ''))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e((string) ($missingTranslation['fallback_used'] ?? ''))
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e((string) ($missingTranslation['last_seen'] ?? ''))
                     . '</td></tr>';
         }

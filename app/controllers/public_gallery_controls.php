@@ -404,6 +404,7 @@ function render_picture_manager_toolbar(
             'Search target gallery',
         ),
         'prefill_gallery_id' => $suggestedDestinationId,
+        'canonical_ui' => true,
         'hidden_attributes' => ['data-picture-manager-destination' => ''],
     ]);
     // $newParentPickerHtml commits the current gallery as the default parent while still allowing any physical gallery to be selected.
@@ -414,6 +415,7 @@ function render_picture_manager_toolbar(
             'Search parent gallery',
         ),
         'disable_prefill' => true,
+        'canonical_ui' => true,
         'hidden_attributes' => ['data-picture-manager-new-parent' => ''],
     ]);
 

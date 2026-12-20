@@ -16,10 +16,12 @@ declare(strict_types=1);
 use function Gallery\Core\release_file_policy_enumerate_files;
 use function Gallery\Core\release_file_policy_is_production_path;
 use function Gallery\Core\release_file_policy_read;
+use function PhpGallery\SourceContracts\javascript_tokens;
 use function PhpGallery\SourceContracts\php_declarations;
 use function PhpGallery\SourceContracts\php_tokens;
 
 require_once dirname(__DIR__, 2) . '/scripts/source_contracts/php.php';
+require_once dirname(__DIR__, 2) . '/scripts/source_contracts/javascript.php';
 
 /**
  * Discover packaged Web sources and new files below the same application roots.
@@ -131,6 +133,180 @@ function ui_component_semantic_candidate(string $tag, string $attributes): ?stri
         },
         default => null,
     };
+}
+
+/**
+ * Identify native controls whose presentation family is unambiguous in complete markup.
+ * @param string $tag Lowercase HTML tag name.
+ * @param string $attributes Complete literal attributes, including migrated class names.
+ * @return list<string> Allowed canonical parts for this interaction, or an empty list for review-only semantics.
+ */
+function ui_component_standard_parts(string $tag, string $attributes): array
+{
+    $type = ui_component_literal_attribute($attributes, 'type');
+    return match ($tag) {
+        'button' => ['ui-button', 'ui-help__trigger', 'ui-tabs__item', 'ui-chip-pill', 'ui-chip-suggestions__option'],
+        'select', 'textarea' => ['ui-field__control'],
+        'dialog' => ['ui-dialog'],
+        'progress' => ['ui-progress__bar'],
+        'input' => match ($type) {
+            'text', 'search', 'email', 'password', 'url', 'number', 'tel' => ['ui-field__control'],
+            'submit', 'reset', 'button' => ['ui-button'],
+            'checkbox' => ui_component_literal_attribute($attributes, 'role') === 'switch' ? ['ui-switch'] : [],
+            default => [],
+        },
+        default => [],
+    };
+}
+
+/**
+ * Read a string token holding an authored identifier or class list.
+ * @param string $text JavaScript token text including its original quotes.
+ * @return ?string A static value, or null for a dynamic or escaped expression.
+ */
+function ui_component_javascript_literal(string $text): ?string
+{
+    return preg_match('~^(["\'`])([\w\s-]*)\1$~D', $text, $match) === 1 ? $match[2] : null;
+}
+
+/**
+ * Collect straightforward, literal DOM creations with nearby assignments to the same binding.
+ * @param string $source First-party JavaScript module containing authored builders.
+ * @return list<array{kind:string,line:int,text:string,tag:string,complete:bool}>
+ *     DOM controls with a statically matched class assignment and any adjacent specialization marker.
+ */
+function ui_component_literal_builders(string $source): array
+{
+    $tokens = array_values(array_filter(
+        javascript_tokens($source),
+        static fn (array $token): bool => !in_array($token['id'], [T_COMMENT, T_DOC_COMMENT], true),
+    ));
+    $values = array_column($tokens, 'text');
+    $builders = [];
+    foreach ($values as $index => $keyword) {
+        // A direct local binding and adjacent assignments establish the same
+        // element without making assumptions about interprocedural data flow.
+        if (!in_array($keyword, ['const', 'let'], true) || ($tokens[$index + 1]['id'] ?? 0) !== T_STRING
+            || ($values[$index + 2] ?? '') !== '=' || !in_array($values[$index + 3] ?? '', ['document', 'ownerDocument'], true)
+            || array_slice($values, $index + 4, 3) !== ['.', 'createElement', '(']
+            || array_slice($values, $index + 8, 2) !== [')', ';']) {
+            continue;
+        }
+        $tag = ui_component_javascript_literal($values[$index + 7] ?? '');
+        if ($tag === null || ($tag !== 'input' && ui_component_standard_parts($tag, '') === [])) {
+            continue;
+        }
+        $variable = $values[$index + 1];
+        $classes = null;
+        $type = null;
+        $specialization = null;
+        for ($position = $index + 10; array_slice($values, $position, 2) === [$variable, '.'];) {
+            if (array_slice($values, $position + 2, 4) === ['classList', '.', 'add', '(']) {
+                $entries = [];
+                for ($entry = $position + 6; ($class = ui_component_javascript_literal($values[$entry] ?? '')) !== null; $entry += 2) {
+                    if (preg_match('/^[\w-]+$/D', $class) !== 1) {
+                        $entries = [];
+                        break;
+                    }
+                    $entries[] = $class;
+                    if (($values[$entry + 1] ?? '') !== ',') {
+                        break;
+                    }
+                }
+                if ($entries === [] || array_slice($values, $entry + 1, 2) !== [')', ';']) {
+                    break;
+                }
+                $classes = trim(($classes ?? '') . ' ' . implode(' ', $entries));
+                $position = $entry + 3;
+                continue;
+            }
+            $assignment = array_slice($values, $position + 2, 4);
+            if (($assignment[1] ?? '') === '=' && ($assignment[3] ?? '') === ';') {
+                $literal = ui_component_javascript_literal($assignment[2]);
+                if ($assignment[0] === 'className') {
+                    $classes = $literal;
+                } elseif ($assignment[0] === 'type') {
+                    $type = $literal;
+                }
+                $position += 6;
+                continue;
+            }
+            if (array_slice($values, $position + 2, 4) === ['dataset', '.', 'uiSpecialization', '=']
+                && ($values[$position + 7] ?? '') === ';') {
+                $specialization = ui_component_javascript_literal($values[$position + 6]);
+                $position += 8;
+                continue;
+            }
+            break;
+        }
+        $appended = ($values[$position + 1] ?? '') === '.'
+            && in_array($values[$position + 2] ?? '', ['append', 'appendChild', 'prepend'], true)
+            && array_slice($values, $position + 3, 2) === ['(', $variable];
+        if ($classes !== null || $specialization !== null || $appended) {
+            $builders[] = [
+                'kind' => 'DOM builder', 'line' => $tokens[$index]['line'],
+                'text' => ($classes !== null ? ' class="' . $classes . '"' : '')
+                    . ($type !== null ? ' type="' . $type . '"' : '')
+                    . ($specialization !== null ? ' data-ui-specialization="' . $specialization . '"' : ''),
+                'tag' => $tag, 'complete' => true,
+            ];
+        }
+    }
+    return $builders;
+}
+
+/**
+ * Check new complete native controls and validate every explicitly named specialization.
+ * @param string $path Project-relative producer path.
+ * @param list<array{kind:string,line:int,text:string,tag?:string,complete?:bool,family?:string}> $current
+ *     Literal tags and independent construction evidence from the current source.
+ * @param ?list<array{kind:string,line:int,text:string,tag?:string,complete?:bool,family?:string}> $base
+ *     Matching producer markers from the immutable base, or null without change evidence.
+ * @param array<string,string> $specializations Verified specialization IDs for this source path mapped to their semantic family.
+ * @return list<string> Reliable ownership failures and missing or unregistered specialization markers.
+ */
+function ui_component_new_consumer_findings(string $path, array $current, ?array $base, array $specializations): array
+{
+    $priorControls = [];
+    foreach ($base ?? [] as $marker) {
+        if (($marker['complete'] ?? false) && isset($marker['tag'])) {
+            $signature = $marker['kind'] . '<' . $marker['tag'] . str_replace("\r\n", "\n", $marker['text']) . '>';
+            $priorControls[$signature] = ($priorControls[$signature] ?? 0) + 1;
+        }
+    }
+    $findings = [];
+    $seen = [];
+    foreach ($current as $marker) {
+        if (!($marker['complete'] ?? false) || !isset($marker['tag'])) {
+            continue;
+        }
+        $tag = $marker['tag'];
+        $attributes = $marker['text'];
+        $signature = $marker['kind'] . '<' . $tag . str_replace("\r\n", "\n", $attributes) . '>';
+        $position = $path . ':' . $marker['line'];
+        $specialization = ui_component_literal_attribute($attributes, 'data-ui-specialization');
+        if ($specialization !== null) {
+            $family = ui_component_semantic_candidate($tag, $attributes);
+            if ($family === null || ($specializations[$specialization] ?? null) !== $family || isset($seen[$specialization])) {
+                $findings[] = "$position: unregistered, mismatched or repeated specialization $specialization";
+            } else {
+                $seen[$specialization] = true;
+            }
+            continue;
+        }
+        if (($priorControls[$signature] ?? 0) > 0) {
+            $priorControls[$signature]--;
+            continue;
+        }
+        $parts = ui_component_standard_parts($tag, $attributes);
+        if ($base !== null && $parts !== [] && array_intersect($parts, ui_component_literal_classes($attributes)) === []) {
+            $findings[] = "$position: new <$tag> {$marker['kind']} requires an existing component part: " . implode(', ', $parts);
+        }
+    }
+    foreach (array_diff_key($specializations, $seen) as $specialization => $family) {
+        $findings[] = "$path: missing reviewed $family specialization $specialization";
+    }
+    return $findings;
 }
 
 /**
@@ -292,12 +468,19 @@ function ui_component_renderer_lines(string $source): array
  *     rendered_parts?:array<string,array{tags:list<string>,properties:list<string>,attributes?:array<string,?string>}>}> $registry
  *     Registered contracts indexed by component family.
  * @param string $source Original producer text for renderer scope verification, defaulting to empty for markers without specimens.
+ * @param array<string,string> $specializations Verified specialization IDs for this source path indexed to their family.
  * @return array{consumers:list<array{path:string,line:int,context:string,family:string,kind:string,
  *     identity:string,hook:?string,role:?string,type:?string,owner:?string,classification:?string,classes:list<string>,
  *     source_coverage:list<string>,specialization?:string,browser_coverage?:list<string>}>,findings:list<string>}
  *     Source evidence rows and reliably provable contract failures in the discovered markup.
  */
-function ui_component_inventory_rows(string $path, array $markers, array $registry, string $source = ''): array
+function ui_component_inventory_rows(
+    string $path,
+    array $markers,
+    array $registry,
+    string $source = '',
+    array $specializations = [],
+): array
 {
     $rows = [];
     $findings = [];
@@ -315,6 +498,7 @@ function ui_component_inventory_rows(string $path, array $markers, array $regist
         };
         $semanticFamily = $marker['family'] ?? ($tag === null
             ? null : ui_component_semantic_candidate($tag, $attributes));
+        $specializationId = $isMarkup ? ui_component_literal_attribute($attributes, 'data-ui-specialization') : null;
         $position = $path . ':' . $marker['line'];
         foreach ($registry as $family => $contract) {
             $canonicalClasses = array_intersect($classes, $contract['classes']);
@@ -353,17 +537,22 @@ function ui_component_inventory_rows(string $path, array $markers, array $regist
             }
             $renderedByHelper = $marker['kind'] === 'renderer call' && $semanticFamily === $family;
             $canonical = $canonicalClasses !== [] || $renderedByHelper;
-            if (!$canonical && $aliases === [] && $hooks === [] && $unknownClasses === [] && $family !== $semanticFamily) {
+            $hasLiteralTag = $marker['complete'] ?? false;
+            $reviewedSpecialization = $specializationId !== null && ($specializations[$specializationId] ?? null) === $family;
+            $requiresNativeClass = $hasLiteralTag && !$reviewedSpecialization
+                && $tag === $family && in_array($tag, ['dialog', 'progress'], true);
+            if (!$canonical && !$requiresNativeClass && $aliases === [] && $hooks === []
+                && $unknownClasses === [] && $family !== $semanticFamily) {
                 continue;
             }
             // Some native controls, such as a button in a player, need review
             // before assigning their appearance owner.
             $classification = match (true) {
-                $passive !== null => 'Specialized',
+                $passive !== null || $reviewedSpecialization => 'Specialized',
                 $aliases !== [] && $canonical => 'Compatibility alias',
                 $canonical => 'Canonical',
                 $aliases !== [] => 'Legacy',
-                ($marker['complete'] ?? false) && $tag === $family && in_array($tag, ['dialog', 'progress'], true) => 'Legacy',
+                $requiresNativeClass => 'Legacy',
                 default => null,
             };
             $coverage = [];
@@ -379,8 +568,8 @@ function ui_component_inventory_rows(string $path, array $markers, array $regist
             if ($passive !== null) {
                 $coverage[] = 'reviewed passive specimen contract';
             }
-            if ($marker['complete'] ?? false) {
-                if ($canonical || $hooks !== [] || $unknownClasses !== []) {
+            if ($hasLiteralTag) {
+                if ($canonical || $requiresNativeClass || $hooks !== [] || $unknownClasses !== []) {
                     $coverage[] = 'literal usage contract';
                     $fullTag = '<' . $tag . $attributes . '>';
                     $parts = $contract['rendered_parts'] ?? [];
@@ -394,7 +583,7 @@ function ui_component_inventory_rows(string $path, array $markers, array $regist
                         $contract['classes'],
                         $contract['states'],
                         $contract['owned_declarations'],
-                        false,
+                        $requiresNativeClass,
                         $parts,
                     ) as $finding) {
                         $findings[] = "$position: $finding";

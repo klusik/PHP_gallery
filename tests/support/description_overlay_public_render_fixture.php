@@ -117,7 +117,7 @@ namespace {
     <?php endforeach; ?></main>
     <?php \Gallery\Views\view_render_lightbox(['slideshow_allowed' => true, 'presentation' => ['autoplay' => false, 'music' => false]]); ?>
     <script type="module">
-    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js?v=20261214-stage5b-qualification-r3';
+    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js?v=20261220-stage5-adoption-v1';
     window.__overlayErrors = [];
     window.addEventListener('error', event => window.__overlayErrors.push(String(event.message || event.target?.currentSrc || 'unknown error').slice(0, 140)));
     window.addEventListener('unhandledrejection', event => window.__overlayErrors.push(String(event.reason).slice(0, 140)));

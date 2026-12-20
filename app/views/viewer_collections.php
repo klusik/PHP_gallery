@@ -52,13 +52,13 @@ function view_render_viewer_collection_error(array $viewModel): void
 {
     render_header(t('viewer.collections.title', 'Collections'));
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-collection-panel ui-surface"><h1>'
             . e(t('viewer.collections.title', 'Collections'))
-            . '</h1><p>'
+            . '</h1><p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
             . e((string) ($viewModel['message'] ?? ''))
             . '</p>';
     echo
-        '<p><a class="button secondary" href="'
+        '<p><a class="button secondary ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['back_url'] ?? ''))
             . '">'
             . e(t('viewer.collections.back', 'Back to collections'))
@@ -79,7 +79,7 @@ function view_render_viewer_collection_add_control_html(array $viewModel): strin
     echo
         '<details class="'
             . e((string) ($viewModel['classes'] ?? 'viewer-collection-add'))
-            . '"><summary class="viewer-collection-add-button" title="'
+            . ' ui-disclosure ui-disclosure--popover"><summary class="viewer-collection-add-button ui-disclosure__summary ui-surface ui-surface--media" title="'
             . e(t('viewer.collections.add', 'Add to collection'))
             . '">';
     echo
@@ -87,7 +87,7 @@ function view_render_viewer_collection_add_control_html(array $viewModel): strin
             . e(t('viewer.collections.add', 'Add to collection'))
             . '</span></summary>';
     echo
-        '<div class="viewer-collection-add-menu"><strong>'
+        '<div class="viewer-collection-add-menu ui-disclosure__body ui-surface ui-surface--elevated"><strong>'
             . e(t('viewer.collections.add', 'Add to collection'))
             . '</strong>';
     $collections = (array) ($viewModel['collections'] ?? []);
@@ -100,7 +100,7 @@ function view_render_viewer_collection_add_control_html(array $viewModel): strin
                 ))
                 . '</p>';
         echo
-            '<a class="button secondary" href="'
+            '<a class="button secondary ui-button ui-button--secondary" href="'
                 . e((string) ($viewModel['collections_url'] ?? ''))
                 . '">'
                 . e(t('viewer.collections.open', 'Open collections'))
@@ -116,13 +116,13 @@ function view_render_viewer_collection_add_control_html(array $viewModel): strin
                 . '">';
         echo '<input type="hidden" name="image_id" value="' . $imageId . '">';
         echo
-            '<label class="visually-hidden" for="viewer-collection-image-'
+            '<label class="visually-hidden ui-field__label" for="viewer-collection-image-'
                 . $imageId
                 . '">'
                 . e(t('viewer.collections.title', 'Collections'))
                 . '</label>';
         echo
-            '<select id="viewer-collection-image-'
+            '<select class="ui-field__control" id="viewer-collection-image-'
                 . $imageId
                 . '" name="collection_id" required>';
         foreach ($collections as $collection) {
@@ -134,7 +134,7 @@ function view_render_viewer_collection_add_control_html(array $viewModel): strin
                     . '</option>';
         }
         echo
-            '</select><button type="submit" class="button secondary">'
+            '</select><button type="submit" class="button secondary ui-button ui-button--secondary">'
                 . e(t('viewer.collections.add_submit', 'Add'))
                 . '</button></form>';
     }
@@ -168,7 +168,7 @@ function view_render_viewer_collection_reorder_form(array $viewModel): void
             . e((string) ($viewModel['direction'] ?? ''))
             . '">';
     echo
-        '<button type="submit" class="button secondary small">'
+        '<button type="submit" class="button secondary small ui-button ui-button--quiet">'
             . e((string) ($viewModel['label'] ?? ''))
             . '</button></form>';
 }
@@ -196,36 +196,34 @@ function view_render_viewer_collections_index(array $viewModel): void
             ))
             . '</p></div>';
     echo
-        '<div class="hero-meta"><div class="hero-actions"><a class="button secondary" href="'
+        '<div class="hero-meta"><div class="hero-actions"><a class="button secondary ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['account_url'] ?? ''))
             . '">'
             . e(t('viewer.collections.back_to_account', 'Account'))
             . '</a></div></div></div></section>';
 
-    foreach (['message' => '', 'error' => 'error'] as $key => $className) {
+    foreach (['message' => 'success', 'error' => 'error'] as $key => $state) {
         $message = (string) ($viewModel[$key] ?? '');
         if ($message !== '') {
             echo
-                '<section class="panel"><p'
-                    . (
-                        $className !== ''
-                            ? ' class="' . e($className) . '"'
-                            : ''
-                    )
-                    . '>'
+                '<p class="viewer-collection-index-feedback ui-feedback ui-feedback--notice'
+                    . ($state === 'error' ? ' error' : '')
+                    . '" data-ui-state="' . $state . '" role="'
+                    . ($state === 'error' ? 'alert' : 'status')
+                    . '">'
                     . e($message)
-                    . '</p></section>';
+                    . '</p>';
         }
     }
 
     echo
-        '<section class="panel viewer-collection-create"><h2>'
+        '<section class="panel viewer-collection-panel viewer-collection-create ui-surface"><h2>'
             . e(t('viewer.collections.create_title', 'Create collection'))
             . '</h2>';
     echo
         '<form method="post" action="'
             . e((string) ($viewModel['create_url'] ?? ''))
-            . '" class="form-stack">';
+            . '" class="form-stack form-grid">';
     echo
         '<input type="hidden" name="viewer_csrf_token" value="'
             . e((string) ($viewModel['csrf_token'] ?? ''))
@@ -235,11 +233,11 @@ function view_render_viewer_collections_index(array $viewModel): void
             . e((string) ($viewModel['nonce'] ?? ''))
             . '">';
     echo
-        '<label>'
+        '<div class="ui-field"><label class="ui-field__label" for="viewer-collection-create-title">'
             . e(t('viewer.collections.title_label', 'Title'))
-            . '<input type="text" name="title" required maxlength="120" autocomplete="off"></label>';
+            . '</label><input id="viewer-collection-create-title" class="ui-field__control" type="text" name="title" required maxlength="120" autocomplete="off"></div>';
     echo
-        '<button type="submit" class="button">'
+        '<button type="submit" class="button ui-button">'
             . e(t('viewer.collections.create', 'Create collection'))
             . '</button></form>';
     echo
@@ -255,24 +253,24 @@ function view_render_viewer_collections_index(array $viewModel): void
             . '</p></section>';
 
     echo
-        '<section class="panel"><h2>'
+        '<section class="panel viewer-collection-panel ui-surface"><h2>'
             . e(t('viewer.collections.yours', 'Your collections'))
             . '</h2>';
     $collections = (array) ($viewModel['collections'] ?? []);
     if ($collections === []) {
         echo
-            '<p>'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'viewer.collections.empty',
                     'You have not created any collections yet.',
                 ))
                 . '</p>';
     } else {
-        echo '<div class="viewer-collection-list">';
+        echo '<ul class="viewer-collection-list ui-list">';
         foreach ($collections as $collection) {
             $collectionId = (int) ($collection['id'] ?? 0);
             echo
-                '<article class="viewer-collection-list-item"><div class="viewer-collection-list-main"><h3><a href="'
+                '<li class="viewer-collection-list-item ui-list__group"><div class="viewer-collection-list-main"><h3><a href="'
                     . e((string) ($collection['open_url'] ?? ''))
                     . '">'
                     . e((string) ($collection['title'] ?? ''))
@@ -284,7 +282,9 @@ function view_render_viewer_collections_index(array $viewModel): void
                     ]))
                     . '</p></div>';
             echo
-                '<div class="viewer-collection-list-actions"><a class="button secondary" href="'
+                '<div class="viewer-collection-list-actions ui-table__actions" role="group" aria-label="'
+                    . e((string) ($collection['title'] ?? ''))
+                    . '"><a class="button secondary ui-button ui-button--secondary" href="'
                     . e((string) ($collection['open_url'] ?? ''))
                     . '">'
                     . e(t('viewer.collections.open_one', 'Open'))
@@ -294,15 +294,15 @@ function view_render_viewer_collections_index(array $viewModel): void
                     . e((string) ($collection['rename_url'] ?? ''))
                     . '" class="viewer-collection-inline-form"><input type="hidden" name="viewer_csrf_token" value="'
                     . e((string) ($viewModel['csrf_token'] ?? ''))
-                    . '"><label class="visually-hidden" for="collection-title-'
+                    . '"><label class="visually-hidden ui-field__label" for="collection-title-'
                     . $collectionId
                     . '">'
                     . e(t('viewer.collections.rename_title', 'New title'))
-                    . '</label><input id="collection-title-'
+                    . '</label><input class="ui-field__control" id="collection-title-'
                     . $collectionId
                     . '" type="text" name="title" value="'
                     . e((string) ($collection['title'] ?? ''))
-                    . '" required maxlength="120"><button type="submit" class="button secondary">'
+                    . '" required maxlength="120"><button type="submit" class="button secondary ui-button ui-button--secondary">'
                     . e(t('viewer.collections.rename', 'Rename'))
                     . '</button></form>';
             echo
@@ -315,11 +315,11 @@ function view_render_viewer_collections_index(array $viewModel): void
                     ))
                     . '"><input type="hidden" name="viewer_csrf_token" value="'
                     . e((string) ($viewModel['csrf_token'] ?? ''))
-                    . '"><input type="hidden" name="confirm_delete_collection" value="1"><button type="submit" class="button danger">'
+                    . '"><input type="hidden" name="confirm_delete_collection" value="1"><button type="submit" class="button danger ui-button ui-button--danger">'
                     . e(t('viewer.collections.delete', 'Delete'))
-                    . '</button></form></div></article>';
+                    . '</button></form></div></li>';
         }
-        echo '</div>';
+        echo '</ul>';
     }
     echo '</section>';
     render_footer();
@@ -346,22 +346,22 @@ function view_render_viewer_collection_detail(array $viewModel): void
                 'viewer.collections.detail_help',
                 'Only photos currently authorized by their source galleries are shown.',
             ))
-            . '</p></div><div class="hero-meta"><div class="hero-actions"><a class="button secondary" href="'
+            . '</p></div><div class="hero-meta"><div class="hero-actions"><a class="button secondary ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['back_url'] ?? ''))
             . '">'
             . e(t('viewer.collections.back', 'Back to collections'))
             . '</a></div></div></div></section>';
 
     echo
-        '<section class="panel viewer-collection-manage"><div class="viewer-collection-manage-row"><form method="post" action="'
+        '<section class="panel viewer-collection-panel viewer-collection-manage ui-surface"><div class="viewer-collection-manage-row"><form method="post" action="'
             . e((string) ($viewModel['rename_url'] ?? ''))
             . '" class="viewer-collection-inline-form"><input type="hidden" name="viewer_csrf_token" value="'
             . e((string) ($viewModel['csrf_token'] ?? ''))
-            . '"><label>'
+            . '"><div class="ui-field"><label class="ui-field__label" for="viewer-collection-detail-title">'
             . e(t('viewer.collections.rename_title', 'New title'))
-            . '<input type="text" name="title" value="'
+            . '</label><input id="viewer-collection-detail-title" class="ui-field__control" type="text" name="title" value="'
             . e((string) ($viewModel['title'] ?? ''))
-            . '" required maxlength="120"></label><button type="submit" class="button secondary">'
+            . '" required maxlength="120"></div><button type="submit" class="button secondary ui-button ui-button--secondary">'
             . e(t('viewer.collections.rename', 'Rename'))
             . '</button></form>';
     echo
@@ -374,7 +374,7 @@ function view_render_viewer_collection_detail(array $viewModel): void
             ))
             . '"><input type="hidden" name="viewer_csrf_token" value="'
             . e((string) ($viewModel['csrf_token'] ?? ''))
-            . '"><input type="hidden" name="confirm_delete_collection" value="1"><button type="submit" class="button danger">'
+            . '"><input type="hidden" name="confirm_delete_collection" value="1"><button type="submit" class="button danger ui-button ui-button--danger">'
             . e(t('viewer.collections.delete', 'Delete'))
             . '</button></form></div></section>';
 
@@ -383,7 +383,7 @@ function view_render_viewer_collection_detail(array $viewModel): void
     $cards = (array) ($viewModel['cards'] ?? []);
     if ($cards === []) {
         echo
-            '<section class="panel"><p>'
+            '<section class="panel viewer-collection-panel ui-surface"><p class="ui-feedback" data-ui-state="info">'
                 . e((string) ($viewModel['empty_message'] ?? ''))
                 . '</p></section>';
     } else {
@@ -412,7 +412,7 @@ function view_render_viewer_collection_detail(array $viewModel): void
                     . e((string) ($viewModel['csrf_token'] ?? ''))
                     . '"><input type="hidden" name="image_id" value="'
                     . $imageId
-                    . '"><button type="submit" class="button secondary small">'
+                    . '"><button type="submit" class="button secondary small ui-button ui-button--quiet">'
                     . e(t('viewer.collections.remove', 'Remove'))
                     . '</button></form>';
             if (is_array($card['move_up'] ?? null)) {

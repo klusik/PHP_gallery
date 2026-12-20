@@ -110,10 +110,10 @@ public_search_progressive_stage7_assert(
     'Compatibility public-search service must remain free of SQL/PDO access.',
 );
 public_search_progressive_stage7_assert(
-    str_contains($galleryEntrySource, '20261022-search-keyboard-v2')
+    str_contains($galleryEntrySource, 'public-home-search.js?v=20261220-stage5-adoption-v1')
         && str_contains(
             $publicGalleryEntrySource,
-            '20261022-search-keyboard-v2',
+            'public-home-search.js?v=20261220-stage5-adoption-v1',
         ),
     'Stage 7 browser module cache-busting revision must be synchronized across both public entrypoints.',
 );

@@ -57,51 +57,51 @@ function view_render_admin_render_profile_panel(
     $timers = is_array($model['timers'] ?? null) ? $model['timers'] : [];
 
     echo
-        '<details class="admin-render-profile" data-admin-render-profile'
+        '<details class="admin-render-profile ui-disclosure" data-admin-render-profile'
             . ($expanded ? ' open' : '')
             . '>';
     echo
-        '<summary>'
+        '<summary class="ui-disclosure__summary">'
             . e(t('dev.admin_render_profile.title', 'Admin render profile'));
     if ((string) ($model['route'] ?? '') !== '') {
         echo ' · ' . e((string) $model['route']);
     }
-    echo '</summary>';
+    echo '</summary><div class="ui-disclosure__body">';
     echo '<div class="admin-render-profile-grid">';
     echo
-        '<section><h2>'
+        '<section><h2 id="admin-render-profile-counters">'
             . e(t('dev.admin_render_profile.counters', 'Counters'))
-            . '</h2><table><tbody>';
+            . '</h2><table class="ui-table" aria-labelledby="admin-render-profile-counters"><tbody>';
     foreach ($counters as $name => $value) {
         echo
-            '<tr><th>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                 . e(str_replace('_', ' ', (string) $name))
-                . '</th><td>'
+                . '</th><td class="ui-table__cell ui-table__numeric">'
                 . number_format((float) $value, 0, '.', ' ')
                 . '</td></tr>';
     }
     echo '</tbody></table></section>';
     echo
-        '<section><h2>'
+        '<section><h2 id="admin-render-profile-timers">'
             . e(t('dev.admin_render_profile.timers', 'Timers'))
-            . '</h2><table><thead><tr><th>'
+            . '</h2><table class="ui-table" aria-labelledby="admin-render-profile-timers"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t('dev.admin_render_profile.name', 'Name'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('dev.admin_render_profile.count', 'Count'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('dev.admin_render_profile.total_ms', 'Total ms'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading ui-table__numeric" scope="col">'
             . e(t('dev.admin_render_profile.max_ms', 'Max ms'))
             . '</th></tr></thead><tbody>';
     foreach ($timers as $name => $timer) {
         echo
-            '<tr><th>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                 . e(str_replace('_', ' ', (string) $name))
-                . '</th><td>'
+                . '</th><td class="ui-table__cell ui-table__numeric">'
                 . (int) $timer['count']
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . number_format((float) $timer['total_ms'], 2, '.', ' ')
-                . '</td><td>'
+                . '</td><td class="ui-table__cell ui-table__numeric">'
                 . number_format((float) $timer['max_ms'], 2, '.', ' ')
                 . '</td></tr>';
     }
@@ -114,5 +114,5 @@ function view_render_admin_render_profile_panel(
                 'Admin-only diagnostics for /index.php?page=admin. Use this output to identify first-load cost before optimizing.',
             ))
             . '</p>';
-    echo '</details>';
+    echo '</div></details>';
 }

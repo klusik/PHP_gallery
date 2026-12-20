@@ -261,7 +261,10 @@ function deferredActivationTarget(target) {
     if (!(target instanceof Element)) {
         return null;
     }
-    if (target.closest('form, [data-admin-inline-editor], [data-public-admin-card-action], [data-gallery-side-panel-link]')) {
+    if (target.closest(
+        'form, details.viewer-collection-add, [data-admin-inline-editor], '
+        + '[data-public-admin-card-action], [data-gallery-side-panel-link]'
+    )) {
         return null;
     }
     return target.closest(

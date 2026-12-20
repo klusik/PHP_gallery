@@ -663,8 +663,19 @@ try {
         $deniedAnonymous['status'] === 404,
         'A fresh visitor must not open an administrator preview route.',
     );
+    $deniedDocument = new DOMDocument();
     check(
-        str_contains($deniedAnonymous['body'], '<section class="panel"><h1>'),
+        @$deniedDocument->loadHTML($deniedAnonymous['body']),
+        'The denied preview response must be parseable HTML.',
+    );
+    $deniedPanelCount = (new DOMXPath($deniedDocument))->evaluate(
+        'count(//section[contains(concat(" ", normalize-space(@class), " "), " panel ")]'
+            . '[contains(concat(" ", normalize-space(@class), " "), " ui-surface ")]'
+            . '[contains(concat(" ", normalize-space(@class), " "), " ui-surface--subtle ")]'
+            . '[h1[normalize-space(.)]])',
+    );
+    check(
+        $deniedPanelCount === 1.0,
         'A denied preview request must render the canonical public not-found panel.',
     );
     check(

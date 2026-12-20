@@ -10,7 +10,7 @@
  */
 import {scanPdfPageCountCells} from './gallery-pdf-metadata.js?v=20261214-stage5b-qualification-r3';
 import {createPdfPngUploadStream} from './admin-pdf-conversion.js?v=20261214-stage5b-qualification-r3';
-import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20260618-large-original-v5';
+import {uploadBrowserFileStream} from './admin-browser-upload.js?v=20261220-stage5-adoption-v1';
 import {beginAdminOperation, finishAdminOperation, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {i18nForElement, appendUploadProgressLog, createThumbnailProgress, ADMIN_PROGRESS_PERCENT_MAX} from './admin-core.js?v=20261214-stage5b-qualification-r3';
@@ -337,7 +337,10 @@ export function setupGalleryPdfDocuments() {
             else await convertGalleryPdf(form);
         } catch (error) {
             const status = form.querySelector('[data-pdf-status]');
-            if (status) status.textContent = error instanceof Error ? error.message : String(error);
+            if (status) {
+                status.dataset.uiState = 'error';
+                status.textContent = error instanceof Error ? error.message : String(error);
+            }
         } finally {
             form.dataset.pdfRunning = '0';
             buttons.forEach(button => { button.disabled = false; });
@@ -479,7 +482,8 @@ async function convertGalleryPdf(form, options = {}) {
     if (!resourceWarning) {
         resourceWarning = document.createElement('p');
         resourceWarning.dataset.pdfResourceWarning = 'true';
-        resourceWarning.className = 'gallery-pdf-resource-warning';
+        resourceWarning.className = 'gallery-pdf-resource-warning ui-feedback ui-feedback--notice';
+        resourceWarning.dataset.uiState = 'warning';
         resourceWarning.setAttribute('role', 'status');
         progress.insertAdjacentElement('beforebegin', resourceWarning);
     }
@@ -501,11 +505,13 @@ async function convertGalleryPdf(form, options = {}) {
                 {page: state.page, width: state.width, height: state.height, memory: state.memoryMiB});
             resourceWarning.textContent = message;
             resourceWarning.hidden = false;
+            status.dataset.uiState = 'warning';
             status.textContent = message;
             appendUploadProgressLog(progress, message);
             return;
         }
         const phase = i18nForElement(form, `pdf.phase.${state.phase}`, state.phase);
+        status.dataset.uiState = 'working';
         status.textContent = `${phase} · ${state.page} / ${state.pages}`;
         if (Number.isFinite(state.batch)) {
             status.textContent += ' · ' + i18nForElement(form, 'pdf.upload_status', 'Batch {batch} · {uploaded}/{bytes} bytes',
@@ -561,6 +567,7 @@ async function convertGalleryPdf(form, options = {}) {
                     startPage, startBatchIndex: Number(lifecycle.next_batch_index || 0), onProgress: showProgress});
             }
         }
+        status.dataset.uiState = 'working';
         status.textContent = i18nForElement(form, 'pdf.phase.finalizing', 'Finalizing / indexing');
         const finish = new FormData(form);
         finish.set('pdf_action', 'finalize');
@@ -578,6 +585,7 @@ async function convertGalleryPdf(form, options = {}) {
         meter.value = ADMIN_PROGRESS_PERCENT_MAX;
         meter.hidden = false;
         meter.parentElement?.setAttribute('data-ui-state', 'complete');
+        status.dataset.uiState = 'success';
         status.textContent = i18nForElement(form, 'pdf.phase.completed', 'Completed');
         if (typeof result.target_url === 'string' && result.target_url) {
             const link = document.createElement('a');

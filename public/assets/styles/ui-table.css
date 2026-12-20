@@ -54,9 +54,10 @@
 }
 
 .ui-table__row:last-child > :is(.ui-table__row-heading, .ui-table__cell),
+.ui-list > li.ui-list__group:last-child,
 .ui-list > li:last-child > :is(.ui-list__row, .ui-list__group) { border-bottom-color: transparent; }
 
-.ui-table__row:hover > :is(.ui-table__row-heading, .ui-table__cell),
+.ui-table__row:is(:hover, .is-subgallery) > :is(.ui-table__row-heading, .ui-table__cell),
 .ui-list__row:hover,
 .ui-list__group:focus-within {
     background: var(--ui-surface-subtle);

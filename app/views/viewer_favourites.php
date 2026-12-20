@@ -68,7 +68,7 @@ function view_render_viewer_favourite_form_html(array $viewModel): string
             . '<input type="hidden" name="action" value="'
             . e($action)
             . '" data-viewer-favourite-action>'
-            . '<button type="submit" class="viewer-favourite-button" aria-pressed="'
+            . '<button type="submit" class="viewer-favourite-button ui-button ui-button--secondary ui-button--icon" aria-pressed="'
             . ($isFavourite ? 'true' : 'false')
             . '" aria-label="'
             . e($label)
@@ -124,15 +124,15 @@ function view_render_viewer_favourites_error(array $viewModel): void
     $title = (string) ($viewModel['title'] ?? '');
     render_header($title);
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel viewer-collection-panel ui-surface"><h1>'
             . e($title)
-            . '</h1><p>'
+            . '</h1><p class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
             . e((string) ($viewModel['message'] ?? ''))
             . '</p>';
     $backUrl = (string) ($viewModel['back_url'] ?? '');
     if ($backUrl !== '') {
         echo
-            '<p><a class="button secondary" href="'
+            '<p><a class="button secondary ui-button ui-button--secondary" href="'
                 . e($backUrl)
                 . '">'
                 . e((string) ($viewModel['back_label'] ?? ''))
@@ -156,7 +156,7 @@ function view_render_viewer_favourites_page(array $viewModel): void
             . e($title)
             . '</h1><p>'
             . e((string) ($viewModel['help'] ?? ''))
-            . '</p></div></div><div class="hero-meta"><div class="hero-actions"><a class="button secondary" href="'
+            . '</p></div></div><div class="hero-meta"><div class="hero-actions"><a class="button secondary ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['account_url'] ?? ''))
             . '">'
             . e((string) ($viewModel['account_label'] ?? ''))
@@ -164,7 +164,7 @@ function view_render_viewer_favourites_page(array $viewModel): void
 
     if (empty($viewModel['storage_available'])) {
         echo
-            '<section class="panel"><p>'
+            '<section class="panel viewer-collection-panel ui-surface"><p class="ui-feedback ui-feedback--notice" data-ui-state="warning">'
                 . e((string) ($viewModel['unavailable_message'] ?? ''))
                 . '</p></section>';
         render_footer();
@@ -174,7 +174,7 @@ function view_render_viewer_favourites_page(array $viewModel): void
     $cards = (array) ($viewModel['cards'] ?? []);
     if ($cards === []) {
         echo
-            '<section class="panel"><p>'
+            '<section class="panel viewer-collection-panel ui-surface"><p class="ui-feedback" data-ui-state="info">'
                 . e((string) ($viewModel['empty_message'] ?? ''))
                 . '</p></section>';
     } else {
@@ -213,24 +213,24 @@ function view_render_viewer_favourites_page(array $viewModel): void
     $pagination = (array) ($viewModel['pagination'] ?? []);
     if (!empty($pagination['visible'])) {
         echo
-            '<nav class="pagination" aria-label="'
+            '<nav class="pagination ui-navigation ui-navigation--pagination" aria-label="'
                 . e((string) ($pagination['aria_label'] ?? ''))
                 . '">';
         if ((string) ($pagination['previous_url'] ?? '') !== '') {
             echo
-                '<a class="button secondary" href="'
+                '<a class="button secondary pagination-link ui-navigation__link" href="'
                     . e((string) $pagination['previous_url'])
                     . '">'
                     . e((string) ($pagination['previous_label'] ?? ''))
                     . '</a>';
         }
         echo
-            '<span>'
+            '<span class="pagination-status ui-chip-badge" data-ui-state="neutral">'
                 . e((string) ($pagination['page_label'] ?? ''))
                 . '</span>';
         if ((string) ($pagination['next_url'] ?? '') !== '') {
             echo
-                '<a class="button secondary" href="'
+                '<a class="button secondary pagination-link ui-navigation__link" href="'
                     . e((string) $pagination['next_url'])
                     . '">'
                     . e((string) ($pagination['next_label'] ?? ''))

@@ -729,7 +729,7 @@ function view_render_admin_gallery_smart_attachments(array $viewModel): void
     $labels = $viewModel['labels'];
     $definitions = $viewModel['definitions'];
     $title = $labels['title'];
-    echo '<section class="admin-edit-card is-wide admin-gallery-smart-attachments"'
+    echo '<section class="admin-edit-card is-wide admin-gallery-smart-attachments ui-surface ui-surface--translucent"'
         . ' data-smart-attachments><div class="admin-smart-attachment-heading">'
         . '<h3>' . e($title) . '</h3>';
     view_render_admin_gallery_display_help(
@@ -750,24 +750,24 @@ function view_render_admin_gallery_smart_attachments(array $viewModel): void
             $attached++;
             view_render_admin_gallery_smart_attachment_row($definition, $labels);
         }
-        echo '</div><p class="muted" data-smart-attachment-empty'
+        echo '</div><p class="ui-feedback" data-ui-state="info" data-smart-attachment-empty'
             . ($attached > 0 ? ' hidden' : '') . '>'
             . e($labels['none_attached']) . '</p>';
         echo '<div class="admin-smart-attachment-actions">'
-            . '<details class="admin-inline-help admin-smart-attachment-picker"'
-            . ' data-smart-attachment-picker><summary>'
+            . '<details class="admin-inline-help admin-smart-attachment-picker ui-disclosure ui-disclosure--popover"'
+            . ' data-smart-attachment-picker><summary class="ui-disclosure__summary">'
             . '<span aria-hidden="true">+</span> ' . e($labels['add'])
-            . '</summary><div class="admin-inline-help-content">'
-            . '<label>' . e($labels['search'])
-            . '<input type="search" data-smart-attachment-search'
+            . '</summary><div class="admin-inline-help-content ui-surface ui-surface--translucent ui-surface--elevated">'
+            . '<label class="ui-field"><span class="ui-field__label">' . e($labels['search']) . '</span>'
+            . '<input class="ui-field__control" type="search" data-smart-attachment-search'
             . ' autocomplete="off"></label>'
             . '<div data-smart-attachment-results></div>'
-            . '<p class="muted" role="status" data-smart-attachment-status'
+            . '<p class="ui-feedback" data-ui-state="info" role="status" data-smart-attachment-status'
             . ' data-hint="' . e($labels['search_hint']) . '"'
             . ' data-empty="' . e($labels['no_matches']) . '"'
             . '>'
             . e($labels['search_hint']) . '</p></div></details>'
-            . '<a href="' . e($viewModel['create_url']) . '"'
+            . '<a class="ui-button ui-button--quiet" href="' . e($viewModel['create_url']) . '"'
             . ' target="_blank" rel="noopener">'
             . e($labels['create']) . ' <span aria-hidden="true">↗</span></a>'
             . '</div>';
@@ -781,14 +781,14 @@ function view_render_admin_gallery_smart_attachments(array $viewModel): void
             'placement' => 'bottom', 'placement_order' => 0,
             'relationship_valid' => true,
         ], $labels);
-        echo '</template><noscript><details><summary>' . e($labels['add'])
-            . '</summary>';
+        echo '</template><noscript><details class="ui-disclosure"><summary class="ui-disclosure__summary">'
+            . e($labels['add']) . '</summary><div class="ui-disclosure__body">';
         foreach ($definitions as $definition) {
             if (!$definition['assigned']) {
                 view_render_admin_gallery_smart_attachment_row($definition, $labels);
             }
         }
-        echo '</details></noscript>';
+        echo '</div></details></noscript>';
     }
     echo '</section>';
 }
@@ -814,12 +814,13 @@ function view_render_admin_gallery_smart_attachment_row(
         . '<input type="checkbox" name="' . $name . '[enabled]" value="1"'
         . ($definition['assigned'] ? ' checked' : '') . '>'
         . '<span>' . e($definition['title']) . '</span></label>'
-        . '<a data-smart-attachment-title href="' . e($definition['edit_url'])
+        . '<a class="ui-button ui-button--quiet" data-smart-attachment-title href="' . e($definition['edit_url'])
         . '" target="_blank" rel="noopener">' . e($definition['title'])
         . ' <span aria-hidden="true">↗</span></a>'
         . '<small data-smart-attachment-state>'
-        . e($definition['visibility_state']) . '</small></div><label>'
-        . e($labels['placement']) . '<select name="' . $name . '[placement]">';
+        . e($definition['visibility_state']) . '</small></div><label class="ui-field">'
+        . '<span class="ui-field__label">' . e($labels['placement']) . '</span>'
+        . '<select class="ui-field__control" name="' . $name . '[placement]">';
     foreach (['top', 'bottom'] as $placement) {
         echo '<option value="' . $placement . '"'
             . ($definition['placement'] === $placement ? ' selected' : '')
@@ -827,15 +828,17 @@ function view_render_admin_gallery_smart_attachment_row(
     }
     // These native bounds mirror smart_gallery_attachment_order_value();
     // the service remains authoritative for the per-parent order policy.
-    echo '</select></label><label>' . e($labels['order'])
-        . '<input type="number" min="-100000" max="100000" name="'
+    echo '</select></label><label class="ui-field">'
+        . '<span class="ui-field__label">' . e($labels['order']) . '</span>'
+        . '<input class="ui-field__control" type="number" min="-100000" max="100000" name="'
         . $name . '[placement_order]" value="'
         . $definition['placement_order'] . '"></label>'
-        . '<button type="button" class="button secondary"'
+        . '<button type="button" class="button secondary ui-button ui-button--quiet"'
         . ' data-smart-attachment-remove hidden>' . e($labels['detach'])
         . '</button>';
     if ($definition['assigned'] && !$definition['relationship_valid']) {
-        echo '<p class="error">' . e($labels['relationship_invalid']) . '</p>';
+        echo '<p class="error ui-feedback" data-ui-state="error">'
+            . e($labels['relationship_invalid']) . '</p>';
     }
     echo '</div>';
 }
@@ -1712,7 +1715,6 @@ function view_render_admin_gallery_presentation(array $model): void
             $model['url'],
             'editor-' . $model['gallery_id'],
             (string) ($model['csrf'] ?? ''),
-            true,
         )
             . '</div></section>';
 }
@@ -1727,13 +1729,14 @@ function view_render_admin_gallery_edit_conflict(array $viewModel): void
 {
     $labels = $viewModel['labels'];
     echo
-        '<section class="admin-edit-card" data-gallery-edit-conflict><p role="alert">'
+        '<section class="admin-edit-card ui-surface" data-gallery-edit-conflict>'
+            . '<p class="ui-feedback ui-feedback--notice" data-ui-state="warning" role="alert">'
             . e($viewModel['message'])
             . '</p>';
     echo
         '<p>'
             . e($labels['help'])
-            . '</p><a class="button" href="'
+            . '</p><a class="button ui-button" href="'
             . e($viewModel['reload_url'])
             . '" target="_blank" rel="noopener">'
             . e($labels['open'])
@@ -1750,9 +1753,9 @@ function view_render_admin_gallery_edit_conflict(array $viewModel): void
                 )
                 : (string) $value;
             echo
-                '<label>'
+                '<label class="ui-field"><span class="ui-field__label">'
                     . e((string) $field)
-                    . '<textarea readonly rows="3">'
+                    . '</span><textarea class="ui-field__control" readonly rows="3">'
                     . e($text)
                     . '</textarea></label>';
         }

@@ -889,12 +889,12 @@ function view_render_admin_dashboard_gps_override_reset(int $overrideCount): voi
     echo '</div>';
     if ($overrideCount > 0) {
         echo
-            '<details class="admin-content-details admin-content-reset-details"><summary>'
+            '<details class="admin-content-details admin-content-reset-details ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
                 . e(t(
                     'admin.dashboard.content_overrides_details',
                     'Reset gallery overrides',
                 ))
-                . '</summary><p>'
+                . '</summary><div class="ui-disclosure__body"><p>'
                 . e(t(
                     'admin.dashboard.content_overrides_hint',
                     'Return every gallery\'s individual map choice to the global default. The global default remains unchanged.',
@@ -905,13 +905,13 @@ function view_render_admin_dashboard_gps_override_reset(int $overrideCount): voi
                 . e(url_for('admin_exif_gps_settings'))
                 . '" class="admin-content-gps-reset">'
                 . csrf_field()
-                . '<input type="hidden" name="maintenance_return" value="content"><input type="hidden" name="reset_gallery_overrides" value="1"><input type="hidden" name="reset_gallery_overrides_only" value="1"><button type="submit" class="secondary">'
+                . '<input type="hidden" name="maintenance_return" value="content"><input type="hidden" name="reset_gallery_overrides" value="1"><input type="hidden" name="reset_gallery_overrides_only" value="1"><button type="submit" class="ui-button ui-button--secondary">'
                 . e(t(
                     'admin.dashboard.content_overrides_action',
                     'Reset {count} overrides',
                     ['count' => (string) $overrideCount],
                 ))
-                . '</button></form></details>';
+                . '</button></form></div></details>';
     } else {
         echo
             '<span class="muted admin-content-status">'
@@ -1122,9 +1122,9 @@ function view_render_admin_dashboard_cache_region_row(
                 max($due, $retry),
                 $labels['unscheduled'],
             )
-            . '</dd></div></dl><details><summary>'
+            . '</dd></div></dl><details class="ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
             . e($labels['details'])
-            . '</summary><dl class="admin-cache-region-technical">';
+            . '</summary><dl class="admin-cache-region-technical ui-disclosure__body">';
     foreach ([
         'path',
         'phase',
@@ -1439,9 +1439,9 @@ function view_render_admin_dashboard_cache_overview(array $status): void
             . '</span><span class="admin-cache-busy-label">'
             . e(t('admin.cache_lifecycle.operation.working', 'Working…'))
             . '</span></strong>'
-            . '<details class="admin-cache-help" data-cache-help><summary aria-label="'
+            . '<details class="admin-cache-help ui-help" data-cache-help><summary class="ui-help__trigger" aria-controls="admin-cache-status-help" aria-label="'
             . e(t('admin.cache_lifecycle.overview.help', 'Cache status help'))
-            . '">?</summary><div>';
+            . '">?</summary><div class="ui-help__panel" id="admin-cache-status-help">';
     echo
         '<section><h3>'
             . e(t(
@@ -1529,12 +1529,12 @@ function view_render_admin_dashboard_cache_overview(array $status): void
                 . '</p>';
     if (!empty($status['unverified_paths'])) {
         echo
-            '<details data-cache-unverified><summary>'
+            '<details class="ui-disclosure ui-disclosure--flat" data-cache-unverified><summary class="ui-disclosure__summary">'
                 . e(t(
                     'admin.cache_lifecycle.overview.unverified',
                     'Areas needing a complete check (sample)',
                 ))
-                . '</summary><ul>';
+                . '</summary><div class="ui-disclosure__body"><ul>';
         foreach ($status['unverified_paths'] as $area) {
             echo
                 '<li><code>'
@@ -1547,7 +1547,7 @@ function view_render_admin_dashboard_cache_overview(array $status): void
                     ))
                     . '</li>';
         }
-        echo '</ul></details>';
+        echo '</ul></div></details>';
     }
     echo
         '<p>'
@@ -1709,7 +1709,7 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
             $visible = $action === 'cache_inventory_start';
         $actionLabel = t('admin.cache_lifecycle.' . $action, $label);
         echo
-            '<button type="submit" class="secondary admin-cache-action-icon" name="site_maintenance_action" value="'
+            '<button type="submit" class="admin-cache-action-icon ui-button ui-button--secondary ui-button--icon" name="site_maintenance_action" value="'
                 . e($action)
                 . '" aria-label="'
                 . e($actionLabel)
@@ -1739,13 +1739,13 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
                 . '</span></button> ';
     }
     echo
-        '</form><button type="button" class="secondary admin-cache-refresh-icon" data-cache-status-refresh aria-label="'
+        '</form><button type="button" class="admin-cache-refresh-icon ui-button ui-button--secondary ui-button--icon" data-cache-status-refresh aria-label="'
             . e(t('admin.cache_lifecycle.overview.refresh', 'Refresh status'))
             . '" title="'
             . e(t('admin.cache_lifecycle.overview.refresh', 'Refresh status'))
             . '">'
             . view_admin_menu_icon('update')
-            . '</button></div><span role="status" data-cache-status-feedback data-failed-label="'
+            . '</button></div><span class="ui-feedback" data-ui-state="info" role="status" data-cache-status-feedback data-failed-label="'
             . e(t(
                 'admin.cache_lifecycle.overview.refresh_failed',
                 'Status refresh failed. Use Refresh status to retry.',
@@ -1772,21 +1772,21 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
             . '"></progress></div>';
 
     echo
-        '<details class="admin-media-details"><summary>'
+        '<details class="admin-media-details ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.cache_lifecycle.policies',
                 'Sizes and retention by owner',
             ))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     view_render_admin_dashboard_cache_timing($status);
     echo
-        '<table class="admin-cache-owners"><thead><tr><th scope="col">'
+        '<table class="admin-cache-owners ui-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t('admin.cache_lifecycle.owner', 'Owner'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.cache_lifecycle.lifetime', 'Lifetime'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.cache_lifecycle.observed', 'Observed'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('admin.cache_lifecycle.eligible', 'Eligible'))
             . '</th></tr></thead><tbody>';
     foreach ((array) ($status['policies'] ?? []) as $owner => $policy) {
@@ -1811,15 +1811,15 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
             )
             : 0;
         echo
-            '<tr data-cache-owner="'
+            '<tr class="ui-table__row" data-cache-owner="'
                 . e((string) $owner)
-                . '"><td title="'
+                . '"><th class="ui-table__row-heading" scope="row" title="'
                 . e((string) ($policy['reason'] ?? ''))
                 . '">'
                 . e((string) ($policy['label'] ?? $owner))
-                . '</td><td>'
+                . '</th><td class="ui-table__cell">'
                 . e($lifetime)
-                . '</td><td colspan="2" class="admin-cache-owner-values"><span data-cache-owner-meter aria-hidden="true" style="--cache-eligible-share:'
+                . '</td><td colspan="2" class="admin-cache-owner-values ui-table__cell"><span data-cache-owner-meter aria-hidden="true" style="--cache-eligible-share:'
                 . e((string) $eligibleShare)
                 . '%"></span><div class="admin-cache-owner-numbers"><span><span class="admin-cache-owner-caption">'
                 . e(t('admin.cache_lifecycle.observed', 'Observed'))
@@ -1867,9 +1867,9 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
                 ))
                 . '</p>';
     echo
-        '</details><details class="admin-media-details" data-cache-diagnostics hidden><summary>'
+        '</div></details><details class="admin-media-details ui-disclosure ui-disclosure--flat" data-cache-diagnostics hidden><summary class="ui-disclosure__summary">'
             . e(t('admin.cache_cleanup.diagnostics', 'Run diagnostics'))
-            . '</summary><button type="button" class="secondary" data-cache-diagnostic-copy data-copied-label="'
+            . '</summary><div class="ui-disclosure__body"><button type="button" class="ui-button ui-button--secondary" data-cache-diagnostic-copy data-copied-label="'
             . e(t('admin.cache_cleanup.copied', 'Log copied.'))
             . '" data-copy-failed-label="'
             . e(t(
@@ -1878,7 +1878,7 @@ function view_render_admin_dashboard_cache_lifecycle_card(array $status): void
             ))
             . '">'
             . e(t('admin.cache_cleanup.copy', 'Copy log'))
-            . '</button><span role="status" data-cache-copy-status></span><pre data-cache-diagnostic-events></pre></details></section>';
+            . '</button><span class="ui-feedback" data-ui-state="info" role="status" data-cache-copy-status></span><pre data-cache-diagnostic-events></pre></div></details></section>';
 }
 
 /**
@@ -1923,7 +1923,7 @@ function view_render_admin_dashboard_cache_cleanup_card(array $status): void
             . e(url_for('admin_site_maintenance_settings'))
             . '" data-admin-cache-cleanup-form>'
             . csrf_field()
-            . '<input type="hidden" name="site_maintenance_action" value="cache_cleanup"><button type="submit" class="secondary" data-cache-cleanup-button data-idle-label="'
+            . '<input type="hidden" name="site_maintenance_action" value="cache_cleanup"><button type="submit" class="ui-button ui-button--secondary" data-cache-cleanup-button data-idle-label="'
             . e(t('admin.cache_cleanup.run', 'Clean updater cache now'))
             . '" data-continue-label="'
             . e(t('admin.cache_cleanup.continue', 'Continue cleanup'))
@@ -1990,7 +1990,7 @@ function view_render_admin_dashboard_cache_cleanup_card(array $status): void
             . '">'
             . csrf_field()
             . '<input type="hidden" name="site_maintenance_action" value="cache_job_stop"><input type="hidden" name="job_id" value="">'
-            . '<button type="submit" class="button secondary" data-cache-cleanup-button data-idle-label="'
+            . '<button type="submit" class="ui-button ui-button--secondary" data-cache-cleanup-button data-idle-label="'
             . e(t('admin.cache_cleanup.stop', 'Stop update'))
             . '" data-working-label="'
             . e(t('admin.cache_cleanup.stopping', 'Stopping…'))
@@ -2005,9 +2005,9 @@ function view_render_admin_dashboard_cache_cleanup_card(array $status): void
             . e(t('admin.cache_cleanup.stop', 'Stop update'))
             . '</button></form>';
     echo
-        '<details class="admin-media-details" data-cache-diagnostics hidden><summary>'
+        '<details class="admin-media-details ui-disclosure ui-disclosure--flat" data-cache-diagnostics hidden><summary class="ui-disclosure__summary">'
             . e(t('admin.cache_cleanup.diagnostics', 'Run diagnostics'))
-            . '</summary><button type="button" class="button secondary" data-cache-diagnostic-copy data-copied-label="'
+            . '</summary><div class="ui-disclosure__body"><button type="button" class="ui-button ui-button--secondary" data-cache-diagnostic-copy data-copied-label="'
             . e(t('admin.cache_cleanup.copied', 'Log copied.'))
             . '" data-copy-failed-label="'
             . e(t(
@@ -2016,15 +2016,15 @@ function view_render_admin_dashboard_cache_cleanup_card(array $status): void
             ))
             . '">'
             . e(t('admin.cache_cleanup.copy', 'Copy log'))
-            . '</button><span role="status" data-cache-copy-status></span><pre data-cache-diagnostic-events></pre><a data-cache-diagnostic-log href="'
+            . '</button><span class="ui-feedback" data-ui-state="info" role="status" data-cache-copy-status></span><pre data-cache-diagnostic-events></pre><a class="ui-button ui-button--quiet" data-cache-diagnostic-log href="'
             . e(url_for('admin_logs'))
             . '">'
             . e(t('admin.cache_cleanup.open_logs', 'Open this run in logs'))
-            . '</a></details>';
+            . '</a></div></details>';
     echo
-        '<details class="admin-media-details"><summary>'
+        '<details class="admin-media-details ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
             . e(t('admin.cache_cleanup.details', 'Scope and automatic cleanup'))
-            . '</summary><p>'
+            . '</summary><div class="ui-disclosure__body"><p>'
             . e(t(
                 'admin.cache_cleanup.scope',
                 'Removes only already-staged updater trash. Photos, thumbnails, downloads, rollback backups and unknown cache entries are preserved.',
@@ -2046,7 +2046,7 @@ function view_render_admin_dashboard_cache_cleanup_card(array $status): void
                 'admin.cache_cleanup.other_owners',
                 'Open Maintenance Center for download-cache cleanup',
             ))
-            . '</a></details></section>';
+            . '</a></div></details></section>';
 }
 
 /**
@@ -3248,7 +3248,7 @@ function view_render_admin_dashboard_public_search_card(
             . e(t('admin.dashboard.content_enabled', 'Enabled'))
             . '</span></label></div>';
     echo
-        '<div class="admin-content-actions"><button type="submit" class="secondary" aria-label="'
+        '<div class="admin-content-actions"><button type="submit" class="secondary ui-button ui-button--secondary" aria-label="'
             . e(
                 t('admin.dashboard.content_save', 'Save') . ': '
                     . t(
@@ -3297,7 +3297,7 @@ function view_render_admin_dashboard_public_paths_card(string $className): void
             'Rebuild saved gallery and photo URLs.',
         )],
     );
-    echo '</div><div class="admin-content-actions"><button type="submit" class="secondary">'
+    echo '</div><div class="admin-content-actions"><button type="submit" class="secondary ui-button ui-button--secondary">'
             . e(t('admin.dashboard.regenerate_paths', 'Regenerate paths'))
             . '</button></div></form>';
 }
@@ -3391,7 +3391,7 @@ function view_render_admin_dashboard_seo_guard_card(
             ))
             . '</span></label></div>';
     echo
-        '<div class="admin-content-actions"><button type="submit" class="secondary" aria-label="'
+        '<div class="admin-content-actions"><button type="submit" class="secondary ui-button ui-button--secondary" aria-label="'
             . e(
                 t('admin.dashboard.content_save', 'Save') . ': '
                     . t('admin.dashboard.seo_guard_title', 'Crawler safety'),
@@ -3556,12 +3556,12 @@ function view_render_admin_dashboard_thumbnail_card(
         ));
         if ($affectedGalleryRows !== []) {
             echo
-                '<details class="admin-thumbnail-check-galleries"><summary>'
+                '<details class="admin-thumbnail-check-galleries ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
                     . e(t(
                         'admin.thumbnails.last_check_galleries',
                         'Affected galleries',
                     ))
-                    . '</summary><ul>';
+                    . '</summary><div class="ui-disclosure__body"><ul>';
             foreach (array_slice($affectedGalleryRows, 0, 10) as $galleryRow) {
                 $galleryLabel = trim((string) ($galleryRow['title'] ?? ''));
                 $folderPath = trim((string) ($galleryRow['folder_path'] ?? ''));
@@ -3602,18 +3602,18 @@ function view_render_admin_dashboard_thumbnail_card(
                         ))
                         . '</li>';
             }
-            echo '</ul></details>';
+            echo '</ul></div></details>';
         }
         echo '</div>';
     }
 
     echo
-        '<details class="admin-media-details"><summary>'
+        '<details class="admin-media-details ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.cache_cleanup.thumbnail_details',
                 'Compatibility, legacy files and metadata',
             ))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
         '<form method="post" action="'
             . e(url_for('admin_thumbnail_compatibility_settings'))
@@ -3649,7 +3649,7 @@ function view_render_admin_dashboard_thumbnail_card(
             ))
             . '</span></label>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="ui-button ui-button--secondary">'
             . e(t(
                 'admin.thumbnails.save_compatibility_mode',
                 'Save thumbnail mode',
@@ -3718,7 +3718,7 @@ function view_render_admin_dashboard_thumbnail_card(
             ))
             . '</span>';
     echo
-        '<button type="submit" class="secondary danger" data-delete-legacy-jpg-thumbnails data-confirm-message="'
+        '<button type="submit" class="ui-button ui-button--danger" data-delete-legacy-jpg-thumbnails data-confirm-message="'
             . e(t(
                 'admin.thumbnails.legacy_cleanup_confirm',
                 'Delete generated legacy JPG thumbnails? Original photos and WebP files will be kept.',
@@ -3744,7 +3744,7 @@ function view_render_admin_dashboard_thumbnail_card(
             ))
             . '</span>';
     echo
-        '<button type="button" class="secondary" data-refresh-thumbnail-metadata>'
+        '<button type="button" class="ui-button ui-button--secondary" data-refresh-thumbnail-metadata>'
             . e(t(
                 'admin.thumbnails.refresh_metadata',
                 'Refresh thumbnail database',
@@ -3752,8 +3752,8 @@ function view_render_admin_dashboard_thumbnail_card(
             . '</button>';
     echo '</form>';
 
-    echo '</details>';
-    echo '<a class="admin-consistency-link" href="'
+    echo '</div></details>';
+    echo '<a class="admin-consistency-link ui-button ui-button--secondary" href="'
         . e(url_for('admin_maintenance_center', ['tab' => 'consistency'])) . '">'
         . e(t('admin.consistency.title', 'Gallery consistency')) . '</a>';
     echo
@@ -3762,7 +3762,7 @@ function view_render_admin_dashboard_thumbnail_card(
             . '" class="admin-thumbnail-check-actions-form" data-thumbnail-check-form data-thumbnail-progress-target="#admin-dashboard-thumbnail-progress">'
             . csrf_field();
     echo
-        '<button type="submit" class="secondary" data-check-missing-thumbnails>'
+        '<button type="submit" class="ui-button ui-button--secondary" data-check-missing-thumbnails>'
             . e(t('admin.thumbnails.check_missing', 'Check missing thumbnails'))
             . '</button>';
     view_render_admin_dashboard_compact_help(
@@ -3837,12 +3837,12 @@ function view_render_admin_dashboard_thumbnail_card(
         )],
     );
     echo
-        '<div class="nav"><button type="button" class="secondary" data-create-all-thumbnails>'
+        '<div class="nav"><button type="button" class="ui-button ui-button--secondary" data-create-all-thumbnails>'
             . e(t(
                 'admin.dashboard.create_all_thumbnails',
                 'Create all thumbnails',
             ))
-            . '</button><button type="button" class="secondary" data-create-missing-thumbnails'
+            . '</button><button type="button" class="ui-button ui-button--secondary" data-create-missing-thumbnails'
             . ($missingButtonDisabled ? ' disabled' : '')
             . ' aria-disabled="'
             . ($missingButtonDisabled ? 'true' : 'false')
@@ -3865,7 +3865,7 @@ function view_render_admin_dashboard_thumbnail_card(
     echo
         '<input type="hidden" name="confirmation_expected" value=""><input type="hidden" name="confirmation_typed" value="">';
     echo
-        '<div class="nav"><button type="submit" class="secondary danger" data-delete-all-thumbnails data-confirm-words="archive,remove,clean,thumbs,purge,reset,delete,cache,media,confirm">'
+        '<div class="nav"><button type="submit" class="ui-button ui-button--danger" data-delete-all-thumbnails data-confirm-words="archive,remove,clean,thumbs,purge,reset,delete,cache,media,confirm">'
             . e(t(
                 'admin.dashboard.delete_all_thumbnails',
                 'Delete all thumbnails',
@@ -3967,12 +3967,12 @@ function view_render_admin_dashboard_site_maintenance_card(
         . e($utcTime) . '</span> UTC</p>';
 
     echo
-        '<details class="admin-media-details"><summary>'
+        '<details class="admin-media-details ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
             . e(t(
                 'admin.cache_cleanup.schedule_details',
                 'Schedule, results and diagnostics',
             ))
-            . '</summary>';
+            . '</summary><div class="ui-disclosure__body">';
 
     if ($stateStatus !== '') {
         echo
@@ -4199,40 +4199,40 @@ function view_render_admin_dashboard_site_maintenance_card(
             ))
             . '</span></label>';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="admin-site-maintenance-utc-time">'
             . e(t('admin.site_maintenance.utc_time', 'Start time, UTC'))
-            . '</span><input type="time" name="site_maintenance_utc_time" value="'
+            . '</label><input class="ui-field__control" id="admin-site-maintenance-utc-time" type="time" name="site_maintenance_utc_time" value="'
             . e($utcTime)
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="admin-site-maintenance-window-hours">'
             . e(t(
                 'admin.site_maintenance.window_hours',
                 'Overall maintenance window, hours',
             ))
-            . '</span><input type="number" name="site_maintenance_window_hours" min="0.25" max="24" step="0.25" value="'
+            . '</label><input class="ui-field__control" id="admin-site-maintenance-window-hours" type="number" name="site_maintenance_window_hours" min="0.25" max="24" step="0.25" value="'
             . e($windowHours)
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="admin-site-maintenance-batch-size">'
             . e(t(
                 'admin.site_maintenance.batch_size',
                 'Max images checked per internal batch',
             ))
-            . '</span><input type="number" name="site_maintenance_batch_size" min="1" max="50" value="'
+            . '</label><input class="ui-field__control" id="admin-site-maintenance-batch-size" type="number" name="site_maintenance_batch_size" min="1" max="50" value="'
             . $batchSize
-            . '"></label>';
+            . '"></div>';
     echo
-        '<label><span>'
+        '<div class="ui-field"><label class="ui-field__label" for="admin-site-maintenance-time-budget">'
             . e(t(
                 'admin.site_maintenance.time_budget',
                 'Time budget per call, seconds',
             ))
-            . '</span><input type="number" name="site_maintenance_time_budget_seconds" min="3" max="120" value="'
+            . '</label><input class="ui-field__control" id="admin-site-maintenance-time-budget" type="number" name="site_maintenance_time_budget_seconds" min="3" max="120" value="'
             . $timeBudget
-            . '"></label>';
+            . '"></div>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="ui-button">'
             . e(t('admin.site_maintenance.save', 'Save maintenance settings'))
             . '</button>';
     echo '</form>';
@@ -4267,7 +4267,7 @@ function view_render_admin_dashboard_site_maintenance_card(
             . '</span>';
     echo '</div>';
 
-    echo '</details>';
+    echo '</div></details>';
 
     echo
         '<form method="post" action="'
@@ -4276,18 +4276,18 @@ function view_render_admin_dashboard_site_maintenance_card(
             . csrf_field();
     echo '<div class="nav">';
     echo
-        '<button type="submit" name="site_maintenance_action" value="run_now" class="secondary">'
+        '<button type="submit" name="site_maintenance_action" value="run_now" class="ui-button ui-button--secondary">'
             . e(t('admin.site_maintenance.run_now', 'Run one safe check now'))
             . '</button>';
     echo
-        '<button type="submit" name="site_maintenance_action" value="reset_state" class="secondary">'
+        '<button type="submit" name="site_maintenance_action" value="reset_state" class="ui-button ui-button--secondary">'
             . e(t(
                 'admin.site_maintenance.reset_state',
                 'Reset interrupted state',
             ))
             . '</button>';
     echo
-        '<button type="submit" name="site_maintenance_action" value="rotate_token" class="secondary danger" onclick="return confirm('
+        '<button type="submit" name="site_maintenance_action" value="rotate_token" class="ui-button ui-button--danger" onclick="return confirm('
             . e(json_encode(
                 t(
                     'admin.site_maintenance.rotate_confirm',

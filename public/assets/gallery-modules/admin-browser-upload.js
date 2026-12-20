@@ -1538,7 +1538,7 @@ function isBrowserUploadPdfFile(file) {
  *     clears the separate PDF picker only after success.
  */
 async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, galleryId, baseResult) {
-    const helper = await import('./admin-pdf-documents.js?v=20260618-large-original-v5');
+    const helper = await import('./admin-pdf-documents.js?v=20261220-stage5-adoption-v1');
     if (typeof helper.uploadGalleryPdfFiles !== 'function') {
         throw new Error(i18n('pdf.upload.helper_unavailable', 'The PDF upload workflow is unavailable. No PDF was attached.'));
     }

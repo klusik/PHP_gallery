@@ -69,6 +69,17 @@ export function setupQuickPhotoTags(root = document) {
     let escapeLockFailedOwnerToken = 0;
 
     /**
+     * Publish current quick-tag feedback in the popover's existing live region.
+     * @param {string} message Localized message, or an empty string on open.
+     * @param {'info'|'uncertain'|'error'|'success'|'warning'} state Canonical feedback state.
+     * @returns {void} Updates the status state and text together.
+     */
+    function showStatus(message, state = 'info') {
+        status.dataset.uiState = state;
+        status.textContent = message;
+    }
+
+    /**
      * Return the native fullscreen viewer that currently owns an open tag popup.
      * @returns {HTMLElement|null} Eligible native fullscreen viewer, when present.
      */
@@ -257,7 +268,7 @@ export function setupQuickPhotoTags(root = document) {
             || normalize(tag.name) === normalize(preferred.name))
             ? preferred.name : '';
         renderOptions(false);
-        status.textContent = '';
+        showStatus('');
         reconcileEscapeLock();
         input.focus();
     }
@@ -378,6 +389,7 @@ export function setupQuickPhotoTags(root = document) {
         options.replaceChildren(...matching.map((tag, index) => {
             const option = document.createElement('button');
             option.type = 'button';
+            option.className = 'ui-chip-suggestions__option';
             option.setAttribute('role', 'option');
             option.id = `quick-photo-tag-option-${index}`;
             option.dataset.tagId = String(tag.id);
@@ -426,10 +438,10 @@ export function setupQuickPhotoTags(root = document) {
                 });
             } catch {
                 if (active?.token === owner.token) {
-                    status.textContent = quickText(
+                    showStatus(quickText(
                         'admin.quick_tags.unconfirmed',
                         'The server did not confirm whether the tag was saved. Reopen or refresh the photo to verify.',
-                    );
+                    ), 'uncertain');
                 }
                 return;
             }
@@ -439,10 +451,10 @@ export function setupQuickPhotoTags(root = document) {
                 result = await response.json();
             } catch {
                 if (active?.token === owner.token) {
-                    status.textContent = quickText(
+                    showStatus(quickText(
                         'admin.quick_tags.unconfirmed',
                         'The server did not confirm whether the tag was saved. Reopen or refresh the photo to verify.',
-                    );
+                    ), 'uncertain');
                 }
                 return;
             }
@@ -472,7 +484,9 @@ export function setupQuickPhotoTags(root = document) {
                         'The photo-tag request was rejected (HTTP {status}).',
                         {status: response.status},
                     );
-                if (active?.token === owner.token) status.textContent = message;
+                if (active?.token === owner.token) {
+                    showStatus(message, response.status >= 500 ? 'uncertain' : 'error');
+                }
                 return;
             }
 
@@ -481,10 +495,10 @@ export function setupQuickPhotoTags(root = document) {
                 normalizedPayload = normalizeAdminMutationEnvelope(payload);
             } catch {
                 if (active?.token === owner.token) {
-                    status.textContent = quickText(
+                    showStatus(quickText(
                         'admin.quick_tags.unconfirmed',
                         'The server did not confirm whether the tag was saved. Reopen or refresh the photo to verify.',
-                    );
+                    ), 'uncertain');
                 }
                 return;
             }
@@ -527,10 +541,10 @@ export function setupQuickPhotoTags(root = document) {
                 || authoritative.length !== responseTags.length
                 || !postconditionMatchesTags) {
                 if (active?.token === owner.token) {
-                    status.textContent = quickText(
+                    showStatus(quickText(
                         'admin.quick_tags.unconfirmed',
                         'The server did not confirm whether the tag was saved. Reopen or refresh the photo to verify.',
-                    );
+                    ), 'uncertain');
                 }
                 return;
             }
@@ -554,14 +568,14 @@ export function setupQuickPhotoTags(root = document) {
                 owner.viewer.dataset.currentQuickPhotoTags = serializedAuthoritativeTags;
             }
             renderTags(owner.source, authoritative);
-            status.textContent = String(payload.message || quickText(
+            showStatus(String(payload.message || quickText(
                 payload.already_present === true
                     ? 'admin.quick_tags.already_present'
                     : 'admin.quick_tags.added',
                 payload.already_present === true
                     ? 'This photo already has that tag.'
                     : 'Photo tag added.',
-            ));
+            )), 'success');
             input.value = '';
             renderOptions();
             const refreshed = sourceTrigger(owner.trigger);
@@ -577,10 +591,10 @@ export function setupQuickPhotoTags(root = document) {
             }
             if (active?.token !== owner.token) return;
             if (!syncResult?.synchronized) {
-                status.textContent = quickText(
+                showStatus(quickText(
                     'admin.quick_tags.saved_refresh',
                     'The tag was saved, but this photo view could not be refreshed. Reopen it to verify.',
-                );
+                ), 'warning');
                 return;
             }
             input.value = '';
@@ -588,10 +602,10 @@ export function setupQuickPhotoTags(root = document) {
             close();
         } catch (error) {
             if (active?.token === owner.token) {
-                status.textContent = quickText(
+                showStatus(quickText(
                     'admin.quick_tags.saved_refresh',
                     'The tag was saved, but this photo view could not be refreshed. Reopen it to verify.',
-                );
+                ), 'warning');
             }
         } finally {
             pending = false;

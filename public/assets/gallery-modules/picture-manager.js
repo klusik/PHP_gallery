@@ -229,19 +229,20 @@ export function setupPictureManager(completeGalleryMove) {
         return cards.indexOf(card);
     }
 
-        /**
-     * Writes a toolbar status message.
+    /**
+     * Writes a toolbar status message with shared feedback semantics.
      *
      * @param {string} message Message visible to the user.
-     * @param {'idle'|'ok'|'error'|'working'} state Visual state used by CSS.
-      * @returns {void} Writes the status message and visual state when the status element exists.
-*/
+     * @param {'idle'|'ok'|'error'|'working'} state Existing toolbar state used to keep active feedback visible.
+     * @returns {void} Updates the live message and its presentation states.
+     */
     function setStatus(message, state = 'idle') {
         if (!(statusLabel instanceof HTMLElement)) {
             return;
         }
         statusLabel.textContent = message;
         statusLabel.dataset.state = state;
+        statusLabel.dataset.uiState = state === 'idle' ? 'info' : state === 'ok' ? 'success' : state;
     }
 
         /**

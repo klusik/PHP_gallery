@@ -70,7 +70,7 @@ function view_render_admin_log_archive_policy(
     echo '<section class="admin-log-archive-policy" aria-label="'
         . e((string) ($labels['retention_title'] ?? 'Retention policy')) . '">';
     if (!empty($viewModel['notice'])) {
-        echo '<p class="muted">' . e((string) $viewModel['notice']) . '</p>';
+        echo '<p class="ui-feedback" data-ui-state="info">' . e((string) $viewModel['notice']) . '</p>';
     }
     $liveLabel = view_admin_log_policy_option_label(
         $liveOptions,
@@ -92,8 +92,9 @@ function view_render_admin_log_archive_policy(
         ?? $labels[$cleanupEnabled ? 'enabled' : 'disabled']
         ?? ($cleanupEnabled ? 'Enabled' : 'Disabled'));
     $editLabel = (string) ($labels['edit_policy'] ?? 'Retention policy');
-    echo '<details class="admin-log-archive-policy-editor" data-admin-log-policy-editor'
-        . (!empty($viewModel['editing']) ? ' open' : '') . '><summary title="' . e($editLabel) . '">'
+    echo '<details class="admin-log-archive-policy-editor ui-disclosure" data-admin-log-policy-editor'
+        . (!empty($viewModel['editing']) ? ' open' : '')
+        . '><summary class="ui-disclosure__summary" title="' . e($editLabel) . '">'
         . '<span class="admin-log-archive-edit-policy">'
         . '<span class="admin-log-archive-mobile">' . view_admin_menu_icon('settings') . '</span>'
         . '<span class="admin-log-archive-control-label">' . e($editLabel) . '</span>'
@@ -105,7 +106,7 @@ function view_render_admin_log_archive_policy(
         . ' · ' . e((string) ($labels['cleanup_enabled'] ?? 'Automatic archive cleanup'))
         . ': ' . e($cleanupLabel)
         . '</span></summary>';
-    echo '<form method="post" action="' . e($actionUrl) . '" class="admin-log-archive-policy-form" data-saved-mode="'
+    echo '<form method="post" action="' . e($actionUrl) . '" class="admin-log-archive-policy-form ui-disclosure__body" data-saved-mode="'
         . e($mode) . '">'
         . $csrfHtml
         . '<input type="hidden" name="archive_action" value="save_retention">';
@@ -116,9 +117,9 @@ function view_render_admin_log_archive_policy(
         $liveOptions,
         (string) ($settings['live_retention_days'] ?? '30'),
     );
-    echo '<label><span>'
+    echo '<div class="ui-field"><label class="ui-field__label" for="admin-log-processing-mode">'
         . e((string) ($labels['processing_mode'] ?? 'Older live logs'))
-        . '</span><select name="processing_mode" data-admin-log-processing-mode>';
+        . '</label><select class="ui-field__control" id="admin-log-processing-mode" name="processing_mode" data-admin-log-processing-mode>';
     foreach ([
         'archive' => (string) ($labels['mode_archive'] ?? 'Archive to ZIP'),
         'delete' => (string) ($labels['mode_delete'] ?? 'Delete without archiving'),
@@ -127,7 +128,7 @@ function view_render_admin_log_archive_policy(
             . ($mode === $value ? ' selected' : '') . '>'
             . e($label) . '</option>';
     }
-    echo '</select></label>';
+    echo '</select></div>';
     echo '<label class="admin-log-archive-policy-switch"><input class="ui-switch" type="checkbox" role="switch" name="archive_cleanup_enabled" value="1"'
         . ($cleanupEnabled ? ' checked' : '') . '><span>'
         . e((string) ($labels['cleanup_enabled'] ?? 'Automatic archive cleanup'))
@@ -144,7 +145,7 @@ function view_render_admin_log_archive_policy(
             . e((string) ($labels['delete_confirmation'] ?? 'I understand this irreversible choice deletes expired live logs without an archive.'))
             . '</span></label>';
     }
-    echo '<button type="submit" class="secondary">'
+    echo '<button type="submit" class="ui-button">'
         . e((string) ($labels['save_policy'] ?? 'Save retention policy'))
         . '</button></form></details>';
     if ($includeDiagnostics) {
@@ -167,9 +168,9 @@ function view_render_admin_log_archive_policy_diagnostics(array $viewModel): voi
     $actionUrl = (string) ($viewModel['action_url'] ?? '');
     $csrfHtml = (string) ($viewModel['csrf_html'] ?? '');
     echo '<section class="admin-log-archive-diagnostics-panel">'
-        . '<details class="admin-log-archive-diagnostics"><summary>'
+        . '<details class="admin-log-archive-diagnostics ui-disclosure"><summary class="ui-disclosure__summary">'
         . e((string) ($labels['diagnostics'] ?? 'Advanced maintenance diagnostics'))
-        . '</summary><div class="admin-log-archive-diagnostics-content">'
+        . '</summary><div class="admin-log-archive-diagnostics-content ui-disclosure__body">'
         . '<div class="admin-log-archive-summary-grid">'
         . '<section class="admin-log-archive-diagnostic-section" aria-labelledby="admin-log-archive-processing-title">'
         . '<h3 id="admin-log-archive-processing-title">'
@@ -213,13 +214,13 @@ function view_render_admin_log_archive_policy_diagnostics(array $viewModel): voi
     echo '</section></div><form method="post" action="' . e($actionUrl)
         . '" class="admin-log-archive-policy-run-form">' . $csrfHtml
         . '<input type="hidden" name="archive_action" value="run_now">'
-        . '<button type="submit" class="secondary">'
+        . '<button type="submit" class="ui-button ui-button--secondary">'
         . e((string) ($labels['run_cleanup'] ?? 'Run safe cleanup now'))
-        . '</button><span class="admin-log-archive-run-effect">'
+        . '</button><span class="admin-log-archive-run-effect ui-feedback" data-ui-state="info">'
         . e((string) ($viewModel['run_effect'] ?? ''))
-        . '</span></form><details class="admin-log-archive-evidence"><summary>'
+        . '</span></form><details class="admin-log-archive-evidence ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
         . e((string) ($labels['evidence_troubleshooting'] ?? 'Evidence and troubleshooting'))
-        . '</summary><div class="admin-log-archive-evidence-content">'
+        . '</summary><div class="admin-log-archive-evidence-content ui-disclosure__body">'
         . '<section class="admin-log-archive-diagnostic-section"><h3>'
         . e((string) ($labels['archive_evidence'] ?? 'Archive job and throughput'))
         . '</h3><dl class="admin-log-archive-policy-status">';
@@ -302,17 +303,17 @@ function view_render_admin_log_archive_policy_diagnostics(array $viewModel): voi
             }
             echo '<li>' . e((string) ($part['label'] ?? '')) . ' ';
             if ((string) ($part['view_url'] ?? '') !== '') {
-                echo '<a href="' . e((string) $part['view_url']) . '">'
+                echo '<a class="ui-button ui-button--quiet" href="' . e((string) $part['view_url']) . '">'
                     . e((string) ($labels['view_part'] ?? 'View'))
                     . '</a>';
             }
             if ((string) ($part['download_url'] ?? '') !== '') {
-                echo ' <a href="' . e((string) $part['download_url']) . '">'
+                echo ' <a class="ui-button ui-button--quiet" href="' . e((string) $part['download_url']) . '">'
                     . e((string) ($labels['download_part'] ?? 'Download'))
                     . '</a>';
             }
             if ((string) ($part['browse_url'] ?? '') !== '') {
-                echo ' <a href="' . e((string) $part['browse_url']) . '">'
+                echo ' <a class="ui-button ui-button--quiet" href="' . e((string) $part['browse_url']) . '">'
                     . e((string) ($labels['browse_segments'] ?? 'Browse segments'))
                     . ' (' . max(0, (int) ($part['part_count'] ?? 0)) . ')</a>';
             }
@@ -367,7 +368,7 @@ function view_render_admin_log_archive_segment_picker(array $viewModel): void
         $labels[$key] = (string) ($labels[$key] ?? $fallback);
     }
 
-    echo '<section class="panel admin-log-archive-segment-picker"><h1>'
+    echo '<section class="ui-surface admin-log-archive-segment-picker"><h1>'
         . e($labels['title']) . '</h1><p>' . e($labels['date_label'])
         . ': <strong>' . e($date) . '</strong>; '
         . e((string) ($labels['part_count'] ?? 'Parts')) . ': ' . $count
@@ -382,15 +383,18 @@ function view_render_admin_log_archive_segment_picker(array $viewModel): void
         echo '<form method="get" action="' . e($url) . '">'
             . '<input type="hidden" name="date" value="' . e($date) . '">';
         if ($action === 'view') {
-            echo '<label>' . e($labels['kind_label']) . '<select name="kind">'
+            echo '<div class="ui-field"><label class="ui-field__label" for="admin-log-archive-kind">'
+                . e($labels['kind_label']) . '</label><select class="ui-field__control" id="admin-log-archive-kind" name="kind">'
                 . '<option value="html"' . ($kind === 'html' ? ' selected' : '') . '>' . e($labels['html']) . '</option>'
                 . '<option value="json"' . ($kind === 'json' ? ' selected' : '') . '>' . e($labels['json']) . '</option>'
-                . '</select></label>';
+                . '</select></div>';
         }
-        echo '<label class="admin-log-archive-segment-number">' . e($labels['part_label'])
-            . '<input type="number" name="part" min="1" max="' . $count
-            . '" value="1" required></label>'
-            . '<button type="submit" class="secondary">'
+        $partId = 'admin-log-archive-' . $action . '-part';
+        echo '<div class="admin-log-archive-segment-number ui-field"><label class="ui-field__label" for="'
+            . $partId . '">' . e($labels['part_label']) . '</label>'
+            . '<input class="ui-field__control" id="' . $partId . '" type="number" name="part" min="1" max="' . $count
+            . '" value="1" required></div>'
+            . '<button type="submit" class="ui-button ui-button--secondary">'
             . e($action === 'view' ? $labels['view_part'] : $labels['download_part'])
             . '</button></form>';
     }
@@ -412,7 +416,9 @@ function view_render_admin_log_archive_policy_select(
     array $options,
     string $selectedValue,
 ): void {
-    echo '<label><span>' . e($label) . '</span><select name="' . e($name) . '">';
+    $id = 'admin-log-' . e($name);
+    echo '<div class="ui-field"><label class="ui-field__label" for="' . $id . '">' . e($label)
+        . '</label><select class="ui-field__control" id="' . $id . '" name="' . e($name) . '">';
     foreach ($options as $option) {
         if (!is_array($option)) {
             continue;
@@ -422,7 +428,7 @@ function view_render_admin_log_archive_policy_select(
             . ($selectedValue === $value ? ' selected' : '') . '>'
             . e((string) ($option['label'] ?? $value)) . '</option>';
     }
-    echo '</select></label>';
+    echo '</select></div>';
 }
 
 /**
@@ -449,7 +455,7 @@ function view_render_admin_log_archive_policy_metric(
         ? '<span class="admin-log-archive-value-unavailable">' . e($display) . '</span>'
         : e($display);
     if ($key === 'archive_state' && !$unavailable) {
-        $valueHtml = '<span class="admin-log-archive-state-chip">'
+        $valueHtml = '<span class="admin-log-archive-state-chip ui-chip-badge" data-ui-state="neutral">'
             . $valueHtml . '</span>';
     }
     echo '<div class="admin-log-archive-metric' . $itemClass . '"><dt>'

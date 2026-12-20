@@ -371,6 +371,7 @@ function render_gallery_parent_picker(
         $selectedGalleryId,
         $sourceGalleryId,
         [
+            'canonical_ui' => true,
             'allow_root' => true,
             'exclude_descendants' => true,
             'disable_prefill' => true,

@@ -120,7 +120,7 @@ function view_render_admin_new_gallery_page(array $viewModel): void
             . '</a></nav></header>';
     if ((string) ($viewModel['error_notice'] ?? '') !== '') {
         echo
-            '<div class="notice error" role="alert">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
                 . e((string) $viewModel['error_notice'])
                 . '</div>';
     }
@@ -131,11 +131,11 @@ function view_render_admin_new_gallery_page(array $viewModel): void
             . (string) ($viewModel['csrf_html'] ?? '');
     echo (string) ($viewModel['fields_html'] ?? '');
     echo
-        '<footer class="gallery-create-actions"><a href="'
+        '<footer class="gallery-create-actions ui-surface ui-surface--elevated"><a class="ui-button ui-button--quiet" href="'
             . e((string) ($viewModel['galleries_url'] ?? ''))
             . '">'
             . e(t('admin.gallery_list.cancel', 'Cancel'))
-            . '</a><button type="submit" class="button primary">'
+            . '</a><button type="submit" class="ui-button">'
             . e((string) ($viewModel['submit_label'] ?? ''))
             . '</button></footer></form></div>';
     render_footer();

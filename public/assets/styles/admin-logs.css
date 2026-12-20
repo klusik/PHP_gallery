@@ -356,17 +356,13 @@
 }
 
 .admin-page .admin-log-archive-help {
+    margin-block-start: .35rem;
     font-size: .8rem;
     line-height: 1.45;
 }
 
-.admin-page .admin-log-archive-help summary {
-    cursor: pointer;
-    color: var(--muted);
-}
-
-.admin-page .admin-log-archive-help p {
-    margin: .5rem 0 0;
+.admin-page .admin-log-archive-help > dl {
+    margin: 0;
 }
 
 .admin-page .admin-log-archive-table {
@@ -603,24 +599,14 @@
     padding-inline-start: 1.1rem;
 }
 
-/* Cached and current legacy forms still render native controls without UI classes. */
-.admin-page .admin-log-archive-plan-parts a[href]:where(:not(.ui-button)) {
-    display: inline-flex;
-    align-items: center;
-    min-block-size: var(--ui-touch-height);
-    padding-inline: .4rem;
-}
-
-@media (min-width: 701px) and (pointer: fine) {
-    .admin-page .admin-log-archive-policy-run-form button:where(:not(.ui-button)) {
-        min-block-size: 2rem;
-    }
-}
-
 @media (max-width: 700px), (pointer: coarse) {
-    .admin-page :is(.admin-log-archive-policy-settings, .admin-log-archive-segment-forms)
-        :is(select, input[type="number"]):where(:not(.ui-field__control)) {
+    .admin-page .admin-log-archive-policy-switch,
+    .admin-page .admin-log-archive-delete-confirm {
         min-block-size: var(--ui-touch-height);
+    }
+
+    .admin-page .admin-log-archive-policy-editor > .ui-disclosure__summary {
+        min-inline-size: var(--ui-touch-height);
     }
 }
 
@@ -629,9 +615,6 @@
         inline-size: 100%;
     }
 
-    .admin-page .admin-log-archive-policy-switch {
-        min-block-size: var(--ui-touch-height);
-    }
 }
 
 .admin-page .admin-log-archive-policy-run-form {
@@ -875,10 +858,11 @@
 }
 
 .admin-page .admin-log-policy-current {
-    display: inline;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
     font-size: .875rem;
     font-weight: 400;
-    color: color-mix(in srgb, var(--ink) 72%, var(--panel));
+    color: var(--ui-text-muted);
 }
 
 .admin-page .admin-log-archive-policy-form[data-saved-mode="archive"] .admin-log-archive-delete-confirm {

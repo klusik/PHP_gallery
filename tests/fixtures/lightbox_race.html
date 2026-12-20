@@ -10,6 +10,7 @@ Responsibilities:
   - Record browser-visible outcomes for out-of-order async completions.
   - Verify lazy source records retain physical owner and direct-tag permissions.
   - Exercise quick photo tagging through the real lightbox active-image lifecycle.
+  - Preserve the native Viewer collection disclosure on photo cards.
 Author: Rudolf Klusal
 License: MIT License (see LICENSE file in repository)
 -->
@@ -27,7 +28,13 @@ License: MIT License (see LICENSE file in repository)
 <body>
 <pre id="results">RUNNING</pre>
 <div data-lightbox-config data-lightbox-endpoint="/metadata" data-lightbox-total="30" data-lightbox-window-size="12"></div>
-<a id="card-a" href="/photo/a" data-lightbox-image data-image-id="1" data-gallery-id="7" data-source-gallery-id="70" data-quick-tag-enabled="1" data-quick-photo-tags="[]" data-lightbox-index="0" data-page-url="/photo/a" data-title="Photo A">Photo A</a>
+<article id="card-a" data-lightbox-image data-image-id="1" data-gallery-id="7" data-source-gallery-id="70" data-quick-tag-enabled="1" data-quick-photo-tags="[]" data-lightbox-index="0" data-page-url="/photo/a" data-title="Photo A">
+    <a class="image-preview-link" href="/photo/a">Photo A</a>
+    <details class="viewer-collection-add viewer-collection-card-overlay">
+        <summary aria-label="Add to collection"><span aria-hidden="true">+</span></summary>
+        <a href="/collections">Open collections</a>
+    </details>
+</article>
 <a id="card-b" href="/photo/b" data-lightbox-image data-image-id="2" data-gallery-id="7" data-source-gallery-id="70" data-quick-tag-enabled="1" data-quick-photo-tags="[]" data-lightbox-index="1" data-page-url="/photo/b" data-title="Photo B">Photo B</a>
 <a id="card-c" href="/photo/c" data-lightbox-image data-image-id="3" data-gallery-id="7" data-source-gallery-id="70" data-quick-tag-enabled="1" data-quick-photo-tags="[]" data-lightbox-index="2" data-page-url="/photo/c" data-title="Photo C">Photo C</a>
 <div data-lightbox hidden>
@@ -54,8 +61,8 @@ License: MIT License (see LICENSE file in repository)
     <p class="quick-photo-tag-status" data-quick-photo-tag-status id="quick-photo-tag-status" role="status" aria-live="polite"></p>
 </section>
 <script type="module">
-    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261216-p2d-assets-v1';
-    import {setupQuickPhotoTags} from '/public/assets/gallery-modules/quick-photo-tags.js?v=20261214-stage5b-qualification-r3';
+    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox-deferred.js?v=20261220-stage5-adoption-v1';
+    import {setupQuickPhotoTags} from '/public/assets/gallery-modules/quick-photo-tags.js?v=20261220-stage5-adoption-v1';
 
     // Type: integer. Units: CSS pixels.
     // Scope: transient VisualViewport geometry during the native fullscreen
@@ -432,6 +439,8 @@ License: MIT License (see LICENSE file in repository)
     const cardA = document.querySelector('#card-a');
     const cardB = document.querySelector('#card-b');
     const cardC = document.querySelector('#card-c');
+    const collection = cardA.querySelector('details');
+    const collectionTrigger = collection.querySelector('summary span');
     for (const [card, photo, id] of [[cardA, 'a', '1'], [cardB, 'b', '2'], [cardC, 'c', '3']]) {
         const preview = mediaSource(photo, 'preview');
         const full = mediaSource(photo, 'full');
@@ -449,7 +458,14 @@ License: MIT License (see LICENSE file in repository)
         for (const photo of ['A', 'B', 'C']) decodeGateSources.add(mediaKey(previewSources.get(photo)));
         setupGalleryLightbox();
 
-        cardA.click();
+        collectionTrigger.click();
+        check(collection.open && overlay.hidden,
+            'The native collection disclosure must open without activating the deferred lightbox.');
+        collectionTrigger.click();
+        check(!collection.open && overlay.hidden,
+            'The native collection disclosure must close without activating the deferred lightbox.');
+
+        cardA.querySelector('.image-preview-link').click();
         check(!overlay.hidden && overlay.classList.contains('is-initial-loading')
             && String(overlay.dataset.currentImageId || '') === '',
         'the deferred click exposes its loading shell without claiming an active photo before full setup');
@@ -559,6 +575,12 @@ License: MIT License (see LICENSE file in repository)
         const reopenKeyTwo = mediaKey(reopenSourceTwo);
         decodeGateSources.add(reopenKeyTwo);
         document.querySelector('[data-lightbox-action="close"]').click();
+        collectionTrigger.click();
+        check(collection.open && overlay.hidden,
+            'The native collection disclosure must open after the full lightbox has loaded.');
+        collectionTrigger.click();
+        check(!collection.open && overlay.hidden,
+            'The native collection disclosure must close without reopening the full lightbox.');
         cardA.click();
         await waitForImageRequest(reopenKeyTwo);
         await releaseImage(reopenKeyTwo);

@@ -49,11 +49,11 @@ function view_render_admin_gallery_dates_row(array $viewModel): void
 {
     $galleryId = (int) ($viewModel['gallery_id'] ?? 0);
     echo
-        '<tr'
-            . (!empty($viewModel['muted']) ? ' class="is-muted-row"' : '')
-            . '>';
+        '<tr class="ui-table__row'
+            . (!empty($viewModel['muted']) ? ' is-muted-row' : '')
+            . '">';
     echo
-        '<td><label class="admin-checkbox-row"><input type="checkbox" name="apply_gallery_ids[]" value="'
+        '<td class="ui-table__cell"><label class="admin-checkbox-row"><input type="checkbox" name="apply_gallery_ids[]" value="'
             . $galleryId
             . '"'
             . (!empty($viewModel['checked']) ? ' checked' : '')
@@ -61,29 +61,29 @@ function view_render_admin_gallery_dates_row(array $viewModel): void
             . e((string) ($viewModel['apply_label'] ?? ''))
             . '</span></label></td>';
     echo
-        '<td><strong><a href="'
+        '<th class="ui-table__row-heading" scope="row"><a class="ui-navigation__link" href="'
             . e((string) ($viewModel['edit_url'] ?? ''))
             . '">'
             . e((string) ($viewModel['title'] ?? ''))
-            . '</a></strong><small>'
+            . '</a><small class="admin-gallery-date-source">'
             . e((string) ($viewModel['folder_path'] ?? ''))
-            . '</small></td>';
+            . '</small></th>';
     if ((string) ($viewModel['current_label'] ?? '') !== '') {
-        echo '<td>' . e((string) $viewModel['current_label']) . '</td>';
+        echo '<td class="ui-table__cell admin-gallery-date-current">' . e((string) $viewModel['current_label']) . '</td>';
     } else {
         echo
-            '<td><span class="muted">'
+            '<td class="ui-table__cell admin-gallery-date-current"><small class="muted">'
                 . e((string) ($viewModel['no_current_label'] ?? ''))
-                . '</span></td>';
+                . '</small></td>';
     }
     echo
-        '<td><strong>'
+        '<td class="ui-table__cell admin-gallery-date-suggestion-summary"><strong>'
             . e((string) ($viewModel['suggested_label'] ?? ''))
-            . '</strong><small>'
+            . '</strong><small class="admin-gallery-date-source">'
             . e((string) ($viewModel['source_counts_label'] ?? ''))
             . '</small></td>';
     echo
-        '<td><div class="admin-date-range-inputs admin-date-suggestion-inputs">';
+        '<td class="ui-table__cell"><div class="admin-date-range-inputs admin-date-suggestion-inputs">';
     echo
         '<div class="ui-field"><label class="ui-field__label" for="gallery-date-review-start-' . $galleryId . '">'
             . e((string) ($viewModel['from_label'] ?? ''))
@@ -116,13 +116,13 @@ function view_render_admin_gallery_dates_page(array $viewModel): void
 {
     if ((string) ($viewModel['notice'] ?? '') !== '') {
         echo
-            '<div class="notice">'
+            '<div class="notice ui-feedback ui-feedback--notice" data-ui-state="info" role="status">'
                 . e((string) $viewModel['notice'])
                 . '</div>';
     }
 
     echo
-        '<section class="hero admin-dashboard-hero"><div><p class="admin-kicker">'
+        '<header class="admin-workspace-header"><div><p class="admin-kicker">'
             . e((string) ($viewModel['kicker'] ?? ''))
             . '</p><h1>'
             . e((string) ($viewModel['title'] ?? ''))
@@ -131,17 +131,17 @@ function view_render_admin_gallery_dates_page(array $viewModel): void
             . '</p></div><div class="admin-hero-actions">';
     foreach ((array) ($viewModel['hero_actions'] ?? []) as $action) {
         echo
-            '<a class="button secondary" href="'
+            '<a class="ui-button ui-button--secondary" href="'
                 . e((string) ($action['url'] ?? ''))
                 . '">'
                 . e((string) ($action['label'] ?? ''))
                 . '</a>';
     }
-    echo '</div></section>';
+    echo '</div></header>';
 
     if (empty($viewModel['exif_schema_ready'])) {
         echo
-            '<section class="panel"><p class="muted">'
+            '<section class="panel ui-surface"><p class="ui-feedback" data-ui-state="warning">'
                 . e((string) ($viewModel['exif_unavailable_label'] ?? ''))
                 . '</p></section>';
         return;
@@ -150,16 +150,16 @@ function view_render_admin_gallery_dates_page(array $viewModel): void
     $rows = (array) ($viewModel['rows'] ?? []);
     if ($rows === []) {
         echo
-            '<section class="panel"><h2>'
+            '<section class="panel ui-surface"><h2>'
                 . e((string) ($viewModel['empty_title'] ?? ''))
-                . '</h2><p class="muted">'
+                . '</h2><p class="ui-feedback" data-ui-state="info">'
                 . e((string) ($viewModel['empty_hint'] ?? ''))
                 . '</p></section>';
         return;
     }
 
     echo
-        '<section class="panel admin-gallery-date-suggestions"><form method="post" action="'
+        '<section class="panel ui-surface admin-gallery-date-suggestions"><form method="post" action="'
             . e((string) ($viewModel['form_action'] ?? ''))
             . '">'
             . csrf_field();
@@ -170,17 +170,18 @@ function view_render_admin_gallery_dates_page(array $viewModel): void
                 . '">';
     }
     echo
-        '<div class="admin-tab-intro"><div><p class="admin-kicker">'
+        '<header class="admin-gallery-date-intro"><p class="admin-kicker">'
             . e((string) ($viewModel['suggestions_kicker'] ?? ''))
-            . '</p><h2>'
+            . '</p><h2 id="admin-gallery-date-suggestions-title">'
             . e((string) ($viewModel['suggestions_title'] ?? ''))
-            . '</h2></div><p class="muted">'
+            . '</h2><p class="muted">'
             . e((string) ($viewModel['suggestions_help'] ?? ''))
-            . '</p></div>';
+            . '</p></header>';
     echo
-        '<div class="admin-table-scroll"><table class="admin-table"><thead><tr>';
+        '<div class="admin-table-scroll" tabindex="0" role="region" aria-labelledby="admin-gallery-date-suggestions-title">'
+        . '<table class="admin-table ui-table admin-gallery-dates-table"><thead><tr>';
     foreach ((array) ($viewModel['column_labels'] ?? []) as $label) {
-        echo '<th>' . e((string) $label) . '</th>';
+        echo '<th class="ui-table__heading" scope="col">' . e((string) $label) . '</th>';
     }
     echo '</tr></thead><tbody>';
     foreach ($rows as $row) {
@@ -188,9 +189,9 @@ function view_render_admin_gallery_dates_page(array $viewModel): void
     }
     echo '</tbody></table></div>';
     echo
-        '<div class="admin-form-actions"><button type="submit">'
+        '<div class="admin-form-actions admin-hero-actions"><button class="ui-button" type="submit">'
             . e((string) ($viewModel['apply_selected_label'] ?? ''))
-            . '</button><a class="button secondary" href="'
+            . '</button><a class="ui-button ui-button--secondary" href="'
             . e((string) ($viewModel['cancel_url'] ?? ''))
             . '">'
             . e((string) ($viewModel['cancel_label'] ?? ''))

@@ -142,6 +142,27 @@ $anonymousPublicStyles = shared_layout_stylesheet_files_for_context(
     null,
     false,
 );
+$viewerCollectionStyles = shared_layout_stylesheet_files_for_context(
+    'public-page',
+    null,
+    false,
+    'viewer_collections',
+);
+assert_public_asset_same(
+    ['assets/styles/ui-table.css'],
+    array_values(array_diff($viewerCollectionStyles, $anonymousPublicStyles)),
+    'Viewer Collections adds only its canonical list asset',
+);
+assert_public_asset_same(
+    array_search('assets/styles/public.css', $viewerCollectionStyles, true) - 1,
+    array_search('assets/styles/ui-table.css', $viewerCollectionStyles, true),
+    'the route-specific component keeps its place in the shared cascade',
+);
+assert_public_asset_same(
+    $anonymousPublicStyles,
+    shared_layout_stylesheet_files_for_context('public-page', null, false, 'gallery'),
+    'visitor galleries retain the common asset set',
+);
 assert_public_asset_contains(
     'assets/styles/public-shared.css',
     $anonymousPublicStyles,

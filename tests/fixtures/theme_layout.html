@@ -79,13 +79,25 @@ try {
     check(pickers[0].querySelector('[data-gallery-search-picker-value]').value==='84','actual shared picker commits selected gallery ID');
     tab('cards'); edit(find('[name="public_thumbnail_rendering_mode"]'),'responsive');
     check(find('[name="public_thumbnail_rendering_mode"]').value==='responsive','permanent responsive renderer remains selectable');
+    const rendererHelp = find('#admin-public-thumbnail-rendering-help');
+    const rendererDisclosure = rendererHelp.closest('details');
+    check(!rendererDisclosure.open && !rendererHelp.checkVisibility(), 'rendering help begins collapsed');
+    rendererDisclosure.querySelector('summary').click();
+    check(rendererDisclosure.open && rendererHelp.checkVisibility()
+        && find('[name="public_thumbnail_rendering_mode"]').getAttribute('aria-describedby').split(' ').includes(rendererHelp.id),
+        'the native disclosure reveals the original control description');
     edit(find('[name="public_thumbnail_rendering_mode"]'),'progressive'); edit(find('[name="public_thumbnail_rendering_mode"]'),'responsive');
     tab('grids'); edit(find('[data-pagination-columns]'),'5'); edit(find('[data-pagination-rows]'),'6');
     check(find('[data-pagination-columns-display]').textContent==='5' && find('[data-pagination-rows-display]').textContent==='6' && find('[data-pagination-items-preview]').textContent==='30','pagination ranges synchronize both readouts and product');
     edit(find('[data-home-grid-columns]'),'7'); edit(find('[data-home-grid-rows]'),'8');
     check(find('[data-home-grid-columns-display]').textContent==='7' && find('[data-home-grid-rows-display]').textContent==='8' && find('[data-home-grid-items-preview]').textContent==='56','main page ranges synchronize readouts and capacity');
     edit(find('[name="theme_lightbox_browsing_mode"]'),'3d_carousel');
-    const reset=find('[name="reset_all_gallery_grid_overrides"]'); reset.click();
+    const reset=find('[name="reset_all_gallery_grid_overrides"]');
+    const resetDisclosure = reset.closest('details');
+    check(!resetDisclosure.open && !reset.checkVisibility(), 'grid reset remains a secondary action on demand');
+    resetDisclosure.querySelector('summary').click();
+    check(resetDisclosure.open && reset.checkVisibility(), 'native expansion reveals the grid reset submitter');
+    reset.click();
     check(confirms===1 && submits.length===0,'cancelled existing confirmation prevents grid reset submission');
     find('[data-admin-tab-target="admin-theme-tab-appearance"]').click(); edit(find('[data-theme-color-hex]'),'invalid');
     find('[data-admin-tab-target="admin-theme-tab-layout"]').click(); tab('grids'); approve=true; reset.click();

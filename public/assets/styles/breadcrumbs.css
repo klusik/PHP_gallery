@@ -9,7 +9,8 @@
  * License: MIT License (see LICENSE file in repository)
  */
 
-.ui-navigation__link {
+.ui-navigation__link,
+.ui-navigation__position {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -42,15 +43,53 @@
     color: var(--ui-feedback-caution);
 }
 
+/* Pagination keeps linked destinations and passive page positions aligned.
+   The 32px desktop target matches the public toolbar beside gallery results. */
+.ui-navigation--pagination :is(.ui-navigation__link, .ui-navigation__position) {
+    display: inline-flex;
+    justify-content: center;
+    min-width: max(32px, var(--ui-control-height));
+    min-height: max(32px, var(--ui-control-height));
+    background: var(--ui-surface-bg);
+    border: 1px solid var(--ui-border);
+}
+
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+    .ui-navigation--pagination :is(.ui-navigation__link, .ui-navigation__position) {
+        background: var(--ui-surface-media);
+        -webkit-backdrop-filter: blur(12px);
+        backdrop-filter: blur(12px);
+    }
+}
+
+.ui-navigation--pagination .ui-navigation__link:is(:hover, :focus-visible),
+.ui-navigation--pagination .ui-navigation__position[aria-current="page"] {
+    background: var(--ui-surface-subtle);
+}
+
+.ui-navigation--pagination .ui-navigation__position[aria-current="page"] {
+    box-shadow: inset 0 -1px var(--ui-focus-ring);
+}
+
+.ui-navigation__position[aria-disabled="true"] {
+    opacity: .5;
+    cursor: default;
+}
+
 .ui-navigation[hidden],
-.ui-navigation__link[hidden] { display: none; }
+.ui-navigation__link[hidden],
+.ui-navigation__position[hidden] { display: none; }
 
 @media (max-width: 700px), (pointer: coarse) {
     .ui-navigation__link { min-height: var(--ui-touch-height); }
+    .ui-navigation--pagination :is(.ui-navigation__link, .ui-navigation__position) {
+        min-width: var(--ui-touch-height);
+        min-height: var(--ui-touch-height);
+    }
 }
 
 @media (forced-colors: active) {
-    .ui-navigation__link[aria-current="page"] {
+    :is(.ui-navigation__link, .ui-navigation__position)[aria-current="page"] {
         outline: 1px solid Highlight;
         outline-offset: -1px;
     }

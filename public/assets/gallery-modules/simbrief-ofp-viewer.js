@@ -178,6 +178,7 @@ function loadPdfjs() {
 function buildOfpDialog(copy) {
     const dialog = document.createElement('dialog');
     dialog.className = 'lightbox simbrief-ofp-dialog';
+    dialog.dataset.uiSpecialization = 'simbrief-ofp-document';
     dialog.setAttribute('aria-label', copy.title);
     dialog.innerHTML = [
         '<div class="simbrief-ofp-root" data-ofp-root>',

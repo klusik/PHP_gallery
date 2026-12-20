@@ -302,7 +302,11 @@ namespace {
         picker_seed(10000);
         echo
             '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            . '<link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/public.css">'
+            . '<link rel="stylesheet" href="/base.css">';
+        foreach (['tokens', 'field', 'surface', 'help', 'disclosure', 'feedback', 'chip'] as $owner) {
+            echo '<link rel="stylesheet" href="/ui-' . $owner . '.css">';
+        }
+        echo '<link rel="stylesheet" href="/public.css"><link rel="stylesheet" href="/ui-button.css">'
             . '<title>Picker browser fixture</title></head><body>';
         echo
             '<div id="panel"><form id="parent-form"><input type="hidden" name="parent_id" value="666" disabled>';
@@ -322,6 +326,7 @@ namespace {
             'csrf_token' => 'synthetic-token', 'move_url' => '/manager-move',
             'destination_picker_html' => Gallery\Controllers\render_gallery_search_picker('', 0, 1, [
                 'id' => 'picture-manager-destination-1', 'disable_prefill' => true,
+                'canonical_ui' => true,
                 'hidden_attributes' => ['data-picture-manager-destination' => ''],
             ]),
         ]);

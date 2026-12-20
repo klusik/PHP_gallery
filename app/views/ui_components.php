@@ -32,6 +32,8 @@ use function Gallery\Core\e;
  *     js_scope?:array<string,list<string>>, token_sources?:array<string,list<string>>,
  *     passive_specimens?:array<string,array<string,array{renderer:string,tag:string,class:string,
  *         reason:string,browser_fixture:string}>>,
+ *     specialized_consumers?:array<string,array<string,array{owner:string,purpose:string,
+ *         reason:string,browser_fixture:string}>>,
  *     theme_tokens?:list<string>
  * }> Contracts indexed by family. Source scopes map files to stable markup hooks
  *     and their required classes. Declaration names also match longhands.
@@ -66,19 +68,58 @@ function view_ui_component_registry(): array
                     '#admin-gallery-tags' => 'ui-field__control',
                 ],
                 'app/views/admin_cooperative_galleries.php' => ['data-cooperative-code' => 'ui-field__control'],
-                'app/views/admin_gallery_forms.php' => ['data-simbrief-identifier' => 'ui-field__control'],
+                'app/views/admin_gallery_forms.php' => [
+                    'data-simbrief-identifier' => 'ui-field__control',
+                    'data-gallery-title-completion-input' => 'ui-field__control',
+                    'data-gallery-description-textarea' => 'ui-field__control',
+                    'data-content-language-select' => 'ui-field__control',
+                ],
                 'app/views/admin_uploads.php' => ['data-icloud-url' => 'ui-field__control'],
+                'app/views/admin_media_renamer.php' => [
+                    '.admin-media-renamer-single' => 'ui-field',
+                    '.admin-media-renamer-search' => 'ui-field',
+                ],
                 'app/views/gallery_consistency.php' => ['data-consistency-scope' => 'ui-field__control'],
                 'app/views/admin_music.php' => ['#admin-music-query' => 'ui-field__control'],
                 'app/views/admin_configuration_audit.php' => [
                     'data-audit-search' => 'ui-field__control',
                     'data-audit-filter' => 'ui-field__control',
                 ],
+                'app/views/admin_log_archive_policy.php' => ['data-admin-log-processing-mode' => 'ui-field__control'],
+                'app/views/public_search.php' => ['.public-home-search-input' => 'ui-field__control'],
+                'app/views/public_gallery_controls.php' => ['#gallery-access-password' => 'ui-field__control'],
+                'app/views/viewer_collections.php' => [
+                    '#viewer-collection-create-title' => 'ui-field__control',
+                    '#viewer-collection-detail-title' => 'ui-field__control',
+                ],
+                'app/views/viewer_collection_shares.php' => ['.viewer-collection-share-url' => 'ui-field__control'],
+                'app/views/admin_public_inline.php' => [
+                    'name="title"' => 'ui-field__control',
+                    'name="visibility"' => 'ui-field__control',
+                    'name="sort_order"' => 'ui-field__control',
+                    'name="editorial_rating"' => 'ui-field__control',
+                    'name="tags"' => 'ui-field__control',
+                ],
+                'app/views/navigation_data.php' => ['name="ident"' => 'ui-field__control'],
                 'app/views/smart_galleries.php' => ['data-smart-gallery-placement-mode' => 'ui-field__control'],
                 'app/views/upload_automation.php' => ['data-admin-copy-input' => 'ui-field__control'],
                 'app/views/viewer_accounts.php' => ['#viewer-login-remember-description' => 'ui-field__description'],
             ],
-            'legacy_consumers' => ['Viewer registration, account recovery and Admin Tags form fields.'],
+            'rendered_parts' => [
+                'ui-field__control' => [
+                    'tags' => ['input', 'textarea', 'select'],
+                    'properties' => [
+                        'color', 'background-color', 'border-top-color', 'border-top-style',
+                        'border-radius', 'font-size', 'line-height', 'min-height',
+                    ],
+                ],
+            ],
+            'js_scope' => [
+                'public/assets/gallery-modules/admin-refresh-progress.js' => [
+                    '<select class="ui-field__control" name="target_gallery_id">',
+                ],
+            ],
+            'legacy_consumers' => [],
             'legacy_exceptions' => ['Date, range, file and color inputs have specialist controls and native semantics.'],
             'verification' => ['Literal pilot hooks and CSS ownership', 'Settings, mounted editor and viewer browser fixtures'],
             'css_aliases' => [],
@@ -103,10 +144,16 @@ function view_ui_component_registry(): array
             'properties' => ['surface', 'border', 'radius'],
             'source_scope' => [
                 'app/views/admin_settings.php' => ['data-admin-settings-savebar' => 'ui-surface ui-surface--elevated'],
-                'app/views/admin_gallery_edit_tabs.php' => ['.admin-gallery-identity-card' => 'ui-surface ui-surface--subtle'],
+                'app/views/admin_gallery_edit_tabs.php' => [
+                    '.admin-gallery-identity-card' => 'ui-surface ui-surface--subtle',
+                    '.admin-gallery-smart-attachments' => 'ui-surface',
+                ],
                 'app/views/admin_gallery_forms.php' => [
                     '.gallery-create-content' => 'ui-surface',
                     '.gallery-create-settings' => 'ui-surface',
+                    '.gallery-create-destination' => 'ui-surface ui-surface--subtle',
+                    '.admin-content-language-options' => 'ui-surface ui-surface--elevated',
+                    '.admin-gallery-route-content' => 'ui-surface ui-surface--elevated',
                     'data-content-translation-language' => 'ui-surface ui-surface--flat',
                     'data-simbrief-description-tool' => 'ui-surface',
                 ],
@@ -119,6 +166,22 @@ function view_ui_component_registry(): array
                     '.admin-music-album-detail' => 'ui-surface',
                     '.admin-music-bulk' => 'ui-surface',
                 ],
+                'app/views/admin_log_archive_policy.php' => ['.admin-log-archive-segment-picker' => 'ui-surface'],
+                'app/views/admin_gallery_discovery.php' => ['.gallery-create-actions' => 'ui-surface ui-surface--elevated'],
+                'app/views/navigation_data.php' => ['.admin-navdata-panel' => 'ui-surface ui-surface--subtle'],
+                'app/views/public_search.php' => ['.public-home-search-results' => 'ui-surface ui-surface--media ui-surface--elevated'],
+                'app/views/public_gallery_controls.php' => [
+                    '.public-gallery-control-bar' => 'ui-surface ui-surface--translucent',
+                    '.picture-manager-toolbar' => 'ui-surface ui-surface--elevated',
+                    '.picture-manager-panel' => 'ui-surface ui-surface--translucent ui-surface--elevated',
+                ],
+                'app/views/viewer_collections.php' => ['.viewer-collection-add-menu' => 'ui-surface'],
+                'app/views/admin_media_renamer.php' => ['.admin-media-renamer-gallery-picker' => 'ui-surface'],
+                'app/views/public_gallery_pages.php' => ['.quick-photo-tag-popover' => 'ui-surface ui-surface--media'],
+                'app/views/public_gallery_lightbox.php' => [
+                    '.gallery-media-panel' => 'ui-surface',
+                    '.presentation-consent' => 'ui-surface',
+                ],
                 'app/views/smart_galleries.php' => [
                     'data-smart-gallery-editor-workspace' => 'ui-surface',
                     '.admin-smart-gallery-save-bar' => 'ui-surface',
@@ -130,7 +193,7 @@ function view_ui_component_registry(): array
                 ],
                 'app/views/viewer_accounts.php' => ['.viewer-login' => 'ui-surface ui-surface--subtle'],
             ],
-            'legacy_consumers' => ['Unmigrated dashboard panels, media manager cards and public account panels.'],
+            'legacy_consumers' => [],
             'legacy_exceptions' => ['Fullscreen viewer media, map layers and thumbnail aspect ratios remain feature layout.'],
             'verification' => ['Literal pilot hooks and CSS ownership', 'Catalog palette and actual mounted panel cascade'],
             'css_aliases' => [],
@@ -162,12 +225,20 @@ function view_ui_component_registry(): array
                 'app/views/admin_cron.php' => ['.cron-help' => 'ui-help'],
                 'app/views/admin_music.php' => ['.admin-music-upload-help' => 'ui-help'],
                 'app/views/admin_storage_statistics.php' => ['.admin-storage-help' => 'ui-help'],
+                'app/views/admin_dashboard_sections.php' => ['data-cache-help' => 'ui-help'],
+                'app/views/admin_gallery_forms.php' => ['.gallery-description-format-help' => 'ui-help'],
+                'app/views/public_gallery_controls.php' => [
+                    '.public-gallery-control-help' => 'ui-help',
+                    '.public-gallery-control-help-panel' => 'ui-help__panel',
+                    '.picture-manager-help-toggle' => 'ui-help__trigger',
+                    '.picture-manager-help' => 'ui-help__panel',
+                ],
                 'app/views/gallery_consistency.php' => [
                     '.consistency-help' => 'ui-help',
                     '.consistency-help-content' => 'ui-help__panel',
                 ],
             ],
-            'legacy_consumers' => ['Admin Tags field help, public sort help and gallery media controls.'],
+            'legacy_consumers' => [],
             'legacy_exceptions' => ['Fullscreen viewer help retains its overlay lifecycle.'],
             'verification' => ['Literal trigger and panel hooks', 'Catalog and Settings keyboard/dismissal checks'],
             'css_aliases' => [],
@@ -178,14 +249,17 @@ function view_ui_component_registry(): array
         ],
         'disclosure' => [
             'stylesheet' => 'ui-disclosure.css',
-            'classes' => ['ui-disclosure', 'ui-disclosure--popover', 'ui-disclosure__summary', 'ui-disclosure__body', 'admin-content-translations'],
+            'classes' => [
+                'ui-disclosure', 'ui-disclosure--flat', 'ui-disclosure--popover',
+                'ui-disclosure__summary', 'ui-disclosure__body', 'admin-content-translations',
+            ],
             'tokens' => [
                 '--ui-border', '--ui-control-height', '--ui-control-radius', '--ui-focus-ring',
                 '--ui-surface-bg', '--ui-surface-radius', '--ui-surface-subtle', '--ui-text',
                 '--ui-touch-height',
             ],
             'states' => ['open'],
-            'variants' => ['In-flow details', 'Anchored action popover'],
+            'variants' => ['In-flow details', 'Flat group', 'Anchored action popover'],
             'semantic_markup' => 'Native details/summary with a content body. The anchored variant uses a named native trigger for its action popover.',
             'renderers' => ['view_ui_disclosure'],
             'js_responsibilities' => [],
@@ -194,23 +268,87 @@ function view_ui_component_registry(): array
                 'app/views/admin_gallery_forms.php' => [
                     '.admin-content-translations' => 'ui-disclosure',
                     '.admin-content-translation-list' => 'ui-disclosure__body',
+                    '.gallery-create-simbrief' => 'ui-disclosure ui-disclosure--flat',
+                    '.admin-gallery-advanced-settings' => 'ui-disclosure ui-disclosure--flat',
+                    'data-content-language-picker' => 'ui-disclosure ui-disclosure--popover',
+                    '.admin-gallery-route-disclosure' => 'ui-disclosure ui-disclosure--popover',
                 ],
                 'app/views/admin_gallery_edit_tabs.php' => [
                     '.admin-simbrief-legacy-disclosure' => 'ui-disclosure',
                     '.admin-simbrief-legacy-replace' => 'ui-disclosure',
+                    '.admin-smart-attachment-picker' => 'ui-disclosure',
                 ],
                 'app/views/admin_gallery_edit_components.php' => ['.admin-editor-advanced-tools' => 'ui-disclosure'],
                 'app/views/admin_uploads.php' => ['.gallery-upload-advanced' => 'ui-disclosure'],
                 'app/views/admin_cron.php' => ['.cron-row-detail' => 'ui-disclosure ui-disclosure--popover'],
                 'app/views/admin_configuration_audit.php' => ['.admin-configuration-audit-more' => 'ui-disclosure ui-disclosure--popover'],
+                'app/views/admin_dashboard.php' => ['.admin-navdata-import-details' => 'ui-disclosure ui-disclosure--flat'],
+                'app/views/admin_dashboard_sections.php' => [
+                    '.admin-media-details' => 'ui-disclosure ui-disclosure--flat',
+                    '.admin-content-reset-details' => 'ui-disclosure ui-disclosure--flat',
+                    '.admin-thumbnail-check-galleries' => 'ui-disclosure ui-disclosure--flat',
+                    'data-cache-unverified' => 'ui-disclosure ui-disclosure--flat',
+                    'data-cache-diagnostics' => 'ui-disclosure ui-disclosure--flat',
+                ],
+                'app/views/admin_log_archive_policy.php' => [
+                    '.admin-log-archive-policy-editor' => 'ui-disclosure',
+                    '.admin-log-archive-policy-form' => 'ui-disclosure__body',
+                    '.admin-log-archive-diagnostics' => 'ui-disclosure',
+                    '.admin-log-archive-diagnostics-content' => 'ui-disclosure__body',
+                    '.admin-log-archive-evidence' => 'ui-disclosure ui-disclosure--flat',
+                    '.admin-log-archive-evidence-content' => 'ui-disclosure__body',
+                ],
+                'app/views/admin_log_incidents.php' => ['.admin-log-archive-help' => 'ui-disclosure ui-disclosure--flat'],
+                'app/views/admin_language_settings.php' => [
+                    '.theme-language-design-colors' => 'ui-disclosure ui-disclosure--flat',
+                    '.theme-language-design-spacing' => 'ui-disclosure ui-disclosure--flat',
+                ],
+                'app/views/admin_theme.php' => [
+                    '.theme-language-import' => 'ui-disclosure ui-disclosure--flat',
+                    '.admin-language-key-details' => 'ui-disclosure ui-disclosure--flat',
+                    '.admin-language-conventions' => 'ui-disclosure ui-disclosure--flat',
+                    '.theme-layout-details' => 'ui-disclosure ui-disclosure--flat',
+                    '.theme-media-details' => 'ui-disclosure ui-disclosure--flat',
+                ],
+                'app/views/admin_render_profiler.php' => ['data-admin-render-profile' => 'ui-disclosure'],
+                'app/views/navigation_data.php' => ['.admin-navdata-rules-panel' => 'ui-disclosure'],
+                'app/views/viewer_accounts.php' => [
+                    'data-admin-viewer-security' => 'ui-disclosure ui-disclosure--flat',
+                    '.admin-viewer-row-actions' => 'ui-disclosure ui-disclosure--flat',
+                ],
+                'app/views/admin_media_renamer.php' => ['.admin-media-renamer-plan-card' => 'ui-disclosure'],
+                'app/views/admin_music.php' => [
+                    '.admin-music-preferences' => 'ui-disclosure ui-disclosure--popover',
+                    '.admin-music-merge' => 'ui-disclosure ui-disclosure--popover',
+                    '.admin-music-variants' => 'ui-disclosure ui-disclosure--popover',
+                    '.admin-music-locations' => 'ui-disclosure ui-disclosure--popover',
+                    '.admin-music-edit' => 'ui-disclosure ui-disclosure--popover',
+                    '.admin-music-split' => 'ui-disclosure ui-disclosure--popover',
+                    '.admin-music-album-options' => 'ui-disclosure ui-disclosure--popover',
+                ],
+                'app/views/viewer_collections.php' => [
+                    '.viewer-collection-add-button' => 'ui-disclosure__summary',
+                    '.viewer-collection-add-menu' => 'ui-disclosure__body',
+                ],
+                'app/views/public_gallery_controls.php' => ['.picture-manager-create-disclosure' => 'ui-disclosure'],
+                'app/views/public_gallery_lightbox.php' => ['.gallery-media-widget' => 'ui-disclosure ui-disclosure--popover'],
             ],
-            'legacy_consumers' => ['Download file lists and Admin diagnostics disclosures.'],
+            'rendered_parts' => [
+                'ui-disclosure' => [
+                    'tags' => ['details'],
+                    'properties' => ['background-color', 'border-top-color', 'border-top-width', 'border-radius'],
+                ],
+                'ui-disclosure__summary' => [
+                    'tags' => ['summary'],
+                    'properties' => ['color', 'font-size', 'min-height'],
+                ],
+            ],
+            'legacy_consumers' => [],
             'legacy_exceptions' => [
                 'Public tag disclosure uses compact chip presentation and the native details lifecycle.',
-                'Prior archive settings, diagnostics and evidence summaries use the same disclosure appearance during the staged migration.',
             ],
             'verification' => ['Literal pilot hooks and CSS ownership', 'Catalog and mounted translation content behavior'],
-            'css_aliases' => ['admin-log-archive-policy-editor', 'admin-log-archive-diagnostics', 'admin-log-archive-evidence'],
+            'css_aliases' => [],
             'owned_declarations' => [
                 'background', 'border', 'outline', 'font', 'color',
                 'box-shadow', 'backdrop-filter', 'line-height',
@@ -239,13 +377,14 @@ function view_ui_component_registry(): array
                     'data-admin-settings-feedback' => 'ui-feedback',
                     'data-admin-settings-errors' => 'ui-feedback ui-feedback--notice',
                 ],
-                'app/views/admin_dashboard.php' => ['data-admin-gallery-list-empty' => 'ui-feedback'],
                 'app/views/admin_tags.php' => ['data-admin-tags-empty' => 'ui-feedback'],
                 'app/views/admin_configuration_audit.php' => ['.admin-configuration-audit-feedback' => 'ui-feedback'],
                 'app/views/public_gallery_pages.php' => [
                     'data-download-warning' => 'ui-feedback',
                     'id="gallery-download-status"' => 'ui-feedback',
+                    '.quick-photo-tag-status' => 'ui-feedback',
                 ],
+                'app/views/public_gallery_controls.php' => ['.picture-manager-status' => 'ui-feedback'],
                 'app/views/public_gallery_lightbox.php' => [
                     'data-lightbox-description-status' => 'ui-feedback',
                 ],
@@ -253,9 +392,18 @@ function view_ui_component_registry(): array
                     'data-simbrief-dispatch-error' => 'ui-feedback',
                 ],
                 'app/views/admin_dashboard.php' => [
+                    'data-admin-gallery-list-empty' => 'ui-feedback',
                     'data-admin-gallery-order-status' => 'ui-feedback',
                     'data-gallery-filter-summary' => 'ui-feedback',
+                    'data-navdata-update-status' => 'ui-feedback',
                 ],
+                'app/views/admin_theme.php' => [
+                    '.theme-custom-css-error' => 'ui-feedback ui-feedback--notice',
+                    'data-visual-editor-availability' => 'ui-feedback',
+                    'data-css-override-status' => 'ui-feedback',
+                    'data-css-override-message' => 'ui-feedback',
+                ],
+                'app/views/navigation_data.php' => ['data-admin-navdata-lookup-result' => 'ui-feedback ui-feedback--notice'],
                 'app/views/admin_cooperative_galleries.php' => [
                     'data-cooperative-status' => 'ui-feedback',
                     'data-cooperative-error-message' => 'ui-feedback ui-feedback--notice',
@@ -275,11 +423,21 @@ function view_ui_component_registry(): array
                 'app/views/gallery_consistency.php' => ['data-consistency-status' => 'ui-feedback'],
                 'app/views/upload_automation.php' => ['data-admin-copy-status' => 'ui-feedback'],
             ],
+            'js_scope' => [
+                'public/assets/gallery-modules/public-home-search.js' => [
+                    "status.className = 'public-home-search-status ui-feedback'",
+                ],
+                'public/assets/gallery-modules/theme-customization.js' => [
+                    "status.dataset.uiState = unsaved ? 'unsaved' : 'saved'",
+                    "message.dataset.uiState = confirmed ? 'success' : 'error'",
+                ],
+                'public/assets/gallery-modules/admin-navdata-panel.js' => ['result.dataset.uiState = state'],
+            ],
             'legacy_exceptions' => [
                 'admin_theme.php Theme reset and Custom CSS errors retain the .notice compatibility markup.',
                 'ui-feedback.css owns the shared .notice compatibility treatment.',
             ],
-            'legacy_consumers' => ['Public account notifications and Admin maintenance and connection feedback.'],
+            'legacy_consumers' => [],
             'verification' => ['Literal and generated markup, state and CSS ownership', 'Live region and contrast browser fixtures'],
             'css_aliases' => [
                 'admin-settings-feedback',
@@ -310,6 +468,7 @@ function view_ui_component_registry(): array
             'js_responsibilities' => [
                 'gallery-download.js owns progress measurement and download phases.',
                 'admin-core.js builds the shared Admin meter. Upload phases and confirmed counts remain with their transport or job owners.',
+                'admin-cron.js recreates the native thin schedule meter when the next run has a measured wait interval.',
             ],
             'properties' => ['label', 'determinate value', 'indeterminate mode', 'optional value and actions'],
             'source_scope' => [
@@ -342,6 +501,16 @@ function view_ui_component_registry(): array
                 ],
                 'app/views/public_render_profiler.php' => ['data-gallery-benchmark-progress-bar' => 'ui-progress__bar'],
             ],
+            'js_scope' => [
+                'public/assets/gallery-modules/admin-browser-upload.js' => [
+                    "document.createElement('progress')",
+                    "bar.className = 'ui-progress__bar ui-progress__bar--compact'",
+                ],
+                'public/assets/gallery-modules/admin-cron.js' => [
+                    "document.createElement('progress')",
+                    "bar.className = 'ui-progress__bar ui-progress__bar--thin cron-wait-progress'",
+                ],
+            ],
             'legacy_exceptions' => [
                 'Cached progress class names resolve to the shared track. The thumbnail-progress wrapper remains a layout hook.',
             ],
@@ -364,7 +533,7 @@ function view_ui_component_registry(): array
         'dialog' => [
             'stylesheet' => 'ui-dialog.css',
             'variants' => ['Modal surface', 'Anchored editor'],
-            'legacy_consumers' => ['Admin logs copy and Theme editor overlays.'],
+            'legacy_consumers' => [],
             'verification' => ['Native dialog and CSS ownership', 'Focus, scrim and appearance in production browser fixtures'],
             'classes' => [
                 'ui-dialog', 'ui-dialog--anchored', 'ui-dialog__title',
@@ -397,9 +566,39 @@ function view_ui_component_registry(): array
                     'data-simbrief-dispatch-form' => 'ui-dialog__body',
                 ],
             ],
+            'js_scope' => [
+                'public/assets/gallery-modules/admin-logs.js' => [
+                    "document.createElement('dialog')",
+                    "dialog.className = 'ui-dialog admin-log-copy-dialog'",
+                ],
+                'public/assets/gallery-modules/admin-upload-preview.js' => [
+                    "document.createElement('dialog')",
+                    "prompt.className = 'gallery-upload-queue-discard-prompt ui-dialog ui-dialog--anchored'",
+                ],
+            ],
             'legacy_exceptions' => [
                 'public_gallery_lightbox.php media viewer and help overlay manage media geometry and player controls.',
                 'admin-side-panel.js workspace drawer manages mounted forms, retained upload state and navigation.',
+                'theme-visual-editor.js provides a full-viewport editing workspace and isolated preview with native dismissal.',
+                'simbrief-ofp-viewer.js provides a native fullscreen document viewer with its own PDF stage and transport.',
+            ],
+            'specialized_consumers' => [
+                'public/assets/gallery-modules/theme-visual-editor.js' => [
+                    'visual-css-workspace' => [
+                        'owner' => 'public/assets/gallery-modules/theme-visual-editor.js',
+                        'purpose' => 'Edit a reversible CSS draft against an isolated public preview.',
+                        'reason' => 'The preview and editing controls occupy the viewport as a single workspace.',
+                        'browser_fixture' => 'tests/theme_visual_editor_browser_test.mjs',
+                    ],
+                ],
+                'public/assets/gallery-modules/simbrief-ofp-viewer.js' => [
+                    'simbrief-ofp-document' => [
+                        'owner' => 'public/assets/styles/lightbox.css',
+                        'purpose' => 'Present the flight-plan PDF with paging, zoom and fullscreen.',
+                        'reason' => 'The native document stage and its transport require viewport-specific PDF geometry.',
+                        'browser_fixture' => 'tests/simbrief_ofp_lightbox_browser_test.mjs',
+                    ],
+                ],
             ],
             'css_aliases' => [
                 'gallery-download-dialog',
@@ -424,7 +623,8 @@ function view_ui_component_registry(): array
             'variants' => ['Default', 'Secondary', 'Quiet', 'Danger', 'Icon-only'],
             'tokens' => [
                 '--ui-accent', '--ui-border', '--ui-button-radius', '--ui-control-height',
-                '--ui-danger', '--ui-focus-ring', '--ui-surface-subtle', '--ui-text', '--ui-touch-height',
+                '--ui-control-radius', '--ui-danger', '--ui-focus-ring', '--ui-surface-subtle',
+                '--ui-text', '--ui-touch-height',
             ],
             'token_sources' => ['--ui-button-radius' => ['admin.css', 'admin-theme-preview.css']],
             'states' => ['enabled', 'hover', 'focus-visible', 'disabled', 'hidden', 'current'],
@@ -440,6 +640,7 @@ function view_ui_component_registry(): array
                 'app/views/admin_dashboard.php' => [
                     '.is-edit-action' => 'ui-button ui-button--quiet ui-button--icon',
                     '.is-thumbnail-action' => 'ui-button ui-button--quiet ui-button--icon',
+                    'data-navdata-update-submit' => 'ui-button',
                 ],
                 'app/views/admin_configuration_audit.php' => [
                     '.admin-configuration-audit-action' => 'ui-button ui-button--quiet',
@@ -447,8 +648,32 @@ function view_ui_component_registry(): array
                     '.admin-configuration-audit-export' => 'ui-button ui-button--quiet',
                 ],
                 'app/views/admin_gallery_edit_tabs.php' => ['data-admin-gallery-settings-save' => 'ui-button ui-button--icon'],
+                'app/views/admin_dashboard_sections.php' => ['data-cache-status-refresh' => 'ui-button ui-button--icon'],
+                'app/views/admin_music.php' => ['.admin-music-row-play' => 'ui-button ui-button--quiet ui-button--icon'],
+                'app/views/admin_language_settings.php' => ['data-language-design-reset-all' => 'ui-button'],
+                'app/views/admin_gallery_forms.php' => [
+                    'data-gallery-panel-submit' => 'ui-button',
+                    'data-openai-generate' => 'ui-button ui-button--secondary',
+                    'data-openai-bulk-generate' => 'ui-button ui-button--secondary',
+                ],
+                'app/views/public_search.php' => ['data-public-home-search-clear' => 'ui-button ui-button--quiet ui-button--icon'],
+                'app/views/http.php' => [
+                    'data-back-to-top-button' => 'ui-button ui-button--secondary ui-button--icon',
+                    'data-scroll-to-bottom-button' => 'ui-button ui-button--secondary ui-button--icon',
+                ],
                 'app/views/public_gallery_controls.php' => [
                     '.public-subgallery-sort-save-button' => 'ui-button ui-button--secondary',
+                    '.picture-manager-toggle' => 'ui-button ui-button--quiet',
+                    '.picture-manager-icon-button' => 'ui-button',
+                ],
+                'app/views/public_gallery_lightbox.php' => ['.gallery-media-close' => 'ui-button'],
+            ],
+            'js_scope' => [
+                'public/assets/gallery-modules/admin-side-panel.js' => [
+                    'class="button secondary ui-button ui-button--secondary" data-admin-side-panel-close',
+                ],
+                'public/assets/gallery-modules/public-content-widgets.js' => [
+                    "close.className = 'public-widget-dismiss ui-button ui-button--secondary ui-button--icon'",
                 ],
             ],
             'rendered_parts' => [
@@ -468,7 +693,7 @@ function view_ui_component_registry(): array
                     ],
                 ],
             ],
-            'legacy_consumers' => ['Legacy buttons in dashboard maintenance, Admin logs, Theme editors and gallery image bulk operations.'],
+            'legacy_consumers' => [],
             'legacy_exceptions' => ['Map, PDF, music, fullscreen and media-player commands keep their specialist geometry.'],
             'verification' => ['Scoped native markup and CSS ownership', 'Row actions, catalog icon names, contrast and focus'],
             'css_aliases' => ['gallery-row-action'],
@@ -486,6 +711,7 @@ function view_ui_component_registry(): array
             'properties' => ['track', 'thumb', 'focus appearance', 'native forced-colors fallback'],
             'source_scope' => [
                 'app/views/viewer_accounts.php' => ['name="remember_me"' => 'ui-switch'],
+                'app/views/admin_public_inline.php' => ['name="nsfw_enabled"' => 'ui-switch'],
                 'app/views/admin_gallery_edit_tabs.php' => [
                     'data-admin-image-names-toggle' => 'ui-switch',
                     'data-gallery-grid-override-enabled' => 'ui-switch',
@@ -497,7 +723,7 @@ function view_ui_component_registry(): array
                     'properties' => ['appearance', 'border-radius', 'background-color', 'width', 'height'],
                 ],
             ],
-            'legacy_consumers' => ['Older Admin feature toggles and viewer account preferences using styled checkbox labels.'],
+            'legacy_consumers' => [],
             'legacy_exceptions' => ['Bulk selection, row selection and media toolbar mode choices keep their own semantics.'],
             'verification' => ['Scoped native checkbox markup and ownership', 'Catalog checked, mixed and disabled states'],
             'css_aliases' => [],
@@ -562,19 +788,20 @@ function view_ui_component_registry(): array
         'navigation' => [
             'stylesheet' => 'breadcrumbs.css',
             'classes' => [
-                'ui-navigation', 'ui-navigation__link',
+                'ui-navigation', 'ui-navigation__link', 'ui-navigation--pagination', 'ui-navigation__position',
                 'breadcrumbs', 'breadcrumbs__list', 'breadcrumbs__item',
                 'breadcrumbs__link', 'breadcrumbs__current', 'breadcrumbs__label',
             ],
-            'variants' => ['Destination links', 'Public and Admin trails', 'Theme and gallery breadcrumb presets'],
+            'variants' => ['Destination links', 'Pagination', 'Public and Admin trails', 'Theme and gallery breadcrumb presets'],
             'tokens' => [
-                '--ui-control-height', '--ui-control-radius', '--ui-feedback-caution',
-                '--ui-focus-ring', '--ui-surface-subtle', '--ui-text', '--ui-touch-height',
+                '--ui-border', '--ui-control-height', '--ui-control-radius', '--ui-feedback-caution',
+                '--ui-focus-ring', '--ui-surface-bg', '--ui-surface-media', '--ui-surface-subtle',
+                '--ui-text', '--ui-touch-height',
             ],
             'theme_tokens' => ['--accent', '--accent-dark', '--ink', '--line', '--muted', '--panel', '--radius'],
-            'states' => ['current', 'hover', 'focus-visible', 'update-pending', 'hidden'],
-            'semantic_markup' => 'Use a labelled navigation landmark and native links. Use an ordered list for a trail and indicate the current page with aria-current="page".',
-            'renderers' => ['view_render_breadcrumbs', 'view_render_breadcrumb_style_picker'],
+            'states' => ['current', 'disabled', 'hover', 'focus-visible', 'update-pending', 'hidden'],
+            'semantic_markup' => 'Use a labelled navigation landmark and native links. Use an ordered list for a trail. In pagination, current or unavailable positions are passive and use aria-current or aria-disabled.',
+            'renderers' => ['view_render_breadcrumbs', 'view_render_breadcrumb_style_picker', 'view_render_pagination_controls'],
             'js_responsibilities' => [
                 'The Admin sidebar owns disclosure, storage and focus.',
                 'Admin dashboard tabs synchronize the sidebar current-page state with the selected hash.',
@@ -590,6 +817,9 @@ function view_ui_component_registry(): array
                     '.admin-menu-links' => 'ui-navigation',
                     '.admin-menu-link' => 'ui-navigation__link',
                 ],
+                'app/views/pagination.php' => ['.pagination' => 'ui-navigation ui-navigation--pagination'],
+                'app/views/admin_media_renamer.php' => ['.admin-media-renamer-detail-navigation' => 'ui-navigation'],
+                'app/views/admin_music.php' => ['.admin-music-pagination' => 'ui-navigation'],
             ],
             'rendered_parts' => [
                 'ui-navigation' => ['tags' => ['nav'], 'properties' => []],
@@ -598,6 +828,7 @@ function view_ui_component_registry(): array
                     'properties' => ['color', 'background-color', 'min-height'],
                     'attributes' => ['href' => null],
                 ],
+                'ui-navigation__position' => ['tags' => ['span'], 'properties' => ['min-height', 'color']],
                 'breadcrumbs__link' => ['tags' => ['a'], 'properties' => ['color', 'background-color'], 'attributes' => ['href' => null]],
                 'breadcrumbs__current' => ['tags' => ['span'], 'properties' => ['color', 'font-weight']],
             ],
@@ -639,10 +870,30 @@ function view_ui_component_registry(): array
                 'app/views/upload_automation.php' => ['.admin-upload-automation-table' => 'ui-table'],
                 'app/views/admin_music.php' => ['.admin-music-title' => 'ui-table__row-heading'],
                 'app/views/admin_trash.php' => ['.admin-trash-table' => 'ui-table'],
+                'app/views/admin_dashboard_sections.php' => ['.admin-cache-owners' => 'ui-table'],
+                'app/views/admin_gallery_dates.php' => ['.admin-gallery-dates-table' => 'ui-table'],
+                'app/views/admin_theme.php' => ['.admin-language-table' => 'ui-table'],
+                'app/views/admin_media_renamer.php' => [
+                    '.admin-media-renamer-gallery-picker' => 'ui-list',
+                    '.admin-media-renamer-gallery-choice' => 'ui-list__group',
+                    '.admin-media-renamer-plan-table' => 'ui-table',
+                    '.admin-media-renamer-process-table' => 'ui-table',
+                ],
+                'app/views/viewer_collections.php' => [
+                    '.viewer-collection-list' => 'ui-list',
+                    '.viewer-collection-list-item' => 'ui-list__group',
+                    '.viewer-collection-list-actions' => 'ui-table__actions',
+                ],
                 'app/views/admin_configuration_audit.php' => [
                     '.admin-configuration-audit-table' => 'ui-table',
                     '.admin-configuration-audit-setting' => 'ui-table__row-heading',
                     '.admin-configuration-audit-actions' => 'ui-table__actions',
+                ],
+            ],
+            'js_scope' => [
+                'public/assets/gallery-modules/admin-refresh-progress.js' => [
+                    '<table class="ui-table">',
+                    '<th class="ui-table__row-heading" scope="row">',
                 ],
             ],
             'rendered_parts' => [
@@ -660,7 +911,7 @@ function view_ui_component_registry(): array
                 'ui-list__group' => ['tags' => ['li', 'div'], 'properties' => ['color', 'background-color', 'min-height']],
                 'ui-table__actions' => ['tags' => ['div'], 'properties' => ['display', 'gap'], 'attributes' => ['role' => 'group']],
             ],
-            'legacy_consumers' => ['Admin Logs, Trash, maintenance tables and the gallery editor image table.'],
+            'legacy_consumers' => [],
             'legacy_exceptions' => ['Gallery hierarchy rails, sticky headings, drag placeholders and column widths remain contextual.'],
             'verification' => ['Native table/list markup and appearance ownership', 'Actual gallery tree, Admin Tags and Configuration Audit rendered states'],
             'css_aliases' => ['admin-gallery-tree-table', 'admin-tags-list', 'admin-tag-row', 'gallery-row-action-set'],
@@ -698,6 +949,11 @@ function view_ui_component_registry(): array
                     '.gallery-card-tags-toggle' => 'ui-chip ui-chip--disclosure',
                 ],
                 'app/views/admin_tags.php' => ['.admin-tag-media-type' => 'ui-chip-badge'],
+                'app/views/admin_log_archive_policy.php' => ['.admin-log-archive-state-chip' => 'ui-chip-badge'],
+                'app/views/pagination.php' => ['.pagination-status' => 'ui-chip-badge'],
+                'app/views/viewer_favourites.php' => ['.pagination-status' => 'ui-chip-badge'],
+                'app/views/public_gallery_controls.php' => ['.picture-manager-count' => 'ui-chip-badge'],
+                'app/views/public_gallery_pages.php' => ['.quick-photo-tag-options' => 'ui-chip-suggestions'],
                 'app/views/admin_configuration_audit.php' => ['.admin-configuration-audit-status' => 'ui-chip-badge'],
                 'app/views/admin_chrome.php' => [
                     '.admin-tab-badge' => 'ui-chip-badge',
@@ -705,6 +961,12 @@ function view_ui_component_registry(): array
                 ],
             ],
             'js_scope' => [
+                'public/assets/gallery-modules/public-home-search.js' => [
+                    "label.className = 'public-home-search-result-kind ui-chip-badge'",
+                ],
+                'public/assets/gallery-modules/quick-photo-tags.js' => [
+                    "option.className = 'ui-chip-suggestions__option'",
+                ],
                 'public/assets/gallery-modules/tag-suggestions.js' => [
                     "selectedPills.className = 'tag-selected-pills ui-chip-pills'",
                     "suggestions.className = 'tag-suggestions ui-chip-suggestions'",
@@ -727,7 +989,7 @@ function view_ui_component_registry(): array
                 'ui-chip-suggestions__option' => ['tags' => ['button'], 'properties' => ['color', 'background-color', 'border-radius']],
                 'ui-chip-badge' => ['tags' => ['span'], 'properties' => ['color', 'background-color', 'border-color']],
             ],
-            'legacy_consumers' => ['Admin gallery feature badges, media maintenance chips, Configuration Audit severity labels and specialized quick-tag popover actions.'],
+            'legacy_consumers' => [],
             'legacy_exceptions' => ['Hero and card feature CSS owns clipping, wrapping, scroll and overlay placement.'],
             'verification' => ['Public/Admin variant, tokens, dynamic constructs and CSS ownership', 'Actual card, hero, tag-entry and status fixtures'],
             'css_aliases' => ['tag', 'tag-selected-pill', 'tag-suggestions'],
@@ -853,11 +1115,17 @@ function view_ui_help(string $triggerLabel, string $content, string $id): string
  * @param string $summary Visible summary text.
  * @param string $content Trusted, view-generated disclosure body markup.
  * @param bool $open Whether the disclosure starts expanded.
+ * @param bool $flat Whether a nested group uses only a divider for its boundary.
  * @return string Native details markup.
  */
-function view_ui_disclosure(string $summary, string $content, bool $open = false): string
-{
-    return '<details class="ui-disclosure"' . ($open ? ' open' : '')
+function view_ui_disclosure(
+    string $summary,
+    string $content,
+    bool $open = false,
+    bool $flat = false,
+): string {
+    return '<details class="ui-disclosure' . ($flat ? ' ui-disclosure--flat' : '') . '"'
+        . ($open ? ' open' : '')
         . '><summary class="ui-disclosure__summary">' . e($summary)
         . '</summary><div class="ui-disclosure__body">' . $content . '</div></details>';
 }

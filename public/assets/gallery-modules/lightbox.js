@@ -6912,7 +6912,11 @@ export function setupGalleryLightbox() {
         if (!(card instanceof HTMLElement)) {
             return;
         }
-        if (event.target.closest('form, [data-admin-inline-editor], [data-public-admin-card-action], [data-gallery-side-panel-link], [data-photo-map], [data-gallery-map-url], [data-smart-gallery-source-link]')) {
+        if (event.target.closest(
+            'form, details.viewer-collection-add, [data-admin-inline-editor], '
+            + '[data-public-admin-card-action], [data-gallery-side-panel-link], '
+            + '[data-photo-map], [data-gallery-map-url], [data-smart-gallery-source-link]'
+        )) {
             return;
         }
         refreshLightboxOrderFromDom();
@@ -8722,7 +8726,7 @@ export function setupGalleryLightbox() {
              * @returns {HTMLElement} Leaflet control container with viewport buttons.
              */
             onAdd() {
-                const container = L.DomUtil.create('div', 'leaflet-bar gallery-map-viewport-control');
+                const container = L.DomUtil.create('div', 'gallery-map-viewport-control ui-surface ui-surface--media');
                 const resetButton = createMapControlButton(i18n('lightbox.reset', 'Reset'), i18n('lightbox.reset_map_zoom', 'Reset map zoom'), () => {
                     if (!isUsableLeafletMap(map, isCurrent) || bounds.length === 0) {
                         return;
@@ -8734,6 +8738,8 @@ export function setupGalleryLightbox() {
                 });
                 const zoomInButton = createMapControlButton('+', i18n('lightbox.zoom_in', 'Zoom in'), () => map.zoomIn());
                 const zoomOutButton = createMapControlButton('-', i18n('lightbox.zoom_out', 'Zoom out'), () => map.zoomOut());
+                zoomInButton.classList.add('ui-button--icon');
+                zoomOutButton.classList.add('ui-button--icon');
                 const followControl = createMapCheckboxControl(
                     i18n('lightbox.keep_current_centered', 'Keep current centered'),
                     galleryLeafletFollowCurrentLocationState.enabled,
@@ -8766,6 +8772,7 @@ export function setupGalleryLightbox() {
     function createMapControlButton(label, title, onClick) {
         const button = document.createElement('button');
         button.type = 'button';
+        button.className = 'ui-button ui-button--quiet';
         button.textContent = label;
         button.title = title;
         button.setAttribute('aria-label', title);
@@ -8873,7 +8880,14 @@ export function setupGalleryLightbox() {
             overlay = document.createElement('div');
             overlay.className = 'map-overlay';
             overlay.dataset.mapOverlay = 'true';
-            overlay.innerHTML = `<div class="map-dialog"><button type="button" class="map-close" data-map-close>${escapeHtml(i18n('lightbox.close', 'Close'))}</button><h2 data-map-title></h2><div class="map-canvas" data-map-canvas></div><p class="muted map-attribution-note">${escapeHtml(i18n('lightbox.map_attribution_note', 'Map tiles by OpenStreetMap contributors. Heavy production traffic should use a dedicated tile provider.'))}</p></div>`;
+            overlay.innerHTML = `<div class="map-dialog ui-surface ui-surface--media ui-surface--elevated">
+                <header class="map-dialog-header">
+                    <h2 data-map-title></h2>
+                    <button type="button" class="map-close ui-button ui-button--quiet" data-map-close>${escapeHtml(i18n('lightbox.close', 'Close'))}</button>
+                </header>
+                <div class="map-canvas" data-map-canvas></div>
+                <p class="muted map-attribution-note">${escapeHtml(i18n('lightbox.map_attribution_note', 'Map tiles by OpenStreetMap contributors. Heavy production traffic should use a dedicated tile provider.'))}</p>
+            </div>`;
             document.body.append(overlay);
         }
         bindMapOverlayClose(overlay);

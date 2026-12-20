@@ -16,6 +16,7 @@
  *   - Cover public display formatting for single dates, ranges, and end-only dates
  *   - Cover machine-readable date attributes emitted by the public renderer
  *   - Cover scoped branch matching used by EXIF-derived suggestion reviews
+ *   - Keep native row selection and editable date fields in the EXIF review table
  *
  * Author:
  *   Rudolf Klusal
@@ -41,6 +42,7 @@ use function Gallery\Services\gallery_date_range_display_value;
 use function Gallery\Services\gallery_date_range_storage_label;
 use function Gallery\Services\gallery_date_range_storage_values;
 use function Gallery\Services\gallery_date_view_model;
+use function Gallery\Views\view_render_admin_gallery_dates_row;
 use function Gallery\Views\view_render_gallery_date;
 
 if (!function_exists('db_column_exists')) {
@@ -99,6 +101,7 @@ if (!function_exists('t')) {
 
 require_once __DIR__ . '/support/namespaced_shims.php';
 require_once __DIR__ . '/../app/services/gallery_dates.php';
+require_once __DIR__ . '/../app/views/admin_gallery_dates.php';
 require_once __DIR__ . '/../app/views/gallery_dates.php';
 
 /**
@@ -259,5 +262,27 @@ assert_gallery_dates_contains(
     $html,
     'rendered date displays range',
 );
+
+ob_start();
+view_render_admin_gallery_dates_row([
+    'gallery_id' => 42,
+    'checked' => true,
+    'title' => 'Coast <West>',
+    'folder_path' => 'coast',
+    'suggested_start' => '2026-05-01',
+    'suggested_end' => '2026-05-03',
+]);
+$reviewRow = (string) ob_get_clean();
+foreach ([
+    '<th class="ui-table__row-heading" scope="row">',
+    'Coast &lt;West&gt;',
+    'type="checkbox" name="apply_gallery_ids[]" value="42" checked',
+    'for="gallery-date-review-start-42"',
+    'type="date" name="gallery_date[42]" value="2026-05-01"',
+    'for="gallery-date-review-end-42"',
+    'type="date" name="gallery_date_end[42]" value="2026-05-03"',
+] as $fragment) {
+    assert_gallery_dates_contains($fragment, $reviewRow, 'EXIF date review retains row semantics and submitted values');
+}
 
 echo "Gallery date range model tests passed.\n";

@@ -676,7 +676,7 @@ function view_render_admin_thumbnail_maintenance_notice(array $summary): void
             . e((string) ($summary['inventory_fingerprint'] ?? ''))
             . '">';
     echo
-        '<a class="button secondary" href="'
+        '<a class="button secondary ui-button ui-button--secondary" href="'
             . e(url_for('admin_maintenance_center', [
                 'tab' => 'tools', 'maintenance_tab' => 'media',
             ])) . '">'
@@ -686,7 +686,7 @@ function view_render_admin_thumbnail_maintenance_notice(array $summary): void
             ))
             . '</a>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="secondary ui-button ui-button--secondary">'
             . e(t('admin.thumbnails.dismiss_7_days', 'Dismiss for 7 days'))
             . '</button>';
     echo '</form>';

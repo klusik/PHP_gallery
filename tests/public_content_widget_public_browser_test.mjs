@@ -38,6 +38,9 @@ const routes = new Map([
     ['/nojs', 'tests/fixtures/public_content_widget_public_placement.html'],
     ['/public-widgets.js', 'public/assets/gallery-modules/public-content-widgets.js'],
     ['/public-widgets.css', 'public/assets/styles/public-content-widgets.css'],
+    ['/base.css', 'public/assets/styles/base.css'],
+    ['/ui-tokens.css', 'public/assets/styles/ui-tokens.css'],
+    ['/ui-button.css', 'public/assets/styles/ui-button.css'],
     ['/public.css', 'public/assets/styles/public.css'],
     ['/lightbox.css', 'public/assets/styles/lightbox.css'],
 ]);
@@ -183,12 +186,15 @@ try {
                     closeFocus = await evaluate(`(() => {
                         const close = document.querySelector('#widget-one .public-widget-dismiss');
                         const style = close ? getComputedStyle(close) : null;
+                        const bounds = close?.getBoundingClientRect();
                         return {
                             reached: document.activeElement === close,
                             label: close?.getAttribute('aria-label') || '',
                             focusVisible: close?.matches(':focus-visible') === true,
                             outlineStyle: style?.outlineStyle || '',
                             outlineWidth: style?.outlineWidth || '',
+                            width: bounds?.width || 0,
+                            height: bounds?.height || 0,
                             scrollY: window.scrollY,
                             url: location.href,
                             cookies: document.cookie,
@@ -211,6 +217,8 @@ try {
                 assert.notEqual(closeFocus?.outlineStyle, 'none', 'Keyboard focus must render a visible outline.');
                 assert.ok(Number.parseFloat(closeFocus?.outlineWidth) > 0,
                     'The keyboard focus outline must have a nonzero width.');
+                assert.ok(closeFocus.width >= 28 && closeFocus.height >= 28,
+                    'The visitor Close button must retain the shared desktop target.');
 
                 await key('keyDown', 'Enter');
                 await key('keyUp', 'Enter');

@@ -743,6 +743,7 @@ export function setupThemeVisualEditor(root, text) {
         const entryViewport = {x: window.scrollX, y: window.scrollY};
         const dialog = document.createElement('dialog');
         dialog.className = 'theme-visual-editor-workspace';
+        dialog.dataset.uiSpecialization = 'visual-css-workspace';
         dialog.setAttribute('aria-label', label('visualEditorTitle'));
         dialog.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;overflow:hidden;border:0';
         const backdropProtection = document.createElement('style');

@@ -20,11 +20,14 @@ async function refreshNavdata(form, periodic = false) {
     const status = form.querySelector('[data-navdata-update-status]');
     const text = form.querySelector('[data-navdata-status-text]');
     if (text) text.textContent = form.dataset.navdataSubmittingText || text.textContent;
-    status?.classList.remove('has-error');
     const spinner = status?.querySelector('.admin-navdata-update-spinner');
     if (spinner) spinner.hidden = false;
     if (button) button.disabled = true;
-    if (status) status.hidden = false;
+    if (status) {
+        status.classList.remove('has-error');
+        status.dataset.uiState = 'info';
+        status.hidden = false;
+    }
     const card = form.closest('[data-navdata-card]');
     const body = new FormData(form);
     body.set('ajax', '1');
@@ -41,7 +44,8 @@ async function refreshNavdata(form, periodic = false) {
             const replacement = template.content.querySelector('[data-navdata-card]');
             if (replacement) {
                 const message = document.createElement('p');
-                message.className = 'muted';
+                message.className = 'ui-feedback';
+                message.dataset.uiState = payload.state === 'updated' ? 'success' : 'info';
                 message.setAttribute('role', 'status');
                 message.textContent = String(payload.message || '');
                 replacement.append(message);
@@ -50,7 +54,10 @@ async function refreshNavdata(form, periodic = false) {
         }
     } catch (error) {
         if (text) text.textContent = error.message;
-        status?.classList.add('has-error');
+        if (status) {
+            status.classList.add('has-error');
+            status.dataset.uiState = 'error';
+        }
         const spinner = status?.querySelector('.admin-navdata-update-spinner');
         if (spinner) spinner.hidden = true;
     } finally {

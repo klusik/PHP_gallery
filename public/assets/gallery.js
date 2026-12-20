@@ -50,21 +50,21 @@
 import {
     setupAdminNavigation,
 } from './gallery-modules/admin-navigation.js?v=20261027-responsive-v2';
-import { setupThemeOverrideForm } from './gallery-modules/theme-form.js?v=20261214-ui-theme-controls-v1';
-import { setupAdminPublicWidgets } from './gallery-modules/admin-public-widgets.js?v=20261214-widget-authoring-ui-v1';
-import { setupPublicContentWidgets } from './gallery-modules/public-content-widgets.js?v=20261023-discovery-clearance-v1';
+import { setupThemeOverrideForm } from './gallery-modules/theme-form.js?v=20261220-stage5-adoption-v1';
+import { setupAdminPublicWidgets } from './gallery-modules/admin-public-widgets.js?v=20261220-stage5-adoption-v1';
+import { setupPublicContentWidgets } from './gallery-modules/public-content-widgets.js?v=20261220-stage5-adoption-v1';
 import { setupHeroTagDisclosure } from './gallery-modules/hero-tags.js?v=20261005-hero-info-panel-v2-20261203-r1';
 import { setupThumbnailWarmup } from './gallery-modules/thumbnail-warmup.js?v=20260608-thumbnail-warmup-v1-20261203-r1';
 import { setupFaviconCropper } from './gallery-modules/favicon-cropper.js';
 import { setupBackToTopButton } from './gallery-modules/back-to-top.js?v=20261023-compact-scroll-v2-20261203-r1';
 import { setupGallerySearchPickers } from './gallery-modules/searchable-gallery-picker.js?v=20260920-bounded-gallery-picker-v2-20261203-r1';
-import { setupPictureManager } from './gallery-modules/picture-manager.js?v=20261214-stage5b-qualification-r3';
+import { setupPictureManager } from './gallery-modules/picture-manager.js?v=20261220-stage5-adoption-v1';
 import { setupAdminDatePickers } from './gallery-modules/admin-date-picker.js?v=20261214-stage5b-qualification-r3';
 import { setupSimbriefDescriptionGenerator } from './gallery-modules/admin-simbrief-description.js?v=20261214-stage5b-qualification-r3';
-import { setupSimbriefOfpViewer } from './gallery-modules/simbrief-ofp-viewer.js?v=20261012-gallery-pdf-documents';
+import { setupSimbriefOfpViewer } from './gallery-modules/simbrief-ofp-viewer.js?v=20261220-stage5-adoption-v1';
 import {
     setupGalleryPdfDocuments,
-} from './gallery-modules/admin-pdf-documents.js?v=20260618-large-original-v5';
+} from './gallery-modules/admin-pdf-documents.js?v=20261220-stage5-adoption-v1';
 import { setupGalleryMusic } from './gallery-modules/admin-gallery-music.js?v=20261216-p2c-localization-v1';
 import { setupAdminMusic } from './gallery-modules/admin-music.js?v=20261214-stage5b-qualification-r3';
 import {
@@ -72,13 +72,13 @@ import {
 } from './gallery-modules/gallery-music-player.js?v=20261216-p2c-localization-v1';
 import {
     setupGalleryMediaPanels,
-} from './gallery-modules/gallery-media-panels.js?v=20261214-stage5b-qualification-r3';
+} from './gallery-modules/gallery-media-panels.js?v=20261220-stage5-adoption-v1';
 import { setupAdminRouteNavdata } from './gallery-modules/admin-route-navdata.js?v=20261021-smart-photo-tags-v2-20261203-r1';
-import { setupAdminGalleryCompactEditor } from './gallery-modules/admin-gallery-compact-editor.js?v=20261214-stage5b-qualification-r3';
+import { setupAdminGalleryCompactEditor } from './gallery-modules/admin-gallery-compact-editor.js?v=20261220-stage5-adoption-v1';
 import { setupAdminGalleryImages } from './gallery-modules/admin-gallery-images.js?v=20261020-shift-range-v1';
-import { setupAdminNavigationDataPanel } from './gallery-modules/admin-navdata-panel.js?v=20261214-stage5b-qualification-r3';
-import { setupOpenAITextAssist } from './gallery-modules/admin-openai-text-assist.js?v=20261214-stage5b-qualification-r3';
-import { setupPublicHomeSearch } from './gallery-modules/public-home-search.js?v=20261022-search-keyboard-v2-20261203-r1';
+import { setupAdminNavigationDataPanel } from './gallery-modules/admin-navdata-panel.js?v=20261220-stage5-adoption-v1';
+import { setupOpenAITextAssist } from './gallery-modules/admin-openai-text-assist.js?v=20261220-stage5-adoption-v1';
+import { setupPublicHomeSearch } from './gallery-modules/public-home-search.js?v=20261220-stage5-adoption-v1';
 import { setupAdminSettingsSearch } from './gallery-modules/admin-settings-search.js?v=20261002-settings-workspace-v1-20261203-r1';
 import { setupThemeAppearanceWorkspace } from './gallery-modules/admin-theme-appearance-workspace.js?v=20261214-ui-theme-controls-v1';
 import { setupThemeLanguageWorkspace } from './gallery-modules/admin-theme-language-workspace.js?v=20261214-ui-theme-controls-v1';
@@ -87,7 +87,7 @@ import { setupAdminTagsWorkspace } from './gallery-modules/admin-tags-workspace.
 import { setupAdminFeatures } from './gallery-modules/admin-features.js?v=20261214-features-ui-v2';
 import { setupAdminSettingsWorkspace } from './gallery-modules/admin-settings-workspace.js?v=20261214-settings-feedback-v3';
 import { setupAdminDashboardWorkspace } from './gallery-modules/admin-dashboard-workspace.js?v=20261219-configuration-audit-v7';
-import { setupAdminSetupWizard } from './gallery-modules/admin-setup-wizard.js?v=20261009-visual-editor-overlay-routing-20261203-r1-stage5a';
+import { setupAdminSetupWizard } from './gallery-modules/admin-setup-wizard.js?v=20261220-stage5-adoption-v1';
 import { setupAdminLanguageSelectorDesign } from './gallery-modules/admin-language-selector-design.js?v=20261002-theme-language-v1-20261203-r1';
 import { setupAdminSmartGalleries } from './gallery-modules/admin-smart-galleries.js?v=20261214-ui-stage5b-smart-rules-v1';
 import { setupAdminUpdateJobs } from './gallery-modules/admin-update-jobs.js?v=20261214-stage5b-r1';
@@ -108,8 +108,8 @@ import { setupVoteForms } from './gallery-modules/votes.js?v=20260512-lightbox-v
 import { setupViewerFavourites } from './gallery-modules/viewer-favourites.js?v=20260818-viewer-favourites-v1-20261203-r1';
 import { setupGalleryDownload } from './gallery-modules/gallery-download.js?v=20261214-ui-download-v1';
 import { setupAdminBulkSelection, setupGalleryBulkDeleteConfirmation, setupImageBulkDeleteConfirmation, setupImageBulkMoveFields, setupThumbnailCacheDeleteConfirmation } from './gallery-modules/admin-bulk-actions.js?v=20261214-stage5-editor-r1';
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261216-p2d-assets-v1';
-import { setupQuickPhotoTags } from './gallery-modules/quick-photo-tags.js?v=20261214-stage5b-qualification-r3';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261220-stage5-adoption-v1';
+import { setupQuickPhotoTags } from './gallery-modules/quick-photo-tags.js?v=20261220-stage5-adoption-v1';
 import {
     setupAdminGalleryFilters,
     setupAdminGalleryTree,
@@ -130,7 +130,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20261216-p2d-assets-v1';
+} from './gallery-modules/admin-operations.js?v=20261220-stage5-adoption-v1';
 
 /**
  * Runs a setup callback after the DOM is ready.

@@ -33,11 +33,7 @@
 }
 .site-main > .admin-account-notice a { text-decoration: none; }
 
-/* The date-sort bar follows the visitor bell/PDF/music surface.
-   Type: CSS lengths/colors. Units: px, rem, sRGB. Scope: the date-sort bar.
-   Consumers: date-sort controls and help.
-   Rationale: 42% Theme backing and 12px blur retain the approved glass surface;
-   28px desktop / 44px narrow or coarse targets balance density and access. */
+/* Keep the date-sort controls and native help together when they wrap. */
 .public-page .public-gallery-control-bar {
     position: relative;
     display: flex;
@@ -47,18 +43,6 @@
     gap: .25rem .65rem;
     margin: .5rem 0;
     padding: .2rem .65rem;
-    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    color: var(--ink);
-    box-shadow: none;
-}
-
-/* Blur belongs to the contextual panel, so it can blur the underlying bar
-   and page independently instead of inheriting an ancestor backdrop root. */
-.public-page .public-gallery-control-bar:not(:has(details[open])) {
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
 }
 
 .public-page .public-gallery-control-heading {
@@ -100,59 +84,16 @@
 
 .public-page .public-gallery-control-help {
     flex: 0 0 auto;
+    position: static;
 }
 
-.public-page .public-gallery-control-help summary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ink);
-    font-size: .85rem;
-    list-style: none;
-    cursor: pointer;
-}
-
-.public-gallery-control-help summary::-webkit-details-marker {
-    display: none;
-}
-
-.public-page .public-gallery-control-help-panel {
-    box-sizing: border-box;
-    position: absolute;
-    z-index: 30;
-    inset: 100% auto auto 0;
+.public-page .public-gallery-control-help-panel:where(:not([popover])) {
+    inset-inline-start: 0;
     width: min(24rem, 100%);
-    max-height: calc(100dvh - 1rem);
-    overflow: auto;
-    margin: .25rem 0 0;
-    padding: .65rem;
-    border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    color: var(--ink);
-    font-size: .85rem;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-    text-align: start;
 }
 
 .public-page .public-gallery-control-help-panel[popover] {
-    position: fixed;
-    inset: auto;
-    margin: 0;
     width: min(24rem, calc(100vw - 2rem));
-}
-
-.public-page .public-gallery-control-help summary:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
 }
 
 /* Reordering keeps its existing mutation owner and live status, without an
@@ -192,26 +133,6 @@
     background: color-mix(in srgb, var(--ink) 12%, var(--panel));
     color: var(--ink);
     border-inline-start: 2px solid var(--accent);
-}
-
-@media (max-width: 640px), (pointer: coarse) {
-    .public-page .public-gallery-control-help summary {
-        min-height: 44px;
-    }
-
-    .public-page .public-gallery-control-help summary {
-        min-width: 44px;
-    }
-}
-
-@media (forced-colors: active) {
-    .public-page .public-gallery-control-bar,
-    .public-page .public-gallery-control-help-panel {
-        background: Canvas;
-        color: CanvasText;
-        border-color: CanvasText;
-    }
-
 }
 
 .public-reorder-handle {
@@ -639,8 +560,8 @@ body.public-reorder-active {
 
 /* Keeps hero and admin item icons aligned with the translucent gallery-counter style. */
 .public-page .hero-actions .hero-icon-button,
-.public-page .hero-actions .public-admin-edit-button-hero,
-.public-page .hero-actions .public-admin-card-action-button {
+.public-page .hero-actions .public-admin-edit-button-hero:where(:not(.ui-button)),
+.public-page .hero-actions .public-admin-card-action-button:where(:not(.ui-button)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -661,17 +582,17 @@ body.public-reorder-active {
 
 .public-page .hero-actions .hero-icon-button:hover,
 .public-page .hero-actions .hero-icon-button:focus-visible,
-.public-page .hero-actions .public-admin-edit-button-hero:hover,
-.public-page .hero-actions .public-admin-edit-button-hero:focus-visible,
-.public-page .hero-actions .public-admin-card-action-button:hover,
-.public-page .hero-actions .public-admin-card-action-button:focus-visible {
+.public-page .hero-actions .public-admin-edit-button-hero:where(:not(.ui-button)):hover,
+.public-page .hero-actions .public-admin-edit-button-hero:where(:not(.ui-button)):focus-visible,
+.public-page .hero-actions .public-admin-card-action-button:where(:not(.ui-button)):hover,
+.public-page .hero-actions .public-admin-card-action-button:where(:not(.ui-button)):focus-visible {
     border-color: color-mix(in srgb, var(--panel) 62%, transparent);
     background: color-mix(in srgb, var(--ink) 42%, transparent);
     color: var(--panel);
 }
 
-.public-page .hero-actions .public-admin-delete-button:hover,
-.public-page .hero-actions .public-admin-delete-button:focus-visible {
+.public-page .hero-actions .public-admin-delete-button:where(:not(.ui-button)):hover,
+.public-page .hero-actions .public-admin-delete-button:where(:not(.ui-button)):focus-visible {
     border-color: color-mix(in srgb, var(--danger, #b42318) 58%, var(--panel));
     background: color-mix(in srgb, var(--danger, #b42318) 72%, transparent);
     color: #fffdf8;
@@ -679,8 +600,8 @@ body.public-reorder-active {
 
 @media (max-width: 640px) {
     .public-page .hero-actions .hero-icon-button,
-    .public-page .hero-actions .public-admin-edit-button-hero,
-    .public-page .hero-actions .public-admin-card-action-button {
+    .public-page .hero-actions .public-admin-edit-button-hero:where(:not(.ui-button)),
+    .public-page .hero-actions .public-admin-card-action-button:where(:not(.ui-button)) {
         width: 2.25rem;
         height: 2.25rem;
         min-width: 2.25rem;

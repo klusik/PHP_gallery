@@ -1,6 +1,6 @@
 # Web UI component catalog
 
-Catalog version 1.2.0
+Catalog version 1.3.0
 
 Open **Admin → Theme → Component Library** to inspect production controls on the
 built-in Admin palette or disposable light and dark samples. The route is
@@ -33,6 +33,8 @@ Mounted Admin content inherits the document stylesheet list of its authenticated
 host. Lists start with `base.css`, `ui-tokens.css`, and the shared family owners.
 They then load context CSS, including `public.css`, the existing button owner,
 Admin and side-panel rules where applicable, and the late switch owner.
+Viewer Collections also loads `ui-table.css` before `public.css` for its record
+list. The common visitor stylesheet set stays available to galleries and Home.
 
 The public URL builder appends installed `custom.css`, generated `theme_css`
 and the mobile stylesheet. The public view appends the digest-versioned
@@ -81,12 +83,12 @@ localized labels and the feature's existing action and fragment contracts.
 | Native fields | Canonical `ui-field.css` and `view_ui_field()` in `app/views/ui_components.php` | Match label `for` to control `id`. Use `required`, `readonly`, `disabled`, `aria-invalid` and `aria-describedby` as appropriate. Use text, search, email, password, URL, number, select or textarea. Keep sliders, color/file inputs and date widgets under their specialist owners. |
 | Surfaces | Canonical `ui-surface.css` and `view_ui_surface()` | Select flat, subtle, translucent, elevated or photo-backed media. Keep specialized content, media crop and responsive grid with the feature. |
 | Contextual help | Canonical `ui-help.css` and `view_ui_help()` | Give the unboxed question mark an accessible name and relation to its panel. Keep native details where needed for fallback. Settings owns positioning of its native popovers. The Theme workspace positions and enhances its own and the catalog's native fallback with light dismissal. |
-| Disclosure | Canonical `ui-disclosure.css` and `view_ui_disclosure()` | Use `details`/`summary` for secondary material in the page flow. Summary is the keyboard target. Native open state keeps body content out of the tab order until requested. Menus and modal dialogs retain their own lifecycle. |
+| Disclosure | Canonical `ui-disclosure.css` and `view_ui_disclosure()` | Use `details`/`summary` for secondary material in flow. Use `ui-disclosure--flat` for a nested group within an existing surface, with one divider and the same summary target. Native open state keeps body content out of the tab order until requested. Menus and modal dialogs retain their own lifecycle. |
 | Feedback and status | Canonical `ui-feedback.css`, `.ui-feedback` with `data-ui-state` | Use plain inline feedback beside the operation. Use `.ui-feedback--notice` for a message that needs a distinct surface. Keep one stable polite status for asynchronous updates. Reserve `role="alert"` for an urgent result or validation that needs attention. |
 | Progress | Canonical `ui-progress.css`, `.ui-progress` with a named native `progress.ui-progress__bar`; `.ui-progress__bar--thin` is the 3 px schedule variant | Supply a measured value and a finite positive maximum. Omit `value` during unmeasured preparation, recovery or confirmation. The steady pattern works with reduced motion. Update counts without repeating a live announcement on every tick. |
 | Modal dialog | Canonical `ui-dialog.css`, native `dialog.ui-dialog` with `.ui-dialog__title`, `.ui-dialog__body` and `.ui-dialog__actions` | Use `aria-labelledby` to reference the title, give focus a safe initial target and keep Escape and focus return under the native lifecycle. Use `.ui-dialog--anchored` for the native editor positioned next to the object it edits, with a translucent surface and transparent scrim. Feature code retains deliberate dismissal restrictions. |
 | Tabs and segmented controls | Canonical `ui-tabs.css`, `.ui-tabs`, `.ui-tabs__item`, and the `--nested` or `--segments` modifiers | Connect each tab to its tabpanel, track `aria-selected` and retain roving focus. Real sort destinations use anchors with `aria-current`. Mutually exclusive local choices use native radios and `.ui-tabs__radio` beside the visible `.ui-tabs__item`. |
-| Navigation and breadcrumbs | Canonical `breadcrumbs.css`, `.ui-navigation__link` and `view_render_breadcrumbs()` | Label the navigation landmark and keep native links. Mark the current destination with `aria-current="page"`. Breadcrumbs use an ordered trail and the existing Theme style presets. |
+| Navigation and breadcrumbs | Canonical `breadcrumbs.css`, `view_render_breadcrumbs()` and `view_render_pagination_controls()` | Give the navigation landmark a label and keep destinations as `.ui-navigation__link` anchors. Use `.ui-navigation--pagination` for 32 px desktop and 44 px touch controls. Passive current or unavailable positions use `.ui-navigation__position` and `aria-current="page"` or `aria-disabled="true"`. Breadcrumbs use an ordered trail and the existing Theme style presets. |
 | Tables, lists and row tools | Canonical `ui-table.css`, `.ui-table`, `.ui-list` and `.ui-table__actions` | Use `th scope="col"` for column headings and `th scope="row"` with `.ui-table__row-heading` for row headings. Keep native cells and selection. Use a list for linked records and place named button actions in the row action group. |
 | Chips, badges and public tags | Canonical `ui-chip.css` and `public_tags.php` | Use `--link` on anchors, `--metadata` on plain text, `--overflow` on a passive marker and `--disclosure` on summary. Named Admin remove buttons, listbox options and badges use their corresponding `.ui-chip-*` parts. |
 
@@ -94,6 +96,11 @@ Use `.ui-dialog__description` on supporting text that normally uses a muted
 foreground outside a dialog. In a dialog, the text uses the Theme foreground
 paired with the dialog surface. The shared button owner uses that foreground
 for dialog actions and uses the action border to communicate emphasis.
+
+Shared buttons, fields and disclosure summaries use `--ui-control-height`.
+On touch, `--ui-touch-height` provides a floor. A renderer may place the
+16 px button glyph inside a direct decorative wrapper to swap icons with
+native `hidden`, as Music Manager does for the contextual Play action.
 
 ```html
 <div class="ui-field">
@@ -234,13 +241,15 @@ contexts whose line height controls the number of visible rows.
 
 ## Stage 5 migration audit
 
-The audit starts at `9348b7b70663031cb2532856df868b1430933b68`. The source
-census includes the 84 PHP views, 60 CSS files in `public/assets/styles` and
-125 JavaScript files under `public/assets/gallery-modules`. It also examines
-the PHP entry points and renderers outside views, the browser entry modules,
-the aggregate stylesheets and the generated Theme rules. See the [original
-findings](https://github.com/klusik/PHP_gallery/issues/297) and the [Stage 4
-publication evidence](https://github.com/klusik/PHP_gallery/issues/519#issuecomment-7699173465).
+The initial audit used `9348b7b70663031cb2532856df868b1430933b68`. The
+completion baseline is `d436e8d1b155a24b2c1655817364bb0c69d6750c` (1.14.8).
+It includes Stage 5A and 5B, the #522 public asset and HTML work, #549 Admin
+composition and palette isolation, and #575 Configuration Audit and Cron
+asset revision. The source census includes the PHP entry points and renderers,
+browser entry modules, route and aggregate stylesheets, and generated Theme
+rules. The [original findings](https://github.com/klusik/PHP_gallery/issues/297)
+and [Stage 5A and 5B handover](https://github.com/klusik/PHP_gallery/issues/519#issuecomment-7708686886)
+record the earlier snapshots and qualification.
 
 `shared_layout_admin_stylesheet_files()` loads `admin-layout.css` after
 `admin.css` for both Admin and authenticated public documents. The Admin
@@ -265,48 +274,49 @@ php tests/ui_component_ownership_test.php --inventory
 
 Use `--inventory=/path/to/checkout` to review an immutable extracted tree.
 The report records a source path, family, marker, context, appearance owner,
-classification and available verification. The starting census has 1,793
-rows for family and source markers, including 350 canonical rows, 47
-compatibility aliases and 14 known legacy rows. Another 1,382 native or
-generic signals require semantic review. These are counts of source markers.
-Several markers can belong to one rendered element, and a single producer can
-create many instances. The report includes both packaged and discovered
-first-party sources, with explicit counts for shipped vendor assets and
-installation CSS templates.
+classification and available verification. The 1.14.8 baseline has 879
+first-party sources (685 PHP, 132 JavaScript, 62 CSS), three installation CSS
+templates and two bundled dependencies. The source guard reports zero
+violations, 2,949 canonical markers, 48 compatibility markers, three legacy
+disclosures (the Archive Policy editor, diagnostics and evidence), two scoped
+passive specimens and 699 native or generic review markers. A `ui-help` that
+uses `details`, a progress label that announces status, and a tab button can
+produce review markers for another family. Several source markers may belong
+to the same rendered element. A single producer may create many instances.
 
-| Finding | Baseline evidence and disposition | Batch |
+| Finding | Disposition on the 1.14.8 baseline | Remaining scope on that baseline |
 | --- | --- | --- |
-| F01 | Admin aliases already follow the selected Theme. Duplicate shell rules and opaque Overview and Account cards remain in the legacy Admin selectors. Shared button and surface owners cover the corresponding current markup. | 5A |
-| F02 | The cinematic design helper has no shipped call site. The retired reference and its source-compatible symbol are documented above. | Already documented |
-| F03 | Stage 4 consolidated tabs, gallery actions and public tag rules. Remaining duplicate Admin shell, editor and media rules must be verified against the loaded cascade. | 5A–5C |
-| F04 | Settings already uses the plain shared help trigger. Theme, gallery editor and several operational tools still have help-specific appearance. | 5A–5B |
-| F05 | Settings, Features and parts of Theme already use native shared switches. Account, Theme Layout and Media, and remaining gallery preferences need the corresponding semantic treatment. | 5A–5B |
-| F06 | The switch owner supplies the compact track. Review mounted Presentation and sharing labels in the actual editor cascade, including the independent label target. | 5B |
-| F07 | The Settings fixture exercises the shared 44px help target and native actions on narrow. Retain the tap targets during toolbar and save-bar migration. | 5A |
-| F08 | Stage 4 already has a hamburger, local rail preference and focus handling. The shell still uses legacy link and panel appearance. | 5A |
-| F09 | The dedicated Admin footer, setup and feature tools need scoped hover/focus checks. Public authored links and Theme breadcrumb presets retain their public scope. | 5A–5B |
-| F10 | Stage 4 `tag-suggestions.js` owns the creation, Identity and inline Admin suggestion appearance. Keep its tested keyboard, removal and posted-value behavior. | Already migrated |
-| F11 | The date input enhancement retains native submission and locale. Duplicate date geometry and styles remain in Admin, mounted and aggregate stylesheets. | 5A |
-| F12 | Overview still has fixed metric strips and legacy work cards. The production dashboard renderer owns their order and actions. | 5A |
-| F13 | Features already has native switches and contextual technical details. Group frames, action states and help still have competing rules in `admin.css`. | 5A |
-| F14 | Central Settings uses canonical fields and a save receipt. The toolbar, field-group flow and search still have redundant presentation rules. | 5A |
-| F15 | Theme Appearance and Language retain their own help chrome, and legacy styling competes with form fields and actions. The authored preview remains a separate context. | 5A |
-| F16 | Stage 4 paired the mounted Media header and subtabs with the Theme. The Identity panel and nested drawer sections still contain literal light surfaces in `side-panel.css`. | 5B |
-| F17 | The Display shell already uses a compact transparent treatment. Access, Organizer, artwork and nested media tools still contain independent panel, help or field appearance. | 5B |
-| F18 | The Admin wizard chooses an existing or new move destination. Chromium measured the dark panel foreground against a white fill at 1.11:1. Copy is owned by the public Picture Manager. | 5B |
-| F19 | Stage 4 migrated Edit and thumbnail actions. Visibility options measure 1.44:1 over the dark narrow popup and retain 29px targets. The password hover still picks up legacy underlining. | 5B |
-| F20 | `smart_galleries.php` and `admin-smart-galleries.js` share the rule editor lifecycle. Both produce independent field, rule, action and nested-group appearance. | 5B |
-| F21 | The SimBrief dispatch review uses the existing dialog owner. API keys, the OFP status card and API helper panels retain older surfaces. | 5B |
-| F22 | Account, login, Viewer forms, support and mobile connection forms still contain independently styled cards, feedback and controls. Existing authentication and CSRF contracts apply to each renderer. | 5A |
-| F23 | Updates and Patch Notes have duplicate card/picker rules. The task meter is produced in PHP and updated by the existing job module. | 5B |
-| F24 | Logs tabs are canonical. Filters, row actions, results tables and the dynamic copy dialog remain migration candidates. Telemetry still has legacy table, feedback and help appearance. | 5B |
-| F25 | Trash, Cron, Maintenance, storage/database, reports and diagnostics share old table and panel treatments. Chart and export geometry belongs to its output owner. | 5B |
-| F26 | Stage 4 migrated the Admin Tags catalog list and badges. Remaining fields, usage lists and contextual help live in the tag management workspace. | 5B |
-| F27 | The Admin Setup wizard and installed setup forms still have independent cards and action styling. `setup-gallery.php` is a one-file bootstrap that runs before the packaged assets exist. Its embedded presentation is a specialization. | 5A |
-| F28 | Widget management and its JS producers contain separate authoring chrome. Authored content and placement guides have their own semantics. The public floating dismiss target still measured 36px wide on a coarse pointer. | 5B–5C |
-| F29 | Stage 4's map chrome is Theme-aware, with exceptions in map canvas, mobile geometry and Reset. The dark toolbar measured 4.02:1 over white and the light toolbar 2.94:1 over black. | 5C |
-| F30 | The Stage 3 download and Stage 4 date-sort migrations are published. The old preview banner has no producer. Preview keeps its public header action. Viewer collections, auxiliary tools and media chrome remain in scope. | 5C |
-| F31 | Duplicate review still has independent toolbar, status and progress appearance. The comparison images and destructive review safeguards stay with the feature. | 5B |
+| F01 | The Admin document palette and workspace surface and button roles shipped in 5A and #549. | Legacy aliases resolve against the active document palette. |
+| F02 | `admin_ui.php` retains historical design-spec helper symbols. Their only call relationship is the unused spec renderer calling its data helper. | The design contract and Component Library own current design guidance. |
+| F03 | 5A and #522 consolidated Admin shell and public asset rules, and #549 isolated the standalone Admin cascade. | Review residual feature declarations and preserve public Theme, Custom CSS and cached hooks. |
+| F04 | Settings, Theme, mounted Gallery and operational help use the shared question mark and production placement. | Review the remaining inline formatting help and public sort help. |
+| F05 | Settings, Features, Account and Gallery preferences use shared native switches. | Review the remaining map follow preference. Row and item selection retain native selection semantics. |
+| F06 | Mounted Presentation and sharing use the 26 × 14 px switch track and label target. | Check for new local track rules when migrating a preference. |
+| F07 | The narrow Settings fixture covers the shared help target and native actions. | Preserve touch geometry and reachable focus. |
+| F08 | `admin_chrome.php` and `admin-navigation.js` supply the responsive disclosure, local rail preference and focus. | 5A qualified the normal and storage-denied paths. |
+| F09 | Admin navigation and panel link treatments shipped in 5A and 5B. | Authored public content and public breadcrumb presets keep their link styling. |
+| F10 | `tag-suggestions.js` uses the chip owner for Create Gallery, Identity and inline Admin. | Preserve the separate public tag and tag-entry contracts. |
+| F11 | The shared date field and calendar retain locale, keyboard interaction and native submission. | Physical device Safari calendar coverage is separate. |
+| F12 | Overview uses the shared workspace and #575 adds the closed Configuration Audit summary with lazy details. | Preserve the audit toolbar and table geometry. Review ordinary actions in secondary dashboard tools. |
+| F13 | Features uses shared fields and switches, contextual help and the wide three-column workspace. | #549 qualified the narrow and wide layouts. |
+| F14 | Settings uses canonical fields, surfaces, discovery and the save receipt. | #549 qualified standalone isolation and native focus. |
+| F15 | Theme workspaces use the shared chrome and #549 isolates the authored public preview. | Language still has local disclosure summaries and table rules. Retain direct preview editing, authored style and the specialist full-workspace editor. |
+| F16 | 5B migrated the Identity, Display, Access, Media and Presentation surfaces in standalone and mounted Gallery editor contexts. | Review remaining generic controls in mounted sections and keep gallery-host Theme precedence. |
+| F17 | 5B migrated the common media tools, Organizer, migration and renamer layouts. | Review remaining generic search, row controls and disclosures. Preserve media layout and maintained workflows. |
+| F18 | The Admin Move wizard uses native selection and the 5B dialog and field presentation. | Public Picture Manager Copy has its own producer and still needs review. |
+| F19 | Gallery-tree access and visibility use shared actions and disclosure. | Keep hierarchy rails, selection, the legacy drag handle and drag geometry with the gallery tree. |
+| F20 | Smart rules use canonical fields, surfaces and buttons in PHP and JavaScript. | Preserve returned focus, nesting and native submission in standalone and mounted workspaces. |
+| F21 | API and SimBrief review chrome shipped in 5B, including the native consent dialog. | The PDF document canvas and playback controls keep their media-specific layout. |
+| F22 | Account, authentication, Support and Mobile WebDAV use shared form presentation. #549 qualified independent Admin appearance and sign-in recovery. | Viewer collections and share tools retain separate public UI consumers. |
+| F23 | Updates and Patch Notes use shared workspace, task progress and scoped presentation. | Job state and generated update evidence stay with the existing owners. |
+| F24 | Logs and Telemetry use shared tabs, tables and the copy dialog. | Archive Policy editor, diagnostics, evidence and segment picker, and the Logs pager remain. |
+| F25 | Maintenance Center, Trash, storage/database and the interactive diagnostics use the migrated chrome. Cron uses the shared 3 px progress track. | Preserve the separate chart, report, print/export and cache/update scope. Review residual generic controls. |
+| F26 | The Admin Tags catalog, use lists and help use the shared owners. | Public tags retain their Theme and Live Visual CSS Editor contract under #184. |
+| F27 | Installed Setup and packaged `install.php` use shared form presentation. | `setup-gallery.php` owns the pre-asset bootstrap surface. |
+| F28 | Admin widget controls use canonical fields, actions and surfaces. The Save/Preview group is a plain form action group at baseline. | Review public widget dismiss targets. Authored widget content and placement guides are specialist. |
+| F29 | Public map outer chrome uses Theme roles. | Review application-owned zoom, Reset, follow and coarse-pointer geometry in the loaded map. Keep tile/projection and provider attribution specialist. |
+| F30 | Download dialog and date sort are migrated. Preview uses the public header action. | Review Viewer collections, public tools and media overlay producers. Keep media lifecycle and authored appearance in their existing scopes. |
+| F31 | Duplicate review uses the shared toolbar and progress while preserving the ledger. | The images and confidence evidence belong to the comparison workspace. |
 
 ### Shared Admin foundation
 
@@ -385,11 +395,11 @@ track aliases in `ui-progress.css` serve cached markup. The layout hook
 
 Configuration Audit uses the closed dashboard disclosure for passive, localized server counts and freshness; detail loads on demand and keeps findings filterable/searchable with server-backed acknowledgements, explicit JSON export and guarded setting restore.
 
-The archive policy and advanced evidence renderer follows in Stage 5C. Its
-reviewed migration is held separately because the frozen classifier attributed
-the presentation file to the archive workload despite equal effective owner
-inputs. The early read-only plan produced zero dispatches. The renderer retains
-its established behavior while that dependency proof is resolved under #490.
+The 5B review deferred archive policy and evidence presentation because the
+then-current classifier attributed the view to the archive workload despite
+equal effective input fingerprints. #490 subsequently retired the automatic
+capacity gate. Routine qualification covers the same server behavior through
+the bounded archive regression and the real Logs browser workspace.
 
 Admin Tags, upload, Music Manager, cooperative review and widget authoring
 use the established owners for generic controls. Widget content and placement
@@ -400,12 +410,105 @@ geometry remain specialized. The hosted gates complement the matched Chromium
 and headless WebKit renders. Physical device and assistive-technology checks
 remain distinct coverage.
 
-Before adding the archived standalone installer amendment, the Stage 5B
-inventory reports 2,873 canonical markers, 48 compatibility aliases and two
-scoped specializations. It finds no reliable source violations or recognized
-legacy markers. The 695 advisory native and generic markers still require the
-public and repository-wide semantic review. These counts distinguish source
-markers from measured interface elements.
+The interim Stage 5B inventory, taken before the archived standalone
+installer amendment, reported 2,873 canonical markers, 48 compatibility
+aliases, two scoped specializations and 695 native or generic markers. It
+reported zero reliable findings and zero recognized legacy markers for that
+snapshot. The 1.14.8 baseline above includes later release and feature work.
+
+### Gallery Dates and Theme workspaces
+
+Gallery Dates uses the workspace heading, canonical table headers, selected
+row feedback, scoped empty and unavailable states and a named local table
+scrollport. The renderer retains the checkbox for row selection and both named
+date inputs. The date enhancement uses the shared calendar and shortcut actions.
+Matched live PHP Gallery captures at 375–1920 CSS pixels used the same seeded
+EXIF date and native posted values. At 430 px the document's horizontal
+overflow dropped from 146 px to zero. The selection label grew from 18 to 44
+px there. At 1366 px the workspace heading shrank from 162 to 94 px. The
+row containing both date fields and their shortcuts measured about 68 px,
+compared with 58 px on the baseline. Its secondary text can wrap within the
+shared table cells when the viewport or translation requires it.
+
+Theme Language uses compact in-flow disclosures for the design field groups,
+pack import, key differences and naming conventions. The pack and diagnostics
+records use shared tables inside named scrollports. Two identical legacy
+CSS blocks in `admin.css` and `admin-gallery-list.css` supplied the same 63
+declarations. The Language workspace retains the needed layout in
+`admin-theme-language.css` and the component owners supply the presentation.
+In live Chromium the desktop disclosure targets grew from about 20 to 30 px.
+The 44 px narrow targets and the existing viewer-selector preview are preserved.
+The registered browser fixture checks the field groups, native table headers,
+draft resets, pack submission and scoped preference updates.
+
+Layout's rendering help and grid reset and Media's background maintenance
+use the same native disclosure owner. Their browser fixtures open the
+secondary actions, preserve the renderer help association and verify the
+original confirmation, form submitters and existing upload behavior.
+
+### Stage 5 source census checkpoint
+
+The 2026-12-20 source review compared the 1.14.8 baseline with the working
+candidate using the same production file scope, including the two Theme CSS
+generators. Both inventories include the same 879 first-party files.
+
+| Source marker result | 1.14.8 baseline | Stage 5 candidate |
+| --- | ---: | ---: |
+| Canonical markers | 2,949 | 3,817 |
+| Compatibility aliases | 48 | 48 |
+| Legacy markers recognized by the registry | 3 | 0 |
+| Scoped passive specimens | 2 | 2 |
+| Native or generic review markers | 699 | 425 |
+| Explicit specialized document builders | 0 | 2 |
+| Reliable source findings | 0 | 0 |
+
+The three recognized legacy disclosures were in the Archive Policy view.
+The Renamer search and plan tables, Admin Viewer Accounts controls, Music
+Manager editing disclosures and the Create Gallery and Theme controls were
+reviewed with their existing owners. The remaining review markers include
+specialist media producers, assistive-technology status announcements,
+cross-family native elements and PHP expressions whose final markup spans
+multiple fragments. Dashboard maintenance actions, photo-editor fields and
+Custom CSS receipts use the shared owners. The `--inventory` command reproduces
+the source counts and lists the two registered document builders separately.
+
+Archive Policy, diagnostics and evidence use native disclosures. The shared
+flat variant also groups Dashboard maintenance, editor settings and secondary
+Viewer Account actions. Viewer Accounts use shared table headers, filters and
+feedback inside their existing authorized workspace. View-level POST actions
+keep their existing names, targets and confirmation requirements. Canonical
+table cells own the neutral hover and selected-row treatment. The gallery tree's
+existing `is-subgallery` class retains its subtle tint through `ui-table.css`.
+The dedicated Navigation data page uses the shared form and feedback for
+local lookups. Its secondary rules use native disclosure. The dynamic folder
+discovery result uses the same fields, actions and table headers as the rest of
+the Admin workspace and keeps folder selection as native checkboxes.
+
+Public search uses the shared native field, clear action, result badge, surface
+and status. Its listbox owns result navigation and selection. Pagination uses
+the navigation family. Gallery cards use a native Add to collection disclosure
+with the shared field and action. The disclosure keeps its own click and keyboard
+handling inside a Lightbox image card. Picture Manager and the presentation,
+music and PDF launchers use shared surfaces and actions around their existing
+media and upload lifecycles.
+Lightbox Close resolves the shared 44 px interaction token in narrow and
+coarse-pointer layouts, including the mobile fullscreen shell.
+
+The app's map viewport toolbar retains `.gallery-map-viewport-control` for
+installed CSS. Use that hook for app toolbar rules previously scoped to
+`.leaflet-bar`. Leaflet's own controls retain `.leaflet-bar` and its provider
+styles. The app toolbar draws its surface from `ui-surface.css`.
+
+### Specialized production contexts
+
+| Context | Presentation owner and reason |
+| --- | --- |
+| Bootstrap before packaged assets | `setup-gallery.php` carries the embedded presentation used before the application has installed its stylesheet files. The packaged installer can use the installed shared assets. |
+| Isolated WinApp consent and revocation | `app/views/app_linking.php` emits the nonce-scoped presentation under the dedicated policy in `app/controllers/app_linking.php`. The document restricts permitted style sources to its own inline nonce. |
+| Native record selection and input widgets | The feature retains the native checkbox for selecting rows and images, and native date, color, range and file inputs keep their platform interaction and submission. The shared fields and actions supply the appropriate surrounding presentation. |
+| Fullscreen media, map provider and playback | `lightbox.css`, `lightbox.js`, `simbrief-ofp-viewer.js` and the existing PDF/music renderers own image and PDF sizing, transport, overlay and map projection/tiles. The shared owners cover application controls where they fit the interaction. Provider attribution remains part of the map. |
+| Authored visual previews | Theme Language and Appearance and the Live Visual CSS Editor retain the authored specimen, CSS editing interaction and preview canvas. Public widget content and placement guides keep their authored styles and preview geometry. The Admin document palette remains independently available for recovery. |
+| Comparison or portable report evidence | Duplicate review retains image sizes and recorded findings in its feature styles. `admin_gallery_report_export.php` and the Telemetry export renderer own portable reports and print layout. Interactive page chrome uses the application components. |
 
 ## Enforcement and verification
 
@@ -415,17 +518,31 @@ interaction semantics. The existing breadcrumb style registry still supplies
 the available Theme and per-gallery trails.
 
 `view_ui_component_registry()` in `app/views/ui_components.php` supplies the
-machine-readable families, state names, owners, token references and explicit
-scope. The catalog reads those references. `tests/ui_component_ownership_test.php`
-checks direct CSS selector compounds and literal generated Theme rules for owned
-declarations. It rejects duplicate semantic token definitions and checks the
-literal tags and unambiguous element construction covered by the registry.
-Native progress and modal tags in the audited sources require the shared class.
-Stage 4 adds feature-hook coverage across literal pilot fields, surfaces, help,
-disclosure, button/switch controls, nested tabs, tables, lists and tags. It
-rejects conflicting appearance and token definitions and checks known dynamic
-tag-entry constructions. Installation-owned Custom CSS retains its normal
-precedence. Keep native lifecycle and placement in feature code.
+machine-readable families, state names, owners, token references, specialized
+scopes and required feature hooks. The existing required PHP regression
+owner, `tests/ui_component_ownership_test.php`, rejects owned declarations in
+competing CSS selectors or inline styles, copied canonical declaration blocks,
+competing token definitions and invalid canonical parts or states. It scans
+first-party CSS, literal generated Theme rules and producer markup. Complete
+literal native `progress` and `dialog` use the shared class or a reviewed named
+specialization. Installation-owned Custom CSS retains its normal precedence.
+
+Against the immutable `PHP_GALLERY_SOURCE_BASE` of the qualification run,
+the guard rejects added complete literal standard controls without their
+canonical parts. It also checks direct JavaScript element constructors and
+adjacent literal class or type assignments on the same binding. It validates
+the supported literals from their source structure and checks existing feature
+hooks independently of the component class. Arbitrary computed classes, split
+fragments and indirect DOM data flow require inventory review and rendered
+evidence. The extracted-tree census records a null comparison revision when
+it has no Git objects and still reports the whole-tree ownership findings.
+
+Register a specialist with its specific producer, ID, appearance owner,
+purpose, rationale and browser fixture. The producer uses the matching
+`data-ui-specialization` marker. The registry admits one matching native or
+direct JavaScript marker for that specialization. The token and appearance
+contracts still apply to canonical parts. Feature layout and native lifecycle
+remain with their existing feature owners.
 
 Compare rendered controls in the actual stylesheet order at desktop and narrow
 widths. Check computed foreground/background, focus and control dimensions with

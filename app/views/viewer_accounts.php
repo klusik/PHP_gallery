@@ -1211,9 +1211,9 @@ function view_render_admin_viewer_security_operations(array $operations): void
     ];
 
     echo
-        '<section class="panel"><h2>'
+        '<details class="admin-viewer-security ui-disclosure ui-disclosure--flat" data-admin-viewer-security><summary class="ui-disclosure__summary">'
             . e(t('viewer.admin.security.title', 'Viewer security status'))
-            . '</h2>';
+            . '</summary><div class="ui-disclosure__body">';
     echo
         '<p class="muted">'
             . e(t(
@@ -1221,33 +1221,33 @@ function view_render_admin_viewer_security_operations(array $operations): void
                 'Read-only aggregate registration security and capacity status. No visitor identifiers or security-event context are displayed.',
             ))
             . '</p>';
-    echo '<div class="table-wrap"><table><tbody>';
+    echo '<div class="table-wrap"><table class="ui-table"><tbody>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.master_feature',
                 'Viewer Accounts master feature',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_enabled_label(
                 !empty($status['master_feature_enabled']),
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.registration_mode',
                 'Effective registration mode',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_mode_label(
                 (string) ($status['registration_mode'] ?? 'disabled'),
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t('viewer.admin.security.open_http', 'Open registration HTTP'))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_status_label(
                 !empty($status['open_registration_http_available'])
                     ? 'available'
@@ -1255,12 +1255,12 @@ function view_render_admin_viewer_security_operations(array $operations): void
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.resend_http',
                 'Verification resend HTTP',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_status_label(
                 !empty($status['verification_resend_http_available'])
                     ? 'available'
@@ -1268,23 +1268,23 @@ function view_render_admin_viewer_security_operations(array $operations): void
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.anti_automation',
                 'First-party anti-automation',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_enabled_label(
                 !empty($antiAutomation['enabled']),
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.pow_difficulty',
                 'Local proof difficulty',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(
                 (string) ($antiAutomation['pow_min_bits'] ?? 0)
                     . '-'
@@ -1294,12 +1294,12 @@ function view_render_admin_viewer_security_operations(array $operations): void
             )
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.form_lifetime',
                 'Form ticket lifetime',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(t('viewer.admin.security.seconds_value', '{count} seconds', [
                 'count' => (string) (
                     $antiAutomation['form_lifetime_seconds'] ?? 0
@@ -1307,42 +1307,42 @@ function view_render_admin_viewer_security_operations(array $operations): void
             ]))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t('viewer.admin.security.auth_storage', 'Viewer auth storage'))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_status_label(
                 (string) ($storage['viewer_auth'] ?? 'unknown'),
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.registration_storage',
                 'Viewer registration storage',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_status_label(
                 (string) ($storage['viewer_registration'] ?? 'unknown'),
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.event_storage',
                 'Viewer security-event storage',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_status_label(
                 (string) ($storage['viewer_security_events'] ?? 'unknown'),
             ))
             . '</td></tr>';
     echo
-        '<tr><th>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.rate_storage',
                 'Viewer rate-limit storage',
             ))
-            . '</th><td>'
+            . '</th><td class="ui-table__cell">'
             . e(view_viewer_security_status_label(
                 (string) ($storage['viewer_rate_limits'] ?? 'unknown'),
             ))
@@ -1351,11 +1351,11 @@ function view_render_admin_viewer_security_operations(array $operations): void
 
     echo '<h3>' . e(t('viewer.admin.security.capacity', 'Capacity')) . '</h3>';
     echo
-        '<div class="table-wrap"><table><thead><tr><th>'
+        '<div class="table-wrap"><table class="ui-table"><thead><tr><th class="ui-table__heading" scope="col">'
             . e(t('viewer.admin.security.resource', 'Resource'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('viewer.admin.security.current', 'Current'))
-            . '</th><th>'
+            . '</th><th class="ui-table__heading" scope="col">'
             . e(t('viewer.admin.security.hard_cap', 'Hard cap'))
             . '</th></tr></thead><tbody>';
     $accountCount = $accountCapacity['current_count'] ?? null;
@@ -1371,51 +1371,51 @@ function view_render_admin_viewer_security_operations(array $operations): void
         )
         : (string) (int) $registrationCount;
     echo
-        '<tr><td>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t('viewer.admin.security.viewer_accounts', 'Viewer accounts'))
-            . '</td><td>'
+            . '</th><td class="ui-table__cell">'
             . e($accountCurrent)
-            . '</td><td>'
+            . '</td><td class="ui-table__cell">'
             . e((string) ($accountCapacity['hard_cap'] ?? ''))
             . '</td></tr>';
     echo
-        '<tr><td>'
+        '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
             . e(t(
                 'viewer.admin.security.staged_registrations',
                 'Staged registration requests',
             ))
-            . '</td><td>'
+            . '</th><td class="ui-table__cell">'
             . e($registrationCurrent)
-            . '</td><td>'
+            . '</td><td class="ui-table__cell">'
             . e((string) ($registrationCapacity['hard_cap'] ?? ''))
             . '</td></tr>';
     if ($registrationCount !== null) {
         echo
-            '<tr><td>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                 . e(t(
                     'viewer.admin.security.open_origin_staging',
                     'Open-origin staging',
                 ))
-                . '</td><td>'
+                . '</th><td class="ui-table__cell">'
                 . e(
                     (string) (int) (
                         $registrationCapacity['open_origin_count'] ?? 0
                     ),
                 )
-                . '</td><td>-</td></tr>';
+                . '</td><td class="ui-table__cell">-</td></tr>';
         echo
-            '<tr><td>'
+            '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                 . e(t(
                     'viewer.admin.security.invitation_staging',
                     'Invitation-backed staging',
                 ))
-                . '</td><td>'
+                . '</th><td class="ui-table__cell">'
                 . e(
                     (string) (int) (
                         $registrationCapacity['invitation_backed_count'] ?? 0
                     ),
                 )
-                . '</td><td>-</td></tr>';
+                . '</td><td class="ui-table__cell">-</td></tr>';
     }
     echo '</tbody></table></div>';
 
@@ -1440,12 +1440,12 @@ function view_render_admin_viewer_security_operations(array $operations): void
                     . '</p>';
             continue;
         }
-        echo '<div class="table-wrap"><table><tbody>';
+        echo '<div class="table-wrap"><table class="ui-table"><tbody>';
         foreach ($metricLabels as $metricKey => $label) {
             echo
-                '<tr><th>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                     . e($label)
-                    . '</th><td>'
+                    . '</th><td class="ui-table__cell">'
                     . e((string) (int) ($window['values'][$metricKey] ?? 0))
                     . '</td></tr>';
         }
@@ -1469,31 +1469,31 @@ function view_render_admin_viewer_security_operations(array $operations): void
                 . e(view_viewer_security_status_label($eventStatus))
                 . '</p>';
     } else {
-        echo '<div class="table-wrap"><table><thead><tr>';
-        echo '<th>' . e(t('viewer.admin.security.date', 'Date')) . '</th>';
+        echo '<div class="table-wrap"><table class="ui-table"><thead><tr>';
+        echo '<th class="ui-table__heading" scope="col">' . e(t('viewer.admin.security.date', 'Date')) . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t(
                     'viewer.admin.security.accepted_registrations',
                     'Accepted registration requests',
                 ))
                 . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t(
                     'viewer.admin.security.verification_messages_sent',
                     'Verification messages sent',
                 ))
                 . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t(
                     'viewer.admin.security.verification_resend_messages_sent',
                     'Verification resend messages sent',
                 ))
                 . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t(
                     'viewer.admin.security.anti_automation_interventions',
                     'Anti-automation interventions',
@@ -1503,13 +1503,13 @@ function view_render_admin_viewer_security_operations(array $operations): void
             if (!is_array($day)) {
                 continue;
             }
-            echo '<tr><td>' . e((string) ($day['date'] ?? '')) . '</td>';
+            echo '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">' . e((string) ($day['date'] ?? '')) . '</th>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e((string) (int) ($day['accepted_registrations'] ?? 0))
                     . '</td>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e(
                         (string) (int) (
                             $day['verification_messages_sent'] ?? 0
@@ -1517,7 +1517,7 @@ function view_render_admin_viewer_security_operations(array $operations): void
                     )
                     . '</td>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e(
                         (string) (int) (
                             $day['verification_resend_messages_sent'] ?? 0
@@ -1525,7 +1525,7 @@ function view_render_admin_viewer_security_operations(array $operations): void
                     )
                     . '</td>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e(
                         (string) (int) (
                             $day['anti_automation_interventions'] ?? 0
@@ -1575,26 +1575,26 @@ function view_render_admin_viewer_security_operations(array $operations): void
             echo
                 '<h4>'
                     . e($groupLabel)
-                    . '</h4><div class="table-wrap"><table><thead><tr>';
+                    . '</h4><div class="table-wrap"><table class="ui-table"><thead><tr>';
             echo
-                '<th>'
+                '<th class="ui-table__heading" scope="col">'
                     . e(t('viewer.admin.security.limiter', 'Limiter'))
                     . '</th>';
             echo
-                '<th>' . e(t('viewer.admin.security.limit', 'Limit')) . '</th>';
+                '<th class="ui-table__heading" scope="col">' . e(t('viewer.admin.security.limit', 'Limit')) . '</th>';
             echo
-                '<th>'
+                '<th class="ui-table__heading" scope="col">'
                     . e(t('viewer.admin.security.window', 'Window'))
                     . '</th>';
             echo
-                '<th>'
+                '<th class="ui-table__heading" scope="col">'
                     . e(t(
                         'viewer.admin.security.active_subjects',
                         'Active subjects',
                     ))
                     . '</th>';
             echo
-                '<th>'
+                '<th class="ui-table__heading" scope="col">'
                     . e(t(
                         'viewer.admin.security.locked_subjects',
                         'Locked subjects',
@@ -1606,15 +1606,15 @@ function view_render_admin_viewer_security_operations(array $operations): void
                     ? $rateBuckets[$bucket]
                     : [];
                 echo
-                    '<tr><td>'
+                    '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                         . e(view_viewer_security_bucket_label($bucket))
-                        . '</td>';
+                        . '</th>';
                 echo
-                    '<td>'
+                    '<td class="ui-table__cell">'
                         . e((string) ($bucketData['max_attempts'] ?? ''))
                         . '</td>';
                 echo
-                    '<td>'
+                    '<td class="ui-table__cell">'
                         . e(t(
                             'viewer.admin.security.seconds_value',
                             '{count} seconds',
@@ -1626,7 +1626,7 @@ function view_render_admin_viewer_security_operations(array $operations): void
                         ))
                         . '</td>';
                 echo
-                    '<td>'
+                    '<td class="ui-table__cell">'
                         . e(
                             (string) (int) (
                                 $bucketData['active_subjects'] ?? 0
@@ -1634,7 +1634,7 @@ function view_render_admin_viewer_security_operations(array $operations): void
                         )
                         . '</td>';
                 echo
-                    '<td>'
+                    '<td class="ui-table__cell">'
                         . e(
                             (string) (int) (
                                 $bucketData['locked_subjects'] ?? 0
@@ -1657,11 +1657,11 @@ function view_render_admin_viewer_security_operations(array $operations): void
                 . '</p>';
     } else {
         echo
-            '<div class="table-wrap"><table><thead><tr><th>'
+            '<div class="table-wrap"><table class="ui-table"><thead><tr><th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.security.resource', 'Resource'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.security.usage', 'Current usage'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t(
                     'viewer.admin.security.locked_subjects',
                     'Locked subjects',
@@ -1682,32 +1682,32 @@ function view_render_admin_viewer_security_operations(array $operations): void
                 : null;
             if ($budget === null) {
                 echo
-                    '<tr><td>'
+                    '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                         . e($label)
-                        . '</td><td>'
+                        . '</th><td class="ui-table__cell">'
                         . e(t(
                             'viewer.admin.security.unavailable',
                             'Unavailable',
                         ))
-                        . '</td><td>-</td></tr>';
+                        . '</td><td class="ui-table__cell">-</td></tr>';
                 continue;
             }
             echo
-                '<tr><td>'
+                '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">'
                     . e($label)
-                    . '</td><td>'
+                    . '</th><td class="ui-table__cell">'
                     . e(
                         (string) ($budget['current_attempts'] ?? 0)
                             . ' / '
                             . (string) ($budget['limit'] ?? 0),
                     )
-                    . '</td><td>'
+                    . '</td><td class="ui-table__cell">'
                     . e((string) (int) ($budget['locked_subjects'] ?? 0))
                     . '</td></tr>';
         }
         echo '</tbody></table></div>';
     }
-    echo '</section>';
+    echo '</div></details>';
 }
 
 /**
@@ -1743,23 +1743,25 @@ function view_render_admin_viewer_accounts(array $viewModel): void
     $csrfHtml = (string) ($viewModel['csrf_html'] ?? '');
 
     render_header(t('viewer.admin.accounts.title', 'Viewer accounts'));
+    echo '<div class="admin-viewer-workspace"><header class="admin-workspace-header"><h1>'
+        . e(t('viewer.admin.invites.mode_title', 'Viewer accounts')) . '</h1></header>';
     if ($notice !== '') {
-        echo '<div class="notice">' . e($notice) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="info" role="status">' . e($notice) . '</div>';
     }
     if ($error !== '') {
-        echo '<div class="notice">' . e($error) . '</div>';
+        echo '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">' . e($error) . '</div>';
     }
     if (
         is_array($accountShowOnce)
         && trim((string) ($accountShowOnce['temporary_password'] ?? '')) !== ''
     ) {
         echo
-            '<section class="panel"><h1>'
+            '<section class="ui-surface"><h2>'
                 . e(t(
                     'viewer.admin.accounts.temporary_password_title',
                     'Temporary password',
                 ))
-                . '</h1>';
+                . '</h2>';
         echo
             '<p>'
                 . e(t(
@@ -1772,24 +1774,24 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 . e((string) ($accountShowOnce['email'] ?? ''))
                 . '</strong></p>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'viewer.admin.accounts.temporary_password',
                     'Temporary password',
                 ))
-                . '<input type="text" readonly value="'
+                . '</span><input class="ui-field__control" type="text" readonly value="'
                 . e((string) $accountShowOnce['temporary_password'])
                 . '" onclick="this.select()"></label>';
         echo '</section>';
     }
     if (is_array($showOnce) && trim((string) ($showOnce['url'] ?? '')) !== '') {
         echo
-            '<section class="panel"><h1>'
+            '<section class="ui-surface"><h2>'
                 . e(t(
                     'viewer.admin.invites.created_title',
                     'Invitation created',
                 ))
-                . '</h1>';
+                . '</h2>';
         echo
             '<p>'
                 . e(t(
@@ -1798,12 +1800,12 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 ))
                 . '</p>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'viewer.admin.invites.invitation_link',
                     'Invitation link',
                 ))
-                . '<input type="text" readonly value="'
+                . '</span><input class="ui-field__control" type="text" readonly value="'
                 . e((string) $showOnce['url'])
                 . '" onclick="this.select()"></label>';
         echo
@@ -1816,10 +1818,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 . '</p></section>';
     }
 
-    echo
-        '<section class="panel"><h1>'
-            . e(t('viewer.admin.invites.mode_title', 'Viewer accounts'))
-            . '</h1>';
+    echo '<section class="ui-surface">';
     echo
         '<p>'
             . e(t(
@@ -1827,16 +1826,16 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 'Choose how new viewer registrations are admitted. The global Viewer Accounts switch in Admin Features remains the outer master switch.',
             ))
             . '</p>';
-    echo '<form method="post" class="form-grid">' . $csrfHtml;
+    echo '<form method="post" class="form-grid admin-viewer-form">' . $csrfHtml;
     echo
         '<input type="hidden" name="viewer_invitation_action" value="set_mode">';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t(
                 'viewer.admin.invites.mode_selector_label',
                 'Registration mode',
             ))
-            . '<select name="viewer_accounts_mode" required>';
+            . '</span><select class="ui-field__control" name="viewer_accounts_mode" required>';
     echo
         '<option value="disabled"'
             . ($registrationMode === 'disabled' ? ' selected' : '')
@@ -1857,7 +1856,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
             . '</option>';
     echo '</select></label>';
     echo
-        '<button type="submit">'
+        '<button type="submit" class="ui-button">'
             . e(t(
                 'viewer.admin.invites.mode_save_button',
                 'Save viewer account mode',
@@ -1892,26 +1891,10 @@ function view_render_admin_viewer_accounts(array $viewModel): void
             . '</p>';
     echo '</section>';
 
-    if ($viewerSecurityOperations !== []) {
-        view_render_admin_viewer_security_operations($viewerSecurityOperations);
-    } else {
-        echo
-            '<section class="panel"><h2>'
-                . e(t('viewer.admin.security.title', 'Viewer security status'))
-                . '</h2>';
-        echo
-            '<p class="muted">'
-                . e(t(
-                    'viewer.admin.security.operations_unavailable',
-                    'Viewer security operations are currently unavailable. Viewer registration and authentication policy are unchanged.',
-                ))
-                . '</p></section>';
-    }
-
     echo
-        '<section class="panel"><h1>'
+        '<section class="ui-surface"><h2>'
             . e(t('viewer.admin.accounts.add_title', 'Add viewer account'))
-            . '</h1>';
+            . '</h2>';
     echo
         '<p class="muted">'
             . e(t(
@@ -1920,29 +1903,29 @@ function view_render_admin_viewer_accounts(array $viewModel): void
             ))
             . '</p>';
     if ($accountStorageAvailable) {
-        echo '<form method="post" class="form-grid">' . $csrfHtml;
+        echo '<form method="post" class="form-grid admin-viewer-form">' . $csrfHtml;
         echo
             '<input type="hidden" name="viewer_invitation_action" value="create_account">';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t('viewer.admin.accounts.email', 'Viewer email'))
-                . '<input type="email" name="viewer_account_email" required autocomplete="off"></label>';
+                . '</span><input class="ui-field__control" type="email" name="viewer_account_email" required autocomplete="off"></label>';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'viewer.admin.accounts.temporary_password',
                     'Temporary password',
                 ))
-                . '<input type="password" name="viewer_account_temporary_password" minlength="15" autocomplete="new-password"></label>';
+                . '</span><input class="ui-field__control" type="password" name="viewer_account_temporary_password" minlength="15" autocomplete="new-password" aria-describedby="admin-viewer-temporary-password-help"></label>';
         echo
-            '<p class="muted">'
+            '<p class="ui-field__description" id="admin-viewer-temporary-password-help">'
                 . e(t(
                     'viewer.admin.accounts.temporary_password_help',
                     'Leave blank to generate a high-entropy temporary password. The result is shown once after creation.',
                 ))
                 . '</p>';
         echo
-            '<label class="checkbox-label"><input type="checkbox" name="viewer_account_send_notification" value="1" checked> '
+            '<label class="checkbox-label"><input class="ui-switch" type="checkbox" role="switch" name="viewer_account_send_notification" value="1" checked> '
                 . e(t(
                     'viewer.admin.accounts.send_notification',
                     'Send the user an account-created notification (temporary password is never emailed)',
@@ -1950,7 +1933,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 . '</label>';
         view_render_viewer_password_policy_hint();
         echo
-            '<button type="submit">'
+            '<button type="submit" class="ui-button">'
                 . e(t('viewer.admin.accounts.add_button', 'Add viewer account'))
                 . '</button></form>';
         echo
@@ -1963,7 +1946,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="warning">'
                 . e(t(
                     'viewer.admin.accounts.storage_unavailable',
                     'Viewer account management storage is unavailable.',
@@ -1973,7 +1956,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--flat"><h2 id="admin-viewer-accounts-heading">'
             . e(t(
                 'viewer.admin.accounts.list_title',
                 'Existing viewer accounts',
@@ -1981,42 +1964,44 @@ function view_render_admin_viewer_accounts(array $viewModel): void
             . '</h2>';
     if ($viewerAccounts === []) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'viewer.admin.accounts.none',
                     'No viewer accounts are available.',
                 ))
                 . '</p>';
     } else {
-        echo '<div class="table-wrap"><table><thead><tr>';
+        echo '<div class="table-wrap" role="region" tabindex="0" aria-labelledby="admin-viewer-accounts-heading">'
+            . '<table class="ui-table" aria-labelledby="admin-viewer-accounts-heading"><thead><tr>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.accounts.email', 'Viewer email'))
                 . '</th>';
-        echo '<th>' . e(t('viewer.admin.accounts.status', 'Status')) . '</th>';
+        echo '<th class="ui-table__heading" scope="col">' . e(t('viewer.admin.accounts.status', 'Status')) . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.accounts.password_state', 'Password'))
                 . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.accounts.created_at', 'Created'))
                 . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.accounts.last_login', 'Last login'))
                 . '</th>';
         echo
-            '<th>'
+            '<th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.accounts.actions', 'Actions'))
                 . '</th></tr></thead><tbody>';
         foreach ($viewerAccounts as $account) {
             $viewerAccountId = (int) ($account['id'] ?? 0);
-            echo '<tr><td>' . e((string) ($account['email'] ?? '')) . '</td>';
+            echo '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">' . e((string) ($account['email'] ?? '')) . '</th>';
             echo
-                '<td>' . e((string) ($account['status_label'] ?? '')) . '</td>';
+                '<td class="ui-table__cell"><span class="ui-chip-badge" data-ui-state="neutral">'
+                    . e((string) ($account['status_label'] ?? '')) . '</span></td>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e(
                         !empty($account['must_change_password'])
                             ? t(
@@ -2026,16 +2011,20 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                             : t('viewer.admin.accounts.password_set', 'Set'),
                     )
                     . '</td>';
-            echo '<td>' . e((string) ($account['created_at'] ?? '')) . '</td>';
+            echo '<td class="ui-table__cell">' . e((string) ($account['created_at'] ?? '')) . '</td>';
             $lastLogin = trim((string) ($account['last_login_at'] ?? ''));
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e(
                         $lastLogin !== ''
                             ? $lastLogin
                             : t('viewer.admin.accounts.never', 'Never'),
                     )
-                    . '</td><td>';
+                    . '</td><td class="ui-table__cell">';
+            $actionsLabel = e(t('viewer.admin.accounts.actions', 'Actions'));
+            echo '<details class="admin-viewer-row-actions ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
+                . $actionsLabel . '</summary><div class="ui-disclosure__body ui-table__actions" role="group" aria-label="'
+                . $actionsLabel . '">';
             if (!empty($account['can_suspend'])) {
                 echo
                     '<form method="post" class="inline-form" onsubmit="return confirm(this.dataset.confirm)" data-confirm="'
@@ -2050,7 +2039,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                         . $viewerAccountId
                         . '">';
                 echo
-                    '<button type="submit" class="button secondary">'
+                    '<button type="submit" class="ui-button ui-button--secondary">'
                         . e(t(
                             'viewer.admin.accounts.suspend_button',
                             'Suspend',
@@ -2069,7 +2058,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                         . $viewerAccountId
                         . '">';
                 echo
-                    '<button type="submit" class="button secondary">'
+                    '<button type="submit" class="ui-button ui-button--secondary">'
                         . e(t(
                             'viewer.admin.accounts.sign_out_everywhere_button',
                             'Sign out everywhere',
@@ -2089,7 +2078,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                         . $viewerAccountId
                         . '">';
                 echo
-                    '<button type="submit" class="button secondary">'
+                    '<button type="submit" class="ui-button ui-button--secondary">'
                         . e(t(
                             'viewer.admin.accounts.restore_button',
                             'Restore',
@@ -2109,13 +2098,13 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                     . $viewerAccountId
                     . '">';
             echo
-                '<button type="submit" class="button secondary">'
+                '<button type="submit" class="ui-button ui-button--danger">'
                     . e(t(
                         'viewer.admin.accounts.delete_button',
                         'Delete account',
                     ))
                     . '</button></form>';
-            echo '</td></tr>';
+            echo '</div></details></td></tr>';
         }
         echo '</tbody></table></div>';
         echo
@@ -2129,9 +2118,9 @@ function view_render_admin_viewer_accounts(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="panel"><h1>'
+        '<section class="ui-surface"><h2>'
             . e(t('viewer.admin.invites.title', 'Viewer invitations'))
-            . '</h1>';
+            . '</h2>';
     if ($registrationRequestsEnabled) {
         echo
             '<p class="muted">'
@@ -2140,18 +2129,18 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                     'Create an administrator invitation link. No viewer account is created until the recipient verifies email and chooses a password.',
                 ))
                 . '</p>';
-        echo '<form method="post" class="form-grid">' . $csrfHtml;
+        echo '<form method="post" class="form-grid admin-viewer-form">' . $csrfHtml;
         echo
             '<input type="hidden" name="viewer_invitation_action" value="create">';
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'viewer.admin.invites.intended_email',
                     'Intended email (optional)',
                 ))
-                . '<input type="email" name="target_email" autocomplete="off"></label>';
+                . '</span><input class="ui-field__control" type="email" name="target_email" autocomplete="off"></label>';
         echo
-            '<button type="submit">'
+            '<button type="submit" class="ui-button">'
                 . e(t(
                     'viewer.admin.invites.create_button',
                     'Create invitation',
@@ -2167,7 +2156,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'viewer.admin.invites.not_enabled',
                     'Viewer invitations can be created only when viewer registration is enabled.',
@@ -2177,12 +2166,12 @@ function view_render_admin_viewer_accounts(array $viewModel): void
     echo '</section>';
 
     echo
-        '<section class="panel"><h2>'
+        '<section class="ui-surface ui-surface--flat"><h2 id="admin-viewer-invitations-heading">'
             . e(t('viewer.admin.invites.list_title', 'Recent invitations'))
             . '</h2>';
     if ($invitations === []) {
         echo
-            '<p class="muted">'
+            '<p class="ui-feedback" data-ui-state="info">'
                 . e(t(
                     'viewer.admin.invites.none',
                     'No invitations are available.',
@@ -2190,17 +2179,18 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                 . '</p>';
     } else {
         echo
-            '<div class="table-wrap"><table><thead><tr><th>'
-                . e(t('viewer.admin.invites.status', 'Status'))
-                . '</th><th>'
+            '<div class="table-wrap" role="region" tabindex="0" aria-labelledby="admin-viewer-invitations-heading">'
+                . '<table class="ui-table" aria-labelledby="admin-viewer-invitations-heading"><thead><tr><th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.invites.email', 'Email'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
+                . e(t('viewer.admin.invites.status', 'Status'))
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.invites.created', 'Created'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.invites.expiry', 'Expires'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.invites.registration', 'Registration'))
-                . '</th><th>'
+                . '</th><th class="ui-table__heading" scope="col">'
                 . e(t('viewer.admin.invites.actions', 'Actions'))
                 . '</th></tr></thead><tbody>';
         foreach ($invitations as $invitation) {
@@ -2220,26 +2210,30 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                     )
                     : t('viewer.admin.invites.email_any', 'Any email');
             }
+            echo '<tr class="ui-table__row"><th class="ui-table__row-heading" scope="row">' . e($targetEmail) . '</th>';
             echo
-                '<tr><td>'
+                '<td class="ui-table__cell"><span class="ui-chip-badge" data-ui-state="neutral">'
                     . e(t(
                         'viewer.admin.invites.state_' . $status,
                         ucfirst($status),
                     ))
-                    . '</td>';
-            echo '<td>' . e($targetEmail) . '</td>';
+                    . '</span></td>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e((string) ($invitation['created_at'] ?? ''))
                     . '</td>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e((string) ($invitation['expires_at'] ?? ''))
                     . '</td>';
             echo
-                '<td>'
+                '<td class="ui-table__cell">'
                     . e((string) ($invitation['registration_status'] ?? ''))
-                    . '</td><td>';
+                    . '</td><td class="ui-table__cell">';
+            $actionsLabel = e(t('viewer.admin.invites.actions', 'Actions'));
+            echo '<details class="admin-viewer-row-actions ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
+                . $actionsLabel . '</summary><div class="ui-disclosure__body ui-table__actions" role="group" aria-label="'
+                . $actionsLabel . '">';
             if ($status === 'unused') {
                 echo '<form method="post" class="inline-form">' . $csrfHtml;
                 echo
@@ -2247,7 +2241,7 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                         . (int) $invitation['id']
                         . '">';
                 echo
-                    '<button type="submit" class="button secondary">'
+                    '<button type="submit" class="ui-button ui-button--secondary">'
                         . e(t('viewer.admin.invites.revoke_button', 'Revoke'))
                         . '</button></form> ';
             }
@@ -2257,13 +2251,29 @@ function view_render_admin_viewer_accounts(array $viewModel): void
                     . (int) $invitation['id']
                     . '">';
             echo
-                '<button type="submit" class="button secondary">'
+                '<button type="submit" class="ui-button ui-button--danger">'
                     . e(t('viewer.admin.invites.delete_button', 'Delete'))
                     . '</button></form>';
-            echo '</td></tr>';
+            echo '</div></details></td></tr>';
         }
         echo '</tbody></table></div>';
     }
     echo '</section>';
+    if ($viewerSecurityOperations !== []) {
+        view_render_admin_viewer_security_operations($viewerSecurityOperations);
+    } else {
+        echo
+            '<section class="ui-surface ui-surface--flat"><h2>'
+                . e(t('viewer.admin.security.title', 'Viewer security status'))
+                . '</h2>';
+        echo
+            '<p class="ui-feedback" data-ui-state="warning">'
+                . e(t(
+                    'viewer.admin.security.operations_unavailable',
+                    'Viewer security operations are currently unavailable. Viewer registration and authentication policy are unchanged.',
+                ))
+                . '</p></section>';
+    }
+    echo '</div>';
     render_footer();
 }

@@ -30,9 +30,9 @@ function view_render_gallery_pdf_resolution(
 ): void
 {
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('pdf.dpi', 'PDF page rendering resolution (DPI)'))
-            . '<select name="dpi">';
+            . '</span><select name="dpi" class="ui-field__control">';
     foreach ([96, 150, 200, 300, 600, 1200, 2400] as $choice) {
         echo
             '<option value="'
@@ -50,9 +50,9 @@ function view_render_gallery_pdf_resolution(
     ));
     echo '</select></label>';
     echo $compactHelp
-        ? '<details class="gallery-pdf-help"><summary>'
+        ? '<details class="gallery-pdf-help ui-disclosure"><summary class="ui-disclosure__summary">'
             . e(t('pdf.dpi', 'PDF page rendering resolution (DPI)'))
-            . '</summary><p class="muted">' . $help . '</p></details>'
+            . '</summary><p class="muted ui-disclosure__body">' . $help . '</p></details>'
         : '<p class="muted">' . $help . '</p>';
 }
 
@@ -64,9 +64,9 @@ function view_render_gallery_pdf_resolution(
 function view_render_gallery_pdf_destination(bool $upload): void
 {
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('pdf.destination', 'PNG page destination'))
-            . '<select name="target_mode">';
+            . '</span><select name="target_mode" class="ui-field__control">';
     if ($upload) {
         echo
             '<option value="none">'
@@ -103,7 +103,7 @@ function view_render_gallery_pdf_documents(array $model): void
     $adminEditor = $model['editor'] && $model['admin'];
     $headingClass = $adminEditor ? ' class="ui-table__heading"' : '';
     $cellClass = $adminEditor ? ' ui-table__cell' : '';
-    $iconClass = $adminEditor ? ' ui-button ui-button--quiet ui-button--icon' : '';
+    $iconClass = ' ui-button ui-button--quiet ui-button--icon';
     $documentCount = count($model['documents']);
     $label = $model['editor']
         ? 'PDF document editor'
@@ -113,7 +113,7 @@ function view_render_gallery_pdf_documents(array $model): void
         "\n\n                        <!-- " . $label . " -->\n"
             . '                        <section class="gallery-pdf-documents'
             . ($model['editor'] ? ' gallery-pdf-inline-editor' : '')
-            . ($adminEditor ? ' ui-surface ui-surface--translucent' : '')
+            . ' ui-surface ui-surface--translucent'
             . '" data-gallery-pdf-documents>';
     if (!$model['editor']) {
         // Summarize only the controller-authorized list, including its OFP.
@@ -394,7 +394,7 @@ function view_render_gallery_pdf_documents(array $model): void
                                         : 'hide'
                                 ),
                         )
-                        . '</button><output data-pdf-status role="status"></output>'
+                        . '</button><output class="ui-feedback" data-ui-state="info" data-pdf-status role="status"></output>'
                         . '</form>';
             }
         }
@@ -413,9 +413,9 @@ function view_render_gallery_pdf_documents(array $model): void
                     . ' unchanged.',
             ));
             echo $model['editor']
-                ? '<details class="gallery-pdf-help"><summary>'
+                ? '<details class="gallery-pdf-help ui-disclosure"><summary class="ui-disclosure__summary">'
                     . e(t('pdf.convert', 'Convert PDF pages to PNG'))
-                    . '</summary><p class="muted">'
+                    . '</summary><p class="muted ui-disclosure__body">'
                     . $convertHelp
                     . '</p></details>'
                 : '<p class="muted">' . $convertHelp . '</p>';
@@ -481,14 +481,14 @@ function view_render_gallery_pdf_documents(array $model): void
                     . '" data-pdf-cancel hidden>'
                     . view_gallery_pdf_icon('cancel')
                     . '</button><div data-upload-progress hidden></div>'
-                    . '<output role="status" aria-live="polite" data-pdf-status>'
+                    . '<output class="ui-feedback" data-ui-state="info" role="status" aria-live="polite" data-pdf-status>'
                     . '</output></form>';
             if ($model['editor'] && $document['id'] !== 'ofp') {
                 echo
-                    '<details><summary>'
+                    '<details class="ui-disclosure"><summary class="ui-disclosure__summary">'
                         . e(t('pdf.manage', 'Replace / delete PDF'))
                         . '</summary>'
-                        . '<form method="post" enctype="multipart/form-data" action="'
+                        . '<form class="ui-disclosure__body" method="post" enctype="multipart/form-data" action="'
                         . e($model['action_url'])
                         . '" data-pdf-attachment-form>';
                 echo
@@ -512,7 +512,7 @@ function view_render_gallery_pdf_documents(array $model): void
                         . '</label>';
                 echo
                     '<button name="pdf_action" value="replace" type="submit"'
-                        . ' class="gallery-pdf-icon" title="'
+                        . ' class="gallery-pdf-icon' . $iconClass . '" title="'
                         . e(t('pdf.replace'))
                         . '" aria-label="'
                         . e(t('pdf.replace'))
@@ -520,14 +520,14 @@ function view_render_gallery_pdf_documents(array $model): void
                         . view_gallery_pdf_icon('replace')
                         . '</button>'
                         . '<button name="pdf_action" value="delete" type="submit"'
-                        . ' class="gallery-pdf-icon" title="'
+                        . ' class="gallery-pdf-icon ui-button ui-button--danger ui-button--icon" title="'
                         . e(t('pdf.delete'))
                         . '" aria-label="'
                         . e(t('pdf.delete'))
                         . '">'
                         . view_gallery_pdf_icon('delete')
                         . '</button>'
-                        . '<output data-pdf-status role="status" aria-live="polite">'
+                        . '<output class="ui-feedback" data-ui-state="info" data-pdf-status role="status" aria-live="polite">'
                         . '</output></form></details>';
             }
             echo "</td>\n                                                </tr>";

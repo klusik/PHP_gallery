@@ -138,7 +138,7 @@ function view_render_public_tag_admin_actions(array $viewModel): void
 
     echo '<div class="hero-actions public-tag-admin-actions">';
     echo
-        '<a class="public-admin-edit-button public-admin-edit-button-hero public-admin-edit-button-tag" href="'
+        '<a class="public-admin-edit-button public-admin-edit-button-hero public-admin-edit-button-tag ui-button ui-button--secondary ui-button--icon" href="'
             . e((string) ($viewModel['edit_url'] ?? ''))
             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="tag-edit" data-admin-side-panel-kicker="'
             . e((string) ($viewModel['panel_kicker'] ?? ''))
@@ -186,7 +186,7 @@ function view_render_public_tag_admin_delete_form(array $viewModel): void
             . e((string) ($viewModel['return_url'] ?? ''))
             . '">';
     echo
-        '<button type="submit" class="public-admin-card-action-button public-admin-delete-button" aria-label="'
+        '<button type="submit" class="public-admin-card-action-button public-admin-delete-button ui-button ui-button--danger ui-button--icon" aria-label="'
             . e((string) ($viewModel['delete_label'] ?? ''))
             . '" title="'
             . e((string) ($viewModel['delete_label'] ?? ''))

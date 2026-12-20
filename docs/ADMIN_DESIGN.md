@@ -133,6 +133,9 @@ unnecessary card nesting and fixed component heights without a functional
 reason. Use inline summaries for short values and display detailed controls
 and diagnostics only where they help the current task. Keep table rows compact
 when they offer contextual actions.
+Within an existing surface, use the flat disclosure for secondary settings or
+diagnostic groups. Its single divider keeps the shared keyboard and touch
+target in place while the native summary controls the expanded content.
 
 Maintenance & archives uses a single metric strip, a compact retention summary
 with an editor on demand, and a short discovery indicator in the archive list

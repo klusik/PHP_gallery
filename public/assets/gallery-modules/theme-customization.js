@@ -154,7 +154,12 @@ export function setupThemeCssOverrideEditor() {
     const dirty = () => savedText === null || text.value !== savedText
         || backgroundFile instanceof HTMLInputElement && backgroundFile.files.length > 0
         || backgroundOperation instanceof HTMLInputElement && backgroundOperation.value !== 'keep';
-    const syncStatus = () => { if (status) status.textContent = dirty() ? root.dataset.unsavedLabel : root.dataset.savedLabel; };
+    const syncStatus = () => {
+        if (!(status instanceof HTMLElement)) return;
+        const unsaved = dirty();
+        status.dataset.uiState = unsaved ? 'unsaved' : 'saved';
+        status.textContent = unsaved ? root.dataset.unsavedLabel : root.dataset.savedLabel;
+    };
     root.addEventListener('theme-background-operation-change', () => {
         if (root.dataset.visualEditorInitialized !== '1') {
             const backgroundStatus = root.querySelector('[data-visual-editor-background-status]');
@@ -326,8 +331,13 @@ export function setupThemeCssOverrideEditor() {
         try {
             const response = await fetch(form.action, {method: 'POST', body, credentials: 'same-origin', headers: {Accept: 'application/json'}});
             const result = await response.json();
-            if (message) message.textContent = typeof result.message === 'string' ? result.message : root.dataset.failedLabel;
-            if (response.ok && result.ok && typeof result.state?.text === 'string' && typeof result.state?.revision === 'string') {
+            const confirmed = response.ok && result.ok
+                && typeof result.state?.text === 'string' && typeof result.state?.revision === 'string';
+            if (message instanceof HTMLElement) {
+                message.dataset.uiState = confirmed ? 'success' : 'error';
+                message.textContent = typeof result.message === 'string' ? result.message : root.dataset.failedLabel;
+            }
+            if (confirmed) {
                 text.value = savedText = result.state.text;
                 revision.value = result.state.revision;
                 persistedText = result.state.text;
@@ -373,7 +383,10 @@ export function setupThemeCssOverrideEditor() {
                 if (frame instanceof HTMLIFrameElement) frame.hidden = true;
             }
         } catch {
-            if (message) message.textContent = root.dataset.failedLabel;
+            if (message instanceof HTMLElement) {
+                message.dataset.uiState = 'error';
+                message.textContent = root.dataset.failedLabel;
+            }
         } finally {
             busy = false;
             text.readOnly = false;
@@ -404,7 +417,7 @@ export function setupOptionalThemeVisualEditor(root, text) {
     const loading = (async () => {
         let workspace;
         try {
-            workspace = await import('./theme-visual-editor.js?v=20261214-ui-theme-controls-v1');
+            workspace = await import('./theme-visual-editor.js?v=20261220-stage5-adoption-v1');
         } catch {
             root.dataset.visualEditorLoadState = 'failed';
             setThemeVisualEditorAvailability(root, 'preview_module_unavailable');

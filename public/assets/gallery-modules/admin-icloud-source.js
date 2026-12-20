@@ -12,7 +12,7 @@
  */
 import {stageIcloudZip} from './admin-icloud-download.js?v=20261214-stage5b-qualification-r3';
 import {createBrowserArchiveStream} from './browser-upload-archive-stream.js?v=20261214-stage5b-qualification-r3';
-import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20260618-large-original-v5';
+import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20261220-stage5-adoption-v1';
 import {adminOperationOwnsInput} from './admin-operation-keys.js?v=20261214-stage5b-qualification-r3';
 import {i18n, i18nForElement, updateBasicProgress} from './admin-core.js?v=20261214-stage5b-qualification-r3';
 

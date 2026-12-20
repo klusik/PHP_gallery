@@ -32,14 +32,14 @@ function view_render_admin_log_incidents(array $incidents, array $labels): void
         return;
     }
 
-    echo '<section class="panel" aria-labelledby="admin-log-incidents-heading"><h2 id="admin-log-incidents-heading">'
+    echo '<section class="ui-surface" aria-labelledby="admin-log-incidents-heading"><h2 id="admin-log-incidents-heading">'
         . e($labels['heading']) . '</h2>';
     foreach ($incidents as $incident) {
         $state = (string) $incident['state'];
         $status = $labels[$state];
-        echo '<details class="admin-log-archive-help"><summary>'
+        echo '<details class="admin-log-archive-help ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">'
             . e($status) . ' · ' . e((string) $incident['event_key'])
-            . '</summary><dl><dt>' . e($labels['count']) . '</dt><dd>'
+            . '</summary><dl class="ui-disclosure__body"><dt>' . e($labels['count']) . '</dt><dd>'
             . e(number_format((int) $incident['occurrences'])) . '</dd><dt>'
             . e($labels['first']) . '</dt><dd>'
             . e(gmdate('Y-m-d H:i:s', (int) $incident['first_seen'])) . ' UTC</dd><dt>'

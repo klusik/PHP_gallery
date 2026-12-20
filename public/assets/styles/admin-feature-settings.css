@@ -393,40 +393,20 @@
 }
 
 .admin-page #admin-maintenance-navigation :is(.admin-navdata-import-note,
-    .admin-navdata-import-details, .admin-navdata-update-status,
+    .admin-navdata-update-status,
     .admin-navigation-unavailable, [data-navdata-card] > [role='status']) {
     margin: .25rem 0;
-    color: var(--feature-settings-muted);
     font-size: .8rem;
     line-height: 1.4;
 }
 
-.admin-page #admin-maintenance-navigation .admin-navdata-import-details
-    > summary {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    gap: 5px;
-    color: var(--ink);
-    list-style: none;
-}
-
-.admin-page #admin-maintenance-navigation .admin-navdata-import-details
-    > summary::-webkit-details-marker { display: none; }
-
-.admin-page #admin-maintenance-navigation .admin-navdata-import-details
-    > summary::before { content: '›'; font-size: 16px; }
-
-.admin-page #admin-maintenance-navigation .admin-navdata-import-details[open]
-    > summary::before { content: '⌄'; }
-
-.admin-page #admin-maintenance-navigation .admin-navdata-update-status.has-error {
-    color: var(--admin-danger);
+.admin-page #admin-maintenance-navigation :is(.admin-navdata-import-note,
+    .admin-navigation-unavailable):where(:not(.ui-feedback)) {
+    color: var(--feature-settings-muted);
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-    .admin-page #admin-maintenance-navigation :is(h3 > a,
-        .admin-navdata-import-details > summary) { min-height: 44px; }
+    .admin-page #admin-maintenance-navigation h3 > a { min-height: 44px; }
 
     .admin-page #admin-maintenance-navigation .admin-navigation-settings-shortcut {
         min-width: 44px;
@@ -499,7 +479,9 @@
     gap: 4px;
 }
 
-.admin-page #admin-maintenance-media :is(strong, h3, a, span, dt, dd, p) {
+.admin-page #admin-maintenance-media :is(
+    strong, h3, a, span, dt, dd, p
+):where(:not(.ui-button, .ui-feedback, .ui-chip-badge)) {
     color: inherit;
 }
 
@@ -510,7 +492,7 @@
 }
 
 .admin-page #admin-maintenance-media .admin-content-group
-    :is(p, .muted, .admin-site-maintenance-note) {
+    :is(p, .muted, .admin-site-maintenance-note):where(:not(.ui-feedback)) {
     color: var(--feature-settings-muted);
 }
 
@@ -541,7 +523,7 @@
 }
 
 .admin-page #admin-maintenance-media .admin-content-group
-    :is(button, .button) {
+    :is(button, .button):where(:not(.ui-button, .ui-help__trigger)) {
     max-width: 100%;
     margin: 0;
     padding: 3px 8px;
@@ -589,31 +571,8 @@
 
 .admin-page #admin-maintenance-media .admin-media-details {
     clear: both;
-    padding-top: .25rem;
-    border-top: 1px solid var(--feature-settings-line);
+    font-size: .8rem;
 }
-
-.admin-page #admin-maintenance-media .admin-media-details > summary {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    gap: 5px;
-    color: var(--ink);
-    font-size: .78rem;
-    font-weight: 600;
-    list-style: none;
-}
-
-.admin-page #admin-maintenance-media .admin-media-details
-    > summary::-webkit-details-marker { display: none; }
-
-.admin-page #admin-maintenance-media .admin-media-details > summary::before {
-    content: '›';
-    font-size: 16px;
-}
-
-.admin-page #admin-maintenance-media .admin-media-details[open]
-    > summary::before { content: '⌄'; }
 
 /* Measurements are quiet rows, without metric tiles or a second card frame. */
 .admin-page #admin-maintenance-media .admin-cache-overview-grid {
@@ -642,33 +601,6 @@
     color: var(--feature-settings-muted);
 }
 
-.admin-page #admin-maintenance-media .admin-cache-help > summary {
-    width: 28px;
-    min-height: 28px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    font-weight: 400;
-}
-
-.admin-page #admin-maintenance-media .admin-cache-help > div {
-    width: min(300px, calc(100vw - 16px));
-    border-color: var(--feature-settings-line);
-    background: var(--feature-settings-surface);
-    color: var(--ink);
-    backdrop-filter: blur(12px);
-    box-shadow: none;
-}
-
-.admin-page #admin-maintenance-media .admin-cache-help
-    > .admin-dashboard-help-panel[popover] {
-    position: fixed;
-    inset: auto;
-    margin: 0;
-    max-height: calc(100dvh - 16px);
-}
-
 .admin-page #admin-maintenance-media .admin-content-group .is-warning,
 .admin-page #admin-maintenance-media .admin-content-group
     [data-cache-cleanup-result][data-state='error'] {
@@ -681,25 +613,10 @@
 }
 
 .admin-page #admin-maintenance-media .admin-site-maintenance-settings-form
-    > label:not(.admin-compact-toggle) {
-    display: grid;
+    > .ui-field {
     grid-template-columns: minmax(0, 1fr) minmax(70px, 100px);
     align-items: center;
     gap: 6px;
-}
-
-.admin-page #admin-maintenance-media input:not([type='checkbox'],
-    [type='radio'], [type='hidden']) {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    min-height: 28px;
-    padding: 3px 6px;
-    border: 1px solid var(--feature-settings-line);
-    border-radius: min(var(--radius, 8px), 6px);
-    background: var(--feature-settings-surface);
-    color: var(--ink);
-    font: inherit;
 }
 
 .admin-page #admin-maintenance-media :is(.admin-thumbnail-check-result,
@@ -733,8 +650,7 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) {
-    .admin-page #admin-maintenance-media :is(.admin-media-settings-shortcut,
-        .admin-cache-action-icon, .admin-cache-refresh-icon) {
+    .admin-page #admin-maintenance-media .admin-media-settings-shortcut {
         min-width: 44px;
         width: 44px;
         min-height: 44px;
@@ -742,13 +658,8 @@
     }
 
     .admin-page #admin-maintenance-media :is(h3 > a,
-        .admin-media-shortcut strong > a, .admin-cache-help > summary,
-        .admin-media-details > summary) {
+        .admin-media-shortcut strong > a) {
         min-height: 44px;
-    }
-
-    .admin-page #admin-maintenance-media .admin-cache-help > summary {
-        width: 44px;
     }
 }
 
@@ -893,7 +804,7 @@
     color: var(--admin-danger);
     white-space: normal;
 }
-.admin-page #admin-maintenance-content .admin-content-actions > :is(a, button) {
+.admin-page #admin-maintenance-content .admin-content-actions > :is(a, button):where(:not(.ui-button)) {
     min-height: 28px;
     margin: 0;
     padding: 3px 6px;
@@ -941,14 +852,6 @@
 
 .admin-page #admin-maintenance-content .admin-content-reset-details[open] {
     grid-column: 1 / -1;
-}
-
-.admin-page #admin-maintenance-content .admin-content-reset-details > summary {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    font-size: .78rem;
-    text-decoration: none;
 }
 
 /* The crawler's independent protection and sampling choices keep their labels. */
@@ -1074,7 +977,6 @@
     }
 
     .admin-page #admin-tab-maintenance .admin-maintenance-report-shortcut,
-    .admin-page #admin-maintenance-content .admin-content-reset-details > summary,
     .admin-page #admin-maintenance-content .admin-content-copy > strong > a {
         min-height: 44px;
     }

@@ -58,17 +58,17 @@ function view_render_pagination_controls(
     echo "\n\n                    <!-- Pagination: page "
         . (int) $pagination['current_page'] . ' of ' . (int) $pagination['total_pages']
         . " -->\n"
-        . '                    <nav class="pagination" aria-label="' . e($navLabel) . '">';
+        . '                    <nav class="pagination ui-navigation ui-navigation--pagination" aria-label="' . e($navLabel) . '">';
     if ((string) $pagination['previous_url'] !== '') {
         echo
-            "\n                        " . '<a class="pagination-link" href="'
+            "\n                        " . '<a class="pagination-link ui-navigation__link" href="'
                 . e((string) $pagination['previous_url'])
                 . '">'
                 . e(t('pagination.previous', 'Previous'))
                 . '</a>';
     } else {
         echo
-            "\n                        " . '<span class="pagination-link is-disabled" aria-disabled="true">'
+            "\n                        " . '<span class="pagination-link is-disabled ui-navigation__position" aria-disabled="true">'
                 . e(t('pagination.previous', 'Previous'))
                 . '</span>';
     }
@@ -83,12 +83,12 @@ function view_render_pagination_controls(
         }
         if (!empty($pageLink['current'])) {
             echo
-                "\n                        " . '<span class="pagination-link is-current" aria-current="page">'
+                "\n                        " . '<span class="pagination-link is-current ui-navigation__position" aria-current="page">'
                     . $pageNumber
                     . '</span>';
         } else {
             echo
-                "\n                        " . '<a class="pagination-link" href="'
+                "\n                        " . '<a class="pagination-link ui-navigation__link" href="'
                     . e((string) $pageLink['url'])
                     . '">'
                     . $pageNumber
@@ -99,19 +99,19 @@ function view_render_pagination_controls(
 
     if ((string) $pagination['next_url'] !== '') {
         echo
-            "\n                        " . '<a class="pagination-link" href="'
+            "\n                        " . '<a class="pagination-link ui-navigation__link" href="'
                 . e((string) $pagination['next_url'])
                 . '">'
                 . e(t('pagination.next', 'Next'))
                 . '</a>';
     } else {
         echo
-            "\n                        " . '<span class="pagination-link is-disabled" aria-disabled="true">'
+            "\n                        " . '<span class="pagination-link is-disabled ui-navigation__position" aria-disabled="true">'
                 . e(t('pagination.next', 'Next'))
                 . '</span>';
     }
     echo
-        "\n                        " . '<span class="pagination-status">'
+        "\n                        " . '<span class="pagination-status ui-chip-badge" data-ui-state="neutral">'
             . e(t('pagination.status', 'Page {current} of {total}', [
                 'current' => (string) $pagination['current_page'],
                 'total' => (string) $pagination['total_pages'],

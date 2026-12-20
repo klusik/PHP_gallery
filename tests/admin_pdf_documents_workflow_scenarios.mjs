@@ -116,6 +116,7 @@ import {ADMIN_PROGRESS_PERCENT_MAX} from '../public/assets/gallery-modules/admin
  * Describe the status element shown during conversion and finalization.
  * @typedef {Object} PdfWorkflowStatus
  * @property {string} textContent Current user-visible status.
+ * @property {{uiState:string}} dataset Canonical feedback state.
  * @property {PdfWorkflowAppendHandler} append Append a generated result link.
  */
 
@@ -323,7 +324,7 @@ function makeConversionForm(targetMode, dpi = 150) {
     ]);
     const progressFill = {value: 0};
     const resourceWarning = {hidden: true, textContent: ''};
-    const status = {textContent: '', append: () => {}};
+    const status = {textContent: '', dataset: {uiState: 'info'}, append: () => {}};
     const progress = {
         hidden: true,
         innerHTML: '',
@@ -560,7 +561,7 @@ const adminStyleOwnerStart = layoutSource.indexOf(
     'function shared_layout_admin_stylesheet_files()',
 );
 const publicStyleOwnerStart = layoutSource.indexOf(
-    'function shared_layout_public_stylesheet_files()',
+    'function shared_layout_public_stylesheet_files(',
 );
 const adminStyleOwner = layoutSource.slice(
     adminStyleOwnerStart,
@@ -580,7 +581,7 @@ assert.match(publicMediaSource,
     /function view_media_panel_start\([\s\S]*?bool \$inline = false,[\s\S]*?string \$toolbarHtml = ''\s*,?\s*\)/,
     'The inline editor and public disclosure fixture must follow the production panel helper signature.');
 assert.match(publicMediaSource,
-    /if \(\$inline\)\s*\{[\s\S]*?gallery-media-inline[\s\S]*?return;[\s\S]*?<details class="gallery-media-widget"/,
+    /if \(\$inline\)\s*\{[\s\S]*?gallery-media-inline[\s\S]*?return;[\s\S]*?<details class="gallery-media-widget ui-disclosure ui-disclosure--popover"/,
     'Inline authenticated media and native public disclosure must remain separate branches of one owner.');
 assert.match(musicViewSource,
     /\$headerControls = \$model\['editor'\] && \$model\['tracks'\] !== \[\]\s*\? view_music_player_controls\(false\) : '';/,
@@ -598,8 +599,8 @@ assert.match(pdfViewSource,
     /view_media_panel_end\(\$model\['editor'\]\)/,
     'PDF documents must close the exact panel shape selected by their editor mode.');
 assert.match(pdfViewSource,
-    /\$adminEditor\s*=\s*\$model\['editor'\]\s*&&\s*\$model\['admin'\];[\s\S]*?\$iconClass\s*=\s*\$adminEditor\s*\?\s*' ui-button ui-button--quiet ui-button--icon'\s*:\s*'';/,
-    'Only the authenticated inline PDF editor adds the shared compact icon classes.');
+    /\$iconClass\s*=\s*' ui-button ui-button--quiet ui-button--icon';/,
+    'PDF links and editor actions must reuse the shared quiet icon presentation.');
 // The renderer can emit attribute separators as dedicated PHP string fragments.
 const pdfLinkSource = pdfViewSource.replace(/'\s*\.\s*"\\n +"\s*\.\s*'/g, ' ');
 assert.match(pdfLinkSource,
@@ -611,12 +612,12 @@ assert.match(pdfLinkSource,
 assert.doesNotMatch(adminMediaStyles,
     /#admin-edit-media \.gallery-pdf-icon\s*\{[^}]*\b(?:width|height|background|color|border(?:-radius)?|padding)\s*:/,
     'Admin PDF icon appearance and hit targets belong to the shared button.');
-assert.match(publicMediaStyles,
-    /\.gallery-pdf-documents \.gallery-pdf-icon:where\(:not\(\.ui-button\)\)\s*\{[^}]*\bwidth:\s*1\.65em;[^}]*\bbackground:\s*transparent;/,
-    'Visitor PDF icons retain their compact styling without overriding shared buttons.');
 assert.doesNotMatch(publicMediaStyles,
-    /\.gallery-pdf-documents \.gallery-pdf-icon\s*\{[^}]*\b(?:width|height|background|color|border(?:-radius)?|padding)\s*:/,
-    'PDF icon paint in the public stylesheet must exclude canonical buttons.');
+    /\.gallery-pdf-documents \.gallery-pdf-icon[^{}]*\{[^}]*\b(?:width|height|background|color|border(?:-radius)?|padding)\s*:/,
+    'Public PDF controls must have no independent button appearance.');
+assert.match(publicMediaStyles,
+    /\.gallery-pdf-actions-column\s*\{\s*width:\s*calc\(2 \* var\(--ui-touch-height\)/,
+    'The narrow attachment column must reserve room for both touch targets.');
 assert.match(mediaView, /view_render_admin_tab_panel\(\s*'admin-edit-media'/,
     'The unified media view must own the single native main-tab identity.');
 assert.match(mediaView, /class="admin-subtabs ui-tabs ui-tabs--nested gallery-editor-media-tabs"\s*'\s*\.\s*' data-admin-subtabs role="tablist"/,

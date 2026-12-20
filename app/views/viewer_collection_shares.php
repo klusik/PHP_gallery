@@ -51,12 +51,12 @@ use function Gallery\Services\t;
 function view_render_viewer_collection_share_owner_section(array $viewModel): void
 {
     echo
-        '<section class="panel viewer-collection-share"><h2>'
+        '<section class="panel viewer-collection-panel viewer-collection-share ui-surface"><h2>'
             . e(t('viewer.collection_share.title', 'Share this collection'))
             . '</h2>';
     if (empty($viewModel['available'])) {
         echo
-            '<p class="muted">'
+            '<p class="muted ui-feedback" data-ui-state="warning">'
                 . e(t(
                     'viewer.collection_share.unavailable',
                     'Collection sharing is temporarily unavailable.',
@@ -69,17 +69,17 @@ function view_render_viewer_collection_share_owner_section(array $viewModel): vo
     $newSecretUrl = (string) ($viewModel['new_secret_url'] ?? '');
     if ($newSecretUrl !== '') {
         echo
-            '<p><strong>'
+            '<p class="ui-feedback" data-ui-state="success" role="status"><strong>'
                 . e(t('viewer.collection_share.created', 'Share link created'))
                 . '</strong></p>';
         echo
-            '<label>'
+            '<div class="ui-field"><label class="ui-field__label" for="viewer-collection-share-url">'
                 . e(t('viewer.collection_share.link_label', 'Share link'))
-                . '<input class="viewer-collection-share-url" type="url" readonly value="'
+                . '</label><input id="viewer-collection-share-url" class="viewer-collection-share-url ui-field__control" type="url" readonly aria-describedby="viewer-collection-share-once" value="'
                 . e($newSecretUrl)
-                . '"></label>';
+                . '"></div>';
         echo
-            '<p class="muted">'
+            '<p class="muted ui-field__description" id="viewer-collection-share-once">'
                 . e(t(
                     'viewer.collection_share.shown_once',
                     'This link is shown only once.',
@@ -104,14 +104,14 @@ function view_render_viewer_collection_share_owner_section(array $viewModel): vo
                 . e((string) ($viewModel['csrf_token'] ?? ''))
                 . '">';
         echo
-            '<button type="submit" class="button">'
+            '<button type="submit" class="button ui-button">'
                 . e(t('viewer.collection_share.create', 'Create share link'))
                 . '</button></form></section>';
         return;
     }
 
     echo
-        '<p><strong>'
+        '<p class="ui-feedback" data-ui-state="info"><strong>'
             . e(t('viewer.collection_share.active', 'Share link active'))
             . '</strong></p>';
     echo
@@ -147,7 +147,7 @@ function view_render_viewer_collection_share_owner_section(array $viewModel): vo
             . e((string) ($viewModel['csrf_token'] ?? ''))
             . '">';
     echo
-        '<button type="submit" class="button secondary">'
+        '<button type="submit" class="button secondary ui-button ui-button--secondary">'
             . e(t('viewer.collection_share.replace', 'Replace share link'))
             . '</button></form>';
     echo
@@ -164,7 +164,7 @@ function view_render_viewer_collection_share_owner_section(array $viewModel): vo
             . e((string) ($viewModel['csrf_token'] ?? ''))
             . '">';
     echo
-        '<button type="submit" class="button danger">'
+        '<button type="submit" class="button danger ui-button ui-button--danger">'
             . e(t('viewer.collection_share.revoke', 'Revoke share'))
             . '</button></form>';
     echo '</div></section>';
@@ -196,7 +196,7 @@ function view_render_viewer_collection_shared(array $viewModel): void
     $cards = (array) ($viewModel['cards'] ?? []);
     if ($cards === []) {
         echo
-            '<section class="panel"><p>'
+            '<section class="panel viewer-collection-panel ui-surface"><p class="ui-feedback" data-ui-state="info">'
                 . e((string) ($viewModel['empty_message'] ?? ''))
                 . '</p></section>';
     } else {

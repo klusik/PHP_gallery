@@ -16,7 +16,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
-import {stage3Contrast, stage3Expression, stage3Violations} from './support/stage3_rendered_contract.mjs';
+import {
+    componentExpression, componentViolations, stage3Contrast, stage3Expression, stage3Violations,
+} from './support/stage3_rendered_contract.mjs';
 import {checkNavigationAndContent} from './support/navigation_content_browser_checks.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -177,6 +179,42 @@ try {
                         assert.equal(initial[key], true, `${mode} ${key}`);
                     }
                     assert.ok(initial.nativeSelect > 1, 'select lists real options');
+                    const catalogField = {part: 'ui-field__control', tag: 'input', named: true,
+                        attrs: {'aria-invalid': 'true'}};
+                    assert.deepEqual(await evaluate(componentExpression(
+                        '#catalog-email', registry.field, catalogField,
+                    )), [], 'invalid field keeps the shared appearance in its native state');
+                    assert.deepEqual(await evaluate(componentExpression(
+                        '[data-catalog-section=disclosure] .ui-disclosure--flat', registry.disclosure,
+                        {part: 'ui-disclosure', tag: 'details', variants: ['ui-disclosure--flat']},
+                    )), [], 'flat disclosure uses the registered native variant');
+                    const fieldProbes = await evaluate(`(() => {
+                        const verify = ${componentViolations};
+                        const field = document.getElementById('catalog-email');
+                        const contract = ${JSON.stringify(registry.field)};
+                        const expected = ${JSON.stringify(catalogField)};
+                        const layout = field.style.cssText;
+                        const override = document.head.appendChild(document.createElement('style'));
+                        try {
+                            field.style.insetInlineStart = '0px';
+                            const layoutOnly = verify(field, contract, expected);
+                            field.style.cssText = layout;
+                            field.style.setProperty('border-radius', '21px');
+                            const inline = verify(field, contract, expected);
+                            field.style.cssText = layout;
+                            override.textContent = '#catalog-email { background-color: rgb(1, 2, 3); }';
+                            const appearance = verify(field, contract, expected);
+                            return {layoutOnly, inline, appearance};
+                        } finally {
+                            field.style.cssText = layout;
+                            override.remove();
+                        }
+                    })()`);
+                    assert.deepEqual(fieldProbes.layoutOnly, [], 'feature-owned inline placement remains valid');
+                    assert.ok(fieldProbes.inline.some(error => error.startsWith('inline:')),
+                        'owned inline field appearance is rejected');
+                    assert.ok(fieldProbes.appearance.some(error => error.startsWith('appearance:')
+                        && error.includes('background-color')), 'the actual CSS cascade mismatch is rejected');
                     for (const state of registry.feedback.states) {
                         const selector = '[data-catalog-section="feedback"] [data-ui-state="' + state + '"]';
                         assert.deepEqual(await evaluate(stage3Expression(selector, {
@@ -361,12 +399,25 @@ try {
                             await ready;
                             const doc = frame.contentDocument;
                             const control = doc.querySelector(selector);
+                            const submit = mode.endsWith('-login')
+                                ? control.form.querySelector('button.ui-button[type="submit"]') : null;
+                            const verifyPart = ${componentViolations};
+                            const controlAppearance = submit ? [
+                                ...verifyPart(control, ${JSON.stringify(registry.field)}, {
+                                    part: 'ui-field__control', tag: 'input', named: true,
+                                }),
+                                ...verifyPart(submit, ${JSON.stringify(registry.button)}, {
+                                    part: 'ui-button', tag: 'button', named: true,
+                                }),
+                            ] : [];
                             const before = control.getBoundingClientRect().height;
+                            const submitBefore = submit?.getBoundingClientRect().height;
                             const style = doc.createElement('style');
                             style.textContent = ':root { --ui-control-height: ${overrideControlHeight}px;'
                                 + ' --ui-surface-bg: #dae4ef; --ui-surface-subtle: #182028; }';
                             doc.head.append(style);
                             const after = control.getBoundingClientRect().height;
+                            const submitAfter = submit?.getBoundingClientRect().height;
                             const assets = [...doc.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'));
                             const validation = mode.endsWith('-login')
                                 ? control.validity.valueMissing && control.labels.length === 1
@@ -410,7 +461,8 @@ try {
                                     && actual.color === canonical.color);
                             }
                             frame.remove();
-                            return {before, after, assets, validation, settingsHelp, settingsStage3, surfaceMatch};
+                            return {before, after, submitBefore, submitAfter, assets, validation,
+                                settingsHelp, settingsStage3, surfaceMatch, controlAppearance};
                         };
                         return Promise.all([
                             read('settings', '#admin-setting-site_name'),
@@ -428,6 +480,11 @@ try {
                     assert.equal(pilotStyles[0].surfaceMatch, true, 'Settings group uses the canonical standard surface');
                     assert.ok(pilotStyles.slice(2).every(pilot => pilot.surfaceMatch),
                         'public login uses the canonical subtle surface in each public context');
+                    assert.deepEqual(pilotStyles.flatMap(pilot => pilot.controlAppearance), [],
+                        'the three installed public login contexts keep canonical field and action appearance');
+                    assert.ok(pilotStyles.slice(2).every(pilot => pilot.submitAfter > pilot.submitBefore
+                        && pilot.submitAfter >= overrideControlHeight),
+                    'one authored token sizes the field and the native action across public contexts');
                     assert.deepEqual(pilotStyles[0].settingsStage3, [], 'rendered Settings feedback');
                     assert.equal(pilotStyles[0].settingsHelp, true, 'Settings help fits in its usable workspace');
                     assert.ok(pilotStyles[3].assets.includes('/public/assets/styles/side-panel.css'), 'authenticated public carries mounted Admin assets');

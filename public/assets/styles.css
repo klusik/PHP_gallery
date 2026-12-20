@@ -17,45 +17,6 @@
  * Notes:
  *   - Keep comments and docstrings intact when modifying this file.
  */
-.admin-language-selector {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.25rem;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.06);
-    color: #d7dee8;
-    font-size: 0.9rem;
-}
-
-.admin-language-selector > span {
-    padding-left: 0.45rem;
-    font-size: 0.82rem;
-    opacity: 0.82;
-}
-
-.admin-language-selector-options {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-}
-
-.admin-page .site-header .nav .admin-language-option {
-    padding: 0.32rem 0.55rem;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--admin-ink);
-    font-size: 0.86rem;
-}
-
-.admin-page .site-header .nav .admin-language-option.is-active {
-    background: var(--admin-brand-soft);
-    color: var(--admin-ink);
-    font-weight: 800;
-}
-
 /* Cache marker: gallery viewer HUD CSS imports. */
 
 /* Date shortcuts wrap independently of the appearance of the native field and actions. */
@@ -134,15 +95,6 @@
     background: color-mix(in srgb, var(--success, #2f8f46) 14%, transparent);
     color: var(--text);
     font-weight: 700;
-}
-
-.admin-gallery-date-suggestions .admin-table td small {
-    display: block;
-    margin-top: 0.25rem;
-}
-
-.admin-gallery-date-suggestions .is-muted-row {
-    opacity: 0.72;
 }
 
 @media (max-width: 760px) {

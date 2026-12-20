@@ -145,16 +145,16 @@ function view_render_admin_music(array $model): void
  */
 function view_admin_music_settings(array $model): void
 {
-    echo '<details class="admin-music-preferences"><summary title="'
+    echo '<details class="admin-music-preferences ui-disclosure ui-disclosure--popover"><summary class="ui-disclosure__summary" title="'
         . e(t('admin.music.preferences', 'Catalog preferences'))
         . '" aria-label="' . e(t('admin.music.preferences', 'Catalog preferences'))
         . '">' . view_admin_menu_icon('settings') . '</summary>';
     echo '<form method="post" action="' . e((string) $model['action_url'])
-        . '" class="ui-surface ui-surface--translucent" data-admin-music-form>' . $model['csrf_html']
+        . '" class="ui-surface ui-surface--translucent ui-surface--elevated" data-admin-music-form>' . $model['csrf_html']
         . '<input type="hidden" name="revision" value="'
         . e((string) $model['revision']) . '"><input type="hidden" name="action"'
         . ' value="extensions"><label class="admin-music-check"><input'
-        . ' class="ui-switch" type="checkbox" name="show_extensions" value="1"'
+        . ' class="ui-switch" type="checkbox" role="switch" name="show_extensions" value="1"'
         . (!empty($model['extensions']) ? ' checked' : '') . '>'
         . e(t('admin.music.show_extensions', 'Show file extensions in song titles'))
         . '</label><button type="submit" class="ui-button ui-button--icon" title="' . e(t('admin.music.save', 'Save'))
@@ -237,14 +237,14 @@ function view_admin_music_songs(array $model): void
             break;
         }
     }
-    echo '<details class="admin-music-merge"><summary title="'
+    echo '<details class="admin-music-merge ui-disclosure ui-disclosure--popover"><summary class="ui-disclosure__summary" title="'
         . e(t('admin.music.merge', 'Link as same song'))
         . '" aria-label="' . e(t('admin.music.merge', 'Link as same song'))
         . '">' . view_admin_menu_icon('rename') . '</summary><form id="admin-music-merge" method="post" action="'
         . e((string) $model['action_url'])
         . '" data-admin-music-form data-merge-minimum="'
         . (int) $model['merge_minimum']
-        . '" class="admin-music-bulk ui-surface ui-surface--flat">' . $model['csrf_html']
+        . '" class="admin-music-bulk ui-surface ui-surface--translucent ui-surface--elevated">' . $model['csrf_html']
         . '<input type="hidden" name="revision" value="'
         . e((string) $model['revision']) . '"><input type="hidden" name="action"'
         . ' value="merge"><label class="ui-field"><span class="ui-field__label">' . e(t('admin.music.survivor', 'Keep metadata from')) . '</span>'
@@ -389,18 +389,19 @@ function view_admin_music_song_row(
     echo '<div class="admin-music-select"><input type="checkbox" data-ui-table-selection name="song_ids[]" value="'
         . $id . '" form="admin-music-merge" aria-label="' . e($title) . '">';
     view_admin_music_title_form($model, $id, $title);
-    echo '</div></div></th><td class="ui-table__cell"><details class="admin-music-variants">'
-        . '<summary title="' . e(t('admin.music.files', 'Files'))
+    echo '</div></div></th><td class="ui-table__cell">'
+        . '<details class="admin-music-variants ui-disclosure ui-disclosure--popover">'
+        . '<summary class="ui-disclosure__summary" title="' . e(t('admin.music.files', 'Files'))
         . '" aria-label="' . e(t('admin.music.files', 'Files'))
         . '"><span class="subgallery-stack-icon" aria-hidden="true">'
         . '<span></span><span></span><span></span></span>'
         . '<span class="subgallery-stack-count">'
-        . count($files) . '</span></summary><ul class="ui-surface ui-surface--translucent">';
+        . count($files) . '</span></summary><ul class="ui-list ui-surface ui-surface--translucent ui-surface--elevated">';
     foreach ($files as $file) {
         $trackGalleryId = (int) ($file['origin_gallery_id'] ?? 0);
         $galleryTitle = e($galleryTitles[$trackGalleryId] ?? ('#' . $trackGalleryId));
         $galleryUrl = (string) ($model['gallery_urls'][$trackGalleryId] ?? '');
-        echo '<li>';
+        echo '<li class="ui-list__group">';
         if ($file['kind'] === 'asset') {
             echo '<span>' . e(t(
                 'admin.music.shared_file',
@@ -418,7 +419,11 @@ function view_admin_music_song_row(
         }
         echo '</li>';
     }
-    echo '</ul></details></td><td class="ui-table__cell"><details class="admin-music-locations"><summary>' . $usageCount . '</summary><ul class="ui-surface ui-surface--translucent">';
+    echo '</ul></details></td><td class="ui-table__cell">'
+        . '<details class="admin-music-locations ui-disclosure ui-disclosure--popover">'
+        . '<summary class="ui-disclosure__summary" aria-label="'
+        . e(t('admin.music.locations', 'Locations') . ': ' . $usageCount) . '">'
+        . $usageCount . '</summary><ul class="ui-list ui-surface ui-surface--translucent ui-surface--elevated">';
     foreach (($usage['direct_galleries'] ?? []) as $gallery) {
         $galleryId = (int) ($gallery['gallery_id'] ?? 0);
         $galleryTitle = e((string) ($gallery['title'] ?? ''));
@@ -429,7 +434,7 @@ function view_admin_music_song_row(
                 $filenames[] = (string) ($track['filename'] ?? '');
             }
         }
-        echo '<li>';
+        echo '<li class="ui-list__group">';
         if ($galleryUrl !== '') {
             echo '<a href="' . e($galleryUrl) . '">' . $galleryTitle . '</a>';
         } else {
@@ -443,7 +448,7 @@ function view_admin_music_song_row(
     }
     foreach (($usage['albums'] ?? []) as $album) {
         $usageAlbumId = (int) ($album['album_id'] ?? 0);
-        echo '<li><a href="' . e(\Gallery\Core\url_for(
+        echo '<li class="ui-list__group"><a href="' . e(\Gallery\Core\url_for(
             'admin_music',
             ['tab' => 'albums', 'album_id' => $usageAlbumId],
         ) . '#admin-music-tab-albums') . '">' . view_admin_music_album_path(
@@ -455,7 +460,7 @@ function view_admin_music_song_row(
         $galleryId = (int) ($placement['gallery_id'] ?? 0);
         $galleryTitle = e((string) ($placement['gallery_title'] ?? ''));
         $galleryUrl = (string) ($model['gallery_urls'][$galleryId] ?? '');
-        echo '<li>';
+        echo '<li class="ui-list__group">';
         if ($galleryUrl !== '') {
             echo '<a href="' . e($galleryUrl) . '">' . $galleryTitle . '</a>';
         } else {
@@ -533,11 +538,11 @@ function view_admin_music_title_form(
     foreach (($model['song_details'][$songId]['albums'] ?? []) as $albumUsage) {
         $existingAlbumIds[(int) ($albumUsage['album_id'] ?? 0)] = true;
     }
-    echo '<details class="admin-music-edit admin-music-song-edit"><summary title="'
+    echo '<details class="admin-music-edit admin-music-song-edit ui-disclosure ui-disclosure--popover"><summary title="'
         . e(t('admin.music.save_title', 'Edit title'))
-        . '" class="admin-music-song-title" data-admin-music-title-edit><span>'
+        . '" class="admin-music-song-title ui-disclosure__summary" data-admin-music-title-edit><span>'
         . e($title)
-        . '</span></summary><div class="admin-music-song-popover ui-surface ui-surface--translucent"><form method="post" action="'
+        . '</span></summary><div class="admin-music-song-popover ui-surface ui-surface--translucent ui-surface--elevated"><form method="post" action="'
         . e((string) $model['action_url'])
         . '" data-admin-music-form class="admin-music-inline">' . $model['csrf_html']
         . '<input type="hidden" name="revision" value="'
@@ -623,10 +628,10 @@ function view_admin_music_tag_form(
     int $songId,
     string $tags,
 ): void {
-    echo '<details class="admin-music-edit admin-music-tags"><summary title="'
+    echo '<details class="admin-music-edit admin-music-tags ui-disclosure ui-disclosure--popover"><summary class="ui-disclosure__summary" title="'
         . e(t('admin.music.tags', 'Tags')) . '" aria-label="'
         . e(t('admin.music.tags', 'Tags')) . '">' . view_admin_menu_icon('tags') . '</summary><form method="post" action="'
-        . e((string) $model['action_url']) . '" class="ui-surface ui-surface--translucent" data-admin-music-form>'
+        . e((string) $model['action_url']) . '" class="ui-surface ui-surface--translucent ui-surface--elevated" data-admin-music-form>'
         . $model['csrf_html'] . '<input type="hidden" name="revision" value="'
         . e((string) $model['revision']) . '"><input type="hidden" name="action"'
         . ' value="tags"><input type="hidden" name="song_id" value="' . $songId
@@ -650,10 +655,10 @@ function view_admin_music_split_form(array $model, int $songId, array $tracks): 
     if (count($tracks) < 2) {
         return;
     }
-    echo '<details class="admin-music-split"><summary title="'
+    echo '<details class="admin-music-split ui-disclosure ui-disclosure--popover"><summary class="ui-disclosure__summary" title="'
         . e(t('admin.music.split', 'Separate variants')) . '" aria-label="'
         . e(t('admin.music.split', 'Separate variants')) . '">' . view_admin_menu_icon('galleries') . '</summary><form method="post"'
-        . ' action="' . e((string) $model['action_url']) . '" class="ui-surface ui-surface--translucent" data-admin-music-form>'
+        . ' action="' . e((string) $model['action_url']) . '" class="ui-surface ui-surface--translucent ui-surface--elevated" data-admin-music-form>'
         . $model['csrf_html'] . '<input type="hidden" name="revision" value="'
         . e((string) $model['revision']) . '"><input type="hidden" name="action"'
         . ' value="split"><input type="hidden" name="song_id" value="' . $songId . '">';
@@ -690,11 +695,11 @@ function view_admin_music_album_tree(array $model): void
         . e(t('admin.music.album_name', 'Album name')) . '</span><input class="ui-field__control" name="album_title"'
         . ' maxlength="240" required placeholder="'
         . e(t('admin.music.album_name', 'Album name')) . '"></label>'
-        . '<details class="admin-music-album-options"><summary title="'
+        . '<details class="admin-music-album-options ui-disclosure ui-disclosure--popover"><summary class="ui-disclosure__summary" title="'
         . e(t('admin.music.parent_album', 'Parent album')) . '" aria-label="'
         . e(t('admin.music.parent_album', 'Parent album')) . '">'
         . view_admin_menu_icon('settings') . '</summary>'
-        . '<div class="admin-music-album-fields ui-surface ui-surface--translucent"><label class="ui-field"><span class="ui-field__label">'
+        . '<div class="admin-music-album-fields ui-surface ui-surface--translucent ui-surface--elevated"><label class="ui-field"><span class="ui-field__label">'
         . e(t('admin.music.parent_album', 'Parent album'))
         . '</span><select class="ui-field__control" name="parent_id">'
         . '<option value="0">' . e(t('admin.music.root_album', 'Top level')) . '</option>';
@@ -824,11 +829,11 @@ function view_admin_music_album_detail(
         . e(t('admin.music.album_path', 'Album path')) . '">'
         . view_admin_music_album_breadcrumbs($albums, $albumId)
         . '</nav><header class="admin-music-album-heading"><h3>'
-        . e((string) $album['title']) . '</h3><details class="admin-music-album-options">'
-        . '<summary title="' . e(t('admin.music.album_settings', 'Album settings'))
+        . e((string) $album['title']) . '</h3><details class="admin-music-album-options ui-disclosure ui-disclosure--popover">'
+        . '<summary class="ui-disclosure__summary" title="' . e(t('admin.music.album_settings', 'Album settings'))
         . '" aria-label="' . e(t('admin.music.album_settings', 'Album settings')) . '">'
         . view_admin_menu_icon('settings') . '</summary>'
-        . '<div class="admin-music-album-fields ui-surface ui-surface--translucent"><form method="post" action="'
+        . '<div class="admin-music-album-fields ui-surface ui-surface--translucent ui-surface--elevated"><form method="post" action="'
         . e((string) $model['action_url']) . '" data-admin-music-form>'
         . $model['csrf_html'] . '<input type="hidden" name="revision" value="'
         . e((string) $model['revision']) . '"><input type="hidden" name="album_id" value="'
@@ -989,17 +994,17 @@ function view_admin_music_album_detail(
             . e(t('admin.music.confirm_remove_song', 'Remove this song from the album?'))
             . '">' . view_admin_menu_icon('trash') . '</button></form></li>';
     }
-    echo '</ul><nav class="admin-music-pagination" aria-label="'
+    echo '</ul><nav class="admin-music-pagination ui-navigation" aria-label="'
         . e(t('admin.music.album_path', 'Album songs')) . '">';
     if ((int) $model['album_offset'] > 0) {
-        echo '<a href="' . e(\Gallery\Core\url_for('admin_music', [
+        echo '<a class="ui-navigation__link" href="' . e(\Gallery\Core\url_for('admin_music', [
             'tab' => 'albums',
             'album_id' => $albumId,
             'album_offset' => max(0, (int) $model['album_offset'] - (int) $model['limit']),
         ]) . '#admin-music-tab-albums') . '">' . e(t('admin.music.previous', 'Previous')) . '</a>';
     }
     if (count($model['album_members']) >= (int) $model['limit']) {
-        echo '<a href="' . e(\Gallery\Core\url_for('admin_music', [
+        echo '<a class="ui-navigation__link" href="' . e(\Gallery\Core\url_for('admin_music', [
             'tab' => 'albums',
             'album_id' => $albumId,
             'album_offset' => (int) $model['album_offset'] + (int) $model['limit'],
@@ -1021,14 +1026,14 @@ function view_admin_music_play_button(
 ): void {
     $play = t('music.play_song', 'Play: {title}', ['title' => $title]);
     $pause = t('music.pause_song', 'Pause: {title}', ['title' => $title]);
-    echo '<button type="button" class="admin-music-row-play"'
+    echo '<button type="button" class="admin-music-row-play ui-button ui-button--quiet ui-button--icon"'
         . ' data-music-action="pause-toggle" data-music-track-id="catalog-song-'
         . $songId . '" data-music-position="' . $position
         . '" data-music-play-label="' . e($play)
         . '" data-music-pause-label="' . e($pause)
         . '" aria-label="' . e($play) . '" title="' . e($play)
-        . '" aria-pressed="false"><span data-music-toggle-play>'
-        . view_admin_menu_icon('play') . '</span><span data-music-toggle-pause hidden>'
+        . '" aria-pressed="false"><span data-music-toggle-play aria-hidden="true">'
+        . view_admin_menu_icon('play') . '</span><span data-music-toggle-pause aria-hidden="true" hidden>'
         . view_admin_menu_icon('pause') . '</span></button>';
 }
 
@@ -1215,10 +1220,10 @@ function view_admin_music_pagination(array $model): void
     $offset = (int) $model['offset'];
     $limit = (int) $model['limit'];
     $total = (int) ($model['catalog']['total'] ?? 0);
-    echo '<nav class="admin-music-pagination" aria-label="'
+    echo '<nav class="admin-music-pagination ui-navigation" aria-label="'
         . e(t('admin.music.pagination', 'Song pages')) . '">';
     if ($offset > 0) {
-        echo '<a href="' . e(\Gallery\Core\url_for('admin_music', [
+        echo '<a class="ui-navigation__link" href="' . e(\Gallery\Core\url_for('admin_music', [
             'q' => (string) $model['query'], 'offset' => max(0, $offset - $limit),
             'tab' => 'songs',
             'album_id' => (int) $model['album_id'],
@@ -1227,7 +1232,7 @@ function view_admin_music_pagination(array $model): void
         ])) . '">' . e(t('admin.music.previous', 'Previous')) . '</a>';
     }
     if ($offset + $limit < $total) {
-        echo '<a href="' . e(\Gallery\Core\url_for('admin_music', [
+        echo '<a class="ui-navigation__link" href="' . e(\Gallery\Core\url_for('admin_music', [
             'q' => (string) $model['query'], 'offset' => $offset + $limit,
             'tab' => 'songs',
             'album_id' => (int) $model['album_id'],
