@@ -169,6 +169,8 @@ function cms_route_handlers(): array
         'admin' => '\\Gallery\\Controllers\\cms_admin',
         'admin_dashboard_maintenance' => '\\Gallery\\Controllers\\cms_admin_dashboard_maintenance',
         'admin_dashboard_fragment' => '\\Gallery\\Controllers\\cms_admin_dashboard_fragment',
+        'admin_configuration_audit' => '\\Gallery\\Controllers\\cms_admin_configuration_audit',
+        'admin_configuration_audit_export' => '\\Gallery\\Controllers\\cms_admin_configuration_audit_export',
         'admin_gallery_features_plan' => '\\Gallery\\Controllers\\cms_admin_gallery_features_plan',
         'admin_gallery_features_apply' => '\\Gallery\\Controllers\\cms_admin_gallery_features_apply',
         'admin_gallery_password' => '\\Gallery\\Controllers\\cms_admin_gallery_password',

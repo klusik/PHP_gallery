@@ -196,7 +196,7 @@ function site_url_config_source(string $source, string $url): string
 }
 
 /**
- * Save only the website address in config.php; no database setting is accessed.
+ * Save the website address in config.php.
  * @param string $url Explicit public installation address.
  * @return void
  */
@@ -212,6 +212,7 @@ function site_url_save(string $url): void
  * installation whose previous base_url was an empty literal. It refuses to
  * overwrite any later concurrent config change. Source bytes stay inside this
  * service and are never returned to a controller, session, response, or log.
+ * Both write paths invalidate the audit only when the file contents change.
  *
  * @param string $url Explicit public installation address.
  * @return callable():void Compensation callback.
@@ -231,13 +232,17 @@ function site_url_save_reversible(string $url): callable
             $url,
         ),
     );
+    require_once __DIR__ . '/configuration_audit_policy.php';
+    if ($change['before'] !== $change['after']) {
+        configuration_audit_mark_changed();
+    }
     /**
      * Restore the exact captured source unless a later writer changed it.
      *
      * @return void
      */
     $restore = static function () use ($change): void {
-        site_url_mutate_config_source(
+        $reverted = site_url_mutate_config_source(
             /**
              * Validate the post-write source before returning its predecessor.
              *
@@ -256,6 +261,9 @@ function site_url_save_reversible(string $url): callable
                 return $change['before'];
             },
         );
+        if ($reverted['before'] !== $reverted['after']) {
+            configuration_audit_mark_changed();
+        }
     };
     return $restore;
 }

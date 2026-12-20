@@ -323,7 +323,7 @@ class FlightAnalysisReplayTests(unittest.TestCase):
         release_close = threading.Event()
         close_confirmed = threading.Event()
         first_sample_saved = threading.Event()
-        second_generation_sample = threading.Event()
+        reconnect_sample_saved = threading.Event()
 
         class HeldQuitCloseDLL(simconnect_fixture.FakeFlightDLL):
             """Pause the first generation's actual native close boundary."""
@@ -350,23 +350,18 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                 close_confirmed.set()
                 return result
 
-        def emit(level: str, message: str) -> None:
-            """Signal durable capture and fresh-generation provider progress.
+        def emit(_level: str, message: str) -> None:
+            """Signal that the recorder has written its first sample.
 
             Args:
-                level (str): Activity severity emitted by the recorder/provider.
+                _level (str): Activity severity emitted by the recorder/provider.
                 message (str): Non-secret diagnostic message from that owner.
 
             Returns:
-                None: Matching fixture milestones wake the assertion thread.
+                None: The persisted first sample wakes the assertion thread.
             """
             if message == "Flight recording: first telemetry sample saved.":
                 first_sample_saved.set()
-            if (
-                level == "info"
-                and "received from Microsoft Flight Simulator 2020" in message
-            ):
-                second_generation_sample.set()
 
         first_dll = HeldQuitCloseDLL(2024)
         second_dll = simconnect_fixture.FakeFlightDLL(2020)
@@ -378,6 +373,22 @@ class FlightAnalysisReplayTests(unittest.TestCase):
             recorder = FlightRecorder(
                 Path(temporary), "gallery #12", "", emit,
             )
+            write_sample = recorder._write_sample
+
+            def observe_sample(sample: FlightSample) -> bool:
+                """Signal reconnection after the recorder persists its sample.
+
+                Args:
+                    sample (FlightSample): Observation passed to the writer.
+
+                Returns:
+                    bool: The real writer's storage outcome.
+                """
+                saved = write_sample(sample)
+                if saved and sample.discontinuity_before == "SimConnect reconnect":
+                    reconnect_sample_saved.set()
+                return saved
+
             session_directory = recorder.directory
             with (
                 patch.object(
@@ -391,6 +402,7 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                     create=True,
                 ),
                 patch.object(recorder_module, "msfs_running", return_value=True),
+                patch.object(recorder, "_write_sample", side_effect=observe_sample),
                 patch.object(
                     recorder_module,
                     "FLIGHT_RECONNECT_INITIAL_SECONDS",
@@ -434,7 +446,7 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                         ),
                     )
                     self.assertTrue(
-                        second_generation_sample.wait(
+                        reconnect_sample_saved.wait(
                             FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS,
                         ),
                     )

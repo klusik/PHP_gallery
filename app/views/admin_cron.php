@@ -18,7 +18,7 @@ use function Gallery\Services\t;
 
 /**
  * Render the compact schedule table and optional hosting-credential disclosure.
- * @param array{rows:list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string,next_label:string,last_label:string,settings_url:string}>,csrf:string,status_url:string,run_url:string,token_url:string,cron_url:string} $model Prepared rows, owner links and protected installation-specific endpoints.
+ * @param array{rows:list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string,next_label:string,last_label:string,settings_url:string,progress_from_at:?int,observed_at:int,progress_percent:?float}>,csrf:string,status_url:string,run_url:string,token_url:string,cron_url:string} $model Prepared rows, owner links and protected installation-specific endpoints.
  * @return void Emits the page without discovering policy or running tasks.
  */
 function view_render_admin_cron(array $model): void
@@ -26,7 +26,8 @@ function view_render_admin_cron(array $model): void
     $title = t('admin.cron.title', 'Cron Overview');
     render_header($title);
     echo '<section class="cron-overview ui-surface ui-surface--flat" data-cron-overview data-status-url="'
-        . e($model['status_url']) . '" data-unknown="'
+        . e($model['status_url']) . '" data-wait-progress-label="'
+        . e(t('admin.cron.wait_progress', 'Elapsed time in this waiting window')) . '" data-unknown="'
         . e(t('admin.cron.unknown', 'Unknown')) . '" data-connection-error="'
         . e(t('admin.cron.connection_error', 'Refresh failed; showing last known state.'))
         . '"><header class="admin-workspace-header"><h1 id="cron-overview-title">' . e($title)
@@ -69,7 +70,13 @@ function view_render_admin_cron(array $model): void
             . e($row['settings_url']) . '" title="'
             . e(t('admin.cron.open_settings', 'Open task settings and controls')) . '">'
             . e($row['name']) . '</a></div></th><td class="ui-table__cell" data-cell="cadence">' . e($row['cadence'])
-            . '</td><td class="ui-table__cell" data-cell="next_label">' . e($row['next_label'])
+            . '</td><td class="ui-table__cell" data-cell="next_label"><span data-next-text>' . e($row['next_label']) . '</span>'
+            . ($row['progress_percent'] !== null
+                ? '<progress class="ui-progress__bar ui-progress__bar--thin cron-wait-progress" max="100" value="'
+                    . e((string) $row['progress_percent']) . '" aria-label="'
+                    . e(t('admin.cron.wait_progress', 'Elapsed time in this waiting window'))
+                    . '" data-wait-from="' . (int) $row['progress_from_at'] . '" data-wait-until="'
+                    . (int) $row['next_at'] . '" data-server-now="' . (int) $row['observed_at'] . '"></progress>' : '')
             . '</td><td class="ui-table__cell" data-cell="last_label">' . e($row['last_label'])
             . '</td><td class="ui-table__cell"><span class="ui-chip-badge" data-cell="state_label" data-ui-state="'
             . match ($row['state']) {
@@ -80,7 +87,13 @@ function view_render_admin_cron(array $model): void
             } . '" aria-label="'
             . e($row['state_label'] . ': ' . $row['detail'])
             . '" title="' . e($row['detail']) . '">'
-            . e($row['state_label']) . '</span></td></tr>';
+            . e($row['state_label']) . '</span><details class="ui-disclosure ui-disclosure--popover cron-row-detail">'
+            . '<summary class="ui-disclosure__summary" aria-label="'
+            . e(t('admin.cron.details', 'Show task details for {task}', ['task' => $row['name']]))
+            . '" aria-controls="cron-task-detail-' . e($row['id']) . '">'
+            . view_admin_menu_icon('more') . '</summary><div class="ui-disclosure__body" id="cron-task-detail-'
+            . e($row['id']) . '"><p><strong>' . e($row['state_label']) . '</strong>: '
+            . '<span data-cell="detail">' . e($row['detail']) . '</span></p></div></details></td></tr>';
     }
     echo '</tbody></table></div><p class="cron-feedback ui-feedback" data-ui-state="info" role="status" data-cron-feedback></p>'
         . '<p class="cron-connection ui-feedback" data-ui-state="uncertain" role="status" data-cron-connection></p>'

@@ -2129,3 +2129,40 @@ body.is-navdata-updating {
 [data-cache-owner-meter]::before { content: ""; display: block; height: 100%; width: var(--cache-eligible-share, 0%); background: var(--accent, #2563eb); }
 
 .admin-cache-owner-caption { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Dashboard Configuration Audit keeps the canonical table and controls dense. */
+.admin-configuration-audit { margin-block: 4px 10px; }
+.admin-configuration-audit > details > summary { display: list-item; cursor: pointer; }
+.admin-configuration-audit-counts, .admin-configuration-audit-freshness, .admin-configuration-audit-last-success { color: var(--ui-text-muted); font-size: .78rem; font-weight: 400; }
+.admin-configuration-audit-freshness, .admin-configuration-audit-last-success { margin-inline-start: .25rem; padding-inline-start: .5rem; border-inline-start: 1px solid var(--ui-border); white-space: nowrap; }
+.admin-configuration-audit-body { padding: 4px 0 0; }
+.admin-configuration-audit-feedback:empty { display: none; }
+.admin-configuration-audit-controls { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; margin: 0 0 4px; }
+.admin-configuration-audit-controls .ui-field { flex: 0 1 13rem; min-width: 8rem; }
+.admin-configuration-audit-controls .ui-field:first-child { flex-basis: 18rem; }
+.admin-configuration-audit-controls .ui-field__label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+.admin-configuration-audit-controls .ui-button { flex: 0 0 auto; }
+.admin-configuration-audit-table-wrap { max-width: 100%; overflow-x: auto; }
+.admin-configuration-audit-table { width: 100%; }
+.admin-configuration-audit-table > tbody > tr > :is(.ui-table__row-heading, .ui-table__cell) { padding-block: 0; padding-inline: .4rem; }
+.admin-configuration-audit-table th small, .admin-configuration-audit-table td small { display: inline; color: var(--ui-text-muted); font-size: .78rem; font-weight: 400; }
+.admin-configuration-audit-setting { white-space: nowrap; }
+.admin-configuration-audit-values { white-space: nowrap; }
+.admin-configuration-audit-values small { margin-inline-start: .45rem; }
+.admin-configuration-audit-state-line { display: flex; align-items: center; flex-wrap: nowrap; gap: 5px; white-space: nowrap; }
+.admin-configuration-audit-critical { font-size: .78rem; font-weight: 650; color: var(--ui-danger); }
+.admin-configuration-audit-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
+.admin-configuration-audit-actions .ui-button { white-space: nowrap; }
+.admin-configuration-audit-more { min-width: 0; }
+.admin-configuration-audit-more > summary { color: var(--ui-text-muted); cursor: pointer; white-space: nowrap; }
+.admin-configuration-audit-more-content { display: grid; gap: 4px; max-width: min(32rem, 75vw); white-space: normal; }
+.admin-configuration-audit-more-content > span { color: var(--ui-text-muted); font-size: .78rem; }
+.admin-configuration-audit-more-content .ui-button { justify-content: flex-start; }
+
+@media (max-width: 640px) {
+    .admin-configuration-audit { margin-block: 2px 8px; }
+    .admin-configuration-audit-controls { flex-wrap: wrap; }
+    .admin-configuration-audit-controls .ui-field:first-child { flex: 1 1 11rem; }
+    .admin-configuration-audit-controls .ui-field { flex: 1 1 9rem; }
+    .admin-configuration-audit-table { min-width: 42rem; }
+}

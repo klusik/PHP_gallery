@@ -86,7 +86,7 @@ import { setupAdminTelemetryWorkspace } from './gallery-modules/admin-telemetry-
 import { setupAdminTagsWorkspace } from './gallery-modules/admin-tags-workspace.js?v=20261214-tags-ui-v1';
 import { setupAdminFeatures } from './gallery-modules/admin-features.js?v=20261214-features-ui-v2';
 import { setupAdminSettingsWorkspace } from './gallery-modules/admin-settings-workspace.js?v=20261214-settings-feedback-v3';
-import { setupAdminDashboardWorkspace } from './gallery-modules/admin-dashboard-workspace.js?v=20261214-stage5b-qualification-r3';
+import { setupAdminDashboardWorkspace } from './gallery-modules/admin-dashboard-workspace.js?v=20261219-configuration-audit-v7';
 import { setupAdminSetupWizard } from './gallery-modules/admin-setup-wizard.js?v=20261009-visual-editor-overlay-routing-20261203-r1-stage5a';
 import { setupAdminLanguageSelectorDesign } from './gallery-modules/admin-language-selector-design.js?v=20261002-theme-language-v1-20261203-r1';
 import { setupAdminSmartGalleries } from './gallery-modules/admin-smart-galleries.js?v=20261214-ui-stage5b-smart-rules-v1';
@@ -99,7 +99,7 @@ import { setupAdminDuplicatePhotoDetector } from './gallery-modules/admin-duplic
 import { setupAdminStorageStatistics } from './gallery-modules/admin-storage-statistics.js?v=20261214-stage5b-qualification-r3';
 import { setupAdminGalleryReport } from './gallery-modules/admin-gallery-report.js?v=20261214-stage5b-qualification-r3';
 import { setupGalleryConsistency } from './gallery-modules/gallery-consistency.js?v=20261214-stage5b-qualification-r3';
-import { setupAdminCron } from './gallery-modules/admin-cron.js?v=20261214-stage5b-operations-v1';
+import { setupAdminCron } from './gallery-modules/admin-cron.js?v=20261219-cron-wait-v1';
 import { setupAdminMaintenanceCenter } from './gallery-modules/admin-maintenance-center.js?v=20261214-stage5b-operations-v1';
 import { setupAdminGalleryBenchmark } from './gallery-modules/admin-gallery-benchmark.js?v=20261214-stage5b-progress-r1';
 import { setupAdminSearchDiagnostics } from './gallery-modules/admin-search-diagnostics.js?v=20260913-search-diagnostics-v1-20261203-r1';

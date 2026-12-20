@@ -54,6 +54,16 @@ function admin_legacy_upload_navigation_enabled(): bool
 }
 
 /**
+ * Express persisted upload bytes in the canonical Admin editor unit.
+ * @param int|float $bytes Stored bytes or a configured bound in bytes.
+ * @return float Value in binary megabytes as used by the Admin controls.
+ */
+function admin_settings_upload_bytes_to_megabytes(int|float $bytes): float
+{
+    return $bytes / (1024 * 1024);
+}
+
+/**
  * Describe centrally editable browser upload controls using canonical runtime limits.
  *
  * @param bool $includeCurrent Resolve the saved tuning when building a view or merging omitted fields.
@@ -132,12 +142,12 @@ function admin_settings_browser_upload_definitions(bool $includeCurrent = true):
     ] as $id => $limits) {
         $definitions[$id] = [
             ...($settings === null ? [] : [
-                'current' => (string) ($settings[$limits[0]] / 1048576),
+                'current' => (string) admin_settings_upload_bytes_to_megabytes($settings[$limits[0]]),
             ]),
-            'default' => (string) (cms_runtime_limit($limits[1]) / 1048576),
+            'default' => (string) admin_settings_upload_bytes_to_megabytes(cms_runtime_limit($limits[1])),
             'validation' => [
-                'min' => cms_runtime_limit($limits[2]) / 1048576,
-                'max' => cms_runtime_limit($limits[3]) / 1048576,
+                'min' => admin_settings_upload_bytes_to_megabytes(cms_runtime_limit($limits[2])),
+                'max' => admin_settings_upload_bytes_to_megabytes(cms_runtime_limit($limits[3])),
                 'step' => 0.01,
             ],
         ];
@@ -1384,6 +1394,8 @@ function admin_settings_registry(bool $includeSessionSettings = false): array
  * @param ?string $section Known target section, or null for complete discovery.
  *     General also owns the Website address fields.
  * @param bool $editableOnly Return only the inputs needed to validate a save.
+ * @param list<string>|null $onlyIds Optional canonical subset for an audit or
+ *     another focused consumer. Unselected definitions are never resolved.
  * @return array<string,array<string,mixed>> Keyed entries. Save inputs carry
  *     id, group, input_type, central_editable and current_resolver. Other entries
  *     carry the resolved presentation and ownership metadata.
@@ -1392,6 +1404,7 @@ function admin_settings_registry_projection(
     bool $includeSessionSettings,
     ?string $section = null,
     bool $editableOnly = false,
+    ?array $onlyIds = null,
 ): array
 {
     $contentDefaults = admin_settings_content_factory_defaults();
@@ -1418,7 +1431,10 @@ function admin_settings_registry_projection(
         string $id,
         string $group,
         mixed ...$definition,
-    ) use ($section, $editableOnly): array {
+    ) use ($section, $editableOnly, $onlyIds): array {
+        if ($onlyIds !== null && !in_array($id, $onlyIds, true)) {
+            return [];
+        }
         if (
             $section !== null
             && $group !== $section
@@ -2286,15 +2302,18 @@ function admin_settings_registry_projection(
             'Number of days retained when automatic purge is enabled.',
             'gallery_trash_retention_days',
             'summary',
-            '30',
+            static fn(): string => (string) GALLERY_TRASH_DEFAULT_RETENTION_DAYS,
             static fn(): mixed => function_exists('Gallery\Services\gallery_trash_retention_days')
                 ? (string) gallery_trash_retention_days()
-                : '30',
+                : (string) GALLERY_TRASH_DEFAULT_RETENTION_DAYS,
             'admin_trash',
             [],
             '',
             false,
             'destructive',
+            static fn(): array => [
+                'min' => GALLERY_TRASH_MIN_RETENTION_DAYS, 'max' => GALLERY_TRASH_MAX_RETENTION_DAYS,
+            ],
         ),
         'gallery_trash_purge_batch' => $selectEntry(
             'gallery_trash_purge_batch',
@@ -2303,15 +2322,18 @@ function admin_settings_registry_projection(
             'Maximum number of expired Trash entries removed by one automatic purge batch.',
             'gallery_trash_purge_batch',
             'summary',
-            '5',
+            static fn(): string => (string) GALLERY_TRASH_DEFAULT_PURGE_BATCH,
             static fn(): mixed => function_exists('Gallery\Services\gallery_trash_purge_batch_size')
                 ? (string) gallery_trash_purge_batch_size()
-                : '5',
+                : (string) GALLERY_TRASH_DEFAULT_PURGE_BATCH,
             'admin_trash',
             [],
             '',
             false,
             'destructive',
+            static fn(): array => [
+                'min' => GALLERY_TRASH_MIN_PURGE_BATCH, 'max' => GALLERY_TRASH_MAX_PURGE_BATCH,
+            ],
         ),
         'application_autoupdate_enabled' => $selectEntry(
             'application_autoupdate_enabled',
@@ -2508,10 +2530,12 @@ function admin_settings_registry_projection(
     ];
 
     $registry = array_filter($registry);
-    if ($section === null && !$editableOnly) {
+    if ($section === null && !$editableOnly && $onlyIds === null) {
         $registry = array_replace($registry, admin_settings_specialized_catalog());
     }
-    if ($includeSessionSettings && ($section === null || $section === 'general')) {
+    if ($includeSessionSettings && ($section === null || $section === 'general')
+        && ($onlyIds === null || in_array('admin_language', $onlyIds, true))
+    ) {
         // This is the existing private Admin/browser preference, never a second site-wide setting.
         $registry['admin_language'] = $selectEntry(
             'admin_language',

@@ -84,6 +84,7 @@ function admin_import_groups(): array
         'admin-music.js',
         'admin-cooperative-galleries.js',
         'admin-dashboard-workspace.js',
+        'admin-cron.js',
     ] as $target) {
         $result[$prefix . $target][] = 'public/assets/gallery.js';
     }

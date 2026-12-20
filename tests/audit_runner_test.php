@@ -1531,8 +1531,9 @@ audit_test_assert(
         'admin_log_archive_retention_db_test.php',
         'admin_log_archive_scheduler_database_test.php',
         'admin_log_export_job_load_test.php',
+        'configuration_audit_database_test.php',
     ] && php_source_contains($runnerSource, "getenv('GALLERY_WORKFLOW_REQUIRED') === '1'"),
-    'Hosted database workflows must require real archive and full export results.',
+    'Hosted database workflows must require real archive, full export and configuration audit results.',
 );
 $generalFixture = $mandatoryFixture;
 $generalFixture['details']['tests'] = [$generalFixture['details']['tests'][0]];

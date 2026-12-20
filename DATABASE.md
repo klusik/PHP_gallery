@@ -106,6 +106,32 @@ Completed seeds remain unchanged; unrecorded failed migrations replay normally.
 
 ## Scheduler observations
 
+### Configuration Audit snapshot and acknowledgements
+
+Migration `202612190002_configuration_audit.php` creates a singleton
+`configuration_audit_state` row and `configuration_audit_acknowledgements`.
+The singleton stores generation/publication state, attempt and success times,
+duration, outcome, content revision, summary counts and one sanitized JSON
+snapshot (bounded to 128 KiB). It is replaced transactionally only when its
+SHA-256 content revision changes. A fresh bounded app-settings projection is
+limited to 1,024 rows and 4,096 bytes per value; oversized audited input is
+reported unavailable and an over-capacity inventory fails the pass. Evaluation
+has a two-second monotonic work budget and fails as a whole rather than
+publishing partial results. One
+nonblocking database advisory lock admits evaluation. If configuration changes
+during a pass, its output is discarded and the prior published snapshot stays
+available. Failures likewise preserve the prior success and record failed
+freshness.
+
+Acknowledgements have one `(actor_id, finding_id)` row, current safe finding
+fingerprint, creation time and optional UTC expiry. The account foreign key
+cascades on user deletion. Seven-day expiry is based on server time; permanent
+acknowledgements have a null expiry. Changed snapshot fingerprints and expired
+rows are pruned, with expired cleanup limited to 256 rows per pass. These
+tables store current state, not an audit history or one row per scheduler tick.
+The migration uses ordinary InnoDB tables and does not rebuild existing gallery
+tables.
+
 Updater recovery reads the complete bounded migration ledger, including
 `applied_at`, and actual column/index definitions without changing them.
 Versioned evidence distinguishes intentionally retired migration files using
@@ -154,7 +180,7 @@ retain the resulting visibility and existing access settings, rather than
 silently importing an old pending deadline into a different installation.
 
 This document describes the database schema used by PHP Gallery as of
-application version 1.14.7. Version 0.97 adds the recoverable gallery-trash
+application version 1.14.8. Version 0.97 adds the recoverable gallery-trash
 state machine through migrations `202609070001_gallery_trash_bin.php` and
 `202609070002_gallery_trash_state_machine.php`; Versions 0.96.1 through 0.96.6
 introduced no schema changes. The source of truth remains the migration files in

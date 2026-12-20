@@ -37,6 +37,13 @@ const REQUEST_TIMEOUT_MS = 15000;
  * Rationale: doubling reduces traffic quickly during a hosting outage.
  */
 const BACKOFF_FACTOR = 2;
+/** Use the native percent scale for measured recurring wait bars.
+ * Type: number. Units: percentage points. Scope: one Cron wait meter.
+ * Consumers: determinate progress maximum and finite-value clamp.
+ * Rationale: Native progress uses a finite 0–100 percent range, making elapsed
+ * and unelapsed work directly comparable across task-specific durations.
+ */
+const WAIT_PERCENT_MAX = 100;
 
 /**
  * @typedef {Object} CronRow
@@ -53,6 +60,8 @@ const BACKOFF_FACTOR = 2;
  * @property {string} next_label Prepared absolute due text.
  * @property {string} last_label Prepared actual attempt text.
  * @property {string} settings_url Existing settings or task-control destination.
+ * @property {number|null} progress_from_at Authoritative start of an active periodic wait, if one exists.
+ * @property {number} observed_at Server epoch for this passive snapshot.
  */
 
 /**
@@ -149,13 +158,41 @@ export function setupAdminCron(scope = document) {
             rows.forEach(record => {
                 const node = nodes.get(record.id);
                 if (!node) return;
+                record.receivedAt = performance.now();
                 records.set(record.id, record);
                 node.dataset.state = record.state;
-                ['name', 'cadence', 'next_label', 'last_label', 'state_label'].forEach(key => {
+                ['name', 'cadence', 'last_label', 'state_label', 'detail'].forEach(key => {
                     const cell = node.querySelector(`[data-cell="${key}"]`);
                     if (cell.textContent !== record[key]) cell.textContent = record[key];
                 });
+                const nextCell = node.querySelector('[data-cell="next_label"]');
+                const progress = nextCell.querySelector('.cron-wait-progress');
+                const from = record.progress_from_at;
+                const until = record.next_at;
+                const observed = record.observed_at;
+                const eligible = record.state === 'idle'
+                    && Number.isFinite(record.cadence_seconds) && record.cadence_seconds > 0
+                    && Number.isFinite(from) && from > 0
+                    && Number.isFinite(until) && until > from
+                    && Number.isFinite(observed) && observed > 0 && until > observed;
+                if (eligible) {
+                    const bar = progress || document.createElement('progress');
+                    bar.className = 'ui-progress__bar ui-progress__bar--thin cron-wait-progress';
+                    bar.max = WAIT_PERCENT_MAX;
+                    bar.setAttribute('aria-label', root.dataset.waitProgressLabel);
+                    bar.dataset.waitFrom = String(from);
+                    bar.dataset.waitUntil = String(until);
+                    bar.dataset.serverNow = String(observed);
+                    const serverNow = observed
+                        + Math.max(0, performance.now() - record.receivedAt) / 1000;
+                    bar.value = Math.max(0, Math.min(WAIT_PERCENT_MAX,
+                        ((serverNow - from) / (until - from)) * 100));
+                    if (!progress) nextCell.append(bar);
+                } else progress?.remove();
+                nextCell.querySelector('[data-next-text]').textContent = record.next_label;
                 const stateCell = node.querySelector('[data-cell="state_label"]');
+                stateCell.setAttribute('aria-label', `${record.state_label}: ${record.detail}`);
+                stateCell.title = record.detail;
                 stateCell.dataset.uiState = {
                     completed: 'positive',
                     due: 'caution',

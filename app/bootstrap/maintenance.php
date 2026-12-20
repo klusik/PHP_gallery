@@ -152,6 +152,7 @@ function cms_request_owns_cache_transport(
         in_array($page, [
             'site_maintenance_cron', 'request_scheduler_cron',
             'admin_cron_status', 'admin_cron_run', 'admin_cron_token',
+            'admin_configuration_audit', 'admin_configuration_audit_export',
         ], true)
             || ($page === 'admin_update' && $method === 'GET' && $jobStatusRead)
             || (

@@ -27,8 +27,19 @@ namespace Gallery\Core {
     function render_footer(): void {}
 }
 namespace Gallery\Services {
-    /** Return English fixture labels without installation catalogs. @param string $key Catalog identity, unused in this isolated English renderer. @param string $fallback English display text. @return string English display text. */
-    function t(string $key, string $fallback = ''): string { return $fallback; }
+    /** Return English fixture labels without installation catalogs.
+     * @param string $key Catalog identity, unused in this isolated English renderer.
+     * @param string $fallback English display text.
+     * @param array<string,string|int|float|bool|null> $parameters Placeholder values.
+     * @return string English display text with placeholders replaced.
+     */
+    function t(string $key, string $fallback = '', array $parameters = []): string
+    {
+        foreach ($parameters as $name => $value) {
+            $fallback = str_replace('{' . $name . '}', (string) $value, $fallback);
+        }
+        return $fallback;
+    }
 }
 namespace {
     require_once __DIR__ . '/../../app/views/admin_ui.php';
@@ -37,12 +48,19 @@ namespace {
     // Deliberately unordered display strings and timestamps detect accidental
     // localized-label sorting; null must remain after real due thresholds.
     foreach ([['updates', 'Zulu updates', null], ['logs', 'Alpha logs', 200],
-        ['cache', 'Beta cache', 100]] as [$id, $name, $next]) {
+        ['cache', 'Beta cache', 100], ['configuration_audit', 'Configuration audit', 500]] as [$id, $name, $next]) {
         $rows[] = ['id' => $id, 'name' => $name, 'cadence' => 'Every 5 min',
-            'cadence_seconds' => 300, 'next_at' => $next, 'last_at' => null,
-            'state' => 'due', 'state_label' => 'Due', 'can_run' => true,
+            'cadence_seconds' => 300, 'next_at' => $id === 'configuration_audit' ? time() + 300 : $next, 'last_at' => null,
+            'state' => $id === 'configuration_audit' ? 'idle' : 'due',
+            'state_label' => $id === 'configuration_audit' ? 'Idle' : 'Due', 'can_run' => true,
             'detail' => 'Awaiting visitor', 'next_label' => $id . ' display',
-            'last_label' => 'Unknown', 'settings_url' => '/settings/' . $id];
+            'last_label' => 'Unknown', 'settings_url' => '/settings/' . $id,
+            'progress_from_at' => $id === 'configuration_audit' ? time() - 90 : null,
+            'observed_at' => time(),
+            'progress_percent' => $id === 'configuration_audit' ? 30.0 : null];
+        if ($id === 'configuration_audit') {
+            $rows[array_key_last($rows)]['settings_url'] = '/admin#admin-configuration-audit';
+        }
     }
     \Gallery\Views\view_render_admin_cron([
         'rows' => $rows, 'csrf' => 'fixture-csrf', 'status_url' => '/status',

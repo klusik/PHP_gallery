@@ -308,6 +308,7 @@ try {
                 'telemetry_storage_compaction_database_test.php',
                 'installer_first_install_test.php',
                 'gallery_workflow_integration_test.php',
+                'configuration_audit_database_test.php',
                 'public_visual_preview_workflow_test.php',
                 'theme_visual_background_workflow_test.php',
                 'gallery_image_move_crash_test.php',

@@ -97,6 +97,7 @@ function request_scheduler_task_names(): array
         'update_cache' => 'Updater cache cleanup',
         'telemetry' => 'Telemetry retention',
         'attachments' => 'Attachment counts',
+        'configuration_audit' => 'Configuration audit',
     ];
 }
 
@@ -104,12 +105,14 @@ function request_scheduler_task_names(): array
  * Observe one authoritative owner without workers, network discovery or scans.
  * @param string $id Stable task ID from request_scheduler_task_names.
  * @param int $now Snapshot epoch in Unix seconds.
- * @return array{enabled:bool,cadence:int,next_at:?int,last_at:?int,state:string,detail:string} Effective schedule and actual owner evidence; zero cadence denotes a one-shot task.
+ * @return array{enabled:bool,cadence:int,next_at:?int,last_at:?int,state:string,detail:string,progress_from_at?:?int} Effective schedule and actual owner evidence; zero cadence denotes a one-shot task.
  */
 function request_scheduler_observe_task(string $id, int $now): array
 {
     $row = ['enabled' => true, 'cadence' => 0, 'next_at' => 0,
         'last_at' => null, 'state' => 'never', 'detail' => ''];
+    $retryScheduled = false;
+    $ownerProgressFrom = null;
     switch ($id) {
         case 'updates':
             $row['enabled'] = feature_capability_effective_enabled(
@@ -145,6 +148,7 @@ function request_scheduler_observe_task(string $id, int $now): array
                     if (($job['status'] ?? '') === 'failed') {
                         if (!empty($job['preparation_retry_scheduled']) && empty($job['recovery_blocked'])) {
                             $row['state'] = 'idle';
+                            $retryScheduled = true;
                         }
                         $discoveryAt = application_autoupdate_enabled()
                             ? ($last > 0 ? $last + application_autoupdate_interval_seconds() : $now)
@@ -216,6 +220,9 @@ function request_scheduler_observe_task(string $id, int $now): array
                 $row['next_at'] = (int) strtotime(
                     $schedule['scheduled_at'] . ' UTC') + $row['cadence'];
             }
+            // A real daily wait starts at the preceding UTC owner boundary,
+            // regardless of when the previous run happened to finish.
+            $siteScheduleNextAt = (int) $row['next_at'];
             $root = defined('CACHE_LIFECYCLE_TEST_ROOT')
                 ? (string) constant('CACHE_LIFECYCLE_TEST_ROOT')
                 : dirname(__DIR__, 3);
@@ -234,6 +241,12 @@ function request_scheduler_observe_task(string $id, int $now): array
             };
             $row['detail'] = site_maintenance_utc_time() . ' UTC / '
                 . site_maintenance_window_minutes() . ' min';
+            if ($row['next_at'] === $siteScheduleNextAt
+                && $row['state'] === 'idle'
+                && $siteScheduleNextAt >= SITE_MAINTENANCE_DAY_SECONDS) {
+                $row['progress_from_at'] = $siteScheduleNextAt
+                    - SITE_MAINTENANCE_DAY_SECONDS;
+            }
             break;
         case 'cache':
             $row['enabled'] = feature_capability_effective_enabled('automatic_cache_cleanup');
@@ -280,12 +293,22 @@ function request_scheduler_observe_task(string $id, int $now): array
             $row['next_at'] = (int) telemetry_setting('telemetry_maintenance_next_at', '0');
             if ($row['enabled']) {
                 $latest = \Gallery\Models\telemetry_maintenance_model_latest_run();
-                $row['last_at'] = request_scheduler_timestamp(
-                    $latest['finished_at'] ?? $latest['started_at'] ?? null);
+                $startedAt = request_scheduler_timestamp($latest['started_at'] ?? null);
+                $finishedAt = request_scheduler_timestamp($latest['finished_at'] ?? null);
+                $row['last_at'] = $finishedAt ?? $startedAt;
                 $row['state'] = match ($latest['status'] ?? '') {
                     'started' => 'running', 'failed' => 'failed',
                     'completed' => 'idle', default => 'never',
                 };
+                $candidateStart = $row['next_at'] - $row['cadence'];
+                if ($row['state'] === 'idle' && $startedAt !== null
+                    && $finishedAt !== null && $candidateStart >= $startedAt
+                    && $candidateStart <= $finishedAt) {
+                    // The owner records its deadline just before finalizing the
+                    // run receipt. Anchor only when that deadline falls inside
+                    // this completed run's authoritative interval.
+                    $ownerProgressFrom = $candidateStart;
+                }
             }
             break;
         case 'attachments':
@@ -310,14 +333,41 @@ function request_scheduler_observe_task(string $id, int $now): array
                     . ' ' . $row['detail'];
             }
             break;
+        case 'configuration_audit':
+            // The audit owner supplies its authoritative passive observation.
+            $audit = configuration_audit_schedule($now);
+            $row = $audit;
+            break;
         default:
             throw new \InvalidArgumentException('Unknown scheduler task.');
     }
     if (!$row['enabled']) {
-        $row['state'] = 'disabled';
-        $row['next_at'] = null;
-        // Preserve the site's window text because the cadence column consumes
-        // it; the final projection adds a separate disabled-state explanation.
+        if ($row['state'] !== 'unknown') {
+            $row['state'] = 'disabled';
+            $row['next_at'] = null;
+            // Preserve the site's window text because the cadence column consumes
+            // it; the final projection adds a separate disabled-state explanation.
+        }
+    }
+    $validOwnerInterval = match ($id) {
+        // These receipts derive their next deadline directly from completion.
+        'updates', 'cache' => true,
+        // Refusal, backlog and retry deadlines are intentionally not painted.
+        'logs' => $row['last_at'] !== null && $row['next_at'] !== null
+            && abs($row['next_at'] - ($row['last_at'] + $row['cadence'])) <= 1,
+        // Telemetry stores next_at; trust it only when it matches the owner cadence.
+        'telemetry' => $ownerProgressFrom !== null,
+        default => false,
+    };
+    if (!$retryScheduled && $row['state'] === 'idle' && $row['enabled']
+        && in_array($id, ['updates', 'logs', 'cache', 'telemetry'], true)
+        && $row['cadence'] > 0 && $row['last_at'] !== null
+        && $row['next_at'] !== null && $row['last_at'] < $row['next_at']
+        && $row['next_at'] > $now && $validOwnerInterval) {
+        // These owners provide an actual completed/attempt timestamp and a
+        // future recurring threshold. Retries, work in flight, one-shots,
+        // unknown and overdue schedules have no honest elapsed wait meter.
+        $row['progress_from_at'] = $ownerProgressFrom ?? $row['last_at'];
     }
     return $row;
 }
@@ -325,7 +375,7 @@ function request_scheduler_observe_task(string $id, int $now): array
 /**
  * Build a bounded read-only snapshot from current domain receipts.
  * @param callable(string):mixed|null $loadDependencies Loader for existing lightweight policy owners only.
- * @return list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string}> Safe localized rows without paths, tickets or privileged payloads.
+ * @return list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string,progress_from_at?:?int,observed_at:int}> Safe localized rows without paths, tickets or privileged payloads.
  */
 function request_scheduler_snapshot(?callable $loadDependencies = null): array
 {
@@ -394,6 +444,8 @@ function request_scheduler_snapshot(?callable $loadDependencies = null): array
                     : t('admin.cron.one_shot', 'One-shot / continuation')))),
             'next_at' => $observation['next_at'],
             'last_at' => $observation['last_at'], 'state' => $state,
+            'progress_from_at' => $observation['progress_from_at'] ?? null,
+            'observed_at' => $now,
             'state_label' => t('admin.cron.state.' . $state, ucfirst($state)),
             'can_run' => $observation['enabled'] && !$queued
                 && !in_array($state, ['paused', 'completed', 'unknown'], true),

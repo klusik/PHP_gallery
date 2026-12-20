@@ -199,6 +199,12 @@ function request_scheduler_outcome(array $result): string
 function request_scheduler_execute_owner(
     string $id, bool $force, ?callable $loadDependencies = null,
 ): string {
+    if ($id === 'configuration_audit') {
+        if ($loadDependencies !== null) {
+            $loadDependencies('configuration-audit-work');
+        }
+        return request_scheduler_outcome(configuration_audit_run());
+    }
     if ($id === 'logs') {
         if ($loadDependencies !== null) {
             $loadDependencies('archive-maintenance-work');

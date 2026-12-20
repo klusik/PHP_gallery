@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.14.7}
-\newcommand{\manualdate}{19 December 2026}
+\newcommand{\version}{1.14.8}
+\newcommand{\manualdate}{20 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -8229,7 +8229,8 @@ consequential actions.
 \subsection{Cron Overview and~visitor scheduling}
 Open \ui{Maintenance > Cron Overview} for~a~dense, sortable table of~automatic
 updates, log archival, site/cache maintenance, updater-trash cleanup,
-telemetry retention and~one-shot attachment-count reconciliation. Each owner
+telemetry retention, one-shot attachment-count reconciliation, and~Configuration
+Audit. Each owner
 supplies its effective cadence, next eligible threshold and~actual last-attempt
 evidence. Unknown evidence remains unknown; admission is~not~completion.
 Ordinary visitor and~crawler PHP page requests provide scheduling opportunities.
@@ -8251,6 +8252,28 @@ in~parentheses.
 Task names link to~their existing settings or~operational controls. No next
 deadline is~labelled Disabled, Completed or~Nothing pending cleanup where
 appropriate; Unknown is~reserved for~unavailable evidence.
+
+Configuration Audit uses the~same scheduler and~has~a~60-second eligibility
+threshold. Its~thin Cron Overview progress indicator describes elapsed time
+toward that threshold, not~evaluation execution. The~Dashboard summary reads
+the~last stored snapshot; opening its~disclosure loads finding details without
+starting a~full evaluation. Restore, ignore and~recall actions refresh the~open
+details in~place without a~page reload. Delegated support sessions can~read
+details but cannot change or~export audit data. Findings compare selected
+global settings, telemetry preferences, feature dependencies and~specific domain configuration
+with the~defaults and~effective values resolved by~their existing owners.
+Invalid, conflicting, required-missing, recommendation and~legacy states have
+different classifications. Secrets and~server paths appear only as~safe status
+or~presence information. Restore default is~available only for~a~small explicit
+allowlist and~rechecks the~current finding before saving through its~canonical
+owner. Ignore for~seven days expires by~server time; Ignore forever requires
+confirmation. These acknowledgements are~per administrator; RCL recalls only
+that administrator's acknowledgements. Permanent Ignore is~blocked for~critical
+findings; the~current action path still permits their seven-day snooze.
+An explicit JSON export omits raw secrets, fingerprints and~actor data. A~failed
+or~never-run evaluation is~shown as~such; failure preserves the~last successful
+snapshot. The~audit covers a~bounded inventory and~does not inspect arbitrary
+settings, per-gallery preferences or~telemetry events.
 
 The~collapsed \ui{Optional hosting cron} section creates or~regenerates
 a~copyable

@@ -120,13 +120,32 @@ function admin_cron_settings_url(string $task): string
         ]) . '#admin-tab-maintenance',
         'telemetry' => url_for('admin_telemetry'),
         'attachments' => url_for('admin_maintenance_center'),
+        'configuration_audit' => url_for('admin') . '#admin-configuration-audit',
         default => throw new \InvalidArgumentException('Unknown scheduler task.'),
     };
 }
 
 /**
+ * Project a real owner-supplied periodic window into an initial meter value.
+ * @param array{id:string,cadence_seconds:int,next_at:?int,state:string,progress_from_at:?int} $row Owner timing evidence.
+ * @param int $now Server epoch for the current snapshot.
+ * @return float|null Bounded elapsed percentage, or null when no genuine wait is active.
+ */
+function admin_cron_progress_percent(array $row, int $now): ?float
+{
+    $from = $row['progress_from_at'];
+    $until = $row['next_at'];
+    if ($row['state'] !== 'idle' || $row['cadence_seconds'] <= 0
+        || $from === null || $until === null || $from <= 0 || $until <= $from
+        || $until <= $now) {
+        return null;
+    }
+    return round(max(0.0, min(100.0, (($now - $from) / ($until - $from)) * 100)), 1);
+}
+
+/**
  * Prepare localized browser rows from the passive domain snapshot.
- * @return list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string,next_label:string,last_label:string,settings_url:string}> Current rows with existing owner links; timing strings are display only, never sort keys.
+ * @return list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string,next_label:string,last_label:string,settings_url:string,progress_from_at:?int,observed_at:int,progress_percent:?float}> Current rows with existing owner links; timing strings are display only, never sort keys.
  */
 function admin_cron_rows(): array
 {
@@ -142,6 +161,8 @@ function admin_cron_rows(): array
                 : t('admin.cron.no_recorded_run', 'No recorded run'))
             : date('Y-m-d H:i:s T', $row['last_at']);
         $row['settings_url'] = admin_cron_settings_url($row['id']);
+        $row['progress_from_at'] = $row['progress_from_at'] ?? null;
+        $row['progress_percent'] = admin_cron_progress_percent($row, $now);
     }
     unset($row);
     return $rows;
@@ -149,7 +170,7 @@ function admin_cron_rows(): array
 
 /**
  * Emit a small private JSON response without caching or raw diagnostics.
- * @param array{ok:bool,rows?:list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string,next_label:string,last_label:string,settings_url:string}>,message?:string,outcome?:string,cron_url?:string} $payload Safe task/status/action projection, including existing owner URLs.
+ * @param array{ok:bool,rows?:list<array{id:string,name:string,cadence:string,cadence_seconds:int,next_at:?int,last_at:?int,state:string,state_label:string,can_run:bool,detail:string,next_label:string,last_label:string,settings_url:string,progress_from_at:?int,observed_at:int,progress_percent:?float}>,message?:string,outcome?:string,cron_url?:string} $payload Safe task/status/action projection, including existing owner URLs.
  * @param int $status HTTP response status.
  * @return void Writes one JSON response without terminating other controllers.
  */

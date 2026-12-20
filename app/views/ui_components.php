@@ -70,6 +70,10 @@ function view_ui_component_registry(): array
                 'app/views/admin_uploads.php' => ['data-icloud-url' => 'ui-field__control'],
                 'app/views/gallery_consistency.php' => ['data-consistency-scope' => 'ui-field__control'],
                 'app/views/admin_music.php' => ['#admin-music-query' => 'ui-field__control'],
+                'app/views/admin_configuration_audit.php' => [
+                    'data-audit-search' => 'ui-field__control',
+                    'data-audit-filter' => 'ui-field__control',
+                ],
                 'app/views/smart_galleries.php' => ['data-smart-gallery-placement-mode' => 'ui-field__control'],
                 'app/views/upload_automation.php' => ['data-admin-copy-input' => 'ui-field__control'],
                 'app/views/viewer_accounts.php' => ['#viewer-login-remember-description' => 'ui-field__description'],
@@ -197,6 +201,8 @@ function view_ui_component_registry(): array
                 ],
                 'app/views/admin_gallery_edit_components.php' => ['.admin-editor-advanced-tools' => 'ui-disclosure'],
                 'app/views/admin_uploads.php' => ['.gallery-upload-advanced' => 'ui-disclosure'],
+                'app/views/admin_cron.php' => ['.cron-row-detail' => 'ui-disclosure ui-disclosure--popover'],
+                'app/views/admin_configuration_audit.php' => ['.admin-configuration-audit-more' => 'ui-disclosure ui-disclosure--popover'],
             ],
             'legacy_consumers' => ['Download file lists and Admin diagnostics disclosures.'],
             'legacy_exceptions' => [
@@ -235,6 +241,7 @@ function view_ui_component_registry(): array
                 ],
                 'app/views/admin_dashboard.php' => ['data-admin-gallery-list-empty' => 'ui-feedback'],
                 'app/views/admin_tags.php' => ['data-admin-tags-empty' => 'ui-feedback'],
+                'app/views/admin_configuration_audit.php' => ['.admin-configuration-audit-feedback' => 'ui-feedback'],
                 'app/views/public_gallery_pages.php' => [
                     'data-download-warning' => 'ui-feedback',
                     'id="gallery-download-status"' => 'ui-feedback',
@@ -289,10 +296,10 @@ function view_ui_component_registry(): array
         ],
         'progress' => [
             'stylesheet' => 'ui-progress.css',
-            'variants' => ['Determinate', 'Indeterminate', 'Compact detail meter'],
+            'variants' => ['Determinate', 'Indeterminate', 'Compact detail meter', 'Thin schedule meter'],
             'legacy_consumers' => [],
             'verification' => ['Native tag and Admin progress builder checks', 'Download, Admin upload and operational workspace journeys'],
-            'classes' => ['ui-progress', 'ui-progress__bar', 'ui-progress__bar--compact', 'ui-progress__label', 'ui-progress__value', 'ui-progress__actions'],
+            'classes' => ['ui-progress', 'ui-progress__bar', 'ui-progress__bar--compact', 'ui-progress__bar--thin', 'ui-progress__label', 'ui-progress__value', 'ui-progress__actions'],
             'tokens' => [
                 '--ui-accent', '--ui-border', '--ui-control-radius',
                 '--ui-surface-subtle', '--ui-text',
@@ -326,6 +333,7 @@ function view_ui_component_registry(): array
                     'data-maintenance-progress-bar' => 'ui-progress__bar',
                 ],
                 'app/views/admin_storage_statistics.php' => ['data-admin-storage-progress-fill' => 'ui-progress__bar'],
+                'app/views/admin_cron.php' => ['.cron-wait-progress' => 'ui-progress__bar ui-progress__bar--thin'],
                 'app/views/admin_updates.php' => ['data-update-job-progress' => 'ui-progress__bar'],
                 'app/views/gallery_consistency.php' => [
                     'data-consistency-progress' => 'ui-progress',
@@ -432,6 +440,11 @@ function view_ui_component_registry(): array
                 'app/views/admin_dashboard.php' => [
                     '.is-edit-action' => 'ui-button ui-button--quiet ui-button--icon',
                     '.is-thumbnail-action' => 'ui-button ui-button--quiet ui-button--icon',
+                ],
+                'app/views/admin_configuration_audit.php' => [
+                    '.admin-configuration-audit-action' => 'ui-button ui-button--quiet',
+                    '.admin-configuration-audit-configure' => 'ui-button ui-button--quiet',
+                    '.admin-configuration-audit-export' => 'ui-button ui-button--quiet',
                 ],
                 'app/views/admin_gallery_edit_tabs.php' => ['data-admin-gallery-settings-save' => 'ui-button ui-button--icon'],
                 'app/views/public_gallery_controls.php' => [
@@ -608,7 +621,7 @@ function view_ui_component_registry(): array
             ],
             'states' => ['default', 'hover', 'checked', 'current', 'focus-visible', 'hidden'],
             'semantic_markup' => 'Use native column and row headers with the appropriate scope. Use lists for linked records and native checkboxes for bulk selection. Row actions use the button family.',
-            'renderers' => ['view_render_admin_dashboard_galleries_panel', 'view_render_admin_tags'],
+            'renderers' => ['view_render_admin_dashboard_galleries_panel', 'view_render_admin_tags', 'view_render_admin_configuration_audit_detail'],
             'js_responsibilities' => ['Admin gallery list owns drag, filter, selection and refresh.', 'Admin Tags owns filtering and the edit destination.'],
             'properties' => ['shared row surface', 'header and divider', 'numeric alignment', 'hover and selection', 'action group'],
             'source_scope' => [
@@ -626,6 +639,11 @@ function view_ui_component_registry(): array
                 'app/views/upload_automation.php' => ['.admin-upload-automation-table' => 'ui-table'],
                 'app/views/admin_music.php' => ['.admin-music-title' => 'ui-table__row-heading'],
                 'app/views/admin_trash.php' => ['.admin-trash-table' => 'ui-table'],
+                'app/views/admin_configuration_audit.php' => [
+                    '.admin-configuration-audit-table' => 'ui-table',
+                    '.admin-configuration-audit-setting' => 'ui-table__row-heading',
+                    '.admin-configuration-audit-actions' => 'ui-table__actions',
+                ],
             ],
             'rendered_parts' => [
                 'ui-table' => ['tags' => ['table'], 'properties' => ['color', 'background-color']],
@@ -644,7 +662,7 @@ function view_ui_component_registry(): array
             ],
             'legacy_consumers' => ['Admin Logs, Trash, maintenance tables and the gallery editor image table.'],
             'legacy_exceptions' => ['Gallery hierarchy rails, sticky headings, drag placeholders and column widths remain contextual.'],
-            'verification' => ['Native table/list markup and appearance ownership', 'Actual gallery tree and Admin Tags rendered states'],
+            'verification' => ['Native table/list markup and appearance ownership', 'Actual gallery tree, Admin Tags and Configuration Audit rendered states'],
             'css_aliases' => ['admin-gallery-tree-table', 'admin-tags-list', 'admin-tag-row', 'gallery-row-action-set'],
             'owned_declarations' => $standardAppearance,
         ],
@@ -680,6 +698,7 @@ function view_ui_component_registry(): array
                     '.gallery-card-tags-toggle' => 'ui-chip ui-chip--disclosure',
                 ],
                 'app/views/admin_tags.php' => ['.admin-tag-media-type' => 'ui-chip-badge'],
+                'app/views/admin_configuration_audit.php' => ['.admin-configuration-audit-status' => 'ui-chip-badge'],
                 'app/views/admin_chrome.php' => [
                     '.admin-tab-badge' => 'ui-chip-badge',
                     '.admin-subtab-badge' => 'ui-chip-badge',
@@ -708,7 +727,7 @@ function view_ui_component_registry(): array
                 'ui-chip-suggestions__option' => ['tags' => ['button'], 'properties' => ['color', 'background-color', 'border-radius']],
                 'ui-chip-badge' => ['tags' => ['span'], 'properties' => ['color', 'background-color', 'border-color']],
             ],
-            'legacy_consumers' => ['Admin gallery feature badges, media maintenance chips and specialized quick-tag popover actions.'],
+            'legacy_consumers' => ['Admin gallery feature badges, media maintenance chips, Configuration Audit severity labels and specialized quick-tag popover actions.'],
             'legacy_exceptions' => ['Hero and card feature CSS owns clipping, wrapping, scroll and overlay placement.'],
             'verification' => ['Public/Admin variant, tokens, dynamic constructs and CSS ownership', 'Actual card, hero, tag-entry and status fixtures'],
             'css_aliases' => ['tag', 'tag-selected-pill', 'tag-suggestions'],

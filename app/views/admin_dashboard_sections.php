@@ -103,12 +103,17 @@ function view_admin_dashboard_array(array $model, string $key): array
 /**
  * Render the focused Overview tab.
  *
- * @param array<string,mixed> $model Dashboard totals, overview_loaded flag and prepared Settings/Maintenance links.
+ * @param array<string,mixed> $model Dashboard totals, overview flag and optional prepared audit summary.
  * @return void Outputs compact actions and a calculated or deferred summary.
  */
 function view_render_admin_dashboard_overview_panel(array $model): void
 {
     $migrationPending = view_admin_dashboard_bool($model, 'migration_pending');
+    $audit = view_admin_dashboard_array($model, 'configuration_audit');
+    if ($audit !== []) {
+        view_render_admin_configuration_audit_summary($audit);
+    }
+
     if (
         !array_key_exists('overview_loaded', $model)
         || !empty($model['overview_loaded'])
