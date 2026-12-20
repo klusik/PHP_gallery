@@ -248,6 +248,34 @@ export function sha256Evidence(bytes) {
     return 'sha256:'+createHash('sha256').update(bytes).digest('hex');
 }
 
+/** Prove that a protected PHP file differs only in its leading attribution prose.
+ * @param {Buffer} before Complete immutable base file.
+ * @param {Buffer} after Complete immutable candidate file.
+ * @returns {boolean} True for same-line Purpose or Responsibilities prose edits with identical remaining bytes.
+ */
+export function equivalentQualificationHeader(before,after) {
+    const prefix='<?php\n\n/**\n * Project: PHP Gallery\n * Repository: https://github.com/klusik/PHP_gallery\n';
+    if (![before,after].every(bytes=>bytes instanceof Buffer && bytes.subarray(0,prefix.length).toString()===prefix)) return false;
+    const beforeEnd=before.indexOf('*/'),afterEnd=after.indexOf('*/');
+    if (beforeEnd<0 || afterEnd<0 || !before.subarray(beforeEnd).equals(after.subarray(afterEnd))) return false;
+    const headers=[before.subarray(0,beforeEnd),after.subarray(0,afterEnd)];
+    const [oldLines,newLines]=headers.map(bytes=>bytes.toString('latin1').split('\n'));
+    if (oldLines.length!==newLines.length) return false;
+    const prose=/^ \*   (?:- )?[A-Z][A-Za-z0-9 ,.'()-]+$/;
+    let inProse=false,changed=false;
+    for (const [index,line] of oldLines.entries()) {
+        const next=newLines[index];
+        if (line===next) {
+            inProse=/^ \* (Purpose|Responsibilities):$/.test(line) || inProse && prose.test(line);
+            continue;
+        }
+        // Allow ordinary prose, with every code byte, line position and annotation retained.
+        if (!inProse || !prose.test(line) || !prose.test(next)) return false;
+        changed=true;
+    }
+    return changed;
+}
+
 /** Verify P-owned runtime-plan comparison and any explicit review against exact source identities.
  * @param {unknown} report Parsed output of the comparator from immutable trusted base P.
  * @param {{base_sha:string,candidate_sha:string,policy_sha:string,baseline_sha256:string}} expected Frozen base, candidate and policy identities.

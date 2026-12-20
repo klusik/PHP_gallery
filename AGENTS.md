@@ -146,6 +146,10 @@ focused checks before qualifying the stable candidate.
 [Local qualification](TESTING.md#agent-execution-rule) requires complete local
 JSON and a matching authoring fingerprint before hosted qualification.
 
+Protected policy review uses the [immutable equivalence check](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence)
+where it can prove the qualification contract is unchanged. Record the exact
+owner review for changes outside that proof.
+
 Hosted preparation owns generated metadata. Require exact-SHA BASIC and FULL per
 the [protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
 and [release lifecycle](docs/RELEASE_LIFECYCLE.md).
