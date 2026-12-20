@@ -3004,6 +3004,11 @@ php scripts/gallery_workflow_run.php --preflight-local-integration
 php scripts/audit.php --suite=winapp-partitioned --local-winapp
 ```
 
+The live public-widget fixture shares its existing startup and target-readiness
+reserve across the journey up to the trusted pointer click. The browser may
+use the unused startup reserve to finish publication and gallery navigation.
+The 225-second child limit and native fullscreen checks still apply.
+
 The prerequisite check exercises PHP and Node capabilities, temporary storage,
 the owned database, an Apache PHP request, and the sandboxed Chromium fixture.
 The local and hosted native Linux coordinators share Xvfb at 1280 × 1024 × 24,
@@ -3039,7 +3044,9 @@ path. A released progress lease with a running checkpoint means
 owners. A prerequisites-only `PASS` leaves qualification incomplete. A full
 run requires successful fixture cleanup, all 18 suites and the final unchanged
 source check. The existing candidate integrity suites now run before functional
-owners in local integration.
+owners in local integration. The Linux fixture allows 50 minutes for the
+whole local audit. The previous 40-minute ceiling interrupted its final
+Chromium owner on Cloud. Suite and child deadlines still apply.
 [CI inventory and baseline](docs/CI_LOCAL_QUALIFICATION_567.md).
 
 #### Failure inventory and repair batches
@@ -3359,6 +3366,10 @@ tagging, true FF and preservation of parallel develop. Red CI, unapproved/stale
 heads, conflicting tags and unavailable policy inventory fail closed. The
 completion fixture runs two successive releases before manual publication;
 the existing linear graph independently verifies absence of previous-M ancestry.
+The registry gives the completion child 60 seconds for real Git work across its ten isolated
+scenarios. A passing disk-backed Cloud run took about 45 seconds. The ordinary
+Node default and the fixture's individual Git command limits still apply to
+their respective owners.
 
 GitHub Release create/publish is absent from the automatic pipeline. Historical
 asset digest/reconciliation parsers retain regression coverage. Actual GitHub

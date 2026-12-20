@@ -24,12 +24,21 @@ import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs'
 // Rationale: A 100-millisecond cadence gives Chromium time to process page and input events without busy polling; each loop has its own fixed deadline.
 const widgetBrowserInteractionPollIntervalMs = 100;
 
+// Purpose: Share the startup and target-readiness budget across the real browser journey.
+// Type: integer.
+// Units: milliseconds from browser launch.
+// Scope: Chromium startup, navigation and all prerequisite steps before native pointer input.
+// Consumers: Target discovery in the native pointer callback.
+// Rationale: The existing 60-second startup reserve and 40-second readiness reserve
+// share 100 seconds so the editor workflow can use time left over from startup.
+const widgetBrowserTargetBudgetMs = 100000;
+
 // Purpose: Bound post-interaction result polling for the isolated live public-widget persistence journey.
 // Type: integer.
 // Units: milliseconds.
 // Scope: Maximum time spent waiting for the browser-written result after the native fullscreen interaction returns.
 // Consumers: runHeadlessBrowserFixture() result poller.
-// Rationale: Startup/navigation/setup reserve 60 seconds. Target readiness reserves 40 seconds plus one 5-second in-flight read. Installing diagnostics and three native click commands reserve 20 seconds. Fullscreen acknowledgement and HUD movement each have an 8-second phase deadline plus at most one 5-second in-flight command. The 35-second result poll and 30-second cleanup reserve bring the total to 216 seconds within the 225-second PHP child limit; HUD retries cannot extend their shared deadline.
+// Rationale: Startup through target readiness shares 100 seconds plus one 5-second in-flight read. Installing diagnostics and three native click commands reserve 20 seconds. Fullscreen acknowledgement and HUD movement each have an 8-second phase deadline plus at most one 5-second in-flight command. The 35-second result poll and 30-second cleanup reserve bring the total to 216 seconds within the 225-second PHP child limit; HUD retries cannot extend their shared deadline.
 const widgetBrowserTimeoutMs = 35000;
 const [directory, token, executable] = process.argv.slice(2);
 try {
@@ -42,16 +51,10 @@ try {
     const {url} = JSON.parse(await readFile(path.join(actual, 'endpoint.json'), 'utf8'));
     if (!/^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}$/.test(url)) throw new Error();
     let result;
+    const activationDeadline = Date.now() + widgetBrowserTargetBudgetMs;
     const {result: marker} = await runHeadlessBrowserFixture(executable, `${url}/__workflow_${token}/public-widgets`,
         'widget-persistence-browser-profile-', {timeoutMs: widgetBrowserTimeoutMs, viewport: {width: 1280, height: 900},
             interact: async ({evaluate, mouse}) => {
-                // Purpose: Bound readiness for the user-activated Gallery fullscreen step after its real public page loads.
-                // Type: number.
-                // Units: milliseconds from browser-fixture interaction start.
-                // Scope: Waiting for the owned browser page to publish its fullscreen-control coordinates.
-                // Consumers: the native pointer activation callback below.
-                // Rationale: The 40-second target allowance, native fullscreen handshake and its bounded pointer retry, post-interaction result poll, startup, and cleanup are budgeted against the 225-second PHP child limit above.
-                const activationDeadline = Date.now() + 40000;
                 let target = null;
                 while (Date.now() < activationDeadline) {
                     const earlyResult = await readFile(path.join(actual, 'browser-widget-result.json'), 'utf8')

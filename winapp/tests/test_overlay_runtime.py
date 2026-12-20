@@ -11,11 +11,14 @@
 import ctypes
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 import socket
+import sys
 from tempfile import TemporaryDirectory
 import time
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -24,14 +27,18 @@ from uuid import uuid4
 
 from PIL import Image
 
+from uploader import launcher, qt_startup
 from uploader.flight_data import FlightSample
 from uploader.flight_recorder import FlightRecorder
 from uploader.flight_simbrief import DispatchPlan
 from uploader.flight_telemetry import FlightTelemetry
+from uploader.mode_coordinator import ModeCoordinatorError
+from uploader.http_transport import normalize_upload_url
 from uploader.models import JsonValue
 from uploader.overlay.input import OverlayInput
 from uploader.overlay.runtime import OverlayPortError, OverlayRuntime
 from uploader.overlay.transport import LOOPBACK
+from uploader.watcher import state as watcher_state
 
 # Bound fixture retries and request time while the local projector starts.
 # Type: float. Units: seconds. Scope: one overlay integration test.
@@ -181,6 +188,116 @@ class OverlayRuntimeTests(unittest.TestCase):
                 return state
             time.sleep(PROJECTION_POLL)
         self.fail("The canonical session change did not reach the overlay.")
+
+    def test_production_acquisition_preserves_configuration_evidence(self) -> None:
+        """Restore live output through the launcher with a real config and mode owner.
+
+        Returns:
+            None: Native acquisition preserves mode admission, and the next
+                native client uses the verified settings saved while it was live.
+        """
+        profile = self.root.parent.resolve()
+        path = profile / "config.json"
+        initial_dll = "fixture-original.dll"
+        store = watcher_state.ConfigStore(path)
+        config = store.load()
+        config.simconnect_dll_path = initial_dll
+        config.gallery_url = normalize_upload_url(self.url)
+        config.api_key = "synthetic-key"
+        config.watched_folder = str(profile / "photos")
+        Path(config.watched_folder).mkdir()
+        store.save(config)
+
+        handshake = profile / "handshake"
+        handshake.mkdir()
+        self.runtime.configure(True, self.port)
+        self.runtime.close()
+        client = ProfileFlightClient()
+        with (
+            patch.object(watcher_state, "CONFIG_DIR", profile),
+            patch.object(launcher, "sys", SimpleNamespace(platform="win32", stderr=sys.stderr)),
+            patch.object(launcher, "WindowsInstance") as instance,
+            patch.object(launcher, "WindowsUploadModeStore") as vault,
+            patch.object(launcher, "assert_local_windows_profile"),
+            patch.object(launcher, "setup_logging"),
+            patch.object(launcher, "run_qt", return_value=False) as run_qt,
+            patch.dict(os.environ, {qt_startup.QT_STARTUP_DIRECTORY: str(handshake)}),
+        ):
+            instance.return_value.acquire.return_value = True
+            vault.return_value.transaction.return_value.__enter__.return_value.read.return_value = None
+            self.assertEqual(0, launcher.main([
+                "--config", str(path), qt_startup.QT_CHILD_OPTION, uuid4().hex,
+            ]))
+            options = run_qt.call_args.kwargs
+            telemetry = options["flight_telemetry"]
+            capture = options["capture"]
+            settings = options["runtime_settings"]
+            saved = capture.saved()
+            original_bytes = path.read_bytes()
+            old_port = capture.store.mode_port(saved)
+            with capture.owner.acquire("local", old_port):
+                pass
+
+            self.addCleanup(telemetry.close, REQUEST_TIMEOUT)
+            runtime = OverlayRuntime(self.root, live_demand=telemetry.set_overlay)
+            self.addCleanup(runtime.close)
+            runtime.set_source(telemetry.overlay_input)
+            with (
+                patch.object(telemetry, "_supported", True),
+                patch.object(telemetry, "_present", return_value=True),
+                patch.object(telemetry, "_factory", return_value=client) as factory,
+            ):
+                runtime.restore()
+                deadline = time.monotonic() + PROJECTION_DEADLINE
+                while telemetry.overlay_input().sample is None and time.monotonic() < deadline:
+                    time.sleep(PROJECTION_POLL)
+                self.assertIsNotNone(telemetry.overlay_input().sample)
+                self.assertEqual(initial_dll, factory.call_args.args[0])
+                self.assertEqual(original_bytes, path.read_bytes())
+                values = settings.save({"simconnect_dll_path": "fixture-updated.dll"})
+                self.assertEqual("fixture-updated.dll", values["simconnect_dll_path"])
+
+                self.addCleanup(capture.close)
+                capture.start()
+                watcher = capture.worker
+                recorder = capture.recorder
+                assert watcher is not None
+                try:
+                    self.assertIsNotNone(watcher.ident)
+                    self.assertEqual(1, client.opens)
+                finally:
+                    watcher.stop()
+                    watcher.join(REQUEST_TIMEOUT)
+                    if recorder is not None:
+                        recorder.stop()
+                        recorder.join(REQUEST_TIMEOUT)
+                self.assertFalse(watcher.is_alive())
+                self.assertIsNotNone(telemetry.overlay_input().sample)
+
+                worker = telemetry._thread
+                assert worker is not None
+                runtime.configure(False, self.port)
+                worker.join(REQUEST_TIMEOUT)
+                self.assertFalse(worker.is_alive())
+                factory.reset_mock()
+                factory.return_value = ProfileFlightClient()
+
+                feed = telemetry.attach_recording(True)
+                try:
+                    deadline = time.monotonic() + PROJECTION_DEADLINE
+                    while telemetry.overlay_input().sample is None and time.monotonic() < deadline:
+                        time.sleep(PROJECTION_POLL)
+                    self.assertIsNotNone(telemetry.overlay_input().sample)
+                    self.assertEqual("fixture-updated.dll", factory.call_args.args[0])
+                    current_port = capture.store.mode_port(capture.saved())
+                    with capture.owner.acquire("local", current_port):
+                        pass
+                    with self.assertLogs("uploader.watcher.state", level="WARNING") as logged:
+                        with self.assertRaises(ModeCoordinatorError):
+                            capture.owner.acquire("local", old_port)
+                    self.assertIn("reason=config_revision_stale", logged.output[0])
+                finally:
+                    telemetry.detach_recording(feed)
 
     def test_profile_acquisition_survives_watcher_and_keeps_simbrief_session_bound(self) -> None:
         """Exercise the shared worker over the production HTTP source and durable writer.

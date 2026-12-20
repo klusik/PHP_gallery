@@ -502,7 +502,15 @@ $registry = [
         'release_origin_test.mjs' => [],
         'linear_release_graph_test.mjs' => [],
         'start_new_release_test.mjs' => [],
-        'release_completion_test.mjs' => [],
+        'release_completion_test.mjs' => [
+            // Purpose: Bound the complete real-Git release lifecycle regression.
+            // Type: int. Units: seconds. Scope: one release completion child process.
+            // Consumers: the Node regression runner's per-child deadline.
+            // Rationale: Ten isolated Git scenarios and the successor release took 45 seconds
+            // on disk-backed Cloud storage; 60 seconds allows measured I/O without changing
+            // the Node default or any per-Git-command deadline.
+            'timeout' => 60,
+        ],
         'release_completion_handoff_test.mjs' => [],
         'release_draft_test.mjs' => [],
         'release_asset_integrity_test.mjs' => [],

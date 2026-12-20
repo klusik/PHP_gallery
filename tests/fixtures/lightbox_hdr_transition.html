@@ -472,7 +472,12 @@ License: MIT License (see LICENSE file in repository)
             })}`);
         }
         if (mode === 'zero') {
-            manualInput.value = '0';
+            manualInput.value = manualInput.min;
+            manualInput.dispatchEvent(new Event('input', {bubbles: true}));
+        } else if (reportHighDynamicRange && !progressive) {
+            // Exercise the existing Medium fade so a delayed frame cannot hide
+            // the entire default Fast fade before the opacity assertions sample it.
+            manualInput.value = manualOptions.indexOf('Medium').toString();
             manualInput.dispatchEvent(new Event('input', {bubbles: true}));
         }
         const manualDurationIndex = manualInput.value;
