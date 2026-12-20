@@ -214,8 +214,13 @@ new work. Runtime-plan qualification uses the comparator, route budgets, and
 historical snapshot from immutable develop P. Keep the paired request evidence
 for P and the exact prepared A in the native FULL reports. Review structural or
 policy changes against their retained dependency diff and measured resources.
-Bind the authorized owner's rationale to A and the comparison report digest.
-An unresolved review or missing required evidence blocks protected publication.
+Before requesting owner review for a protected PHP change, check whether
+publication proved equivalent attribution prose from immutable provider trees.
+The installed develop verifier owns this narrow proof. It requires the same
+runtime plan, executable bytes, line positions, annotations and qualification
+inputs. For changes outside the proof, bind the authorized owner's rationale to
+A and the comparison report digest. Preserve the existing publication gate and
+GitHub required status.
 Keep historical readers bound to the workflow that produced their evidence.
 
 For a CI-only main installation, base the feature on main and dispatch

@@ -294,8 +294,11 @@ try {
     check(exportResponse.ok && auditExports === 1 && exportPayload.coverage.length === 1
         && !JSON.stringify(exportPayload).includes('fingerprint') && !JSON.stringify(exportPayload).includes('secret'), 'Explicit JSON export contains coverage and omits fingerprint and secret fields');
     auditStaleNext = true; clickAuditAction('snooze');
-    await until(/** Wait for stale detail recovery. @return {boolean} Whether status is announced. */ () => auditWrites === 6 && auditReads === 8);
-    check(document.querySelector('[data-audit-status]')?.textContent === 'Stale' && location.href === auditUrl, 'Stale actions announce the conflict and refresh server state without navigating');
+    await until(/** Wait for stale detail recovery to finish rendering. @return {boolean} Whether the conflict is announced. */
+        () => document.querySelector('[data-audit-status]')?.textContent === 'Stale');
+    check(auditWrites === 6 && auditReads === 8
+        && document.querySelector('[data-audit-status]')?.textContent === 'Stale' && location.href === auditUrl,
+        'Stale actions announce the conflict and refresh server state without navigating');
     await originalFetch('/__viewport?width=390');
     const auditTableWrap = document.querySelector('.admin-configuration-audit-table-wrap');
     const auditAction = document.querySelector('[data-audit-action="restore"]');

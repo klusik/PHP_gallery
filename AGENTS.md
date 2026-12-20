@@ -139,10 +139,16 @@ Avoid new MVC baseline debt.
 Use the disposable fixture's local prerequisite check and focused tests during
 edits. Before feature pushes or protected dispatch require `local-integration`
 and `authoring` on the same Git candidate. Fix missing or failing local coverage.
-Follow run-specific progress JSON and open only relevant failure logs. Diagnose
-interruptions/timeouts with focused checks, then repeat the complete audit.
+Use the [compact failure inventory](TESTING.md#failure-inventory-and-repair-batches)
+and one targeted repair batch first. Follow run-specific progress JSON and open
+linked detail logs only as needed. Diagnose interruptions and timeouts with
+focused checks before qualifying the stable candidate.
 [Local qualification](TESTING.md#agent-execution-rule) requires complete local
 JSON and a matching authoring fingerprint before hosted qualification.
+
+Protected policy review uses the [immutable equivalence check](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence)
+where it can prove the qualification contract is unchanged. Record the exact
+owner review for changes outside that proof.
 
 Hosted preparation owns generated metadata. Require exact-SHA BASIC and FULL per
 the [protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)

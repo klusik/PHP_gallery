@@ -1,5 +1,51 @@
 # Patch notes
 
+## Version 1.15.1
+
+This patch shipped WinApp 2.4.6 to restore Watcher startup and runtime settings
+saves affected by the SimConnect acquisition regression. It also improved
+qualification diagnostics and evidence reuse for maintainers.
+
+### Highlights
+
+#### WinApp 2.4.6
+
+- Restored Watcher start from Photos and the Watcher panel, and restored
+  RuntimeSettings saves after passive SimConnect acquisition started.
+  [#589](https://github.com/klusik/PHP_gallery/issues/589)
+
+### Technical Details
+
+#### WinApp configuration ownership
+
+- Read the SimConnect DLL path from the accepted desktop configuration. Passive
+  acquisition preserved the revision used to authorize Watcher and settings
+  operations. New clients picked up later saved DLL paths and stale operations
+  continued to fail closed. Refusals included the bounded reason code
+  `config_revision_stale`.
+  [#589](https://github.com/klusik/PHP_gallery/issues/589)
+
+#### Tests and qualification
+
+- Added a failure inventory and targeted replays for registered regression
+  cases, with evidence bound to the comparison base and test environment.
+  Full qualification remained a separate gate.
+  [#584](https://github.com/klusik/PHP_gallery/issues/584)
+- Added immutable equivalence checks for eligible attribution-only changes
+  in protected PHP headers. Executable policy changes remained subject to the
+  existing review rules.
+  [#586](https://github.com/klusik/PHP_gallery/issues/586)
+- Stabilized Chromium fixture timing for native fullscreen and HDR animation,
+  added Images preload timeout context, and supplied a dedicated deadline for
+  the real-Git release completion regression.
+  [#476](https://github.com/klusik/PHP_gallery/issues/476)
+
+### User Impact
+
+- WinApp users could start Watcher and save runtime settings while passive
+  Overlay telemetry was active. Gallery visitor and administrator workflows
+  had no direct behavior change in this patch.
+
 ## Version 1.15.0
 
 This release expanded the shared web interface components across Admin and

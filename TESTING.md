@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.15.0. Release verification uses the
+This guide applies to PHP Gallery Version 1.15.1. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -3004,6 +3004,11 @@ php scripts/gallery_workflow_run.php --preflight-local-integration
 php scripts/audit.php --suite=winapp-partitioned --local-winapp
 ```
 
+The live public-widget fixture shares its existing startup and target-readiness
+reserve across the journey up to the trusted pointer click. The browser may
+use the unused startup reserve to finish publication and gallery navigation.
+The 225-second child limit and native fullscreen checks still apply.
+
 The prerequisite check exercises PHP and Node capabilities, temporary storage,
 the owned database, an Apache PHP request, and the sandboxed Chromium fixture.
 The local and hosted native Linux coordinators share Xvfb at 1280 × 1024 × 24,
@@ -3039,8 +3044,57 @@ path. A released progress lease with a running checkpoint means
 owners. A prerequisites-only `PASS` leaves qualification incomplete. A full
 run requires successful fixture cleanup, all 18 suites and the final unchanged
 source check. The existing candidate integrity suites now run before functional
-owners in local integration.
+owners in local integration. The Linux fixture allows 50 minutes for the
+whole local audit. The previous 40-minute ceiling interrupted its final
+Chromium owner on Cloud. Suite and child deadlines still apply.
 [CI inventory and baseline](docs/CI_LOCAL_QUALIFICATION_567.md).
+
+#### Failure inventory and repair batches
+
+Build the inventory from saved JSON and read the compact console summary first.
+
+```bash
+mkdir -p cache/test-audit/repair-before
+php scripts/failure_inventory.php cache/test-audit/repair-before \
+  'cache/test-audit/local-<run-id>/report.json' path/to/integration-diagnostics.json
+```
+
+Pass paths to the reports you actually have. The importer accepts central audit
+reports (including PHP, Node, Chromium and embedded WinApp results), standalone
+WinApp test reports, local progress and Chromium checkpoints, and hosted
+integration diagnostic JSON. Use the run's `progress.json` in place of its final
+report if the run stopped early. Keep its referenced `task-*.json` beside it for
+the completed child results. Include other independently retained reports even
+when one report is missing or corrupt. Result rows contain evidence pointers
+and only the identity, assertion details and diagnostic fields provided by the
+producer. Keep raw artifacts private and read linked logs as needed. Review
+inventories before external sharing because retained evidence can contain
+sensitive text even after redaction of recognized credentials.
+
+Batch failed, timed-out and previously blocked cases after restoring their
+prerequisites. Add other relevant ordinary suite IDs explicitly when needed.
+
+```bash
+php scripts/gallery_workflow_run.php --audit-diagnostics \
+  cache/test-audit/repair-before/failure-inventory.json node-full
+```
+
+The same disposable fixture and runtime preflight apply. PHP regressions,
+packaging, Node and Chromium use registered child IDs where available. Other
+owners, including partitioned WinApp, run the complete owning suite to retain
+their discovery and isolation contracts. An explicit additional suite always
+runs whole. Hosted-only outcomes, missing reports and interrupted unexecuted
+suites require operator selection of a suitable local owner. Use reports of the
+same candidate or of a repair candidate with the same immutable comparison
+base. Reports cannot supply commands or admit capacity workloads.
+
+Build a second inventory from the selected batch's final report, then run
+`php scripts/failure_inventory.php --compare BEFORE.json AFTER.json`. A resolved
+case requires a unique explicit child PASS with matching suite, test identity,
+base and environment. Skips, unmatched environments, incomplete outputs and
+unexecuted tests cannot resolve a case. Diagnostic output carries no
+qualification authority. Stabilize the complete diff before the final
+local-integration, authoring and protected BASIC/FULL gates.
 
 The authoring audit tests current worktree bytes and changes already committed on the
 branch. It includes staged edits present on disk, unstaged edits, new admitted
@@ -3312,6 +3366,10 @@ tagging, true FF and preservation of parallel develop. Red CI, unapproved/stale
 heads, conflicting tags and unavailable policy inventory fail closed. The
 completion fixture runs two successive releases before manual publication;
 the existing linear graph independently verifies absence of previous-M ancestry.
+The registry gives the completion child 60 seconds for real Git work across its ten isolated
+scenarios. A passing disk-backed Cloud run took about 45 seconds. The ordinary
+Node default and the fixture's individual Git command limits still apply to
+their respective owners.
 
 GitHub Release create/publish is absent from the automatic pipeline. Historical
 asset digest/reconciliation parsers retain regression coverage. Actual GitHub

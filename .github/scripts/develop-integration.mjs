@@ -18,10 +18,11 @@ import {loadIntegrationQualification} from './integration-evidence-reader.mjs';
 import {fullMatrixOwners,requireCurrentWorkflowOwners,advisoryMatrixOwners} from './ci-owner-contract.mjs';
 import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
-import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS} from './runtime-plan-admission.mjs';
+import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS,equivalentQualificationHeader} from './runtime-plan-admission.mjs';
 import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
     verifyFeatureJobInventory} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 
 /** Bound the complete semantic version text admitted from an immutable Git blob.
  * Type: number. Units: bytes. Scope: one winapp/VERSION blob.
@@ -423,12 +424,67 @@ function completeRows(call,path,key) {
     throw new Error('BLOCKED '+key+' inventory exceeds the bounded page limit.');
 }
 
+/** Compare recursive Git trees by leaf identity, including modes and object types.
+ * @param {Array<{path:string,type:string,mode:string,sha:string}>} before Complete base tree entries.
+ * @param {Array<{path:string,type:string,mode:string,sha:string}>} after Complete candidate tree entries.
+ * @returns {string[]} Sorted changed leaf paths.
+ */
+function changedQualificationPaths(before,after) {
+    const leafMap=entries=>{
+        const result=new Map();
+        for (const {path,type,mode,sha} of entries) {
+            if (type==='tree') continue;
+            if (typeof path!=='string' || path==='' || !/^[a-f0-9]{40}$/.test(sha ?? '')
+                || !/^(?:100644|100755|120000|160000)$/.test(mode ?? '')
+                || !['blob','commit'].includes(type) || result.has(path)) {
+                throw new Error('BLOCKED qualification equivalence needs complete canonical Git tree leaves.');
+            }
+            result.set(path,JSON.stringify([type,mode,sha]));
+        }
+        return result;
+    };
+    const oldLeaves=leafMap(before),newLeaves=leafMap(after);
+    return [...new Set([...oldLeaves.keys(),...newLeaves.keys()])]
+        .filter(path=>oldLeaves.get(path)!==newLeaves.get(path)).sort();
+}
+
+/** Admit only attribution changes with complete immutable authority and candidate trees.
+ * @param {Array<{path:string,type:string,mode:string,sha:string}>} base Protected base tree leaves and directories.
+ * @param {Array<{path:string,type:string,mode:string,sha:string}>} candidate Exact qualified candidate tree.
+ * @param {function():Array<{path:string,type:string,mode:string,sha:string}>} authority Current workflow tree reader.
+ * @param {string[]} policyPaths Independently inventoried changed protected paths.
+ * @param {function(string):Buffer|null} readBlob Authenticated immutable blob reader.
+ * @param {Buffer} executingPublisher Exact bytes of the publisher currently executing.
+ * @returns {boolean} Whether all changes fit the bounded qualification equivalence proof.
+ */
+export function proveQualificationEquivalence(base,candidate,authority,policyPaths,readBlob,executingPublisher) {
+    const manifest='app/core-manifest.json';
+    const publisher='.github/scripts/develop-integration.mjs';
+    const file=(tree,path)=>tree.find(entry=>entry.path===path && entry.type==='blob' && entry.mode==='100644');
+    const changed=changedQualificationPaths(base,candidate).filter(path=>path!==manifest);
+    if (!changed.length || JSON.stringify(changed)!==JSON.stringify(policyPaths)
+        || !changed.every(path=>path.endsWith('.php') && RUNTIME_PLAN_POLICY_PATHS.includes(path))) return false;
+    const workflow=authority();
+    if (![base,candidate,workflow].every(tree=>file(tree,manifest))
+        || changedQualificationPaths(workflow,candidate).some(path=>path!==manifest)) return false;
+    const trustedPublisher=file(base,publisher);
+    if (!trustedPublisher || !readBlob(trustedPublisher.sha)?.equals(executingPublisher)) return false;
+    return changed.every(path=>{
+        const before=file(base,path),after=file(candidate,path);
+        return before && after && equivalentQualificationHeader(readBlob(before.sha),readBlob(after.sha));
+    });
+}
+
+/** Immutable evidence used to validate and, when possible, prove protected policy equivalence.
+ * @typedef {{changes:Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>,source_blobs:Record<string,string|null>,equivalent:function(string):boolean}} RuntimePlanPolicyEvidence
+ */
+
 /** Independently derive exact changed protected policy blobs from immutable provider trees.
  * @param {string} repository Exact owner/repository.
  * @param {string} base Frozen develop commit P.
  * @param {string} candidate Exact prepared commit A.
  * @param {GithubApi} call Authenticated read-only provider adapter.
- * @returns {Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>} Sorted policy changes with content digests.
+ * @returns {RuntimePlanPolicyEvidence} Policy blobs and a lazy immutable-tree comparison.
  */
 function runtimePlanPolicyChanges(repository,base,candidate,call) {
     const readTree=sha=>{
@@ -441,15 +497,16 @@ function runtimePlanPolicyChanges(repository,base,candidate,call) {
         }
         const files=new Map();
         for (const entry of tree.tree) {
-            if (![...RUNTIME_PLAN_POLICY_PATHS,'app/runtime/modules.php','scripts/runtime_plan_baseline.json']
+            if (![...RUNTIME_PLAN_POLICY_PATHS,'app/runtime/modules.php','scripts/runtime_plan_baseline.json',
+                '.github/scripts/develop-integration.mjs']
                 .includes(entry?.path)) continue;
             if (entry.type!=='blob' || entry.mode!=='100644' || !/^[a-f0-9]{40}$/.test(entry.sha ?? '')
                 || files.has(entry.path)) throw new Error('BLOCKED runtime-plan policy tree contains malformed or duplicate files.');
             files.set(entry.path,entry.sha);
         }
-        return files;
+        return {files,entries:tree.tree};
     };
-    const readDigest=blob=>{
+    const readBlob=blob=>{
         if (!blob) return null;
         const value=call(`repos/${repository}/git/blobs/${blob}`);
         if (value?.sha!==blob || value.encoding!=='base64' || typeof value.content!=='string'
@@ -458,14 +515,21 @@ function runtimePlanPolicyChanges(repository,base,candidate,call) {
         }
         const bytes=Buffer.from(value.content.replace(/\s/g,''),'base64');
         if (bytes.length!==value.size) throw new Error('BLOCKED runtime-plan policy blob is truncated.');
-        return sha256Evidence(bytes);
+        return bytes;
     };
-    const before=readTree(base),after=readTree(candidate),changes=[];
+    const readDigest=blob=>blob ? sha256Evidence(readBlob(blob)) : null;
+    const baseTree=readTree(base),candidateTree=readTree(candidate);
+    const before=baseTree.files,after=candidateTree.files,changes=[];
     for (const path of RUNTIME_PLAN_POLICY_PATHS) {
         const oldBlob=before.get(path)??null,newBlob=after.get(path)??null;
         if (oldBlob!==newBlob) changes.push({path,base_sha256:readDigest(oldBlob),candidate_sha256:readDigest(newBlob)});
     }
-    return {changes,source_blobs:{
+    const equivalent=authority=>proveQualificationEquivalence(
+        baseTree.entries,candidateTree.entries,
+        ()=>authority===candidate ? candidateTree.entries : readTree(authority).entries,
+        changes.map(change=>change.path),readBlob,readFileSync(new URL(import.meta.url)),
+    );
+    return {changes,equivalent,source_blobs:{
         base_plan:before.get('app/runtime/modules.php')??null,
         candidate_plan:after.get('app/runtime/modules.php')??null,
         base_baseline:before.get('scripts/runtime_plan_baseline.json')??null,
@@ -817,7 +881,15 @@ function loadTrustedBasicEvidence(request,context,call) {
         throw new Error('BLOCKED runtime-plan policy-change receipt differs from immutable P/A provider trees.');
     }
     if (admission.status==='REVIEW_REQUIRED' && context.stage==='publication' && !admission.review) {
-        throw new Error('BLOCKED runtime-plan structural review is required before publication.');
+        if (admissionRecord.comparator.status!=='PASS'
+            || policyEvidence.source_blobs.base_plan===null
+            || policyEvidence.source_blobs.base_plan!==policyEvidence.source_blobs.candidate_plan
+            || !policyEvidence.equivalent(context.headSha)) {
+            throw new Error('BLOCKED runtime-plan structural review is required before publication.');
+        }
+        process.stdout.write('Qualification equivalence verified from immutable trees for '
+            + request.sourceSha + ' above ' + request.expectedDevelopSha
+            + ' (' + admission.report_sha256 + ').\n');
     }
     return {...proof,runtime_plan_admission:admission,artifact_id:request.basicArtifactId,
         artifact_sha256:request.basicArtifactDigest};

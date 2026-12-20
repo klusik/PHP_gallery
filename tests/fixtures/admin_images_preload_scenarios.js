@@ -82,7 +82,13 @@ export async function runImagesPreloadScenarios(check, nativeFetch) {
     const waitFor = async condition => {
         const deadline = performance.now() + 18000;
         while (!condition()) {
-            if (performance.now() > deadline) throw new Error('Images scenario deadline; state=' + panel?.querySelector('[data-gallery-images-preload]')?.dataset.preloadState);
+            if (performance.now() > deadline) {
+                const state = panel?.querySelector('[data-gallery-images-preload]');
+                throw new Error('Images scenario deadline; state=' + state?.dataset.preloadState
+                    + '; total=' + count + '; progress=' + state?.querySelector('[data-images-preload-status]')?.textContent
+                    + '; rows=' + (panel?.querySelectorAll('[data-admin-image-order-row]').length ?? 0)
+                    + '; site=' + (new Error().stack ?? '').split('\n').at(2)?.trim());
+            }
             // Pace bounded condition polling without starving the synthetic browser.
             // Type: number; Units: milliseconds; Scope: one scenario wait iteration;
             // Consumers: Images lifecycle assertions; Rationale: five milliseconds

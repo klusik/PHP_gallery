@@ -65,10 +65,12 @@ const GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS = 1200;
  * Include isolated native Linux Qt processes in the local fixture lifetime.
  * Type: int. Units: seconds. Scope: one complete Linux local-integration audit.
  * Consumers: Fixture::run for the local integration profile.
- * Rationale: adding Linux CI's per-case Qt process isolation to the measured
- *     18-minute local matrix exceeds the general 1200-second launcher budget.
+ * Rationale: the 2400-second Cloud deadline interrupted the final Chromium
+ *     owner after the earlier suites completed. Allow 3000 seconds for the
+ *     local matrix, including per-case native Qt isolation and fixture load.
+ *     The audit's suite and child deadlines continue to bound their owners.
  */
-const GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS = 2400;
+const GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS = 3000;
 
 $fixture = null;
 $localRunDirectory = null;
@@ -91,6 +93,7 @@ try {
                 '--audit-gallery-request',
                 '--audit',
                 '--audit-local-integration',
+                '--audit-diagnostics',
                 '--preflight-local-integration',
                 '--release',
                 '--route-probes',
@@ -116,8 +119,12 @@ try {
             'Route probe evidence label must be phase3, phase4, phase5, or after.',
         );
     }
+    if ($mode === '--audit-diagnostics') {
+        check(isset($argv[2]) && is_file($argv[2]) && $argc <= 4,
+            'Use --audit-diagnostics INVENTORY.json [comma-separated-extra-suites].');
+    }
     $fixture = new Fixture(dirname(__DIR__), getenv());
-    if (in_array($mode, ['--audit-local-integration', '--preflight-local-integration'], true)) {
+    if (in_array($mode, ['--audit-local-integration', '--preflight-local-integration', '--audit-diagnostics'], true)) {
         $localRunId = 'local-' . $fixture->token;
         $localRunDirectory = dirname(__DIR__) . '/cache/test-audit/' . $localRunId;
         putenv('PHP_GALLERY_AUDIT_LOCAL_RUN_ID=' . $localRunId);
@@ -135,6 +142,21 @@ try {
             $stage,
         );
         echo "PASS gallery workflow local integration prerequisites\n";
+    } elseif ($mode === '--audit-diagnostics') {
+        $stage = 'local failure diagnostic batch';
+        $arguments = [PHP_BINARY, __DIR__ . '/audit.php', '--profile=local-integration',
+            '--diagnostic-inventory=' . $argv[2]];
+        if (isset($argv[3])) {
+            $arguments[] = '--diagnostic-extra=' . $argv[3];
+        }
+        $fixture->run(
+            $arguments,
+            PHP_OS_FAMILY === 'Linux'
+                ? GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS
+                : GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS,
+            $stage,
+        );
+        echo "PASS selected diagnostic batch completed\n";
     } elseif ($mode === '--development') {
         $stage = 'HTTP development checks';
         $fixture->run(

@@ -399,7 +399,7 @@ function relative_path(string $path, ?string $rootPath = null): string
  * Parse the supported audit command-line options.
  *
  * @param list<string> $arguments Full command-line argument vector, including the script name.
- * @return array{profile:string,suite:?string,report:?string,json:?string,no_report:bool,help:bool,changed:bool,local-preflight:bool,local-winapp:bool,local-status:?string} Normalized audit options; strings are supplied values and flags are booleans.
+ * @return array{profile:string,suite:?string,report:?string,json:?string,no_report:bool,help:bool,changed:bool,local-preflight:bool,local-winapp:bool,local-status:?string,diagnostic-inventory:?string,diagnostic-extra:?string} Normalized audit options; strings are supplied values and flags are booleans.
  */
 function parse_options(array $arguments): array
 {
@@ -414,6 +414,8 @@ function parse_options(array $arguments): array
         'local-preflight' => false,
         'local-winapp' => false,
         'local-status' => null,
+        'diagnostic-inventory' => null,
+        'diagnostic-extra' => null,
     ];
 
     for ($index = 1, $count = count($arguments); $index < $count; $index++) {
@@ -438,7 +440,7 @@ function parse_options(array $arguments): array
             $options['local-winapp'] = true;
             continue;
         }
-        foreach (['profile', 'suite', 'report', 'json', 'local-status'] as $name) {
+        foreach (['profile', 'suite', 'report', 'json', 'local-status', 'diagnostic-inventory', 'diagnostic-extra'] as $name) {
             $prefix = '--' . $name . '=';
             if (str_starts_with($argument, $prefix)) {
                 $options[$name] = substr($argument, strlen($prefix));

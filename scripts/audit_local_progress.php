@@ -36,6 +36,7 @@ final class LocalAuditProgress
      * @param array<string,mixed> $source Exact commit, base, index and source fingerprint.
      * @param list<array<string,string>> $environment Resolved runtime identities.
      * @param bool $preflightOnly Whether this run evaluates prerequisites alone.
+     * @param bool $diagnosticOnly Whether this run executes a selected repair batch.
      * @return void
      * @throws RuntimeException When the run lease or checkpoint cannot be retained.
      */
@@ -47,6 +48,7 @@ final class LocalAuditProgress
         array $source,
         array $environment,
         bool $preflightOnly,
+        bool $diagnosticOnly = false,
     ) {
         // Close on exec so an orphaned child cannot keep the coordinator's lease active.
         $lease = fopen($directory . '/progress.lock', 'xbe');
@@ -58,6 +60,7 @@ final class LocalAuditProgress
             'schema_version' => 1,
             'profile' => 'local-integration',
             'preflight_only' => $preflightOnly,
+            'diagnostic_only' => $diagnosticOnly,
             'qualification_complete' => false,
             'status' => 'RUNNING',
             'source' => array_intersect_key($source, array_flip([
@@ -144,6 +147,21 @@ final class LocalAuditProgress
         if ($id === 'preflight') {
             $outcome['observations'] = $details['observations'] ?? [];
         }
+        // Commit per-suite evidence before advancing the checkpoint. A failed
+        // diagnostic write must leave the normal audit outcome intact.
+        $taskPath = $this->directory . '/task-' . $id . '.json';
+        $bytes = json_encode([
+            'schema_version' => 1,
+            'checkpoint_only' => true,
+            'source' => $this->state['source'],
+            'environment' => $this->state['environment'],
+            'platform' => $this->state['platform'],
+            'tasks' => [$task],
+        ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
+        if (is_string($bytes) && @file_put_contents($taskPath . '.tmp', $bytes) === strlen($bytes)
+            && @rename($taskPath . '.tmp', $taskPath)) {
+            $outcome['task_file'] = basename($taskPath);
+        }
         $this->store($id, $outcome);
     }
 
@@ -168,7 +186,7 @@ final class LocalAuditProgress
         $this->state['report_file'] = $reportFile;
         $this->state['qualification_complete'] =
             $this->state['status'] === STATUS_PASS && $exitCode === 0 && $reportFile !== null
-            && !$this->state['preflight_only'] && $this->state['remaining_suites'] === 0;
+            && !$this->state['diagnostic_only'] && !$this->state['preflight_only'] && $this->state['remaining_suites'] === 0;
         $this->publish();
         fclose($this->lease);
     }

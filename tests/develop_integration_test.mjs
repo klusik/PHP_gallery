@@ -22,13 +22,50 @@ import {runInNewContext} from 'node:vm';
 import {buildBootstrapCandidate,requireBrokenAuthority,resolveIntegrationBootstrap,verifyBootstrapChain,validateBootstrapSource} from '../.github/scripts/integration-bootstrap.mjs';
 import {integrateDevelop,recoverDevelop,cleanupIntegratedBranch,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validateDevelopIntegration,requireTrustedBasicEvidence,
     requireAuthorityUpdateSource,requireAuthorityUpdateSourcePaths,dispatchPreparedBasic,waitForPreparedBasic,
-    requireWinappVersion,dispatchAdvisoryMacos} from '../.github/scripts/develop-integration.mjs';
+    requireWinappVersion,dispatchAdvisoryMacos,proveQualificationEquivalence} from '../.github/scripts/develop-integration.mjs';
 import {runAdvisoryMacos476Fixture} from './support/advisory_macos_476_fixture.mjs';
 import {runIntegrationDiagnostics476Fixture} from './support/integration_diagnostics_476_fixture.mjs';
 import {bindTrustedBasicRoot,bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {verifyIntegrationEvidence} from '../.github/scripts/release-promotion.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
 import {fullMatrixLogicalOwners,fullMatrixOwners,requireCurrentWorkflowOwners} from '../.github/scripts/ci-owner-contract.mjs';
+
+// The proof independently reads immutable blobs and refuses changes to the execution contract.
+{
+    const audit='scripts/audit.php',manifest='app/core-manifest.json',publisher='.github/scripts/develop-integration.mjs';
+    const oldSource=Buffer.from('<?php\n\n/**\n * Project: PHP Gallery\n'
+        +' * Repository: https://github.com/klusik/PHP_gallery\n * Purpose:\n *   Run checks.\n */\n'
+        +"declare(strict_types=1);\nconst REQUIRED = ['php-regression'];\n");
+    const newSource=Buffer.from(oldSource.toString().replace('Run checks.','Run central checks.'));
+    const publisherSource=Buffer.from('protected verifier');
+    const blobs=new Map();
+    const leaf=(path,content,mode='100644')=>{
+        const sha=createHash('sha1').update(content).digest('hex');
+        blobs.set(sha,Buffer.from(content));
+        return {path,type:'blob',mode,sha};
+    };
+    const base=[leaf(audit,oldSource),leaf(manifest,'old generated manifest'),leaf(publisher,publisherSource),
+        leaf('scripts/audit_registry.php','existing suite list')];
+    const candidate=[leaf(audit,newSource),leaf(manifest,'new generated manifest'),...base.slice(2)];
+    const prove=(target,paths=[audit],workflow=target,executing=publisherSource)=>
+        proveQualificationEquivalence(base,target,()=>workflow,paths,sha=>blobs.get(sha)??null,executing);
+    assert.equal(prove(candidate),true);
+    assert.equal(prove(candidate,[audit],[...candidate.slice(0,1),base[1],...candidate.slice(2)]),true);
+    assert.equal(prove(candidate,[audit],candidate,Buffer.from('changed verifier')),false);
+    assert.equal(prove(candidate,[audit],[...candidate,leaf('.github/workflows/extra.yml','untrusted')]),false);
+    assert.equal(prove(candidate,[]),false);
+    assert.equal(prove([candidate[0],{...candidate[1],mode:'120000'},...candidate.slice(2)]),false);
+    assert.equal(prove([candidate[0],candidate[1],candidate[2],leaf('scripts/audit_registry.php','omitted suite')]),false);
+    for (const changed of [
+        newSource.toString().replace('php-regression','coverage-skip'),
+        newSource.toString().replace('Run central checks.','Run\n *   Central checks.'),
+        newSource.toString().replace('Run central checks.','Run @phpstan-ignore.'),
+        newSource.toString().replace('Run central checks.','Run checks. */ echo 1; /*'),
+    ]) {
+        assert.equal(prove([leaf(audit,changed),...candidate.slice(1)]),false);
+    }
+    assert.throws(()=>prove([...candidate,candidate[0]]),/complete canonical Git tree leaves/);
+}
 
 /** Complete recursive-tree leaf used by version admission fixtures.
  * @typedef {{path:string,mode:string,type:string,sha:string}} WinappTreeRow

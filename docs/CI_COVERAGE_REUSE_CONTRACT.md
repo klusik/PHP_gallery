@@ -413,3 +413,30 @@ installation. Report the exact candidate/base/workflow/run, required owner
 results, repair iterations, avoidable FULL starts and unperformed live lifecycle
 coverage. Human approval, publication and production smoke tests remain
 distinct.
+
+
+## Protected policy equivalence
+
+Publication checks two separate gates. The repository checks the protected
+runtime plan and policy inputs using immutable develop and candidate trees.
+GitHub independently requires its exact-candidate matrix status and a
+fast-forward to develop. PR #585 reached the repository review gate because
+it changed `scripts/audit.php`, even though the trusted graph comparator passed.
+The original FULL execution was reused for its owner-approved publication.
+
+An installed verifier can prove an attribution-only change in a protected PHP
+file. It accepts same-line plain-prose edits in the leading Purpose and
+Responsibilities block. The publisher independently compares complete
+provider trees and blobs. Everything outside the admitted prose and the
+canonically generated core manifest must match. In particular, executable
+bytes, annotations, test registries, fixture inputs, workflow authority, and
+runtime graph must agree. The executing verifier must already exist in the
+protected base. BASIC, FULL, allowed skip identities, evidence authentication
+and native branch protection still apply to the exact candidate.
+
+Any other edit to reviewed policy, missing evidence, unsupported syntax or
+unproven equivalence keeps the existing owner-review rule. The safe subset
+does not establish equivalence for changes to runner logic, test scope or skip
+semantics. A successful comparison is logged with the base, candidate and
+report digest. Existing receipts and publication recovery retain their
+original schema.
