@@ -975,7 +975,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.14.7';
+const CMS_VERSION = '1.14.8';
 ```
 
 Update-related code uses:

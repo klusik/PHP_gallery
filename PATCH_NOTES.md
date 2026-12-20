@@ -1,5 +1,61 @@
 # Patch notes
 
+## Version 1.14.8
+
+PHP Gallery 1.14.8 adds a scheduled Configuration Audit to Admin Overview
+and keeps the compact Cron Overview readable during live updates.
+
+### Highlights
+
+#### Configuration Audit
+
+- Added a collapsed dashboard summary with finding counts and the latest
+  evaluation time. Expanded details support search and filtering, show
+  effective and default values, and display switches with localized On and
+  Off labels.
+  [#575](https://github.com/klusik/PHP_gallery/issues/575)
+  [PR #578](https://github.com/klusik/PHP_gallery/pull/578)
+- Added in-place restore for supported settings, per-administrator
+  acknowledgements for seven days or indefinitely where allowed, and a way to
+  recall acknowledged findings. Added sanitized JSON export and read-only
+  detail access for delegated support sessions.
+
+#### Cron Overview
+
+- Kept a dense, sortable task table with inline run controls, UTC deadlines
+  and a live countdown. Thin indicators show elapsed time toward the next
+  eligible run, including for Configuration Audit.
+  [PR #578](https://github.com/klusik/PHP_gallery/pull/578)
+- Fixed the countdown indicators disappearing after an upgrade when a
+  browser reused the previous Cron module from cache.
+  [PR #579](https://github.com/klusik/PHP_gallery/pull/579)
+
+### Technical Details
+
+#### Scheduler and database
+
+- Scheduled a bounded audit pass through the shared request scheduler with a
+  60-second eligibility threshold and a database lock. The dashboard reads
+  stored results and loads the finding details when expanded.
+- Added `database/migrations/202612190002_configuration_audit.php` to store the
+  current sanitized snapshot and each administrator's acknowledgements.
+  Failed evaluations preserve the last successful snapshot.
+
+#### Validation
+
+- Covered snapshot publication, acknowledgement expiry and isolation, safe
+  export and restore validation on MariaDB and MySQL. Checked compact rows
+  and live refresh in Chromium, including the upgrade with a warm cache.
+- Stabilized the WinApp recorder regression test by waiting for a persisted
+  reconnect sample before stopping the recorder.
+
+### User Impact
+
+- Administrators can review configuration changes and issues, restore
+  supported settings and manage acknowledged findings from Admin Overview.
+- Cron Overview shows when a task becomes eligible and keeps that indicator
+  visible as the countdown refreshes.
+
 ## Version 1.14.7
 
 PHP Gallery 1.14.7 reduces the database work and storage needed for telemetry.
