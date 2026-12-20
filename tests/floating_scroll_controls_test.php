@@ -62,8 +62,8 @@ namespace {
         'Both controls must share one position container.',
     );
     assert_floating_scroll_control(
-        substr_count($html, 'class="back-to-top-button"') === 2,
-        'Both buttons must share the visual class.',
+        substr_count($html, 'class="back-to-top-button ui-button ui-button--secondary ui-button--icon"') === 2,
+        'Both controls must use the shared icon-button appearance.',
     );
     assert_floating_scroll_control(
         substr_count($html, 'type="button"') === 2,
@@ -144,23 +144,24 @@ namespace {
         'Controller must use translated labels.',
     );
 
-    foreach (['public-shared.css', 'admin-layout.css', 'admin.css'] as $name) {
+    $css = (string) file_get_contents(
+        __DIR__ . '/../public/assets/styles/public-shared.css',
+    );
+    assert_floating_scroll_control(
+        str_contains($css, '.floating-scroll-controls')
+            && str_contains($css, '.back-to-top-button[data-scroll-to-bottom-button]')
+            && str_contains($css, 'grid-template-rows: repeat(2, minmax(2.85rem, auto))')
+            && str_contains($css, 'position: fixed;'),
+        'The public layout owner must retain grouped two-slot positioning on desktop and mobile.',
+    );
+    foreach (['admin-layout.css', 'admin.css'] as $name) {
         $css = (string) file_get_contents(
             __DIR__ . '/../public/assets/styles/' . $name,
         );
         assert_floating_scroll_control(
-            str_contains($css, '.floating-scroll-controls')
-                && str_contains(
-                    $css,
-                    '.back-to-top-button[data-scroll-to-bottom-button]',
-                )
-                && str_contains(
-                    $css,
-                    'grid-template-rows: repeat(2, minmax(2.85rem, auto))',
-                )
-                && str_contains($css, 'position: fixed;'),
-            $name
-                . ' must retain grouped two-slot positioning on desktop and mobile.',
+            !str_contains($css, '.floating-scroll-controls')
+                && !str_contains($css, '.back-to-top-button'),
+            $name . ' must keep the public scroll controls under their shared owners.',
         );
     }
 

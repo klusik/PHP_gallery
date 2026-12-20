@@ -119,7 +119,7 @@ function view_render_content_localization_fields(
         echo
             '<div class="admin-content-source-row"><div class="admin-content-source-picker">';
         echo
-            '<label class="admin-content-source-language"><span>'
+            '<label class="admin-content-source-language ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.content_localization.source_language',
                     'Language of the current title and description',
@@ -138,7 +138,7 @@ function view_render_content_localization_fields(
                 . ' alt="" aria-hidden="true" width="24" height="18"'
                 . ($selectedFlagAsset === '' ? ' hidden' : '')
                 . '>';
-        echo '<select name="content_language" data-content-language-select>';
+        echo '<select class="ui-field__control" name="content_language" data-content-language-select>';
         echo
             '<option value="">'
                 . e(t(
@@ -168,7 +168,7 @@ function view_render_content_localization_fields(
         }
         echo '</select></span></label>';
         echo
-            '<details class="admin-inline-help"><summary aria-label="'
+            '<details class="admin-inline-help ui-help"><summary class="ui-help__trigger" aria-label="'
                 . e(t(
                     'admin.content_localization.source_language',
                     'Language of the current title and description',
@@ -178,7 +178,7 @@ function view_render_content_localization_fields(
                     'admin.content_localization.source_language',
                     'Language of the current title and description',
                 ))
-                . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+                . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content ui-help__panel">'
                 . e(t(
                     'admin.content_localization.source_help',
                     'Existing fields remain the source content. Missing translations fall back to them.',
@@ -190,7 +190,7 @@ function view_render_content_localization_fields(
             && !empty($formModel['creation_preferences_available'])
         ) {
             echo
-                '<label class="checkbox-label admin-content-remember"><input type="checkbox" name="remember_content_language" value="1"> '
+                '<label class="checkbox-label admin-content-remember"><input class="ui-switch" type="checkbox" role="switch" name="remember_content_language" value="1"> '
                     . e(t(
                         'admin.gallery_editor.remember_language',
                         'Remember this as my default language',
@@ -320,7 +320,7 @@ function view_render_content_language_picker(
         );
 
     echo
-        '<div class="admin-content-language-control"><details class="admin-content-language-picker" data-content-language-picker><summary aria-label="'
+        '<div class="admin-content-language-control"><details class="admin-content-language-picker ui-disclosure ui-disclosure--popover" data-content-language-picker><summary class="ui-disclosure__summary" aria-label="'
             . e($label)
             . '" title="'
             . e($label)
@@ -340,11 +340,11 @@ function view_render_content_language_picker(
             . e($selectedLabel)
             . '</span><span aria-hidden="true">▾</span></summary>';
     echo
-        '<div class="admin-content-language-options"><p class="admin-content-language-caption">'
+        '<div class="admin-content-language-options ui-disclosure__body ui-surface ui-surface--elevated"><p class="admin-content-language-caption">'
             . e($label)
-            . '</p><label class="admin-content-language-native"><span>'
+            . '</p><label class="admin-content-language-native ui-field"><span class="ui-field__label">'
             . e($label)
-            . '</span><select name="content_language" data-content-language-select>';
+            . '</span><select class="ui-field__control" name="content_language" data-content-language-select>';
     echo '<option value="">' . e($emptyLabel) . '</option>';
     foreach ($languages as $language) {
         $name = (string) (
@@ -373,7 +373,7 @@ function view_render_content_language_picker(
             );
         $asset = trim((string) ($presentation[$language]['flag_asset'] ?? ''));
         echo
-            '<button type="button" data-content-language-option data-content-language-value="'
+            '<button type="button" class="ui-button ui-button--quiet" data-content-language-option data-content-language-value="'
                 . e((string) $language)
                 . '" aria-pressed="'
                 . ($sourceLanguage === $language ? 'true' : 'false')
@@ -389,7 +389,7 @@ function view_render_content_language_picker(
     echo '</div>';
     if (!empty($formModel['creation_preferences_available'])) {
         echo
-            '<label class="checkbox-label admin-content-remember"><input type="checkbox" name="remember_content_language" value="1"> '
+            '<label class="checkbox-label admin-content-remember"><input class="ui-switch" type="checkbox" role="switch" name="remember_content_language" value="1"> '
                 . e(t(
                     'admin.gallery_editor.remember_language',
                     'Remember this as my default language',
@@ -447,7 +447,7 @@ function view_render_content_translation_suggestion_tool(
         ? 'input[name="title"]'
         : 'textarea[name="description"]';
     echo
-        '<div class="admin-openai-text-assist admin-content-translation-suggestion" data-openai-text-assist data-openai-endpoint="'
+        '<div class="admin-openai-text-assist admin-content-translation-suggestion ui-surface ui-surface--subtle" data-openai-text-assist data-openai-endpoint="'
             . e(url_for('admin_openai_text_assist'))
             . '" data-gallery-id="'
             . $galleryId
@@ -463,14 +463,14 @@ function view_render_content_translation_suggestion_tool(
             . e($language)
             . '" data-openai-language>';
     echo
-        '<button type="button" class="button secondary" data-openai-generate>'
+        '<button type="button" class="ui-button ui-button--secondary" data-openai-generate>'
             . e(t(
                 'admin.content_localization.suggest_translation',
                 'Suggest translation with OpenAI',
             ))
             . '</button>';
     echo
-        '<span class="muted" data-openai-status role="status" aria-live="polite"></span></div>';
+        '<span class="ui-feedback" data-ui-state="info" data-openai-status role="status" aria-live="polite"></span></div>';
 }
 
 /**
@@ -482,18 +482,13 @@ function view_render_content_translation_suggestion_tool(
  */
 function view_render_gallery_description_formatting_hint(): void
 {
+    $hintLabel = t('admin.gallery_editor.description_format_hints', 'Formatting hints');
     echo
-        '<details class="gallery-description-format-help"><summary aria-label="'
-            . e(t(
-                'admin.gallery_editor.description_format_hints',
-                'Formatting hints',
-            ))
+        '<details class="gallery-description-format-help ui-help"><summary class="ui-help__trigger" aria-label="'
+            . e($hintLabel)
             . '" title="'
-            . e(t(
-                'admin.gallery_editor.description_format_hints',
-                'Formatting hints',
-            ))
-            . '"><span aria-hidden="true">?</span></summary><div class="gallery-description-format-help-popover">';
+            . e($hintLabel)
+            . '"><span aria-hidden="true">?</span></summary><div class="gallery-description-format-help-popover ui-help__panel">';
     echo
         '<p>'
             . e(t(
@@ -643,11 +638,11 @@ function view_render_admin_gallery_date_exif_suggestion(
                 . '</span>';
     }
     echo
-        '</div><details class="admin-inline-help"><summary aria-label="'
+        '</div><details class="admin-inline-help ui-help"><summary class="ui-help__trigger" aria-label="'
             . e($suggestionTitle)
             . '" title="'
             . e($suggestionTitle)
-            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content"><p>'
+            . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content ui-help__panel"><p>'
             . e($suggestionHelp)
             . '</p><a href="'
             . e(url_for('admin_gallery_dates', ['gallery_id' => $galleryId]))
@@ -660,7 +655,7 @@ function view_render_admin_gallery_date_exif_suggestion(
     echo '<div class="admin-date-range-suggestion-actions">';
     if ($suggestion && empty($suggestion['matches_current'])) {
         echo
-            '<button type="submit" name="action" value="apply_exif_date_suggestion" class="button secondary" formaction="'
+            '<button type="submit" name="action" value="apply_exif_date_suggestion" class="ui-button ui-button--secondary" formaction="'
                 . e(url_for('admin_gallery_date_suggestion'))
                 . '" formmethod="post" data-admin-gallery-date-apply>'
                 . e(t(
@@ -867,7 +862,7 @@ function view_render_admin_new_gallery_title_input(array $formModel = []): void
     // Keep the accessible name stable: the surrounding label also contains the
     // help and live region, which must not become part of the field's name.
     echo
-        '<input name="title" value="'
+        '<input class="ui-field__control" name="title" value="'
             . e((string) (($formModel['submitted'] ?? [])['title'] ?? ''))
             . '" required autocomplete="off" aria-label="'
             . e(t('admin.gallery_editor.gallery_name', 'Gallery name'))
@@ -919,9 +914,9 @@ function view_render_admin_new_gallery_fields(
                     . $prefillParentId
                     . '">';
             echo
-                '<div class="admin-side-panel-card admin-side-panel-primary-card admin-gallery-create-quick">';
+                '<div class="admin-side-panel-card admin-side-panel-primary-card admin-gallery-create-quick ui-surface">';
             echo
-                '<label><span>'
+                '<label class="ui-field"><span class="ui-field__label">'
                     . e(t('admin.gallery_editor.gallery_name', 'Gallery name'))
                     . '</span>';
             view_render_admin_new_gallery_title_input($formModel);
@@ -975,43 +970,43 @@ function view_render_admin_new_gallery_fields(
                 . e($panelHelp)
                 . '</p></div><div class="admin-side-panel-field-grid">';
         echo
-            '<label class="admin-side-panel-field admin-side-panel-field-wide"><span>'
+                '<label class="admin-side-panel-field admin-side-panel-field-wide ui-field"><span class="ui-field__label">'
                 . e(t('admin.gallery_editor.gallery_name', 'Gallery name'))
                 . '</span>';
         view_render_admin_new_gallery_title_input($formModel);
         echo '</label>';
         echo
-            '<label class="admin-side-panel-field"><span>'
+            '<label class="admin-side-panel-field ui-field"><span class="ui-field__label">'
                 . e(t('admin.gallery_editor.folder_name', 'Folder name'))
-                . '</span><input name="folder_name" autocomplete="off" readonly><small>'
+                . '</span><input class="ui-field__control" name="folder_name" autocomplete="off" readonly><small class="ui-field__description">'
                 . e(t(
                     'admin.gallery_editor.derive_from_gallery_name',
                     'Derived automatically from the gallery name.',
                 ))
                 . '</small></label>';
         echo
-            '<label class="admin-side-panel-field"><span>'
+            '<label class="admin-side-panel-field ui-field"><span class="ui-field__label">'
                 . e(t('admin.gallery_editor.metric_visibility'))
-                . '</span><select name="visibility">'
+                . '</span><select class="ui-field__control" name="visibility">'
                 . visibility_options('unpublished')
                 . '</select></label>';
         view_render_admin_gallery_date_range_fields([], true, $formModel);
         echo (string) ($formModel['parent_picker_html'] ?? '');
         echo
-            '<label class="admin-side-panel-field admin-side-panel-field-wide"><span>'
+            '<label class="admin-side-panel-field admin-side-panel-field-wide ui-field"><span class="ui-field__label">'
                 . e(t('admin.gallery_editor.description', 'Description'))
-                . '</span><textarea name="description" rows="4"></textarea></label>';
+                . '</span><textarea class="ui-field__control" name="description" rows="4"></textarea></label>';
         view_render_gallery_description_formatting_hint();
         echo '</div><div class="admin-side-panel-toggle-row">';
         echo
-            '<label><input type="checkbox" name="voting_enabled" value="1"> <span>'
+            '<label><input class="ui-switch" type="checkbox" role="switch" name="voting_enabled" value="1"> <span>'
                 . e(t(
                     'admin.gallery_editor.enable_image_voting_short',
                     'Enable image voting',
                 ))
                 . '</span></label>';
         echo
-            '<label><input type="checkbox" name="show_filenames" value="1"> <span>'
+            '<label><input class="ui-switch" type="checkbox" role="switch" name="show_filenames" value="1"> <span>'
                 . e(t(
                     'admin.gallery_editor.show_file_names',
                     'Show file names',
@@ -1020,12 +1015,12 @@ function view_render_admin_new_gallery_fields(
         echo '</div></div>';
         if (!empty(($formModel['count_badge'] ?? [])['schema_ready'])) {
             echo
-                '<div class="admin-side-panel-card"><label class="admin-side-panel-field"><span>'
+                '<div class="admin-side-panel-card ui-surface"><label class="admin-side-panel-field ui-field"><span class="ui-field__label">'
                     . e(t(
                         'admin.gallery_editor.count_badge_title',
                         'Contained-picture badge',
                     ))
-                    . '</span><select name="count_badge_visibility">';
+                    . '</span><select class="ui-field__control" name="count_badge_visibility">';
             foreach ((array) (
                 ($formModel['count_badge'] ?? [])['options'] ?? []
             ) as $countBadgeOption) {
@@ -1040,7 +1035,7 @@ function view_render_admin_new_gallery_fields(
                         . '</option>';
             }
             echo
-                '</select><small>'
+                '</select><small class="ui-field__description">'
                     . e(t(
                         'admin.gallery_editor.count_badge_new_gallery_help',
                         'Controls the stacked-picture branch image count on this gallery card and its opened-gallery hero.',
@@ -1050,13 +1045,14 @@ function view_render_admin_new_gallery_fields(
         return;
     }
 
-    echo '<label>' . e(t('admin.gallery_editor.gallery_name', 'Gallery name'));
+    echo '<label class="ui-field"><span class="ui-field__label">'
+        . e(t('admin.gallery_editor.gallery_name', 'Gallery name')) . '</span>';
     view_render_admin_new_gallery_title_input($formModel);
     echo '</label>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.folder_name', 'Folder name'))
-            . '<input name="folder_name" autocomplete="off" readonly><span class="muted">'
+            . '</span><input class="ui-field__control" name="folder_name" autocomplete="off" readonly><span class="ui-field__description">'
             . e(t(
                 'admin.gallery_editor.derive_from_gallery_name',
                 'Derived automatically from the gallery name.',
@@ -1064,31 +1060,31 @@ function view_render_admin_new_gallery_fields(
             . '</span></label>';
     echo (string) ($formModel['parent_picker_html'] ?? '');
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.visibility', 'Visibility'))
-            . '<select name="visibility">'
+            . '</span><select class="ui-field__control" name="visibility">'
             . visibility_options('unpublished')
             . '</select></label>';
     view_render_admin_gallery_date_range_fields([], false, $formModel);
     echo
-        '<label><input type="checkbox" name="voting_enabled" value="1"> '
+        '<label class="checkbox-label"><input class="ui-switch" type="checkbox" role="switch" name="voting_enabled" value="1"> '
             . e(t(
                 'admin.gallery_editor.enable_image_voting',
                 'Enable image voting for this gallery',
             ))
             . '</label>';
     echo
-        '<label><input type="checkbox" name="show_filenames" value="1"> '
+        '<label class="checkbox-label"><input class="ui-switch" type="checkbox" role="switch" name="show_filenames" value="1"> '
             . e(t('admin.gallery_editor.show_file_names', 'Show file names'))
             . '</label>';
     if (!empty(($formModel['count_badge'] ?? [])['schema_ready'])) {
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.gallery_editor.count_badge_title',
                     'Contained-picture badge',
                 ))
-                . '<select name="count_badge_visibility">';
+                . '</span><select class="ui-field__control" name="count_badge_visibility">';
         foreach ((array) (
             ($formModel['count_badge'] ?? [])['options'] ?? []
         ) as $countBadgeOption) {
@@ -1103,7 +1099,7 @@ function view_render_admin_new_gallery_fields(
                     . '</option>';
         }
         echo
-            '</select><span class="muted">'
+            '</select><span class="ui-field__description">'
                 . e(t(
                     'admin.gallery_editor.count_badge_new_gallery_help',
                     'Controls the stacked-picture branch image count on this gallery card and its opened-gallery hero.',
@@ -1111,9 +1107,9 @@ function view_render_admin_new_gallery_fields(
                 . '</span></label>';
     }
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.description', 'Description'))
-            . '<textarea name="description"></textarea></label>';
+            . '</span><textarea class="ui-field__control" name="description"></textarea></label>';
     view_render_gallery_description_formatting_hint();
 }
 
@@ -1149,9 +1145,9 @@ function view_render_admin_new_gallery_quick_fields(
         }
     }
     echo
-        '<div class="admin-side-panel-card admin-side-panel-primary-card admin-gallery-create-quick">';
+        '<div class="admin-gallery-create-quick">';
     echo
-        '<label><span>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.gallery_name', 'Gallery name'))
             . '</span>';
     view_render_admin_new_gallery_title_input($formModel);
@@ -1159,28 +1155,28 @@ function view_render_admin_new_gallery_quick_fields(
     // Each render receives an independent textarea label, including dynamically mounted fragments.
     $descriptionId = 'gallery-create-description-' . bin2hex(random_bytes(8));
     echo
-        '<div class="gallery-create-description-heading"><label for="'
+        '<div class="gallery-create-description-heading"><label class="ui-field__label" for="'
             . e($descriptionId)
             . '">'
             . e(t('admin.gallery_editor.description', 'Description'))
             . '</label>';
     view_render_gallery_description_formatting_hint();
     echo
-        '</div><textarea id="'
+        '</div><textarea class="ui-field__control" id="'
             . e($descriptionId)
             . '" name="description" rows="4" data-gallery-description-textarea>'
             . e((string) ($submitted['description'] ?? ''))
             . '</textarea>';
     echo
-        '<label class="gallery-create-tags"><span>'
+        '<label class="gallery-create-tags ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.tags', 'Tags'))
-            . '</span><input name="tags" aria-label="'
+            . '</span><input class="ui-field__control" name="tags" aria-label="'
             . e(t('admin.gallery_editor.tags', 'Tags'))
             . '" value="'
             . e((string) ($submitted['tags'] ?? ''))
             . '" list="tag-suggestions" data-tag-input'
             . (string) ($formModel['tag_suggestions_attribute'] ?? '')
-            . '><small>'
+            . '><small class="ui-field__description">'
             . e(t(
                 'admin.gallery_editor.tags_help',
                 'Separate tags with commas.',
@@ -1192,9 +1188,9 @@ function view_render_admin_new_gallery_quick_fields(
         && !empty($localization['schema_ready'])
     ) {
         echo
-            '<div class="gallery-create-language"><label><span>'
+            '<div class="gallery-create-language"><label class="ui-field"><span class="ui-field__label">'
                 . e(t('admin.galleries.create_language', 'Content language'))
-                . '</span><select name="content_language" data-content-language-select>';
+                . '</span><select class="ui-field__control" name="content_language" data-content-language-select>';
         echo
             '<option value=""'
                 . ($language === '' ? ' selected' : '')
@@ -1224,7 +1220,7 @@ function view_render_admin_new_gallery_quick_fields(
         echo '</select></label>';
         if (!empty($formModel['creation_preferences_available'])) {
             echo
-                '<label class="checkbox-label"><input type="checkbox" name="remember_content_language" value="1"'
+                '<label class="checkbox-label"><input class="ui-switch" type="checkbox" role="switch" name="remember_content_language" value="1"'
                     . (
                         !empty($submitted['remember_content_language'])
                             ? ' checked'
@@ -1241,19 +1237,19 @@ function view_render_admin_new_gallery_quick_fields(
     }
     if (!empty($formModel['simbrief_enabled'])) {
         echo
-            '<details class="gallery-create-simbrief"'
+            '<details class="gallery-create-simbrief ui-disclosure ui-disclosure--flat"'
                 . (!empty($submitted['simbrief_draft_ref']) ? ' open' : '')
-                . '><summary>'
+                . '><summary class="ui-disclosure__summary">'
                 . e(t(
                     'admin.galleries.create_simbrief',
                     'Import from SimBrief',
                 ))
-                . '</summary>';
+                . '</summary><div class="ui-disclosure__body">';
         view_render_admin_simbrief_description_tool(0, $formModel);
         echo
             '<input type="hidden" name="simbrief_draft_ref" value="'
                 . e((string) ($submitted['simbrief_draft_ref'] ?? ''))
-                . '" data-simbrief-draft-ref></details>';
+                . '" data-simbrief-draft-ref></div></details>';
     }
     view_render_content_localization_fields(
         'gallery',
@@ -1293,31 +1289,31 @@ function view_render_admin_new_gallery_advanced_fields(
             . '</div>';
     $visibility = (string) ($submitted['visibility'] ?? 'unpublished');
     echo
-        '<label><span>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.visibility', 'Visibility'))
-            . '</span><select name="visibility">'
+            . '</span><select class="ui-field__control" name="visibility">'
             . visibility_options($visibility)
             . '</select></label>';
     view_render_admin_gallery_date_range_fields([], $panelMode, $formModel);
     echo
-        '<details class="admin-side-panel-card admin-gallery-advanced-settings"'
+        '<details class="admin-gallery-advanced-settings ui-disclosure ui-disclosure--flat"'
             . ($submitted !== [] ? ' open' : '')
-            . '><summary>'
+            . '><summary class="ui-disclosure__summary">'
             . e(t('admin.galleries.create_optional', 'Optional settings'))
-            . '</summary><div class="admin-gallery-create-advanced-fields">';
+            . '</summary><div class="admin-gallery-create-advanced-fields ui-disclosure__body">';
     echo
-        '<label><span>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.folder_name', 'Folder name'))
-            . '</span><input name="folder_name" value="'
+            . '</span><input class="ui-field__control" name="folder_name" value="'
             . e((string) ($submitted['folder_name'] ?? ''))
-            . '" autocomplete="off" readonly><small>'
+            . '" autocomplete="off" readonly><small class="ui-field__description">'
             . e(t(
                 'admin.gallery_editor.derive_from_gallery_name',
                 'Derived automatically from the gallery name.',
             ))
             . '</small></label>';
     echo
-        '<label class="checkbox-label"><input type="checkbox" name="voting_enabled" value="1"'
+        '<label class="checkbox-label"><input class="ui-switch" type="checkbox" role="switch" name="voting_enabled" value="1"'
             . (!empty($submitted['voting_enabled']) ? ' checked' : '')
             . '> '
             . e(t(
@@ -1326,19 +1322,19 @@ function view_render_admin_new_gallery_advanced_fields(
             ))
             . '</label>';
     echo
-        '<label class="checkbox-label"><input type="checkbox" name="show_filenames" value="1"'
+        '<label class="checkbox-label"><input class="ui-switch" type="checkbox" role="switch" name="show_filenames" value="1"'
             . (!empty($submitted['show_filenames']) ? ' checked' : '')
             . '> '
             . e(t('admin.gallery_editor.show_file_names', 'Show file names'))
             . '</label>';
     if (!empty(($formModel['count_badge'] ?? [])['schema_ready'])) {
         echo
-            '<label><span>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t(
                     'admin.gallery_editor.count_badge_title',
                     'Contained-picture badge',
                 ))
-                . '</span><select name="count_badge_visibility">';
+                . '</span><select class="ui-field__control" name="count_badge_visibility">';
         foreach ((array) (
             ($formModel['count_badge'] ?? [])['options'] ?? []
         ) as $option) {
@@ -1393,7 +1389,7 @@ function view_render_admin_new_gallery_side_panel(
             ))
             . '</p></div>';
     echo
-        '<p class="gallery-create-destination">'
+        '<p class="gallery-create-destination ui-surface ui-surface--subtle">'
             . e(
                 $prefillParentId > 0
                     ? t(
@@ -1412,7 +1408,7 @@ function view_render_admin_new_gallery_side_panel(
             . '</p>';
     if ($error !== '') {
         echo
-            '<div class="notice error" role="alert">'
+            '<div class="ui-feedback ui-feedback--notice" data-ui-state="error" role="alert">'
                 . e(t('admin.galleries.create_failed', ['error' => $error]))
                 . '</div>';
     }
@@ -1430,7 +1426,7 @@ function view_render_admin_new_gallery_side_panel(
         $formModel,
     );
     echo
-        '<div class="admin-side-panel-actions"><button type="submit" class="button primary" data-gallery-panel-submit>'
+        '<div class="admin-side-panel-actions"><button type="submit" class="ui-button" data-gallery-panel-submit>'
             . e(t('admin.gallery_editor.create_gallery', 'Create gallery'))
             . '</button></div>';
     echo '</form></section>';
@@ -1565,15 +1561,15 @@ function view_render_admin_gallery_route_disclosure(
     if (($flightMap['state'] ?? 'hidden') === 'ready') {
         $title = (string) ($flightMap['title'] ?? 'Flight route map');
         echo
-            '<details class="admin-gallery-route-disclosure" data-route-navdata-url="'
+            '<details class="admin-gallery-route-disclosure ui-disclosure ui-disclosure--popover" data-route-navdata-url="'
                 . e((string) ($formModel['route_navdata_url'] ?? ''))
-                . '"><summary aria-label="'
+                . '"><summary class="ui-disclosure__summary" aria-label="'
                 . e($title)
                 . '" title="'
                 . e($title)
-                . '"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M3 18c4 0 3-7 7-7s3 5 7 5 2-9 4-9" /></svg></summary><div class="admin-gallery-route-content"><label><span>'
+                . '"><svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M3 18c4 0 3-7 7-7s3 5 7 5 2-9 4-9" /></svg></summary><div class="admin-gallery-route-content ui-disclosure__body ui-surface ui-surface--elevated"><label class="ui-field"><span class="ui-field__label">'
                 . e((string) ($flightMap['label'] ?? 'Route text'))
-                . '</span><textarea name="flight_route_text" rows="3" placeholder="LKPR DCT OKL DCT EDDF or LKPR@50.1008,14.2632 DCT EDDF@50.0379,8.5622">'
+                . '</span><textarea class="ui-field__control" name="flight_route_text" rows="3" placeholder="LKPR DCT OKL DCT EDDF or LKPR@50.1008,14.2632 DCT EDDF@50.0379,8.5622">'
                 . e((string) ($flightMap['route_text'] ?? ''))
                 . '</textarea></label>';
         echo
@@ -1583,13 +1579,13 @@ function view_render_admin_gallery_route_disclosure(
         $help = (string) ($flightMap['help'] ?? '');
         if (trim($help) !== '') {
             echo
-                '<details class="admin-inline-help"><summary aria-label="'
+                '<details class="admin-inline-help ui-help"><summary class="ui-help__trigger" aria-label="'
                     . e(t('admin.gallery_editor.help_for', 'Help for {label}', [
                         'label' => $title,
                     ]))
                     . '" title="'
                     . e($title)
-                    . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content">'
+                    . '"><span aria-hidden="true">?</span></summary><div class="admin-inline-help-content ui-help__panel">'
                     . e($help)
                     . '</div></details>';
         }
@@ -1651,7 +1647,7 @@ function view_render_admin_openai_text_assist_tool(
     $defaultLanguage = (string) ($openAi['default_language'] ?? 'en');
 
     echo
-        '<div class="admin-openai-text-assist" data-openai-text-assist data-openai-endpoint="'
+        '<div class="admin-openai-text-assist ui-surface ui-surface--subtle" data-openai-text-assist data-openai-endpoint="'
             . e(url_for('admin_openai_text_assist'))
             . '" data-gallery-id="'
             . (int) $galleryId
@@ -1665,9 +1661,9 @@ function view_render_admin_openai_text_assist_tool(
             . e($help)
             . '</p></div></div>';
     echo
-        '<div class="admin-openai-text-assist-actions"><label><span>'
+        '<div class="admin-openai-text-assist-actions"><label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.openai.action_label', 'Action'))
-            . '</span><select data-openai-task>';
+            . '</span><select class="ui-field__control" data-openai-task>';
     if ($mode === 'image') {
         echo
             '<option value="image_description" selected>'
@@ -1721,9 +1717,9 @@ function view_render_admin_openai_text_assist_tool(
     echo '</select></label>';
     if ($languageCatalog !== []) {
         echo
-            '<label class="admin-openai-language-select"><span>'
+            '<label class="admin-openai-language-select ui-field"><span class="ui-field__label">'
                 . e(t('admin.openai.language_label', 'Language'))
-                . '</span><select data-openai-language>';
+                . '</span><select class="ui-field__control" data-openai-language>';
         foreach ($languageCatalog as $languageCode => $languageInfo) {
             $optionLabel = trim(
                 (string) ($languageInfo['flag'] ?? '')
@@ -1742,11 +1738,11 @@ function view_render_admin_openai_text_assist_tool(
         echo '</select></label>';
     }
     echo
-        '<button type="button" class="button secondary" data-openai-generate>'
+        '<button type="button" class="ui-button ui-button--secondary" data-openai-generate>'
             . e($button)
             . '</button>';
     echo
-        '<span class="muted" data-openai-status role="status" aria-live="polite"></span></div>';
+        '<span class="ui-feedback" data-ui-state="info" data-openai-status role="status" aria-live="polite"></span></div>';
     if ($allowImageInput) {
         echo
             '<p class="muted admin-openai-text-assist-note">'
@@ -1758,7 +1754,7 @@ function view_render_admin_openai_text_assist_tool(
         if ($mode === 'gallery') {
             echo '<div class="admin-openai-text-assist-bulk">';
             echo
-                '<button type="button" class="button secondary" data-openai-bulk-generate>'
+                '<button type="button" class="ui-button ui-button--secondary" data-openai-bulk-generate>'
                     . e(t(
                         'admin.openai.bulk_generate_images_button',
                         'Bulk describe gallery photos',

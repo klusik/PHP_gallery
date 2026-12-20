@@ -162,10 +162,11 @@ function shared_layout_admin_stylesheet_files(): array
  * Return the visitor stylesheet set in its established cascade order.
  *
  * PDF and music visitors use the feature table styles in lightbox.css.
- * The shared table/list primitives are used by Admin editors and workspaces.
+ * Viewer Collections uses shared record rows on its own route.
+ * @param string $page Current route identifier, or an empty string for the common visitor assets.
  * @return list<string> Ordered public-root-relative stylesheet paths.
  */
-function shared_layout_public_stylesheet_files(): array
+function shared_layout_public_stylesheet_files(string $page = ''): array
 {
     return [
         'assets/styles/base.css',
@@ -179,6 +180,7 @@ function shared_layout_public_stylesheet_files(): array
         'assets/styles/ui-dialog.css',
         'assets/styles/ui-chip.css',
         'assets/styles/ui-tabs.css',
+        ...($page === 'viewer_collections' ? ['assets/styles/ui-table.css'] : []),
         'assets/styles/public.css',
         'assets/styles/ui-button.css',
         'assets/styles/lightbox.css',
@@ -196,15 +198,17 @@ function shared_layout_public_stylesheet_files(): array
  * @param string $bodyClass Rendered body class for the public or Admin page family.
  * @param array{id?:int|string,username?:string,email?:string|null}|null $user Authenticated application user, or null for an anonymous visitor.
  * @param bool $anonymousPreview Whether an Admin selected the anonymous visitor presentation.
- * @return list<string> Ordered stylesheet paths matching the prior layout cascade.
+ * @param string $page Current route identifier, or an empty string for the common assets of the context.
+ * @return list<string> Ordered common stylesheets and any route-specific stylesheets for this context.
  */
 function shared_layout_stylesheet_files_for_context(
     string $bodyClass,
     ?array $user,
     bool $anonymousPreview,
+    string $page = '',
 ): array {
     if ($bodyClass !== 'admin-page' && ($user === null || $anonymousPreview)) {
-        return shared_layout_public_stylesheet_files();
+        return shared_layout_public_stylesheet_files($page);
     }
     $files = shared_layout_admin_stylesheet_files();
     if (
@@ -239,6 +243,7 @@ function shared_layout_stylesheet_files_for_context(
  * @param array<string,string|int|bool> $theme Current theme settings used by the Theme stylesheet cache key.
  * @param string $customCssUrl Optional installed Custom CSS URL prepared by its owner.
  * @param int $customCssVersion Installed Custom CSS file modification time used for cache invalidation.
+ * @param string $page Current route identifier, or an empty string for the common assets of the context.
  * @return list<string> Versioned built-in hrefs for Admin, or the full public cascade with its optional preview context.
  */
 function shared_layout_stylesheet_urls(
@@ -249,6 +254,7 @@ function shared_layout_stylesheet_urls(
     array $theme,
     string $customCssUrl,
     int $customCssVersion,
+    string $page = '',
 ): array {
     $urls = [];
     $adminDocument = $bodyClass === 'admin-page';
@@ -257,6 +263,7 @@ function shared_layout_stylesheet_urls(
         $bodyClass,
         $user,
         $anonymousPreview,
+        $page,
     ) as $styleFile) {
         $stylePath = dirname(__DIR__, 2) . '/public/' . $styleFile;
         if (!is_file($stylePath)) {
@@ -492,7 +499,7 @@ function shared_layout_admin_chrome_model(): array
  * @param string $scriptName Current front-controller script name.
  * @param string $page Current route/page identifier; visual background editor metadata is document-only for Home and Gallery routes.
  * @param string $headExtras Already-buffered trusted head extras.
- * @return array{user?:array{id?:int|string,username?:string,email?:string|null,role?:string,support_access?:bool}|null,admin_account_url?:string,anonymous_preview?:bool,public_preview_url?:string,site_name?:string,admin_side_panel_motion_ms?:int|null,body_class?:string,page_width_class?:string,active_language?:string,favicon_url?:string|null,favicon_version?:string,custom_css_url?:string,custom_css_version?:int,custom_css_overrides_url?:string,stylesheet_urls?:list<string>,head_extras?:string,canonical_url?:string,dev_mode_active?:bool,branding?:array{banner_url:string,logo_url:string,separator_url:string},visual_background?:array{target:'theme'|'none',owner:'theme_image'|'theme_gallery_fallback'|'gallery_override'|'none',mode:'theme_image'|'upload'|'existing'|'collage'|'none',url:string}|null,language_selector?:array{enabled:bool,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>},favorite_gallery_items?:list<array{id:int|string,title:string,url:string,gallery?:array<string,scalar|null>|null}>,visit_progress?:bool,viewer_accounts_enabled?:bool,viewer_logged_in?:bool,viewer_open_registration?:bool,update_pending?:bool,update_label?:string,admin_test_runs_enabled?:bool,admin_test_run_active?:bool,admin_login_return?:string,admin_chrome?:array{update_pending?:bool,update_label?:string,feature_enabled?:array<string,bool>,admin_legacy_upload_navigation_enabled?:bool}} Prepared header assets and policy; unreadable optional overrides use an empty public URL, and preview background metadata is populated only for active, allowed Home/Gallery document requests.
+ * @return array{user?:array{id?:int|string,username?:string,email?:string|null,role?:string,support_access?:bool}|null,admin_account_url?:string,anonymous_preview?:bool,public_preview_url?:string,site_name?:string,admin_side_panel_motion_ms?:int|null,admin_component_appearance_css?:string,body_class?:string,page_width_class?:string,active_language?:string,favicon_url?:string|null,favicon_version?:string,custom_css_url?:string,custom_css_version?:int,custom_css_overrides_url?:string,stylesheet_urls?:list<string>,head_extras?:string,canonical_url?:string,dev_mode_active?:bool,branding?:array{banner_url:string,logo_url:string,separator_url:string},visual_background?:array{target:'theme'|'none',owner:'theme_image'|'theme_gallery_fallback'|'gallery_override'|'none',mode:'theme_image'|'upload'|'existing'|'collage'|'none',url:string}|null,language_selector?:array{enabled:bool,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>},favorite_gallery_items?:list<array{id:int|string,title:string,url:string,gallery?:array<string,scalar|null>|null}>,visit_progress?:bool,viewer_accounts_enabled?:bool,viewer_logged_in?:bool,viewer_open_registration?:bool,update_pending?:bool,update_label?:string,admin_test_runs_enabled?:bool,admin_test_run_active?:bool,admin_login_return?:string,admin_chrome?:array{update_pending?:bool,update_label?:string,feature_enabled?:array<string,bool>,admin_legacy_upload_navigation_enabled?:bool}} Prepared header assets and policy; unreadable optional overrides use an empty public URL, and preview background metadata is populated only for active, allowed Home/Gallery document requests.
  */
 function shared_layout_header_model(
     ?array $currentGallery,
@@ -521,6 +528,11 @@ function shared_layout_header_model(
         : 'public-page';
     $publicDocument = $bodyClass === 'public-page';
     $theme = $publicDocument ? theme_settings() : [];
+    $adminComponentCss = $bodyClass === 'admin-page' && $page !== 'setup'
+        ? \Gallery\Services\theme_component_appearance_declarations(
+            \Gallery\Services\theme_advanced_appearance_settings(),
+        )
+        : '';
     // The shared error layout also renders denied requests, so a raw marker must not activate privileged preview metadata.
     $previewDecision = \Gallery\Services\public_visual_preview_request_decision(
         $page,
@@ -598,6 +610,7 @@ function shared_layout_header_model(
         $theme + ['language_selector_style' => $selectorStyle],
         (string) ($customCssUrl ?: ''),
         $customCssVersion,
+        $page,
     );
 
     return [
@@ -614,6 +627,7 @@ function shared_layout_header_model(
             : '',
         'site_name' => $siteName,
         'admin_side_panel_motion_ms' => $publicDocument ? null : theme_admin_side_panel_motion_ms(),
+        'admin_component_appearance_css' => $adminComponentCss,
         'body_class' => $bodyClass,
         'page_width_class' => $bodyClass === 'public-page'
             ? ' page-width-'

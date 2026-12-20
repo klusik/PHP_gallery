@@ -17,7 +17,10 @@
 
 declare(strict_types=1);
 
+use function PhpGallery\SourceContracts\source_git_read;
+
 require_once __DIR__ . '/support/ui_component_source_inventory.php';
+require_once dirname(__DIR__) . '/scripts/source_contracts/changes.php';
 
 /**
  * Identify literal targets in the final selector compound, including positive selector alternatives.
@@ -70,6 +73,62 @@ function ui_component_appearance_findings(string $css, array $owners, string $fi
             $property = ui_owned_declaration($body, $owners[$name]['properties']);
             if ($property !== null) {
                 $findings[] = "$file: $name uses $property outside {$owners[$name]['file']}";
+            }
+        }
+    }
+    return $findings;
+}
+
+/**
+ * Read signatures of standalone CSS blocks with several canonical appearance properties.
+ * @param string $css Project-authored stylesheet text.
+ * @param list<string> $properties Appearance property families from the registry.
+ * @return array<string,list<string>> Rule selectors indexed by complete declaration signature.
+ */
+function ui_component_css_appearance_signatures(string $css, array $properties): array
+{
+    $css = preg_replace('~/\*.*?\*/~s', '', $css) ?? $css;
+    preg_match_all('~([^{}]+)\{([^{}]*)\}~', $css, $rules, PREG_SET_ORDER);
+    $signatures = [];
+    foreach ($rules as [, $selectors, $body]) {
+        $declarations = [];
+        $appearanceCount = 0;
+        foreach (explode(';', trim($body)) as $declaration) {
+            if (trim($declaration) === '') {
+                continue;
+            }
+            [$property, $value] = array_pad(explode(':', $declaration, 2), 2, '');
+            $declarations[] = strtolower(trim($property)) . ':' . preg_replace('/\s+/', ' ', trim($value));
+            $appearanceCount += (int) (ui_owned_declaration($declaration, $properties) !== null);
+        }
+        // A complete block must share at least three appearance declarations.
+        if ($appearanceCount > 2) {
+            $signatures[implode(';', $declarations)][] = trim($selectors);
+        }
+    }
+    return $signatures;
+}
+
+/**
+ * Reject exact copies of a canonical appearance block in another stylesheet.
+ * @param string $css Candidate feature stylesheet text.
+ * @param string $file Project-relative feature stylesheet path.
+ * @param array<string,array{file:string,properties:list<string>,signatures:array<string,list<string>>}> $canonical
+ *     Canonical owner, declaration families and root rule signatures indexed by family.
+ * @return list<string> Copied appearance blocks naming the feature and canonical owner.
+ */
+function ui_component_duplicate_appearance_findings(string $css, string $file, array $canonical): array
+{
+    $properties = array_values(array_unique(array_merge(...array_column($canonical, 'properties'))));
+    $signatures = ui_component_css_appearance_signatures($css, $properties);
+    $findings = [];
+    foreach ($canonical as $family => $owner) {
+        if ($owner['file'] === $file) {
+            continue;
+        }
+        foreach (array_intersect_key($signatures, $owner['signatures']) as $selectors) {
+            foreach ($selectors as $selector) {
+                $findings[] = "$file: $selector duplicates $family appearance from {$owner['file']}";
             }
         }
     }
@@ -151,6 +210,7 @@ function ui_component_unknown_classes(array $actual, array $classes, string $fam
  * @param list<string> $properties Owned appearance declarations.
  * @param bool $requireNative Whether each native tag in this audited source uses the family.
  * @param array<string,array{tags:list<string>,properties:list<string>,attributes?:array<string,?string>}> $parts Allowed native markup for each registered class.
+ * @param array<string,string> $specializations Verified specialization IDs for this source path mapped to their family.
  * @return list<string> Missing hooks and violations of the literal tag contract.
  */
 function ui_markup_findings(
@@ -162,6 +222,7 @@ function ui_markup_findings(
     array $properties,
     bool $requireNative = false,
     array $parts = [],
+    array $specializations = [],
 ): array {
     $source = preg_replace("~'\s*\.\s*'~", '', $source) ?? $source;
     preg_match_all('/<([a-z][\w-]*)\b([^<>]*)/i', $source, $tags, PREG_SET_ORDER);
@@ -180,7 +241,9 @@ function ui_markup_findings(
             ['progress', 'progress'] => 'ui-progress__bar',
             default => null,
         };
-        if ($requireNative && $nativeClass !== null && !in_array($nativeClass, $actual, true)) {
+        $specialization = ui_component_literal_attribute($attributes, 'data-ui-specialization');
+        $specialized = $specialization !== null && ($specializations[$specialization] ?? null) === $family;
+        if ($requireNative && !$specialized && $nativeClass !== null && !in_array($nativeClass, $actual, true)) {
             $findings[] = "Native <$tag> requires $nativeClass in the scoped source";
         }
         $active = array_intersect($actual, $classes) !== [];
@@ -255,7 +318,7 @@ function ui_markup_findings(
                 $findings[] = "$family requires a supported data-ui-state";
             }
         }
-        if (preg_match('/\bstyle=(["\'])(.*?)\1/s', $attributes, $style)
+        if (preg_match('/(?:^|\s)style\s*=\s*(["\'])(.*?)\1/s', $attributes, $style)
             && (ui_owned_declaration($style[2], $properties) !== null
                 || preg_match('/(?:^|;)\s*--ui-[\w-]+\s*:/', $style[2]))) {
             $findings[] = "Inline appearance override for $family";
@@ -337,6 +400,65 @@ function ui_admin_upload_progress_findings(string $source, string $core): array
     return $findings;
 }
 
+/**
+ * Resolve the central audit's immutable comparison revision and changed file membership.
+ * @param string $root Repository or explicitly extracted source directory.
+ * @param bool $allowExtracted Report an extracted inventory without Git comparison when requested.
+ * @return array{base:?string,tracked:array<string,true>,changed:array<string,true>}
+ *     Exact comparison revision, its existing file membership and changed working paths.
+ */
+function ui_component_comparison(string $root, bool $allowExtracted): array
+{
+    $requested = trim((string) getenv('PHP_GALLERY_SOURCE_BASE'));
+    if ($requested !== '' && preg_match('/^[a-f0-9]{40}$/D', $requested) !== 1) {
+        throw new RuntimeException('Invalid immutable UI ownership comparison revision.');
+    }
+    $resolved = source_git_read(['rev-parse', '--verify', ($requested !== '' ? $requested : 'HEAD') . '^{commit}'], $root);
+    $base = trim($resolved['stdout']);
+    if ($resolved['status'] !== 0 || preg_match('/^[a-f0-9]{40}$/D', $base) !== 1) {
+        if ($allowExtracted && $requested === '') {
+            return ['base' => null, 'tracked' => [], 'changed' => []];
+        }
+        throw new RuntimeException('UI ownership comparison revision is unavailable.');
+    }
+    $ancestor = source_git_read(['merge-base', '--is-ancestor', $base, 'HEAD'], $root);
+    $tracked = source_git_read(['ls-tree', '-r', '-z', '--name-only', $base], $root);
+    $changed = source_git_read(['diff', '--name-only', '-z', '--no-renames', $base, '--'], $root);
+    if ($ancestor['status'] !== 0 || $tracked['status'] !== 0 || $changed['status'] !== 0) {
+        throw new RuntimeException('UI ownership comparison ancestry or source membership is unavailable.');
+    }
+    return [
+        'base' => $base,
+        'tracked' => array_fill_keys(explode("\0", rtrim($tracked['stdout'], "\0")), true),
+        'changed' => array_fill_keys(explode("\0", rtrim($changed['stdout'], "\0")), true),
+    ];
+}
+
+/**
+ * Read exact source bytes for one changed production file from the comparison commit.
+ * @param string $root Repository checkout.
+ * @param string $path Project-relative admitted source path.
+ * @param array{base:?string,tracked:array<string,true>,changed:array<string,true>} $comparison Immutable source evidence.
+ * @return ?string Prior contents, an empty string for a file absent from the base, or null outside the comparison delta.
+ */
+function ui_component_previous_source(string $root, string $path, array $comparison): ?string
+{
+    if ($comparison['base'] === null) {
+        return null;
+    }
+    if (!isset($comparison['tracked'][$path])) {
+        return '';
+    }
+    if (!isset($comparison['changed'][$path])) {
+        return null;
+    }
+    $blob = source_git_read(['cat-file', 'blob', $comparison['base'] . ':' . $path], $root);
+    if ($blob['status'] !== 0) {
+        throw new RuntimeException("UI ownership comparison source is unavailable for $path.");
+    }
+    return $blob['stdout'];
+}
+
 $inventoryOption = $argv[1] ?? '';
 $reportInventory = $inventoryOption === '--inventory' || str_starts_with($inventoryOption, '--inventory=');
 $root = str_starts_with($inventoryOption, '--inventory=') ? substr($inventoryOption, strlen('--inventory=')) : dirname(__DIR__);
@@ -344,9 +466,12 @@ require_once $root . '/app/release_file_policy.php';
 require_once $root . '/app/views/ui_components.php';
 $registry = \Gallery\Views\view_ui_component_registry();
 $sourcePaths = ui_component_source_paths($root);
+$comparison = ui_component_comparison($root, str_starts_with($inventoryOption, '--inventory='));
 $owners = [];
 $findings = [];
 $renderers = [];
+$specializations = [];
+$canonical = [];
 $styleDirectory = 'public/assets/styles/';
 $tokenPath = $styleDirectory . 'ui-tokens.css';
 $tokenSource = file_get_contents("$root/$tokenPath");
@@ -365,6 +490,18 @@ foreach ($registry as $family => $contract) {
                 || !isset($contract['rendered_parts'][$specimen['class']])) {
                 $findings[] = "$path: $hook requires reviewed PHP scope, component and browser evidence reference";
             }
+        }
+    }
+    foreach ($contract['specialized_consumers'] ?? [] as $path => $consumers) {
+        foreach ($consumers as $identifier => $consumer) {
+            if (($sourcePaths[$path]['scope'] ?? '') !== 'Web Gallery'
+                || ($sourcePaths[$consumer['owner'] ?? '']['scope'] ?? '') !== 'Web Gallery'
+                || trim($consumer['purpose'] ?? '') === '' || trim($consumer['reason'] ?? '') === ''
+                || !is_file($root . '/' . ($consumer['browser_fixture'] ?? '')) || isset($specializations[$path][$identifier])) {
+                $findings[] = "$path: $identifier requires unique production scope, owner, purpose, rationale and browser evidence reference";
+                continue;
+            }
+            $specializations[$path][$identifier] = $family;
         }
     }
     foreach ([...$contract['classes'], ...$contract['css_aliases']] as $class) {
@@ -386,11 +523,26 @@ foreach ($registry as $family => $contract) {
             $contract['owned_declarations'],
             in_array($family, ['dialog', 'progress'], true),
             $contract['rendered_parts'] ?? [],
+            $specializations[$path] ?? [],
         ) as $finding) {
             $findings[] = "$path: $finding";
         }
     }
     $css = file_get_contents("$root/$file");
+    $componentSelectors = array_fill_keys(array_map(
+        static fn (string $class): string => '.' . $class,
+        $contract['classes'],
+    ), true);
+    $canonical[$family] = $owner + ['signatures' => array_filter(
+        ui_component_css_appearance_signatures($css, $owner['properties']),
+        static fn (array $selectors): bool => array_filter(
+            $selectors,
+            static fn (string $selector): bool => array_intersect_key(
+                array_fill_keys(array_map('trim', explode(',', $selector)), true),
+                $componentSelectors,
+            ) !== [],
+        ) !== [],
+    )];
     preg_match_all('/var\((--ui-[\w-]+)/', $css, $usedTokens);
     if (array_diff($usedTokens[1], $contract['tokens']) || array_diff($contract['tokens'], $usedTokens[1])) {
         $findings[] = "$file: semantic token usage differs from the registry";
@@ -456,8 +608,22 @@ foreach ($sourcePaths as $path => $metadata) {
         continue;
     }
     $markers = ui_component_source_markers($source, $metadata['kind'], $renderers);
-    $usage = ui_component_inventory_rows($path, $markers, $registry, $source);
+    $usage = ui_component_inventory_rows($path, $markers, $registry, $source, $specializations[$path] ?? []);
     array_push($discoveryFindings, ...$usage['findings']);
+    $priorSource = ui_component_previous_source($root, $path, $comparison);
+    if ($priorSource !== null || isset($specializations[$path]) || str_contains($source, 'ui-specialization')
+        || str_contains($source, 'uiSpecialization')) {
+        $priorMarkers = $priorSource === null ? null : ui_component_source_markers($priorSource, $metadata['kind'], $renderers);
+        if ($metadata['kind'] === 'javascript') {
+            array_push($markers, ...ui_component_literal_builders($source));
+            if ($priorMarkers !== null) {
+                array_push($priorMarkers, ...ui_component_literal_builders($priorSource));
+            }
+        }
+        array_push($discoveryFindings, ...ui_component_new_consumer_findings(
+            $path, $markers, $priorMarkers, $specializations[$path] ?? [],
+        ));
+    }
     if ($reportInventory) {
         array_push($consumers, ...$usage['consumers']);
     }
@@ -481,6 +647,9 @@ foreach ($themeSources as $path) {
 foreach ($cssSources as $file => $source) {
     array_push($findings, ...ui_component_appearance_findings($source, $owners, $file));
     array_push($findings, ...ui_token_findings($source, $tokenOwners, $file));
+    if (isset($sourcePaths[$file])) {
+        array_push($findings, ...ui_component_duplicate_appearance_findings($source, $file, $canonical));
+    }
 }
 // Keep the historic public notice rule at its owner while other legacy
 // notice consumers retain their scoped presentation until migration.
@@ -498,11 +667,16 @@ if ($reportInventory) {
     ksort($classificationCounts, SORT_STRING);
     echo json_encode([
         'sources' => $sourcePaths,
+        'comparison_base' => $comparison['base'],
         'theme_stylesheet_generators' => $themeSources,
         'family_verification' => array_map(
             static fn (array $contract): array => $contract['verification'],
             $registry,
         ),
+        'named_specializations' => array_filter(array_map(
+            static fn (array $contract): array => $contract['specialized_consumers'] ?? [],
+            $registry,
+        )),
         'counts' => $classificationCounts,
         'consumers' => $consumers,
         'findings' => $findings,
@@ -640,10 +814,15 @@ $newPhp = <<<'PHP'
     echo '<span class="ui-navigation__link">Incorrect native destination</span>';
     echo '<th class="ui-table__row-heading" scope="row">Gallery</th>';
     echo '<th class="ui-table__row-heading" scope="col">Wrong table heading scope</th>';
+    echo '<dialog aria-label="Preferences">Local dialog</dialog>';
+    echo '<dialog class="ui-dialog" aria-label="Preferences">Shared dialog</dialog>';
+    echo '<aside role="dialog" aria-label="Drawer">Drawer</aside>';
     PHP;
 $newJs = <<<'JS'
     const action = document.createElement('button');
     action.className = 'ui-button--invented';
+    transfer.innerHTML = '<progress aria-label="Transfer"></progress>';
+    summary.innerHTML = '<progress class="ui-progress__bar" aria-label="Transfer"></progress>';
     JS;
 $newPhpUsage = ui_component_inventory_rows(
     'app/views/new_workspace.php',
@@ -662,10 +841,88 @@ if ($newPhpUsage['findings'] !== [
     'app/views/new_workspace.php:8: Unexpected <span> for ui-navigation__link',
     'app/views/new_workspace.php:8: ui-navigation__link requires href="',
     'app/views/new_workspace.php:10: ui-table__row-heading requires scope="row"',
-] || $newJsUsage['findings'] !== ['public/assets/new_workspace.js:2: Unknown button class ui-button--invented']
+    'app/views/new_workspace.php:11: Native <dialog> requires ui-dialog in the scoped source',
+] || $newJsUsage['findings'] !== [
+    'public/assets/new_workspace.js:2: Unknown button class ui-button--invented',
+    'public/assets/new_workspace.js:3: Native <progress> requires ui-progress__bar in the scoped source',
+]
     || !in_array('Canonical', array_column($newPhpUsage['consumers'], 'classification'), true)
     || !in_array(null, array_column($newJsUsage['consumers'], 'classification'), true)) {
     $findings[] = 'Discovery failed to distinguish registered usage and native candidates outside explicit source scopes';
+}
+
+$ordinaryControlsPath = 'app/views/extra_controls.php';
+$existingControls = <<<'PHP'
+    <?php
+    echo '<button type="submit" class="legacy-submit">Save</button>';
+    PHP;
+$changedControls = $existingControls . <<<'PHP'
+
+    echo '<input type="search" name="query">';
+    echo '<button type="submit" class="ui-button" style="margin:0">Search</button>';
+    PHP;
+$existingMarkers = ui_component_source_markers($existingControls, 'php', $renderers);
+$changedMarkers = ui_component_source_markers($changedControls, 'php', $renderers);
+$newControls = ui_component_new_consumer_findings($ordinaryControlsPath, $changedMarkers, $existingMarkers, []);
+if (count($newControls) !== 1 || !str_contains($newControls[0], 'new <input> markup')) {
+    $findings[] = 'The comparison must reject an added ordinary field and admit a shared action with layout-only styling';
+}
+
+$dynamicProducerPath = 'public/assets/extra_controls.js';
+$dynamicControls = <<<'JS'
+    const apply = document.createElement('button');
+    apply.className = 'local-action';
+    toolbar.append(apply);
+    const search = document.createElement('button');
+    search.classList.add('ui-button', 'ui-button--quiet');
+    toolbar.append(search);
+    const reset = document.createElement('button');
+    toolbar.append(reset);
+    // search.className = 'local-action';
+    JS;
+$newBuilders = ui_component_new_consumer_findings(
+    $dynamicProducerPath, ui_component_literal_builders($dynamicControls), [], [],
+);
+if (count($newBuilders) !== 2 || !str_contains($newBuilders[0], ':1: new <button> DOM builder')
+    || !str_contains($newBuilders[1], ':7: new <button> DOM builder')) {
+    $findings[] = 'The independent constructor check must reject both local and unstyled new DOM actions';
+}
+
+$specializedBuilder = <<<'JS'
+    const documentViewer = document.createElement('dialog');
+    documentViewer.className = 'special-presentation';
+    documentViewer.dataset.uiSpecialization = 'fixture-document-viewer';
+    JS;
+$specializedMarkers = ui_component_literal_builders($specializedBuilder);
+$unregistered = ui_component_new_consumer_findings($dynamicProducerPath, $specializedMarkers, [], []);
+$registered = ['fixture-document-viewer' => 'dialog'];
+if (count($unregistered) !== 1 || !str_contains($unregistered[0], 'unregistered, mismatched or repeated specialization')
+    || ui_component_new_consumer_findings($dynamicProducerPath, $specializedMarkers, [], $registered) !== []
+    || ui_component_new_consumer_findings($dynamicProducerPath, [], [], $registered) === []) {
+    $findings[] = 'A named DOM specialization must have one matching reviewed producer and cannot waive another control';
+}
+
+$duplicateBody = array_key_first($canonical['button']['signatures']);
+if ($duplicateBody === null || ui_component_duplicate_appearance_findings(
+    '.new-local-action { ' . $duplicateBody . '; }',
+    'public/assets/styles/feature.css',
+    $canonical,
+) !== ['public/assets/styles/feature.css: .new-local-action duplicates button appearance from public/assets/styles/ui-button.css']
+    || ui_component_duplicate_appearance_findings('.new-local-action { grid-column:2; color:var(--ink); }', 'feature.css', $canonical) !== []) {
+    $findings[] = 'The appearance comparison must reject a copied canonical rule and admit unrelated feature layout';
+}
+
+$button = $registry['button'];
+$inlineAppearance = ui_markup_findings(
+    '<button class="ui-button" style = "background: red">Submit</button>',
+    [], 'button', $button['classes'], $button['states'], $button['owned_declarations'],
+);
+$inlineData = ui_markup_findings(
+    '<button class="ui-button" data-style="background: red" style="grid-column:2">Submit</button>',
+    [], 'button', $button['classes'], $button['states'], $button['owned_declarations'],
+);
+if ($inlineAppearance !== ['Inline appearance override for button'] || $inlineData !== []) {
+    $findings[] = 'An inline appearance declaration must fail while independent data and layout remain valid';
 }
 
 $previewSpecimenPath = 'app/views/admin_theme.php';

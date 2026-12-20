@@ -41,7 +41,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/support/php_source.php';
 
 use function Gallery\Controllers\admin_log_archive_activity_view_model;
+use function Gallery\Views\view_render_admin_log_archive_policy;
 use function Gallery\Views\view_render_admin_log_archive_policy_diagnostics;
+use function Gallery\Views\view_render_admin_log_archive_segment_picker;
 use function Gallery\Services\admin_log_archive_day_bounds;
 use function Gallery\Services\admin_log_archive_catalog_current;
 use function Gallery\Services\admin_log_archive_catalog_empty;
@@ -57,6 +59,7 @@ require_once __DIR__ . '/../app/services/logs.php';
 require_once __DIR__ . '/../app/services/admin_log_archives.php';
 require_once __DIR__ . '/../app/controllers/admin_logs.php';
 require_once __DIR__ . '/../app/helpers_request.php';
+require_once __DIR__ . '/../app/views/admin_ui.php';
 require_once __DIR__ . '/../app/views/admin_log_archive_policy.php';
 
 /**
@@ -316,8 +319,14 @@ $diagnosticViewModel = [
 ob_start();
 view_render_admin_log_archive_policy_diagnostics($diagnosticViewModel);
 $diagnosticHtml = (string) ob_get_clean();
-$diagnosticSummary = strpos($diagnosticHtml, '<summary>Advanced maintenance diagnostics</summary>');
-$evidenceSummary = strpos($diagnosticHtml, '<summary>Evidence and troubleshooting</summary>');
+$diagnosticSummary = strpos(
+    $diagnosticHtml,
+    '<details class="admin-log-archive-diagnostics ui-disclosure"><summary class="ui-disclosure__summary">Advanced maintenance diagnostics</summary>',
+);
+$evidenceSummary = strpos(
+    $diagnosticHtml,
+    '<details class="admin-log-archive-evidence ui-disclosure ui-disclosure--flat"><summary class="ui-disclosure__summary">Evidence and troubleshooting</summary>',
+);
 $evidenceClose = $evidenceSummary === false
     ? false
     : strpos($diagnosticHtml, '</details>', $evidenceSummary);
@@ -331,16 +340,14 @@ $runAction = '<form method="post" action="' . $escapedActionUrl
     . '" class="admin-log-archive-policy-run-form">';
 assert_admin_log_archive_maintenance(
     $diagnosticSummary !== false
-        && !str_contains($diagnosticHtml, '<details class="admin-log-archive-diagnostics" open')
         && $evidenceSummary !== false
-        && !str_contains($diagnosticHtml, '<details class="admin-log-archive-evidence" open')
         && $evidenceClose !== false
         && $outerClose !== false
         && $evidenceClose < $outerClose
         && strpos($diagnosticHtml, 'verifying &lt;checkpoint&gt;') > $diagnosticSummary
         && strpos($diagnosticHtml, 'archive_verify &lt;raw-reason&gt;') > $evidenceSummary
         && strpos($diagnosticHtml, 'verifying &lt;raw-job&gt;') > $evidenceSummary
-        && str_contains($diagnosticHtml, 'admin-log-archive-state-chip'),
+        && str_contains($diagnosticHtml, 'class="admin-log-archive-state-chip ui-chip-badge"'),
     'Technical archive status and raw job detail must remain escaped inside collapsed diagnostics disclosures.',
 );
 $diagnosticDataChecks = [
@@ -375,6 +382,60 @@ assert_admin_log_archive_maintenance(
         && !str_contains($diagnosticHtml, 'data-archive-activity')
         && !str_contains($diagnosticHtml, ' disabled'),
     'Diagnostics must retain the exact authorized run form, policy effect and segment links without implying active work.',
+);
+
+$editorModel = $diagnosticViewModel + [
+    'settings' => [
+        'live_retention_days' => 7,
+        'archive_cleanup_enabled' => true,
+    ],
+    'live_retention_options' => [
+        ['value' => '7', 'label' => '7 days'],
+        ['value' => '30', 'label' => '30 days'],
+    ],
+];
+ob_start();
+view_render_admin_log_archive_policy($editorModel, false);
+$editorHtml = (string) ob_get_clean();
+assert_admin_log_archive_maintenance(
+    str_contains($editorHtml, '<details class="admin-log-archive-policy-editor ui-disclosure" data-admin-log-policy-editor>')
+        && str_contains($editorHtml, 'method="post" action="' . $escapedActionUrl . '"')
+        && str_contains($editorHtml, 'class="admin-log-archive-policy-form ui-disclosure__body"')
+        && str_contains($editorHtml, 'name="archive_action" value="save_retention"')
+        && str_contains($editorHtml, 'name="csrf_token" value="test-token"')
+        && str_contains($editorHtml, 'for="admin-log-retention_days"')
+        && str_contains($editorHtml, 'class="ui-field__control" id="admin-log-retention_days" name="retention_days"')
+        && str_contains($editorHtml, '<option value="7" selected>7 days</option>')
+        && str_contains($editorHtml, 'name="archive_cleanup_enabled" value="1" checked')
+        && str_contains($editorHtml, 'type="checkbox" name="confirm_direct_delete" value="1"'),
+    'The collapsed policy must retain labelled controls, the saved native state, authorized save and explicit deletion consent.',
+);
+ob_start();
+view_render_admin_log_archive_policy($editorModel + ['editing' => true], false);
+$reopenedEditorHtml = (string) ob_get_clean();
+assert_admin_log_archive_maintenance(
+    str_contains($reopenedEditorHtml, 'data-admin-log-policy-editor open>'),
+    'A returned policy form must retain the requested open editor state.',
+);
+
+ob_start();
+view_render_admin_log_archive_segment_picker([
+    'date' => '2026-12-09',
+    'kind' => 'json',
+    'segment_count' => 3,
+    'view_action' => '/index.php/admin_log_archive_view',
+    'download_action' => '/index.php/admin_log_archive_download',
+]);
+$segmentPickerHtml = (string) ob_get_clean();
+assert_admin_log_archive_maintenance(
+    str_contains($segmentPickerHtml, 'class="ui-surface admin-log-archive-segment-picker"')
+        && str_contains($segmentPickerHtml, '<form method="get" action="/index.php/admin_log_archive_view">')
+        && str_contains($segmentPickerHtml, '<form method="get" action="/index.php/admin_log_archive_download">')
+        && str_contains($segmentPickerHtml, '<option value="json" selected>JSON data</option>')
+        && str_contains($segmentPickerHtml, 'for="admin-log-archive-view-part"')
+        && str_contains($segmentPickerHtml, 'for="admin-log-archive-download-part"')
+        && substr_count($segmentPickerHtml, 'type="number" name="part" min="1" max="3" value="1" required') === 2,
+    'The native segment picker must label and bound the part independently for its view and download forms.',
 );
 
 assert_admin_log_archive_maintenance(

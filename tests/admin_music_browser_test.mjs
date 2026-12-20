@@ -252,7 +252,8 @@ try {
     setupGalleryMusicPlayback();
     let root = document.querySelector('[data-admin-music]');
     const rowPlayStyleSample = root.querySelector('.admin-music-row-play');
-    check(rowPlayStyleSample && getComputedStyle(rowPlayStyleSample).borderStyle === 'none'
+    check(rowPlayStyleSample?.matches('.ui-button--quiet.ui-button--icon')
+        && getComputedStyle(rowPlayStyleSample).borderStyle === 'none'
         && getComputedStyle(rowPlayStyleSample).backgroundColor === 'rgba(0, 0, 0, 0)',
         'Catalog row Play uses the borderless contextual action');
     const catalogPlayer = root.querySelector('.admin-music-catalog');

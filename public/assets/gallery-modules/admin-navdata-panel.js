@@ -167,6 +167,19 @@ function setupNavigationDataLookupForms() {
 }
 
 /**
+ * Keep the lookup announcement and its compatibility hooks on the same state.
+ *
+ * @param {HTMLElement} result Existing live region.
+ * @param {'info'|'success'|'error'} state Lookup feedback state.
+ * @return {void} Updates the live region presentation.
+ */
+function setNavigationDataLookupState(result, state) {
+    result.dataset.uiState = state;
+    result.classList.toggle('is-error', state === 'error');
+    result.classList.toggle('is-ok', state === 'success');
+}
+
+/**
  * Run one navigation-data lookup and render the JSON result in a compact view.
  *
  * @param {HTMLFormElement} form Lookup form.
@@ -183,18 +196,18 @@ async function runNavigationDataLookup(form) {
     const ident = input.value.trim();
     if (ident.length < ADMIN_NAVDATA_LOOKUP_MIN_CHARACTERS) {
         result.textContent = i18n('admin.navdata.lookup_min_chars', 'Enter at least two characters.');
-        result.classList.add('is-error');
+        setNavigationDataLookupState(result, 'error');
         return;
     }
 
     const baseUrl = String(form.dataset.navdataLookupUrl || '').trim();
     if (baseUrl === '') {
         result.textContent = i18n('admin.navdata.lookup_url_missing', 'Lookup URL is missing.');
-        result.classList.add('is-error');
+        setNavigationDataLookupState(result, 'error');
         return;
     }
 
-    result.classList.remove('is-error', 'is-ok');
+    setNavigationDataLookupState(result, 'info');
     result.textContent = i18n('admin.navdata.looking_up', 'Looking up {ident}...', {ident: ident.toUpperCase()});
 
     const separator = baseUrl.includes('?') ? '&' : '?';
@@ -206,14 +219,14 @@ async function runNavigationDataLookup(form) {
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) {
-            result.classList.add('is-error');
+            setNavigationDataLookupState(result, 'error');
             result.textContent = String(payload.error || i18n('admin.navdata.lookup_failed', 'Lookup failed.'));
             return;
         }
-        result.classList.add('is-ok');
         result.innerHTML = renderNavigationDataPoint(payload.point);
+        setNavigationDataLookupState(result, 'success');
     } catch (error) {
-        result.classList.add('is-error');
+        setNavigationDataLookupState(result, 'error');
         result.textContent = i18n('admin.navdata.lookup_failed_with_error', 'Lookup failed: {error}', {error: String(error && error.message ? error.message : error)});
     }
 }

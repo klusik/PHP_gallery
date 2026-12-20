@@ -63,7 +63,7 @@ function view_render_download_legacy_confirmation(array $viewModel): void
         '<input type="hidden" name="capability" value="'
             . e($capability)
             . '">';
-    echo '<button type="submit" class="button">' . e($label) . '</button>';
+    echo '<button type="submit" class="button ui-button">' . e($label) . '</button>';
     echo '</form>';
     echo '</div></section>';
     render_footer();

@@ -1,5 +1,62 @@
 # Patch notes
 
+## Version 1.15.0
+
+This release expanded the shared web interface components across Admin and
+public pages and added Theme controls for shared components and public tags.
+
+### Highlights
+
+#### Shared interface components
+
+- Completed the Stage 5 adoption of shared fields, buttons, tables, navigation,
+  and disclosures in the remaining Admin and public views. Gallery Dates gained
+  a scrollable table for narrow screens. Theme Language, Layout, and Media
+  grouped secondary settings in native disclosures. [#519](https://github.com/klusik/PHP_gallery/issues/519)
+
+#### Theme appearance
+
+- Added presets for component spacing, control height, corner radius, panel
+  opacity, and elevation under Theme → Appearance → Advanced appearance.
+  Updated the Component Catalog to show saved presets with its active, light,
+  and dark palettes. [#519](https://github.com/klusik/PHP_gallery/issues/519)
+- Added public tag presets and overrides for shape, spacing, typography, and
+  colors under Cards & tags. Added a Tag pill profile to the Live Visual CSS
+  Editor for supported card, hero, and photo contexts.
+  [#184](https://github.com/klusik/PHP_gallery/issues/184)
+
+### Technical Details
+
+#### Backend and frontend
+
+- Updated `app/services/theme.php` to normalize appearance presets and tag
+  values and generate scoped CSS. Default and reset values preserved the
+  installed appearance and existing Custom CSS precedence.
+- Updated `app/views/ui_components.php` and the shared styles to define common
+  presentation while preserving native selection, disclosure, and form
+  behavior. Updated all four interface translations and manual sources.
+
+#### Tests
+
+- Extended `tests/ui_component_ownership_test.php` to detect competing styles,
+  copied declarations, and invalid component markup. Updated browser coverage
+  for the shared controls, Theme presets, and the Tag pill editor, including
+  font weight, reset, undo, and redo.
+
+### User Impact
+
+#### For visitors
+
+- Shared navigation and controls became more consistent across public views.
+  Public tag links and labels can reflect the site's chosen appearance.
+
+#### For administrators
+
+- Theme settings made common control and tag adjustments available without
+  writing CSS. The visual editor kept its tag edits in draft until Save
+  overrides. Gallery Dates and Theme settings remained usable on narrow
+  screens with local table scrolling and collapsible secondary groups.
+
 ## Version 1.14.8
 
 PHP Gallery 1.14.8 adds a scheduled Configuration Audit to Admin Overview

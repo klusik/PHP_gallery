@@ -513,7 +513,8 @@ function view_render_lightbox(array $viewModel): void
     // Activation needs an explicit action even when the link hides its HUD.
     echo
         "\n\n                <!-- Presentation activation -->\n"
-            . '                <section class="presentation-consent" data-presentation-consent data-modal-focus-scope'
+            . '                <section class="presentation-consent ui-surface ui-surface--media ui-surface--elevated"'
+            . ' data-presentation-consent data-modal-focus-scope'
             . ' role="group" aria-labelledby="presentation-consent-title" hidden>'
             . "\n                    " . '<h2 id="presentation-consent-title">'
             . e(t('presentation.confirm_start', 'Start presentation'))
@@ -524,18 +525,18 @@ function view_render_lightbox(array $viewModel): void
                 'Your browser needs a click to start with the link settings.',
             ))
             . '</p>'
-            . "\n                    " . '<div class="presentation-consent-actions"><button type="button"'
+            . "\n                    " . '<div class="presentation-consent-actions"><button type="button" class="ui-button ui-button--quiet"'
             . ' data-presentation-confirm>'
             . view_music_control_icon('play')
             . '<span>'
             . e(t('presentation.confirm_start', 'Start presentation'))
-            . '</span></button><button type="button" data-presentation-cancel'
+            . '</span></button><button type="button" class="ui-button ui-button--quiet ui-button--icon" data-presentation-cancel'
             . ' aria-label="'
             . e(t('lightbox.close', 'Close'))
             . '"'
             . ' title="'
             . e(t('lightbox.close', 'Close'))
-            . '">×</button>'
+            . '"><span aria-hidden="true">×</span></button>'
             . "</div>\n                </section>";
     echo
         "\n\n                <!-- Lightbox navigation -->\n"
@@ -770,30 +771,25 @@ function view_music_control_icon(string $action): string
  * @param string $identity Safe unique public/editor identity for fragment reuse.
  * @param string $csrf Controller-prepared session CSRF token; empty for isolated
  *     render consumers that cannot issue a persistent share request.
- * @param bool $adminEditor Use the compact Admin disclosure trigger.
  * @return string Native disclosure, playback controls and selectable copy field.
  */
 function view_presentation_share(
     string $url,
     string $identity,
     string $csrf = '',
-    bool $adminEditor = false,
 ): string {
     $label = t('presentation.share');
     $html =
-        "\n                        " . '<details class="gallery-media-widget presentation-share-widget'
-        . ($adminEditor ? ' ui-disclosure ui-disclosure--popover' : '')
-        . '" data-gallery-media-widget data-presentation-share-widget>'
-        . "\n                            " . '<summary class="music-icon'
-        . ($adminEditor ? ' ui-disclosure__summary' : '')
-        . '" aria-label="'
+        "\n                        " . '<details class="gallery-media-widget presentation-share-widget ui-disclosure ui-disclosure--popover"'
+        . ' data-gallery-media-widget data-presentation-share-widget>'
+        . "\n                            " . '<summary class="music-icon ui-disclosure__summary" aria-label="'
         . e($label)
         . '" title="'
         . e($label)
         . '" aria-expanded="false">'
         . view_music_control_icon('share')
         . '</summary>'
-        . "\n                            " . '<section class="gallery-media-panel presentation-share-panel" id="'
+        . "\n                            " . '<section class="gallery-media-panel presentation-share-panel ui-surface ui-surface--media ui-surface--elevated" id="'
         . e('presentation-share-' . $identity)
         . '" data-gallery-media-panel'
         . ' data-presentation-share-panel data-presentation-url="'
@@ -803,9 +799,9 @@ function view_presentation_share(
             . "\n                                " . '<header><h3>'
         . e($label)
         . '</h3><button type="button"'
-        . ' class="gallery-media-close" data-media-close aria-label="'
+        . ' class="gallery-media-close ui-button ui-button--quiet ui-button--icon" data-media-close aria-label="'
         . e(t('lightbox.close'))
-        . '">×</button></header>'
+        . '"><span aria-hidden="true">×</span></button></header>'
         . "\n                                " . '<div class="gallery-media-body">'
             . "\n                                    " . '<div class="presentation-share-options">';
     foreach ([
@@ -868,17 +864,17 @@ function view_presentation_share(
         "\n                                    " . '<div class="presentation-share-link-row">'
         . '<label class="presentation-share-link"><span class="visually-hidden">'
         . e(t('presentation.link'))
-        . '</span><input type="url" readonly'
+        . '</span><input class="ui-field__control" type="url" readonly'
         . ' data-presentation-copy value=""></label>'
         . '<button type="button"'
-        . ' class="music-icon" data-presentation-copy-button title="'
+        . ' class="music-icon ui-button ui-button--quiet ui-button--icon" data-presentation-copy-button title="'
         . e(t('presentation.copy'))
         . '" aria-label="'
         . e(t('presentation.copy'))
         . '">'
         . view_music_control_icon('copy')
         . '</button></div>'
-            . "\n                                    " . '<output role="status" aria-live="polite"'
+            . "\n                                    " . '<output class="ui-feedback" data-ui-state="info" role="status" aria-live="polite"'
         . ' data-presentation-status data-copied="'
         . e(t('presentation.copied'))
         . '" data-copy-failed="'
@@ -967,27 +963,27 @@ function view_media_panel_start(
         echo
             "\n                            " . '<div class="gallery-media-inline">'
                 . '<header><h3>' . e($title) . '</h3>'
-                . '<span class="gallery-media-count">' . $count
+                . '<span class="gallery-media-count ui-chip-badge" data-ui-state="neutral">' . $count
                 . '</span>' . $toolbarHtml
                 . '</header>'
                     . "\n                                " . '<div class="gallery-media-body">';
         return;
     }
     echo
-        "\n                            " . '<details class="gallery-media-widget" data-gallery-media-widget>'
-            . "\n                                " . '<summary aria-controls="'
+        "\n                            " . '<details class="gallery-media-widget ui-disclosure ui-disclosure--popover" data-gallery-media-widget>'
+            . "\n                                " . '<summary class="ui-disclosure__summary" aria-controls="'
             . e($id)
             . '">'
             . $icon
             . '<span>'
             . e($title)
             . '</span>'
-            . '<span class="gallery-media-count">'
+            . '<span class="gallery-media-count ui-chip-badge" data-ui-state="neutral">'
             . $count
             . '</span>'
             . '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
             . '<path d="m9 5 7 7-7 7"/></svg></summary>'
-            . "\n                                " . '<div class="gallery-media-panel" id="'
+            . "\n                                " . '<div class="gallery-media-panel ui-surface ui-surface--elevated" id="'
             . e($id)
             . '"'
             . ' data-gallery-media-panel role="region" aria-labelledby="'
@@ -998,7 +994,7 @@ function view_media_panel_start(
             . '-title">'
             . e($title)
             . '</h3>'
-            . '<button type="button" class="gallery-media-close"'
+            . '<button type="button" class="gallery-media-close ui-button ui-button--quiet ui-button--icon"'
             . ' data-media-close aria-label="'
             . e(t('lightbox.close'))
             . '" title="'
@@ -1081,7 +1077,7 @@ function view_public_gallery_presentation(
 {
     return (
         "\n\n                        <!-- Presentation and sharing controls -->\n"
-            . '                        <div class="gallery-presentation" data-gallery-presentation>'
+            . '                        <div class="gallery-presentation ui-surface ui-surface--translucent" data-gallery-presentation>'
             . "\n                            " . '<p class="gallery-presentation-caption">'
             . e(t(
                 $hasMusic
@@ -1090,7 +1086,7 @@ function view_public_gallery_presentation(
             ))
             . '</p>'
             . "\n                            " . '<div class="gallery-presentation-actions">'
-            . "\n                                " . '<a class="button secondary" href="'
+            . "\n                                " . '<a class="button secondary ui-button ui-button--secondary" href="'
             . e($url)
             . '"'
             . ' data-gallery-presentation-start>'

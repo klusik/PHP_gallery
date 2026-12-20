@@ -17,6 +17,7 @@ License: MIT
 <link rel="stylesheet" href="/public/assets/styles/ui-disclosure.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-feedback.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-field.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-help.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-surface.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-table.css">
 <link rel="stylesheet" href="/public/assets/styles/admin-dashboard.css">
@@ -691,6 +692,14 @@ try {
         && scanIcon.querySelector('svg') && refreshIcon.querySelector('svg')
         && scanIcon.getBoundingClientRect().y === refreshIcon.getBoundingClientRect().y,
         'Localized icon actions remain accessible and share one aligned action row');
+    check([scanIcon, refreshIcon].every(action =>
+        action.matches('.ui-button--icon') && action.getBoundingClientRect().height === BUTTON_DESKTOP_MIN_HEIGHT
+        && action.querySelector('svg').getBoundingClientRect().width === 16),
+        'Cache commands adopt the desktop button height and canonical 16-pixel icons');
+    check(retainedDetails.matches('.ui-disclosure--flat')
+        && retainedDetails.querySelector(':scope > .ui-disclosure__summary')
+        && retainedDetails.querySelector('.ui-table__row-heading[scope="row"]'),
+        'The retained cache details use native disclosure and table owners');
     let releaseManual = null, releaseAfterManualRead = null;
     const passiveFetch = window.fetch;
     retainedForm.action = '/fixture-lifecycle';

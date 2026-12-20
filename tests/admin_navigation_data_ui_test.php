@@ -217,7 +217,13 @@ namespace {
         str_contains($page, 'admin-navdata-tools')
             && str_contains(
                 $page,
-                '<details class="panel admin-navdata-rules-panel">',
+                '<details class="admin-navdata-rules-panel ui-disclosure">',
+            )
+            && str_contains($page, '<summary class="ui-disclosure__summary">Fallback rules</summary>')
+            && str_contains($page, 'class="ui-field__control" name="ident"')
+            && str_contains(
+                $page,
+                'class="admin-navdata-lookup-result ui-feedback ui-feedback--notice" data-ui-state="info"',
             )
             && str_contains($page, 'aria-live="polite" hidden'),
         'Secondary tools stay compact and detailed explanations/results are initially collapsed.',

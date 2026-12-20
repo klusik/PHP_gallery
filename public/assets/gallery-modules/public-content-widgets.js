@@ -497,8 +497,11 @@ export function setupPublicContentWidgets() {
         }
         const close = document.createElement('button');
         close.type = 'button';
-        close.className = 'public-widget-dismiss';
-        close.textContent = '\u00d7';
+        close.className = 'public-widget-dismiss ui-button ui-button--secondary ui-button--icon';
+        const icon = document.createElement('span');
+        icon.textContent = '\u00d7';
+        icon.setAttribute('aria-hidden', 'true');
+        close.append(icon);
         close.setAttribute('aria-label', widget.dataset.publicWidgetDismissLabel || 'Close');
         close.title = widget.dataset.publicWidgetDismissLabel || 'Close';
         close.addEventListener('click', () => {

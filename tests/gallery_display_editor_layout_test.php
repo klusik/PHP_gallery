@@ -472,11 +472,20 @@ namespace {
             < strpos($identityHtml, 'admin-gallery-advanced-settings'),
         'Smart attachments must remain directly discoverable before Advanced settings.',
     );
+    preg_match(
+        '/<details class="([^"]*\badmin-gallery-route-disclosure\b[^"]*)"[^>]*>/',
+        $identityHtml,
+        $routeDisclosure,
+    );
     display_editor_assert(
         substr_count($identityHtml, 'name="flight_route_text"') === 1
+            && array_diff(
+                ['ui-disclosure', 'ui-disclosure--popover'],
+                explode(' ', $routeDisclosure[1] ?? ''),
+            ) === []
             && str_contains(
                 $identityHtml,
-                'class="admin-gallery-route-disclosure"',
+                'class="admin-gallery-route-content ui-disclosure__body ui-surface ui-surface--elevated"',
             )
             && str_contains($identityHtml, '<svg aria-hidden="true"')
             && str_contains($identityHtml, 'aria-label="Flight route map"')
@@ -484,10 +493,7 @@ namespace {
                 $identityHtml,
                 'admin-gallery-route-disclosure',
             )
-            && !str_contains(
-                $identityHtml,
-                '<details class="admin-gallery-route-disclosure" open',
-            ),
+            && !preg_match('/\sopen(?:[=\s]|>)/', $routeDisclosure[0] ?? ''),
         'Identity must expose one manually editable route in its compact icon disclosure.',
     );
     ob_start();

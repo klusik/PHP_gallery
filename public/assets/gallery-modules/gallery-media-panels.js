@@ -373,6 +373,7 @@ async function generatePresentationLink(panel, draft) {
     const button = panel.querySelector('[data-presentation-copy-button]');
     input.value = '';
     button.disabled = true;
+    status.dataset.uiState = 'working';
     status.textContent = status.dataset.linkPending;
     const body = new URLSearchParams({
         action: 'presentation_share',
@@ -399,10 +400,12 @@ async function generatePresentationLink(panel, draft) {
         if (destination.origin !== location.origin) throw new Error(status.dataset.linkFailed);
         input.value = destination.href;
         button.disabled = false;
+        status.dataset.uiState = 'info';
         status.textContent = '';
     } catch {
         if (presentationShareRequests.get(panel) !== state
             || state.controller.signal.aborted || !panel.isConnected) return;
+        status.dataset.uiState = 'error';
         status.textContent = status.dataset.linkFailed;
     }
 }
@@ -417,10 +420,12 @@ async function copyPresentationLink(panel) {
     const input = panel.querySelector('[data-presentation-copy]');
     try {
         await navigator.clipboard.writeText(input.value);
+        status.dataset.uiState = 'success';
         status.textContent = status.dataset.copied;
     } catch {
         // Permanent browser capability fallback owned by this copy action:
         // denied clipboard access leaves the same URL selectable by keyboard.
+        status.dataset.uiState = 'warning';
         status.textContent = status.dataset.copyFailed;
         input.focus();
         input.select();

@@ -1050,7 +1050,7 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
     background: #050505;
     transition: opacity var(--lightbox-transition-duration, 80ms) ease;
 }
-.lightbox button {
+.lightbox button:where(:not(.ui-button, .ui-help__trigger)) {
     border-color: #fffdf8;
 }
 .lightbox-vote {
@@ -1948,7 +1948,8 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 .gallery-pdf-table { width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.85rem; }
 .gallery-pdf-size-column { width: 5.5rem; }
 .gallery-pdf-pages-column { width: 3rem; }
-.gallery-pdf-actions-column { width: 4rem; }
+/* Leave room for both native links and their cell spacing. */
+.gallery-pdf-actions-column { width: calc(2 * var(--ui-control-height) + 1rem); }
 .gallery-pdf-table.is-admin .gallery-pdf-actions-column { width: 9.6rem; }
 .gallery-pdf-table.is-admin { min-width: 22rem; }
 .gallery-pdf-table :is(th, td) { padding: 0.25rem 0.4rem; vertical-align: middle; border-bottom: 1px solid var(--color-border); text-align: left; }
@@ -1958,8 +1959,7 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 .gallery-pdf-number { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gallery-pdf-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.15rem; width: max-content; white-space: nowrap; }
 .gallery-pdf-documents .gallery-pdf-actions form { display: contents; margin: 0; }
-.gallery-pdf-documents .gallery-pdf-icon:where(:not(.ui-button)) { display: inline-flex; flex: 0 0 1.65em; align-items: center; justify-content: center; padding: 0.2em; width: 1.65em; height: 1.65em; min-width: 0; min-height: 0; border: 0; border-radius: 0.2em; background: transparent; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
-.gallery-pdf-icon svg { width: 1em; height: 1em; }
+.gallery-pdf-icon svg { width: 16px; height: 16px; }
 
 /* Match the cascade priority of SVG presentation attributes. */
 :where(.gallery-pdf-icon svg) {
@@ -1969,7 +1969,6 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-.gallery-pdf-icon:where(:not(.ui-button)):is(:hover, :focus-visible) { background: var(--color-border); outline: 1px solid currentColor; }
 .gallery-pdf-table [data-pdf-controls] > td { padding: 0.5rem; }
 .gallery-description-documents {
     display: flex;
@@ -1996,7 +1995,6 @@ dialog.lightbox-help-panel:where(:not(.ui-dialog))[open] {
 .gallery-pdf-documents :is(input, select, progress) { max-width: 100%; }
 .gallery-pdf-documents output { overflow-wrap: anywhere; }
 .gallery-pdf-documents [data-upload-progress-log] { max-height: 10rem; overflow: auto; }
-.gallery-pdf-documents summary { cursor: pointer; padding-block: 0.4rem; }
 /* SimBrief OFP is a separate document sequence; it never participates in photo navigation. */
 .simbrief-ofp-actions {
     display: flex;
@@ -2479,13 +2477,6 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     margin-block: 0.75rem;
 }
 .gallery-music h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
-.gallery-music-warning:where(:not(.ui-feedback)) {
-    margin: 0.25rem 0;
-    padding: 0.35rem 0.5rem;
-    border-inline-start: 3px solid #a86b00;
-    background: #fff8e8;
-    font-size: 0.78rem;
-}
 
 .gallery-music-table:where(:not(.ui-table)) {
     width: 100%;
@@ -2607,7 +2598,11 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     font-variant-numeric: tabular-nums;
 }
 
-.gallery-music-download { width: 2rem; }
+.gallery-music-download { width: calc(var(--ui-control-height) + .6rem); }
+@media (max-width: 700px), (pointer: coarse) {
+    .gallery-pdf-actions-column { width: calc(2 * var(--ui-touch-height) + 1rem); }
+    .gallery-music-download { width: calc(var(--ui-touch-height) + .6rem); }
+}
 .gallery-music[data-music-editor="1"] .gallery-music-table:where(:not(.ui-table)) th:last-child { width: 5.25rem; }
 .gallery-music-table:where(:not(.ui-table)) tr.is-playing { background: var(--color-border); }
 .gallery-description-documents > .gallery-music {
@@ -2688,12 +2683,6 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
 .gallery-attachment-applets > :is(
     .gallery-music, .gallery-pdf-documents, .gallery-presentation
 ) {
-    padding: 0.75rem 0.85rem;
-    border: 1px solid var(--line);
-    border-radius: 0.7rem;
-    background: var(--panel);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    box-shadow: 0 0.2rem 0.7rem #00000008;
     min-width: 0;
     flex: 1 1 14rem;
     width: auto;
@@ -2702,14 +2691,8 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
 .gallery-attachment-applets .gallery-media-widget { order: -1; }
 .gallery-attachment-applets .gallery-media-widget > summary {
     width: 100%;
-    padding: 0;
-    border: 0;
-    color: var(--ink);
-    gap: 0.5rem;
 }
 .gallery-attachment-applets .gallery-media-widget > summary svg:first-child {
-    width: 1.15rem;
-    height: 1.15rem;
     color: var(--accent);
 }
 .gallery-attachment-applets .gallery-media-widget > summary svg:last-child {
@@ -2725,9 +2708,6 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     border-radius: 0.45rem;
     width: 2rem;
     height: 2rem;
-}
-.gallery-attachment-applets .gallery-media-count {
-    background: color-mix(in srgb, var(--line) 50%, transparent);
 }
 .gallery-pdf-documents { overflow: visible; }
 .gallery-media-widget { min-width: 0; }
@@ -2750,15 +2730,12 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     background: color-mix(in srgb, var(--line) 40%, transparent);
 }
 .gallery-media-count {
-    padding: 0 0.3rem;
-    border-radius: 0.3rem;
-    background: var(--line);
-    font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
 }
 .gallery-media-widget > summary svg {
-    width: 0.85rem;
-    height: 0.85rem;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
@@ -2774,11 +2751,6 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     width: 100%;
     margin-top: 0.4rem;
     padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 0.65rem;
-    background: var(--panel);
-    color: var(--ink);
-    box-shadow: 0 0.5rem 1.75rem #0003;
     overflow: hidden;
 }
 .gallery-media-panel[popover] {
@@ -2794,31 +2766,12 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.35rem 0.5rem;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--ui-border);
     flex: 0 0 auto;
 }
 .gallery-media-panel > header h3 {
     margin: 0;
     font-size: 0.85rem;
-}
-.gallery-media-panel .gallery-media-close {
-    display: inline-grid;
-    place-items: center;
-    width: 1.6rem;
-    height: 1.6rem;
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0.25rem;
-    background: transparent;
-    color: inherit;
-    font-size: 1.1rem;
-    cursor: pointer;
-}
-.gallery-media-close:is(:hover, :focus-visible) {
-    background: var(--color-border);
-    outline: 1px solid currentColor;
 }
 .gallery-media-body {
     /* Bound the applet to roughly five compact file rows.
@@ -2855,7 +2808,7 @@ dialog.lightbox.simbrief-ofp-dialog .simbrief-ofp-divider { background: var(--of
 }
 
 .public-page :is(.gallery-attachment-applets, .gallery-media-panel)
-    :is(h2, h3, a, button, summary, th, td, output) {
+    :is(h2, h3, a, button, summary, th, td, output):where(:not(.ui-button, .ui-disclosure__summary, .ui-feedback)) {
     color: var(--ink);
 }
 
@@ -2976,43 +2929,22 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 }
 /* Share uses the same retained native disclosure and top-layer lifecycle. */
 .gallery-presentation-actions > .presentation-share-widget { order: initial; }
-.presentation-share-widget > summary.music-icon:where(:not(.ui-disclosure__summary)) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.4rem;
-    height: 2.4rem;
-    padding: 0.5rem;
+.presentation-share-widget > .ui-disclosure__summary {
     box-sizing: border-box;
-}
-.presentation-share-widget > summary.music-icon svg {
-    width: 1.2rem;
-    height: 1.2rem;
-    margin: 0;
+    justify-content: center;
+    min-inline-size: var(--ui-control-height);
+    padding-inline: 0;
 }
 .presentation-share-widget[open] > summary svg:last-child { transform: none; }
 .presentation-share-panel.gallery-media-panel {
-    /* Keep this public/Admin popover on the shared compact control scale.
-     * Type: CSS lengths. Units: px and rem. Scope: presentation sharing only.
-     * Consumers: panel width, buttons, switches, ranges and mobile overrides.
-     * Rationale: 24rem fits a short link; 28px desktop/44px mobile targets keep
-     * the toolbar compact. The 26x14px switch and 8px thumb match public search.
+    /* Type: CSS lengths. Units: rem and px. Scope: presentation sharing.
+     * Consumers: panel width, range thumb and target layout.
+     * Rationale: 24rem fits a short link; an 8px thumb leaves the range unboxed.
      */
     --presentation-panel-width: 24rem;
-    --presentation-control-height: 28px;
-    --presentation-switch-width: 26px;
-    --presentation-switch-height: 14px;
-    --presentation-switch-thumb: 8px;
-    --presentation-ink: var(--ink);
-    --presentation-line: color-mix(in srgb, var(--ink) 16%, transparent);
+    --presentation-control-height: var(--ui-control-height);
+    --presentation-range-thumb: 8px;
     width: min(var(--presentation-panel-width), calc(100vw - 1rem));
-    border-color: var(--presentation-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 72%, transparent);
-    -webkit-backdrop-filter: blur(18px) saturate(1.05);
-    backdrop-filter: blur(18px) saturate(1.05);
-    box-shadow: 0 0.65rem 2rem color-mix(in srgb, var(--ink) 12%, transparent);
-    color: var(--presentation-ink);
     text-align: left;
     font-size: 0.78rem;
     line-height: 1.4;
@@ -3021,7 +2953,6 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     flex-wrap: nowrap;
     margin: 0;
     padding: 0.4rem 0.6rem;
-    border-bottom-color: var(--presentation-line);
 }
 .presentation-share-panel.gallery-media-panel > header h3 {
     font-size: 0.78rem;
@@ -3078,12 +3009,12 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 .presentation-share-speed input::-webkit-slider-thumb {
     appearance: none;
     -webkit-appearance: none;
-    width: var(--presentation-switch-thumb);
-    height: var(--presentation-switch-thumb);
+    width: var(--presentation-range-thumb);
+    height: var(--presentation-range-thumb);
     margin-top: -3px;
     border: 0;
     border-radius: 50%;
-    background: var(--presentation-ink);
+    background: var(--ui-text);
 }
 .presentation-share-speed input::-moz-range-track {
     height: 2px;
@@ -3091,11 +3022,11 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     background: color-mix(in srgb, var(--ink) 24%, transparent);
 }
 .presentation-share-speed input::-moz-range-thumb {
-    width: var(--presentation-switch-thumb);
-    height: var(--presentation-switch-thumb);
+    width: var(--presentation-range-thumb);
+    height: var(--presentation-range-thumb);
     border: 0;
     border-radius: 50%;
-    background: var(--presentation-ink);
+    background: var(--ui-text);
 }
 .presentation-share-speed output {
     text-align: right;
@@ -3110,54 +3041,10 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     margin-top: 0.35rem;
 }
 .presentation-share-link { min-width: 0; margin: 0; }
-.presentation-share-link input {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    min-height: var(--presentation-control-height);
-    margin: 0;
-    padding: 0.25rem 0.4rem;
-    border: 1px solid var(--presentation-line);
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--ink) 3%, transparent);
-    color: var(--presentation-ink);
-    box-shadow: none;
-    font: inherit;
-    font-size: 0.75rem;
-    font-weight: 500;
-}
-.presentation-share-panel.gallery-media-panel :is(button.music-icon, .gallery-media-close) {
-    display: inline-grid;
-    place-items: center;
-    box-sizing: border-box;
-    width: var(--presentation-control-height);
-    min-width: var(--presentation-control-height);
-    height: var(--presentation-control-height);
-    min-height: var(--presentation-control-height);
-    padding: 5px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--presentation-ink);
-    box-shadow: none;
-}
-.presentation-share-panel .music-icon svg {
-    width: 16px;
-    height: 16px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.7;
-}
-.presentation-share-panel.gallery-media-panel button:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
-    color: var(--presentation-ink);
-    box-shadow: none;
-}
-.presentation-share-panel :is(button, input):focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--accent) 70%, var(--ink));
+.presentation-share-speed input:focus-visible {
+    outline: 2px solid var(--ui-focus-ring);
     outline-offset: 2px;
 }
-.presentation-share-panel button:disabled { opacity: 0.4; }
 .presentation-share-panel .presentation-share-help {
     font-size: 0.7rem;
     margin: 0.3rem 0 0;
@@ -3165,14 +3052,10 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 .presentation-share-panel [data-presentation-status] {
     display: block;
     margin-top: 0.35rem;
-    font-size: 0.75rem;
 }
 .presentation-share-panel [data-presentation-status]:empty { display: none; }
-/* A promoted popover retains its Admin ancestors. Override their legacy
-   control dimensions explicitly while keeping the public rules as the owner. */
-#admin-edit-media .presentation-share-panel.gallery-media-panel {
-    color: var(--presentation-ink);
-}
+/* A promoted popover retains its Admin ancestors. Keep the compact panel's
+   label and header layout while the shared controls own their appearance. */
 #admin-edit-media .presentation-share-panel > header {
     flex-wrap: nowrap;
     padding: 0.4rem 0.6rem;
@@ -3185,37 +3068,18 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 #admin-edit-media .presentation-share-panel .gallery-presentation-setting span {
     white-space: normal;
 }
-#admin-edit-media .presentation-share-panel.gallery-media-panel .presentation-share-speed input,
-#admin-edit-media .presentation-share-panel.gallery-media-panel .presentation-share-link input {
-    height: var(--presentation-control-height);
-    min-height: var(--presentation-control-height);
-    color: var(--presentation-ink);
-}
-#admin-edit-media .presentation-share-panel.gallery-media-panel .presentation-share-link input {
-    padding: 0.25rem 0.4rem;
-    font: inherit;
-    font-size: 0.75rem;
-    font-weight: 500;
-}
-#admin-edit-media .presentation-share-panel.gallery-media-panel :is(button.music-icon, .gallery-media-close) {
-    width: var(--presentation-control-height);
-    min-width: var(--presentation-control-height);
-    height: var(--presentation-control-height);
-    min-height: var(--presentation-control-height);
-    background: transparent;
-    color: var(--presentation-ink);
-}
-#admin-edit-media .presentation-share-panel.gallery-media-panel button:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
-}
-@media (max-width: 640px), (pointer: coarse) {
+@media (max-width: 700px), (pointer: coarse) {
+    .presentation-share-widget > .ui-disclosure__summary {
+        min-inline-size: var(--ui-touch-height);
+    }
+
     .presentation-share-panel.gallery-media-panel {
         /* Enlarge interactive targets for narrow or touch layouts.
          * Type: CSS length. Units: px. Scope: narrow/touch share overlays.
          * Consumers: inherited button, label and slider target heights.
          * Rationale: 44px keeps native controls comfortable on touch screens.
          */
-        --presentation-control-height: 44px;
+        --presentation-control-height: var(--ui-touch-height);
     }
 }
 @media (forced-colors: active) {
@@ -3223,11 +3087,6 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
         appearance: auto;
         -webkit-appearance: auto;
         background: Canvas;
-    }
-    .presentation-share-panel.gallery-media-panel {
-        background: Canvas;
-        color: CanvasText;
-        border-color: CanvasText;
     }
 }
 /* The launch hold never enters gallery ordering or repeats with the last slide.
@@ -3256,19 +3115,12 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     .lightbox-hud, .lightbox-controls, .lightbox-meta, .lightbox-picture-strip,
     [data-lightbox-action], [data-lightbox-dev-dashboard], .lightbox-dev-dashboard
 ) { visibility: hidden !important; pointer-events: none; }
-.presentation-consent[hidden] { display: none; }
 .presentation-consent {
-    /* Share the presentation panel's compact scale and Theme contrast.
-     * Type: CSS lengths and colors. Units: px, rem and color alpha.
-     * Scope: presentation launch confirmation only.
-     * Consumers: consent panel, action targets, icons and touch override.
-     * Rationale: 22rem bounds the prompt; 28px actions and 16px glyphs match
-     * sharing, with an 8px radius cap and a quiet 16% foreground boundary.
+    /* Type: CSS length. Units: rem. Scope: presentation launch confirmation.
+     * Consumers: consent panel width. Rationale: bound the active prompt
+     * while leaving the underlying stage and its focus owner in place.
      */
     --presentation-consent-width: 22rem;
-    --presentation-consent-control-size: 28px;
-    --presentation-consent-icon-size: 16px;
-    --presentation-consent-line: color-mix(in srgb, var(--ink) 16%, transparent);
     position: absolute;
     z-index: 50;
     top: 50%;
@@ -3276,27 +3128,14 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     transform: translate(-50%, -50%);
     width: min(var(--presentation-consent-width), calc(100% - 2rem));
     box-sizing: border-box;
-    padding: 0.8rem;
-    border: 1px solid var(--presentation-consent-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    color: var(--ink);
-    background: color-mix(in srgb, var(--panel) 72%, transparent);
-    -webkit-backdrop-filter: blur(18px) saturate(1.05);
-    backdrop-filter: blur(18px) saturate(1.05);
-    box-shadow: 0 0.65rem 2rem rgb(0 0 0 / 20%);
-    font-size: 0.78rem;
-    line-height: 1.4;
     text-align: center;
 }
 .presentation-consent h2 {
     margin: 0;
-    font-size: inherit;
-    font-weight: 600;
+    font-size: 1rem;
 }
 .presentation-consent p {
     margin: 0.4rem 0 0.6rem;
-    color: inherit;
-    font-size: inherit;
 }
 .presentation-consent-actions {
     display: flex;
@@ -3304,67 +3143,13 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
     justify-content: center;
     gap: 0.5rem;
 }
-.lightbox .presentation-consent-actions button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    min-width: var(--presentation-consent-control-size);
-    min-height: var(--presentation-consent-control-size);
-    margin: 0;
-    padding: 0.25rem 0.4rem;
+.presentation-consent-actions > button {
     gap: 0.4rem;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: inherit;
-    box-shadow: none;
-    font: inherit;
-    font-weight: 500;
-    text-decoration: none;
-    text-shadow: none;
-    cursor: pointer;
 }
 .presentation-consent-actions svg {
-    flex: 0 0 var(--presentation-consent-icon-size);
-    width: var(--presentation-consent-icon-size);
-    height: var(--presentation-consent-icon-size);
-    fill: currentColor;
-}
-.lightbox .presentation-consent-actions button:is(:hover, :focus-visible) {
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
-    color: inherit;
-    box-shadow: none;
-}
-.lightbox .presentation-consent-actions button:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--accent) 70%, var(--ink));
-    outline-offset: 2px;
-}
-.lightbox .presentation-consent-actions button:disabled {
-    opacity: 0.4;
-    cursor: default;
-}
-@media (max-width: 640px), (pointer: coarse) {
-    .presentation-consent {
-        /* Type: CSS length. Units: px. Scope: narrow/touch consent actions.
-         * Consumers: both launch and cancel minimum interaction dimensions.
-         * Rationale: 44px preserves comfortable touch targets on small screens.
-         */
-        --presentation-consent-control-size: 44px;
-    }
-}
-@media (forced-colors: active) {
-    .presentation-consent {
-        border-color: CanvasText;
-        background: Canvas;
-        color: CanvasText;
-    }
-    .lightbox .presentation-consent-actions button {
-        border: 1px solid ButtonText;
-    }
-    .lightbox .presentation-consent-actions button:focus-visible {
-        outline-color: Highlight;
-    }
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
 }
 
 /* Keep viewer actions visually consistent with the compact public-card controls.
@@ -3552,6 +3337,13 @@ body:not([data-media-panels-bound]) .gallery-media-close { display: none; }
 ):focus-visible {
     outline: 2px solid rgba(255, 253, 248, 0.92);
     outline-offset: 2px;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+    .lightbox .lightbox-close {
+        --lightbox-action-size: var(--ui-touch-height);
+        min-width: var(--lightbox-action-size);
+    }
 }
 
 @media (max-width: 640px), (pointer: coarse) {

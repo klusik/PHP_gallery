@@ -83,19 +83,19 @@ function view_render_back_to_top_button(
 ): void {
     echo '<div class="floating-scroll-controls" data-floating-scroll-controls>';
     echo
-        '<button type="button" class="back-to-top-button" data-back-to-top-button hidden aria-label="'
+        '<button type="button" class="back-to-top-button ui-button ui-button--secondary ui-button--icon" data-back-to-top-button hidden aria-label="'
             . e($label)
             . '" title="'
             . e($label)
-            . '"><span aria-hidden="true">↑</span><span>'
+            . '"><span aria-hidden="true">↑</span><span class="visually-hidden">'
             . e($shortLabel)
             . '</span></button>';
     echo
-        '<button type="button" class="back-to-top-button" data-scroll-to-bottom-button hidden aria-label="'
+        '<button type="button" class="back-to-top-button ui-button ui-button--secondary ui-button--icon" data-scroll-to-bottom-button hidden aria-label="'
             . e($downLabel)
             . '" title="'
             . e($downLabel)
-            . '"><span aria-hidden="true">↓</span><span>'
+            . '"><span aria-hidden="true">↓</span><span class="visually-hidden">'
             . e($downShortLabel)
             . '</span></button>';
     echo '</div>';
@@ -111,9 +111,9 @@ function view_render_back_to_top_button(
 function view_render_not_found(string $title, string $message): void
 {
     echo
-        '<section class="panel"><h1>'
+        '<section class="panel ui-surface ui-surface--subtle"><h1>'
             . e($title)
-            . '</h1><p>'
+            . '</h1><p class="ui-feedback" data-ui-state="info">'
             . e($message)
             . '</p></section>';
 }
@@ -134,13 +134,13 @@ function view_render_feature_disabled_admin(
     string $settingsLabel,
 ): void {
     echo
-        '<section class="hero"><h1>'
+        '<section class="panel ui-surface"><h1>'
             . e($title)
-            . '</h1><p class="muted">'
+            . '</h1><p class="ui-feedback" data-ui-state="info">'
             . e($message)
-            . '</p></section>';
+            . '</p>';
     echo
-        '<section class="panel"><p><a class="button" href="'
+        '<p><a class="button ui-button" href="'
             . e($settingsUrl)
             . '">'
             . e($settingsLabel)

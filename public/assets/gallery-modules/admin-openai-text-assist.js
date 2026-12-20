@@ -301,4 +301,5 @@ function setOpenAIStatus(tool, message, failed) {
     }
     status.textContent = message;
     status.classList.toggle('is-error', failed);
+    status.dataset.uiState = failed ? 'error' : 'info';
 }

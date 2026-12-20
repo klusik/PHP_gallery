@@ -314,6 +314,13 @@ lookup.query.set('[data-admin-navdata-lookup-result]', lookupResult);
 await navigation.api.runNavigationDataLookup(lookup);
 assert.equal(lookupResult.textContent, 'Enter at least two characters.');
 assert.equal(lookupResult.hidden, false, 'Lookup feedback becomes visible only after an attempt');
+assert.equal(lookupResult.dataset.uiState, 'error', 'Invalid lookup uses canonical feedback');
+lookupInput.value = 'LKPR';
+lookup.dataset.navdataLookupUrl = '/?page=navdata_lookup';
+navigation.context.fetch = async () => ({ok: true, json: async () => ({ok: true, point: {ident: 'LKPR'}})});
+await navigation.api.runNavigationDataLookup(lookup);
+assert.equal(lookupResult.dataset.uiState, 'success', 'Successful retry restores canonical feedback');
+assert.ok(lookupResult.classes.has('is-ok') && !lookupResult.classes.has('is-error'));
 
 // Navigation import now owns an AJAX workflow; browser acceptance covers it.
 const updateSource = await readFile(path.join(directory, 'admin-navdata-update.js'), 'utf8');
@@ -323,7 +330,7 @@ assert.ok(!updateSource.includes('HTMLFormElement.prototype.submit'));
 
 const entry = await readFile(path.join(root, 'public/assets/gallery.js'), 'utf8');
 assert.ok(entry.includes('admin-settings-search.js?v=20261002-settings-workspace-v1-20261203-r1'));
-assert.ok(entry.includes('admin-navdata-panel.js?v=20261214-stage5b-qualification-r3'));
+assert.ok(entry.includes('admin-navdata-panel.js?v=20261220-stage5-adoption-v1'));
 assert.ok(entry.includes('admin-gallery-title-completion.js?v=20260920-gallery-title-completion-policy-v4-20261203-r1'));
 assert.match(entry, /admin-operations\.js\?v=[^'"\s]+/);
 const operations = await readFile(path.join(directory, 'admin-operations.js'), 'utf8');

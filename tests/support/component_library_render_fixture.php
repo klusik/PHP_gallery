@@ -142,13 +142,14 @@ namespace {
             . 'setupGalleryMusic();setupAdminGallerySidePanel();</script>';
     }
 
-    /** Render public cards, tags, breadcrumb context and sort navigation with prepared data.
+    /** Render public cards, tags, breadcrumbs, sort and pagination with prepared data.
      * @return void Emits production public components for both fixture palettes.
      */
     function component_fixture_content_public(): void
     {
         require_once __DIR__ . '/gallery_tags_render_fixture.php';
         require_once dirname(__DIR__, 2) . '/app/views/public_gallery_controls.php';
+        require_once dirname(__DIR__, 2) . '/app/views/pagination.php';
         \Gallery\Views\view_render_breadcrumbs(\Gallery\Services\breadcrumb_view_model(
             [
                 ['label' => 'Galleries', 'url' => '#galleries', 'current' => false],
@@ -178,6 +179,17 @@ namespace {
             ],
         ]);
         echo '</section>';
+        \Gallery\Views\view_render_pagination_controls([
+            'pagination_needed' => true,
+            'current_page' => 1,
+            'total_pages' => 2,
+            'previous_url' => '',
+            'next_url' => '#page-two',
+            'page_urls' => [
+                ['page' => 1, 'url' => '', 'current' => true],
+                ['page' => 2, 'url' => '#page-two', 'current' => false],
+            ],
+        ], 'Gallery pages');
     }
 
     $mode = (string) ($argv[1] ?? 'catalog-light');

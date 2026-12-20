@@ -153,10 +153,14 @@ function view_render_admin_component_catalog(string $palette = 'active'): void
         'title' => t('admin.components.disclosure', 'Disclosure'),
         'usage' => t('admin.components.disclosure_use', 'Use details and summary to reveal secondary content in place. Keep the summary short and keyboard focus visible.'),
         'avoid' => t('admin.components.disclosure_avoid', 'Using disclosure as a menu of commands or a blocking confirmation.'),
-        'example' => view_ui_disclosure(
+        'example' => '<div class="component-catalog-stack">' . view_ui_disclosure(
             t('admin.components.disclosure_summary', 'Show details'),
             e(t('admin.components.disclosure_body', 'Secondary information appears here.')),
-        ),
+        ) . view_ui_disclosure(
+            t('admin.components.flat', 'Flat'),
+            e(t('admin.components.disclosure_body', 'Secondary information appears here.')),
+            flat: true,
+        ) . '</div>',
     ]);
 
     view_render_admin_component_catalog_operation_examples();

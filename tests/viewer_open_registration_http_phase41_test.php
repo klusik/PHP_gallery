@@ -1089,12 +1089,28 @@ namespace {
     );
 
     // Admin UI is exactly three-state and delegates lifecycle-aware persistence to the single existing setting service.
+    $modeSelectCount = preg_match_all(
+        '/<select(?=\s)[^>]*\sname="viewer_accounts_mode"[^>]*>/',
+        $adminView,
+        $modeSelectTags,
+    );
     viewer_phase41_assert(
-        php_source_contains(
-            $adminView,
-            '<select name="viewer_accounts_mode" required>',
-        ),
+        $modeSelectCount === 1,
         'Admin registration mode must be one clear selector in the view.',
+    );
+    $modeSelect = $modeSelectTags[0][0];
+    viewer_phase41_assert(
+        preg_match('/\srequired(?=[\s=>])/', $modeSelect) === 1,
+        'The Admin registration-mode selector must remain required.',
+    );
+    preg_match('/\sclass="([^"]*)"/', $modeSelect, $modeClassAttribute);
+    viewer_phase41_assert(
+        in_array(
+            'ui-field__control',
+            preg_split('/\s+/', $modeClassAttribute[1] ?? '') ?: [],
+            true,
+        ),
+        'The Admin registration-mode selector must use the shared field control.',
     );
     foreach (['disabled', 'invite_only', 'open'] as $mode) {
         viewer_phase41_assert(

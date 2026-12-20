@@ -351,13 +351,15 @@ function setupOnePublicSearch(root) {
      * Used by browser-side gallery behavior.
      *
      * @param {string} message Message value.
+     * @param {string} state Shared feedback state for waiting, empty, or failed search.
      * @return {void} Shows status without an actionable stale result.
      */
-    const renderStatus = (message) => {
+    const renderStatus = (message, state) => {
         results.hidden = dismissed;
         results.innerHTML = '';
         const status = document.createElement('div');
-        status.className = 'public-home-search-status';
+        status.className = 'public-home-search-status ui-feedback';
+        status.dataset.uiState = state;
         status.setAttribute('data-public-home-search-status', '');
         status.setAttribute('role', 'status');
         status.setAttribute('aria-live', 'polite');
@@ -395,14 +397,14 @@ function setupOnePublicSearch(root) {
 
         if (visibleItems.length === 0) {
             if (searchPending) {
-                renderStatus(root.getAttribute('data-loading-label') || 'Searching...');
+                renderStatus(root.getAttribute('data-loading-label') || 'Searching...', 'working');
                 return;
             }
             if (completedPhases.size === 0 && failedPhases.size > 0) {
-                renderStatus(root.getAttribute('data-error-label') || 'Search is temporarily unavailable.');
+                renderStatus(root.getAttribute('data-error-label') || 'Search is temporarily unavailable.', 'error');
                 return;
             }
-            renderStatus(root.getAttribute('data-empty-label') || 'No matches found.');
+            renderStatus(root.getAttribute('data-empty-label') || 'No matches found.', 'info');
             return;
         }
 
@@ -438,7 +440,8 @@ function setupOnePublicSearch(root) {
                 link.setAttribute('data-public-home-search-result-key', key);
 
                 const label = document.createElement('span');
-                label.className = 'public-home-search-result-kind';
+                label.className = 'public-home-search-result-kind ui-chip-badge';
+                label.dataset.uiState = 'neutral';
 
                 const text = document.createElement('span');
                 text.className = 'public-home-search-result-text';
@@ -498,7 +501,7 @@ function setupOnePublicSearch(root) {
         if (saveSmartGalleryUrl !== '') {
             if (!(saveLink instanceof HTMLAnchorElement)) {
                 saveLink = document.createElement('a');
-                saveLink.className = 'button secondary public-search-save-smart-gallery';
+                saveLink.className = 'button secondary public-search-save-smart-gallery ui-button ui-button--secondary';
                 saveLink.setAttribute('data-public-search-save-smart-gallery', '');
             }
             saveLink.href = saveSmartGalleryUrl;
@@ -512,7 +515,8 @@ function setupOnePublicSearch(root) {
         if (searchPending) {
             if (!(status instanceof HTMLElement)) {
                 status = document.createElement('div');
-                status.className = 'public-home-search-status';
+                status.className = 'public-home-search-status ui-feedback';
+                status.dataset.uiState = 'working';
                 status.setAttribute('data-public-home-search-status', '');
                 status.setAttribute('role', 'status');
                 status.setAttribute('aria-live', 'polite');
@@ -770,7 +774,7 @@ function setupOnePublicSearch(root) {
         saveSmartGalleryLabel = '';
         root.classList.add('is-loading');
         root.setAttribute('aria-busy', 'true');
-        renderStatus(root.getAttribute('data-loading-label') || 'Searching...');
+        renderStatus(root.getAttribute('data-loading-label') || 'Searching...', 'working');
 
         requestPrimaryPhase(generation, query);
         mediaTimer = window.setTimeout(() => {

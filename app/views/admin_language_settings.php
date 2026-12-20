@@ -732,9 +732,10 @@ function view_render_public_language_selector_settings_panel(array $model = []):
         echo '<div class="admin-language-design-grid">';
         if ($themeEditor) {
             echo
-                '<details class="theme-language-details theme-language-design-colors"><summary>'
+                '<details class="theme-language-details theme-language-design-colors ui-disclosure ui-disclosure--flat">'
+                    . '<summary class="ui-disclosure__summary">'
                     . e(t('admin.theme.language.design_colors_group', 'Colors'))
-                    . '</summary>';
+                    . '</summary><div class="ui-disclosure__body theme-language-design-fields">';
         }
         foreach ($colorLabels as $field => $fallbackLabel) {
             $defaultValue = (string) ($presetDefaults[$field] ?? '#000000');
@@ -749,12 +750,13 @@ function view_render_public_language_selector_settings_panel(array $model = []):
         }
         if ($themeEditor) {
             echo
-                '</details><details class="theme-language-details theme-language-design-spacing"><summary>'
+                '</div></details><details class="theme-language-details theme-language-design-spacing ui-disclosure ui-disclosure--flat">'
+                    . '<summary class="ui-disclosure__summary">'
                     . e(t(
                         'admin.theme.language.design_spacing_group',
                         'Spacing & size',
                     ))
-                    . '</summary>';
+                    . '</summary><div class="ui-disclosure__body theme-language-design-fields">';
         }
         foreach ($numericLabels as $field => $fallbackLabel) {
             $defaultValue = (int) (
@@ -789,7 +791,7 @@ function view_render_public_language_selector_settings_panel(array $model = []):
             ],
         );
         if ($themeEditor) {
-            echo '</details>';
+            echo '</div></details>';
         }
         echo
             '</div><button type="button" class="ui-button ui-button--secondary" data-language-design-reset-preset>'
@@ -800,8 +802,8 @@ function view_render_public_language_selector_settings_panel(array $model = []):
                 . '</button></section>';
     }
     echo
-        '<button type="button" class="secondary'
-            . ($themeEditor ? '' : ' danger')
+        '<button type="button" class="ui-button'
+            . ($themeEditor ? ' ui-button--secondary' : ' ui-button--danger')
             . '" data-language-design-reset-all>'
             . e(
                 $themeEditor

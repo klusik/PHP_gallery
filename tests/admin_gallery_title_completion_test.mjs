@@ -101,6 +101,9 @@ assert(browserSource.includes("event.key === 'ArrowRight'"), 'ArrowRight must re
 assert(browserSource.includes("document.addEventListener('pointerdown'"), 'Pointer acceptance must remain delegated for dynamically injected forms.');
 assert(entrypointSource.includes('setupAdminGalleryTitleCompletion();'), 'The gallery browser entrypoint must boot title completion.');
 assert(viewSource.includes('data-gallery-title-completion-candidates='), 'Create-gallery forms must carry title completion candidates.');
-assert(/<input name="title"[^>]*aria-label=/.test(viewSource), 'Suggestion announcements must not alter the title input accessible name.');
+const titleCompletionInput = viewSource.match(
+    /<input\b(?=[^>]*\sname="title")(?=[^>]*\sdata-gallery-title-completion-input(?=[\s>]))[^>]*>/,
+)?.[0] ?? '';
+assert(/\saria-label="/.test(titleCompletionInput), 'Suggestion announcements must not alter the title input accessible name.');
 
 console.log('admin_gallery_title_completion_test: OK');

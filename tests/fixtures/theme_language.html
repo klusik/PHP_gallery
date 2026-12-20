@@ -55,6 +55,18 @@ try {
     const designTab=find('[data-admin-subtab-target="admin-theme-language-subtab-design"]');
     designTab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
     check(!find('#admin-theme-language-subtab-editor').hidden && document.activeElement===find('[data-admin-subtab-target="admin-theme-language-subtab-editor"]'),'keyboard navigation preserves new four-subsection order and focus'); tab('design');
+    const designGroups = find('[data-language-design-preset="classic"]').querySelectorAll('details');
+    for (const group of designGroups) {
+        const summary = find(':scope > summary', group);
+        const control = find('input:not([type="hidden"])', group);
+        check(group instanceof HTMLDetailsElement && !group.open && !control.checkVisibility(),
+            'advanced design controls start in closed native disclosures: ' + group.className);
+        summary.focus();
+        summary.click();
+        check(group.open && document.activeElement === summary && control.checkVisibility(),
+            'the summary retains focus and reveals its original native fields');
+        summary.click();
+    }
     const stableButton=find('.public-language-button',preview);
     edit(field('[show_names]'),true); edit(field('[show_codes]'),false); edit(field('[orientation]'),'vertical'); edit(field('[density]'),'compact'); edit(field('[alignment]'),'end'); edit(field('[active_style]'),'underline');
     check(find('.public-language-switcher',preview).classList.contains('language-orientation-vertical') && find('.public-language-switcher',preview).classList.contains('language-active-underline'),'global design controls apply actual preview classes');
@@ -96,6 +108,14 @@ try {
             await settle();
             const workspace=find('.theme-language-workspace'), rect=workspace.getBoundingClientRect();
             check(workspace.scrollWidth<=workspace.clientWidth+1 && rect.right<=innerWidth+1,width+' '+name+' actual Language workspace with editable disclosures has no overflow');
+            if (name === 'editor' || name === 'diagnostics') {
+                const panel = find(`#admin-theme-language-subtab-${name}`);
+                const scroller = find('.admin-language-table-wrap', panel);
+                const table = find('table', scroller);
+                check(scroller.tabIndex === 0 && scroller.getAttribute('aria-labelledby')
+                    && table.querySelector('thead th[scope="col"]') && table.querySelector('tbody th[scope="row"]'),
+                    width + ' ' + name + ' exposes a keyboard-scrollable data table with row and column headers');
+            }
             if(name==='settings') for(const setting of ['cms_language','public_language']) check(find(`[name="${setting}"]`).getBoundingClientRect().width>=120,width+' '+setting+' offers readable native choices');
             if(name==='design') for(const input of find('[data-language-design-preset="classic"]').querySelectorAll('input[type="range"],input[type="color"]')) { const bounds=input.getBoundingClientRect(); check(bounds.width>0 && bounds.left>=-1 && bounds.right<=innerWidth+1,width+' editable design input stays within viewport '+input.name); }
             const saveRect=save.getBoundingClientRect(); check(saveRect.width>0 && saveRect.left>=-1 && saveRect.right<=innerWidth+1 && saveRect.bottom<=innerHeight+1,width+' '+name+' floating Save remains usable');

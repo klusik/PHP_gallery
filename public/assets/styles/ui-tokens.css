@@ -19,11 +19,19 @@
  *   MIT License (see LICENSE file in repository)
  */
 
-:root {
+:root,
+:where([data-theme-preview-page]) {
     --ui-control-height: 28px;
     --ui-touch-height: 44px;
     --ui-field-padding-x: 8px;
     --ui-surface-padding: 12px;
+}
+
+/* A draft reset restores the baseline even when Admin inherits a saved preset. */
+:where([data-theme-preview-page]) {
+    --theme-component-radius: initial;
+    --theme-component-panel-coverage: initial;
+    --theme-component-shadow: initial;
 }
 
 /* Standalone Admin inputs derive from the project's neutral canvas, ink and brand.
@@ -55,12 +63,12 @@
     --ui-feedback-positive: color-mix(in srgb, #22804a 65%, var(--ink));
     --ui-feedback-caution: color-mix(in srgb, #976012 65%, var(--ink));
 
-    --ui-control-radius: min(var(--radius), 8px);
+    --ui-control-radius: var(--theme-component-radius, min(var(--radius), 8px));
 
     --ui-surface-bg: var(--panel);
     --ui-surface-subtle: color-mix(in srgb, var(--panel) 95%, var(--ink));
-    --ui-surface-translucent: color-mix(in srgb, var(--panel) 42%, transparent);
+    --ui-surface-translucent: color-mix(in srgb, var(--panel) var(--theme-component-panel-coverage, 42%), transparent);
     --ui-surface-media: color-mix(in srgb, var(--panel) 82%, transparent);
-    --ui-surface-radius: min(var(--radius), 8px);
-    --ui-surface-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 12%, transparent);
+    --ui-surface-radius: var(--theme-component-radius, min(var(--radius), 8px));
+    --ui-surface-shadow: var(--theme-component-shadow, 0 8px 24px color-mix(in srgb, var(--ink) 12%, transparent));
 }

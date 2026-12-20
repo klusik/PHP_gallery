@@ -125,21 +125,21 @@ function view_render_admin_image_ai_metadata_panel(?array $viewModel): void
             . '</dd>';
     echo '</dl>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t(
                 'admin.gallery_editor.ai_metadata_searchable_text',
                 'Searchable internal text',
             ))
-            . '<textarea readonly rows="5">'
+            . '</span><textarea class="ui-field__control" readonly rows="5">'
             . e((string) ($viewModel['searchable_text'] ?? ''))
             . '</textarea></label>';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t(
                 'admin.gallery_editor.ai_metadata_raw_json',
                 'Raw metadata JSON',
             ))
-            . '<textarea readonly rows="10">'
+            . '</span><textarea class="ui-field__control" readonly rows="10">'
             . e((string) ($viewModel['raw_json'] ?? ''))
             . '</textarea></label></div>';
 }
@@ -257,19 +257,19 @@ function view_render_admin_edit_image(array $viewModel): void
     echo '<div class="admin-image-editor-primary-row"><img'
         . ' class="admin-image-editor-preview" decoding="async" loading="lazy" src="'
         . e((string) ($viewModel['thumbnail_url'] ?? ''))
-        . '" alt=""><div class="admin-image-editor-primary-fields"><label>'
+        . '" alt=""><div class="admin-image-editor-primary-fields"><label class="ui-field"><span class="ui-field__label">'
         . e(t('admin.gallery_editor.title', 'Title'))
-        . '<input name="title" value="'
+        . '</span><input class="ui-field__control" name="title" value="'
         . e((string) ($image['title'] ?? ''))
-        . '"></label><div class="admin-image-description-field"><div'
+        . '"></label><div class="admin-image-description-field ui-field"><div'
         . ' class="admin-image-description-heading"><label'
-        . ' class="admin-image-description-label" for="'
+        . ' class="admin-image-description-label ui-field__label" for="'
         . e($descriptionId) . '">'
         . e(t('admin.gallery_editor.description', 'Description'))
         . '</label>' . $saveButtonPrefix
         . ' data-admin-image-editor-save-near-description'
         . $saveButtonSuffix
-        . '</div><textarea id="'
+        . '</div><textarea class="ui-field__control" id="'
         . e($descriptionId)
         . '" name="description" data-openai-description-textarea>'
         . e((string) ($image['description'] ?? ''))
@@ -293,9 +293,9 @@ function view_render_admin_edit_image(array $viewModel): void
         );
     }
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.visibility', 'Visibility'))
-            . '<select name="visibility">';
+            . '</span><select class="ui-field__control" name="visibility">';
     foreach (['draft', 'public', 'private'] as $visibility) {
         echo
             '<option value="'
@@ -314,7 +314,7 @@ function view_render_admin_edit_image(array $viewModel): void
 
     if (!empty($viewModel['nsfw_ready'])) {
         echo
-            '<input type="hidden" name="nsfw_field_present" value="1"><label><input type="checkbox" name="nsfw_enabled" value="1"'
+            '<input type="hidden" name="nsfw_field_present" value="1"><label class="admin-image-editor-switch"><input class="ui-switch" type="checkbox" name="nsfw_enabled" value="1"'
                 . ((int) ($image['nsfw_enabled'] ?? 0) === 1 ? ' checked' : '')
                 . '> '
                 . e(t(
@@ -331,17 +331,17 @@ function view_render_admin_edit_image(array $viewModel): void
                 . '</p>';
     }
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.sort_order', 'Sort order'))
-            . '<input name="sort_order" type="number" value="'
+            . '</span><input class="ui-field__control" name="sort_order" type="number" value="'
             . (int) ($image['sort_order'] ?? 0)
             . '"></label>';
 
     if (!empty($viewModel['smart_gallery_ready'])) {
         echo
-            '<label>'
+            '<label class="ui-field"><span class="ui-field__label">'
                 . e(t('smart_gallery.editorial_rating', 'Editorial rating'))
-                . '<select name="editorial_rating"><option value="0">'
+                . '</span><select class="ui-field__control" name="editorial_rating"><option value="0">'
                 . e(t('smart_gallery.unrated', 'Unrated'))
                 . '</option>';
         for ($ratingOption = 1; $ratingOption <= 5; $ratingOption++) {
@@ -362,7 +362,7 @@ function view_render_admin_edit_image(array $viewModel): void
                     . '</option>';
         }
         echo
-            '</select><span class="muted">'
+            '</select><span class="muted ui-field__description">'
                 . e(t(
                     'smart_gallery.rating_private_help',
                     'Private editorial metadata used by Smart Gallery rules; unrelated to visitor voting.',
@@ -385,11 +385,11 @@ function view_render_admin_edit_image(array $viewModel): void
     }
 
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.gallery_editor.tags', 'Tags'))
-            . '<input name="tags" value="'
+            . '</span><input class="ui-field__control" name="tags" value="'
             . e((string) ($viewModel['tag_names'] ?? ''))
-            . '" list="tag-suggestions" data-tag-input><span class="muted">'
+            . '" list="tag-suggestions" data-tag-input><span class="muted ui-field__description">'
             . e(t(
                 'admin.gallery_editor.tags_help',
                 'Separate tags with commas.',

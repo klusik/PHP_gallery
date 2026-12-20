@@ -34,10 +34,10 @@ input[type="button"],
 .admin-side-panel .button,
 .admin-side-panel .ui-button {
     box-sizing: border-box;
-    min-height: 28px;
+    min-height: var(--ui-control-height, 28px);
     padding: 5px 9px;
     border: 1px solid var(--admin-border, color-mix(in srgb, var(--ink) 18%, transparent));
-    border-radius: min(var(--ui-button-radius, var(--radius, 8px)), 8px);
+    border-radius: min(var(--ui-button-radius, var(--ui-control-radius, var(--radius, 8px))), 8px);
     background: var(--admin-surface, var(--panel));
     color: var(--admin-brand, var(--accent-dark, var(--accent)));
     box-shadow: none;
@@ -89,7 +89,8 @@ input[type="button"][hidden],
 }
 
 /* Preserve the shared renderer's glyph size inside an icon-only target. */
-.ui-button--icon > :is(.admin-menu-icon, .admin-trash-icon) {
+.ui-button--icon > :is(.admin-menu-icon, .admin-trash-icon),
+.ui-button--icon > [aria-hidden="true"] > :is(.admin-menu-icon, .admin-trash-icon) {
     width: 16px;
     height: 16px;
     margin: 0;
@@ -99,7 +100,7 @@ input[type="button"][hidden],
 @media (max-width: 700px), (pointer: coarse) {
     .ui-button.ui-button--icon {
         min-width: var(--ui-touch-height);
-        min-height: var(--ui-touch-height);
+        min-height: max(var(--ui-control-height), var(--ui-touch-height));
     }
 }
 
@@ -141,10 +142,8 @@ input[type="button"].danger,
  * while retaining native activation and the shared focus and touch targets. */
 .ui-button--quiet,
 .admin-page .ui-button--quiet,
+.admin-side-panel .ui-button--quiet,
 .admin-page table th button,
-.admin-page .cron-overview td button.cron-icon,
-.admin-page #music-manager .admin-music-row-play,
-.admin-page [data-admin-log-results] .admin-log-icon-button,
 #admin-edit-images .admin-image-row-actions .public-admin-edit-button,
 #admin-edit-images .admin-image-row-actions .public-admin-card-action-button {
     border: 0;
@@ -212,7 +211,7 @@ input[type="button"].danger,
     .admin-side-panel input[type="button"],
     .admin-side-panel .button,
     .admin-side-panel .ui-button {
-        min-height: 44px;
+        min-height: max(var(--ui-control-height, 28px), var(--ui-touch-height, 44px));
     }
 }
 

@@ -305,20 +305,6 @@
 
 .theme-media-details {
     min-width: 0;
-    font-size: 0.82rem;
-}
-
-.theme-media-details > summary {
-    width: fit-content;
-    color: var(--admin-muted-text, #52616f);
-    cursor: pointer;
-}
-
-.theme-media-details > p {
-    margin: 8px 0;
-    color: var(--admin-muted-text, #52616f);
-    font-size: 0.8rem;
-    line-height: 1.45;
 }
 
 .theme-media-favicon-cropper:not([hidden]) {

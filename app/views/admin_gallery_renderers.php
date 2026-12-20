@@ -203,7 +203,10 @@ function view_render_gallery_search_picker(array $viewModel): string
             . (int) $row['id']
             . ')</span></button>';
     }
-    $html .= '</div><p role="status" aria-live="polite" class="gallery-search-picker-empty" data-gallery-search-picker-status hidden></p>';
+    $html .= '</div><p role="status" aria-live="polite" class="gallery-search-picker-empty'
+        . ($canonicalUi ? ' ui-feedback' : '') . '"'
+        . ($canonicalUi ? ' data-ui-state="info"' : '')
+        . ' data-gallery-search-picker-status hidden></p>';
     $html .=
         '<button type="button"'
         . ($canonicalUi ? ' class="ui-button ui-button--secondary"' : '')

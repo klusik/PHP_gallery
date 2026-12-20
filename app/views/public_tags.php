@@ -138,7 +138,7 @@ function view_render_public_tag_admin_actions(array $viewModel): void
 
     echo '<div class="hero-actions public-tag-admin-actions">';
     echo
-        '<a class="public-admin-edit-button public-admin-edit-button-hero public-admin-edit-button-tag" href="'
+        '<a class="public-admin-edit-button public-admin-edit-button-hero public-admin-edit-button-tag ui-button ui-button--secondary ui-button--icon" href="'
             . e((string) ($viewModel['edit_url'] ?? ''))
             . '" data-gallery-side-panel-link data-admin-side-panel-workflow="tag-edit" data-admin-side-panel-kicker="'
             . e((string) ($viewModel['panel_kicker'] ?? ''))
@@ -186,7 +186,7 @@ function view_render_public_tag_admin_delete_form(array $viewModel): void
             . e((string) ($viewModel['return_url'] ?? ''))
             . '">';
     echo
-        '<button type="submit" class="public-admin-card-action-button public-admin-delete-button" aria-label="'
+        '<button type="submit" class="public-admin-card-action-button public-admin-delete-button ui-button ui-button--danger ui-button--icon" aria-label="'
             . e((string) ($viewModel['delete_label'] ?? ''))
             . '" title="'
             . e((string) ($viewModel['delete_label'] ?? ''))
@@ -254,7 +254,7 @@ function view_render_tag_list(array $viewModel): void
         $name = (string) ($item['name'] ?? '');
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="ui-chip ui-chip--link tag" href="'
+                '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                     . e($href)
                     . '" title="'
                     . e($name)
@@ -263,7 +263,7 @@ function view_render_tag_list(array $viewModel): void
                     . '</a>';
         } else {
             echo
-                '<span class="ui-chip ui-chip--metadata tag" title="'
+                '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill title="'
                     . e($name)
                     . '">'
                     . e($name)
@@ -287,7 +287,7 @@ function view_render_tag_list(array $viewModel): void
             $name = (string) ($item['name'] ?? '');
             if (is_string($href) && $href !== '') {
                 echo
-                    '<a class="ui-chip ui-chip--link tag" href="'
+                    '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                         . e($href)
                         . '" title="'
                         . e($name)
@@ -296,7 +296,7 @@ function view_render_tag_list(array $viewModel): void
                         . '</a>';
             } else {
                 echo
-                    '<span class="ui-chip ui-chip--metadata tag" title="'
+                    '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill title="'
                         . e($name)
                         . '">'
                         . e($name)
@@ -522,7 +522,7 @@ function view_render_public_gallery_card_tag_items(array $items): void
         $name = (string) ($item['name'] ?? '');
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="ui-chip ui-chip--link tag" href="'
+                '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                     . e($href)
                     . '" title="'
                     . e($name)
@@ -531,7 +531,7 @@ function view_render_public_gallery_card_tag_items(array $items): void
                     . '</a>';
         } else {
             echo
-                '<span class="ui-chip ui-chip--metadata tag" title="'
+                '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill title="'
                     . e($name)
                     . '">'
                     . e($name)
@@ -558,14 +558,14 @@ function view_render_compact_tag_list(array $viewModel): void
         $href = $item['href'] ?? null;
         if (is_string($href) && $href !== '') {
             echo
-                '<a class="ui-chip ui-chip--link tag" href="'
+                '<a class="ui-chip ui-chip--link tag" data-public-tag-pill href="'
                     . e($href)
                     . '">'
                     . e((string) ($item['name'] ?? ''))
                     . '</a>';
         } else {
             echo
-                '<span class="ui-chip ui-chip--metadata tag">'
+                '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill>'
                     . e((string) ($item['name'] ?? ''))
                     . '</span>';
         }

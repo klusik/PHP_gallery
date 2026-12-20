@@ -11,6 +11,9 @@ License: MIT
 -->
 <html lang="en"><meta charset="utf-8"><title>Root gallery creation fixture</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-field.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-surface.css">
 <link rel="stylesheet" href="/public/assets/styles/public.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
 <link rel="stylesheet" href="/public/assets/styles/lightbox.css">
@@ -72,7 +75,17 @@ function createLink(labelled = false) {
 }
 /** Render the search shell from the public_search view's production classes. @return {string} Search presentation without network search bindings. */
 function searchBar() {
-    return '<section class="public-home-search" data-public-home-search aria-label="Search" aria-busy="false"><label class="visually-hidden" for="public-home-search-input">Search</label><div class="public-home-search-shell"><span class="public-home-search-icon" aria-hidden="true">&#128269;</span><input id="public-home-search-input" class="public-home-search-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search galleries" data-public-home-search-input><button type="button" class="public-home-search-clear" data-public-home-search-clear aria-label="Clear" hidden>&times;</button></div><div class="public-home-search-results" data-public-home-search-results role="region" aria-label="Search" hidden></div></section>';
+    return `<section class="public-home-search" data-public-home-search aria-label="Search" aria-busy="false">
+        <div class="public-home-search-shell">
+            <div class="public-home-search-field ui-field">
+                <label class="visually-hidden ui-field__label" for="public-home-search-input">Search</label>
+                <span class="public-home-search-icon" aria-hidden="true">&#128269;</span>
+                <input id="public-home-search-input" class="public-home-search-input ui-field__control" data-public-home-search-input type="search" autocomplete="off" spellcheck="false" placeholder="Search galleries">
+            </div>
+            <button type="button" class="public-home-search-clear ui-button ui-button--quiet ui-button--icon" data-public-home-search-clear aria-label="Clear" hidden><span aria-hidden="true">&times;</span></button>
+        </div>
+        <div class="public-home-search-results ui-surface ui-surface--media ui-surface--elevated" data-public-home-search-results role="region" aria-label="Search" hidden></div>
+    </section>`;
 }
 /** Render a server-shaped root frame with verification metadata inside the replaceable content. @return {string} Root content for the current synthetic persistence state. */
 function rootFrame() {

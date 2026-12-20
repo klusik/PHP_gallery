@@ -104,10 +104,10 @@ const ADMIN_ICON_HITBOX_PX = 28;
  * Value: 30.
  */
 const PRESENTATION_ICON_HITBOX_PX = 30;
-/** Bound public drawer icon controls to the shared media icon scale.
+/** Match public drawer icon controls to the shared media icon scale.
  * Type: integer. Units: CSS pixels. Scope: public PDF drawer actions.
  * Consumers: computed-style assertion in the isolated public stylesheet context.
- * Rationale: production uses a 1.65em icon button at the fixture's 16px base size.
+ * Rationale: the shared button supplies a 28px desktop action target.
  * Value: 28.
  */
 const PUBLIC_ICON_HITBOX_MAX_PX = 28;
@@ -196,7 +196,7 @@ window.addEventListener('unhandledrejection', event => {
 </script>
 <script type="module">
 import {setupGalleryMusic} from '/public/assets/gallery-modules/admin-gallery-music.js?v=20261216-p2c-localization-v1';
-import {setupGalleryPdfDocuments} from '/public/assets/gallery-modules/admin-pdf-documents.js?v=20261214-stage5b-qualification-r3';
+import {setupGalleryPdfDocuments} from '/public/assets/gallery-modules/admin-pdf-documents.js?v=20261220-stage5-adoption-v1';
 import {setupGalleryMusicPlayback} from '/public/assets/gallery-modules/gallery-music-player.js?v=20261216-p2c-localization-v1';
 import {setupAdminNestedTabs} from '/public/assets/gallery-modules/admin-nested-tabs.js';
 import {setupAdminGalleryMigration} from '/public/assets/gallery-modules/admin-gallery-migration.js?v=20261214-stage5b-qualification-r3';
@@ -984,14 +984,18 @@ try {
     drawerFrame.srcdoc = '<!doctype html><html lang="en"><head>'
         + '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         + '<link rel="stylesheet" href="/public/assets/styles/base.css">'
+        + '<link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">'
+        + '<link rel="stylesheet" href="/public/assets/styles/ui-surface.css">'
+        + '<link rel="stylesheet" href="/public/assets/styles/ui-disclosure.css">'
+        + '<link rel="stylesheet" href="/public/assets/styles/ui-chip.css">'
         + '<link rel="stylesheet" href="/public/assets/styles/public.css">'
+        + '<link rel="stylesheet" href="/public/assets/styles/ui-button.css">'
         + '<link rel="stylesheet" href="/public/assets/styles/lightbox.css">'
         + '<link rel="stylesheet" href="/public/assets/styles/public-shared.css">'
         + '<link rel="stylesheet" href="/public/assets/styles/public-content-widgets.css">'
         + '<link rel="stylesheet" href="/public/assets/styles/utilities.css">'
         + '<link rel="stylesheet" href="/public/assets/styles.css">'
         + '<link rel="stylesheet" href="/public/assets/styles/breadcrumbs.css">'
-        + '<link rel="stylesheet" href="/public/assets/styles/ui-button.css">'
         + '<link rel="stylesheet" href="/public/assets/styles/ui-switch.css">'
         + '</head><body><div class="gallery-attachment-applets"></div></body></html>';
     const drawerReady = new Promise((resolve, reject) => {
@@ -1019,8 +1023,10 @@ try {
         && !drawerPdf.closest('#admin-edit-media')
         && drawerDisclosure?.tagName === 'DETAILS'
         && drawerDisclosure.open
-        && drawerStylesheets.length === 10
+        && drawerStylesheets.length === 14
         && drawerStylesheets.every(link => link.sheet)
+        && drawerIcons.every(icon => icon.width === PUBLIC_ICON_HITBOX_MAX_PX
+            && icon.height === PUBLIC_ICON_HITBOX_MAX_PX)
         && iconStylesAreCompact(drawerIcons, PUBLIC_ICON_HITBOX_MAX_PX),
     'Public drawer actions must retain native disclosure behavior and compact visible SVG controls under the public stylesheet stack: '
         + JSON.stringify(drawerIcons));

@@ -295,8 +295,8 @@ export function componentViolations(element, contract, expected) {
     // Keep platform state for style selectors. Strip IDs and form associations
     // before inserting the temporary sibling to avoid affecting real controls.
     const nativeState = [
-        'role', 'href', 'type', 'disabled', 'hidden', 'readonly', 'checked', 'open',
-        'dir', 'lang', 'aria-current', 'aria-disabled', 'aria-selected', 'aria-pressed', 'data-ui-state',
+        'role', 'href', 'type', 'value', 'required', 'disabled', 'hidden', 'readonly', 'checked', 'open',
+        'dir', 'lang', 'aria-current', 'aria-disabled', 'aria-invalid', 'aria-selected', 'aria-pressed', 'data-ui-state',
     ];
     for (const {name} of [...reference.attributes]) {
         if (!nativeState.includes(name)) reference.removeAttribute(name);

@@ -15,6 +15,8 @@ License: MIT License (see LICENSE file in repository)
 <title>Public UX regression</title>
 <link rel="stylesheet" href="/public/assets/styles/base.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-tokens.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-surface.css">
+<link rel="stylesheet" href="/public/assets/styles/ui-help.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-tabs.css">
 <link rel="stylesheet" href="/public/assets/styles/ui-chip.css">
 <link rel="stylesheet" href="/public/assets/styles/public.css">
@@ -47,13 +49,13 @@ License: MIT License (see LICENSE file in repository)
         <span class="public-header-action-icon" aria-hidden="true">◉</span>
         <span class="public-header-action-label visually-hidden">View as anonymous</span></a></nav>
 </header>
-<div class="public-subgallery-sort-toolbar public-gallery-control-bar">
+<div class="public-subgallery-sort-toolbar public-gallery-control-bar ui-surface ui-surface--translucent">
     <div class="public-gallery-control-heading">
         <span class="public-gallery-control-icon" aria-hidden="true">↕</span>
         <strong>Sort subgalleries by date</strong>
-        <details class="public-gallery-control-help" data-gallery-media-widget>
-            <summary aria-label="Sort subgalleries by date"><span aria-hidden="true">?</span></summary>
-            <div class="public-gallery-control-help-panel" data-gallery-media-panel>
+        <details class="public-gallery-control-help ui-help" data-gallery-media-widget>
+            <summary class="ui-help__trigger" aria-label="Sort subgalleries by date"><span aria-hidden="true">?</span></summary>
+            <div class="public-gallery-control-help-panel ui-help__panel" data-gallery-media-panel>
                 Preview the date order, then save it to update the real order for
                 everyone. Only subgalleries with a From date participate.
                 Undated cards keep their current positions.</div>
@@ -83,14 +85,18 @@ License: MIT License (see LICENSE file in repository)
             <tbody><tr><td><a href="#pdf">Document</a></td></tr></tbody></table>
     </section>
 </div>
-<section class="map-dialog"><h2>Map</h2><p class="muted map-attribution-note">Attribution</p></section>
+<section class="map-dialog ui-surface ui-surface--media"><h2>Map</h2><p class="muted map-attribution-note">Attribution</p></section>
 <div class="map-overlay" id="map-chrome-review" hidden>
-    <div class="map-dialog"><button class="map-close">Close</button>
-        <h2>A long gallery route title that wraps naturally on narrow screens</h2>
+    <div class="map-dialog ui-surface ui-surface--media ui-surface--elevated">
+        <header class="map-dialog-header">
+            <h2>A long gallery route title that wraps naturally on narrow screens</h2>
+            <button type="button" class="map-close ui-button ui-button--quiet">Close</button>
+        </header>
         <div class="map-canvas leaflet-container">
-            <div class="leaflet-top leaflet-left"><div class="leaflet-control leaflet-bar gallery-map-viewport-control">
-                <button title="Reset map zoom">Reset</button><button title="Zoom in">+</button>
-                <button title="Zoom out">−</button>
+            <div class="leaflet-top leaflet-left"><div class="leaflet-control gallery-map-viewport-control ui-surface ui-surface--media">
+                <button type="button" class="ui-button ui-button--quiet" title="Reset map zoom">Reset</button>
+                <button type="button" class="ui-button ui-button--quiet ui-button--icon" title="Zoom in">+</button>
+                <button type="button" class="ui-button ui-button--quiet ui-button--icon" title="Zoom out">−</button>
                 <label class="gallery-map-viewport-checkbox"><input class="ui-switch" type="checkbox">
                     <span>Keep current centered</span></label>
             </div></div>
@@ -124,11 +130,11 @@ License: MIT License (see LICENSE file in repository)
 </div>
 <script type="module">
 import {setupGalleryLightbox, teardownGalleryLightbox}
-    from '/public/assets/gallery-modules/lightbox.js?v=20261214-stage5b-qualification-r3';
+    from '/public/assets/gallery-modules/lightbox.js?v=20261220-stage5-adoption-v1';
 import {openPublicModal, closePublicModal}
     from '/public/assets/gallery-modules/public-modal-lifecycle.js?v=20261030-smart-paint-v5';
 import {setupGalleryMediaPanels}
-    from '/public/assets/gallery-modules/gallery-media-panels.js?v=20261214-stage5b-qualification-r3';
+    from '/public/assets/gallery-modules/gallery-media-panels.js?v=20261220-stage5-adoption-v1';
 
 const params = new URLSearchParams(location.search);
 const result = document.querySelector('#results');
@@ -315,6 +321,10 @@ if (!params.has('case')) {
         status.textContent = 'The order could not be saved. Reload the current page.';
         check(status.getBoundingClientRect().height > 0, 'reorder failure must remain visible');
         status.dataset.state = 'idle';
+        /* Type: number. Units: contrast ratio. Scope: normal fixture text.
+           Consumers: representative public tag/media/map assertions.
+           Rationale: 4.5 is the normal-text AA acceptance boundary. */
+        const minimumTextContrast = 4.5;
         const mapReview = document.querySelector('#map-chrome-review');
         mapReview.hidden = false;
         const mapDialog = mapReview.querySelector('.map-dialog');
@@ -326,6 +336,14 @@ if (!params.has('case')) {
             && getComputedStyle(mapDialog).backdropFilter.includes('blur'),
             'map chrome must retain the compact glass treatment');
         const follow = mapReview.querySelector('input');
+        const mapCanvas = mapReview.querySelector('.map-canvas');
+        const reset = mapReview.querySelector('button[title="Reset map zoom"]');
+        for (const tileColor of ['#fff', '#000']) {
+            mapCanvas.style.backgroundColor = tileColor;
+            check(textContrast(reset) >= minimumTextContrast,
+                'map toolbar text must meet normal-text contrast over bright and dark tiles');
+        }
+        mapCanvas.style.removeProperty('background-color');
         check(follow.getBoundingClientRect().width === 26
             && follow.getBoundingClientRect().height === 14,
             'map follow checkbox must use the compact switch geometry');
@@ -333,7 +351,8 @@ if (!params.has('case')) {
         check(follow.checked, 'map follow retains native checkbox activation');
         if (innerWidth <= 640) {
             for (const action of mapReview.querySelectorAll('button, label')) {
-                check(action.getBoundingClientRect().height >= 44,
+                const bounds = action.getBoundingClientRect();
+                check(bounds.height >= 44 && bounds.width >= 44,
                     'narrow map actions retain comfortable interaction targets');
             }
         }
@@ -367,10 +386,6 @@ if (!params.has('case')) {
         }
         check(document.documentElement.scrollWidth <= innerWidth,
             'toolbar labels and actions must wrap without horizontal scrolling');
-        /* Type: number. Units: contrast ratio. Scope: normal fixture text.
-           Consumers: representative public tag/media/map assertions.
-           Rationale: 4.5 is the normal-text AA acceptance boundary. */
-        const minimumTextContrast = 4.5;
         for (const skin of ['slate','near-black']) {
             document.documentElement.dataset.skin = skin;
             for (const selector of ['.tag','.gallery-pdf-documents h3',

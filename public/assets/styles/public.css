@@ -452,9 +452,6 @@ button.is-update-pending {
     content: "\21B3";
     color: var(--muted);
 }
-tr.is-subgallery td {
-    background: rgba(165, 72, 28, 0.05);
-}
 label {
     display: grid;
     gap: 0.25rem;
@@ -485,23 +482,25 @@ input[type="checkbox"] {
     accent-color: var(--accent);
 }
 
-.viewer-auth-surface {
+.viewer-auth-surface,
+.gallery-access-gate {
     display: grid;
     gap: .6rem;
     max-inline-size: 32rem;
     margin-inline: auto;
 }
 
-.viewer-auth-surface > :is(h1, p) {
+:is(.viewer-auth-surface, .gallery-access-gate) > :is(h1, p) {
     margin: 0;
 }
 
-.viewer-auth-surface .form-grid > button {
+:is(.viewer-auth-surface, .gallery-access-gate) .form-grid > button {
     justify-self: start;
 }
 
 .viewer-login-remember,
-.viewer-confirm-delete {
+.viewer-confirm-delete,
+.gallery-access-confirmation {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -511,7 +510,8 @@ input[type="checkbox"] {
 
 @media (max-width: 700px), (pointer: coarse) {
     .viewer-login-remember,
-    .viewer-confirm-delete {
+    .viewer-confirm-delete,
+    .gallery-access-confirmation {
         min-height: var(--ui-touch-height);
     }
 }
@@ -732,8 +732,8 @@ td {
 
 
 /* Positions compact admin actions without exposing the full inline editor on public cards. */
-.public-admin-edit-button,
-.public-admin-card-action-button,
+.public-admin-edit-button:where(:not(.ui-button)),
+.public-admin-card-action-button:where(:not(.ui-button)),
 .hero-actions .hero-icon-button {
     z-index: 14;
     display: inline-flex;
@@ -756,10 +756,10 @@ td {
     transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
-.public-admin-edit-button:hover,
-.public-admin-edit-button:focus-visible,
-.public-admin-card-action-button:hover,
-.public-admin-card-action-button:focus-visible,
+.public-admin-edit-button:where(:not(.ui-button)):hover,
+.public-admin-edit-button:where(:not(.ui-button)):focus-visible,
+.public-admin-card-action-button:where(:not(.ui-button)):hover,
+.public-admin-card-action-button:where(:not(.ui-button)):focus-visible,
 .hero-actions .hero-icon-button:hover,
 .hero-actions .hero-icon-button:focus-visible {
     transform: translateY(-1px);
@@ -770,8 +770,8 @@ td {
     outline: none;
 }
 
-.public-admin-edit-button:focus-visible,
-.public-admin-card-action-button:focus-visible,
+.public-admin-edit-button:where(:not(.ui-button)):focus-visible,
+.public-admin-card-action-button:where(:not(.ui-button)):focus-visible,
 .hero-actions .hero-icon-button:focus-visible {
     outline: 3px solid color-mix(in srgb, var(--accent) 34%, transparent);
     outline-offset: 2px;
@@ -899,20 +899,10 @@ td {
 .quick-photo-tag-popover {
     position: fixed;
     z-index: 60;
+    box-sizing: border-box;
     width: min(17rem, calc(100vw - 1rem));
     max-height: calc(100dvh - 1rem);
     padding: 0.28rem;
-    border: 1px solid color-mix(in srgb, var(--panel) 58%, var(--ink));
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--panel, #fffdf8) 80%, transparent);
-    color: var(--ink, #241b15);
-    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.18);
-    -webkit-backdrop-filter: blur(14px) saturate(1.2);
-    backdrop-filter: blur(14px) saturate(1.2);
-}
-
-.quick-photo-tag-popover[hidden] {
-    display: none !important;
 }
 
 .quick-photo-tag-entry {
@@ -921,73 +911,21 @@ td {
     gap: 0.25rem;
 }
 
-.quick-photo-tag-entry button {
-    display: inline-grid;
-    place-items: center;
-    flex: 0 0 2rem;
-    width: 2rem;
-    min-width: 2rem;
-    height: 2rem;
-    min-height: 2rem;
-    padding: 0;
-    border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--panel) 74%, transparent);
-    color: inherit;
-    font-size: 1rem;
-    line-height: 1;
-    cursor: pointer;
-}
-
 .quick-photo-tag-entry input {
-    flex: 1 1 auto;
-    min-width: 0;
-    width: 0;
-    height: 2rem;
-    min-height: 2rem;
-    padding: 0 0.5rem;
-    font-size: 0.88rem;
+    flex: 1 1 0;
 }
 
 .quick-photo-tag-options {
-    display: grid;
     position: absolute;
     top: calc(100% + 0.2rem);
     right: 0;
     left: 0;
     max-height: min(7rem, calc(100dvh - 3rem));
     overflow: auto;
-    border: 1px solid color-mix(in srgb, var(--panel) 58%, var(--ink));
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--panel, #fffdf8) 84%, transparent);
-    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.16);
-    -webkit-backdrop-filter: blur(12px) saturate(1.2);
-    backdrop-filter: blur(12px) saturate(1.2);
-}
-
-.quick-photo-tag-options[hidden] {
-    display: none !important;
-}
-
-.quick-photo-tag-options [role="option"] {
-    min-height: 1.75rem;
-    padding: 0.22rem 0.45rem;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    text-align: left;
-    font-size: 0.84rem;
-}
-
-.quick-photo-tag-options [aria-selected="true"] {
-    background: color-mix(in srgb, var(--accent, #a5481c) 14%, var(--panel));
 }
 
 .quick-photo-tag-status {
-    min-height: 1em;
-    margin: 0.12rem 0.2rem 0;
-    font-size: 0.72rem;
-    line-height: 1.1;
+    margin-block-start: 0.25rem;
 }
 
 .quick-photo-tag-status:empty {
@@ -1158,18 +1096,18 @@ td {
     flex: 0 0 auto;
 }
 
-.public-admin-card-action-button {
+.public-admin-card-action-button:where(:not(.ui-button)) {
     appearance: none;
     font: inherit;
     cursor: pointer;
 }
 
-.public-admin-delete-button {
+.public-admin-delete-button:where(:not(.ui-button)) {
     color: var(--panel);
 }
 
-.public-admin-delete-button:hover,
-.public-admin-delete-button:focus-visible {
+.public-admin-delete-button:where(:not(.ui-button)):hover,
+.public-admin-delete-button:where(:not(.ui-button)):focus-visible {
     border-color: color-mix(in srgb, var(--danger, #b42318) 58%, var(--panel));
     background: color-mix(in srgb, var(--danger, #b42318) 72%, transparent);
     color: #fffdf8;
@@ -1208,8 +1146,8 @@ td {
 }
 
 @media (max-width: 640px) {
-    .public-admin-edit-button,
-    .public-admin-card-action-button,
+    .public-admin-edit-button:where(:not(.ui-button)),
+    .public-admin-card-action-button:where(:not(.ui-button)),
     .hero-actions .hero-icon-button {
         width: 2.25rem;
         height: 2.25rem;
@@ -1258,9 +1196,9 @@ td {
 }
 
 
-/* Shared sticky top HUD shell for compact admin-like tools on public pages. */
-.top-tool-hud,
-.picture-manager-toolbar {
+/* Retain the former top-tool HUD classes for installed Custom CSS. The
+   current Picture manager composes the shared control and surface families. */
+.top-tool-hud {
     position: fixed;
     top: 0;
     left: 50%;
@@ -1280,33 +1218,24 @@ td {
     backdrop-filter: saturate(1.02);
 }
 
-.top-tool-hud.is-collapsed,
-.picture-manager-toolbar.is-picture-manager-collapsed {
+.top-tool-hud.is-collapsed {
     gap: 0;
     padding-block: 0.08rem;
 }
 
-.top-tool-hud.is-expanded,
-.picture-manager-toolbar.is-picture-manager-expanded {
+.top-tool-hud.is-expanded {
     box-shadow: 0 12px 32px rgba(54, 38, 20, 0.18);
 }
 
 .top-tool-hud-summary,
-.picture-manager-summary,
-.top-tool-hud-heading,
-.picture-manager-heading {
+.top-tool-hud-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.38rem;
 }
 
-.picture-manager-heading {
-    align-items: flex-start;
-}
-
-.top-tool-hud-toggle,
-.picture-manager-toggle {
+.top-tool-hud-toggle {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
@@ -1319,29 +1248,25 @@ td {
     cursor: pointer;
 }
 
-.top-tool-hud-toggle strong,
-.picture-manager-toggle strong {
+.top-tool-hud-toggle strong {
     display: block;
     margin-bottom: 0;
     font-size: 0.7rem;
     line-height: 1.05;
 }
 
-.top-tool-hud-toggle small,
-.picture-manager-toggle small {
+.top-tool-hud-toggle small {
     display: block;
     color: var(--muted);
     font-size: 0.56rem;
     line-height: 1.05;
 }
 
-.picture-manager-toolbar.is-picture-manager-collapsed .picture-manager-toggle small,
 .top-tool-hud.is-collapsed .top-tool-hud-toggle small {
     display: none;
 }
 
-.top-tool-hud-toggle-icon,
-.picture-manager-toggle-icon {
+.top-tool-hud-toggle-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1356,13 +1281,11 @@ td {
     flex: 0 0 auto;
 }
 
-.top-tool-hud.is-expanded .top-tool-hud-toggle-icon,
-.picture-manager-toolbar.is-picture-manager-expanded .picture-manager-toggle-icon {
+.top-tool-hud.is-expanded .top-tool-hud-toggle-icon {
     transform: rotate(90deg);
 }
 
-.top-tool-hud-panel,
-.picture-manager-panel {
+.top-tool-hud-panel {
     position: absolute;
     top: calc(100% + 0.12rem);
     left: 0;
@@ -1378,30 +1301,11 @@ td {
     overflow: auto;
 }
 
-.top-tool-hud-panel[hidden],
-.picture-manager-panel[hidden] {
+.top-tool-hud-panel[hidden] {
     display: none;
 }
 
-.picture-manager-hints {
-    min-width: 0;
-}
-
-.picture-manager-heading p,
-.picture-manager-action-card p,
-.picture-manager-status {
-    margin: 0;
-    color: var(--muted);
-    font-size: 0.64rem;
-    line-height: 1.18;
-}
-
-.picture-manager-heading p + p {
-    margin-top: 0.08rem;
-}
-
-.top-tool-hud-count,
-.picture-manager-count {
+.top-tool-hud-count {
     flex: 0 0 auto;
     padding: 0.08rem 0.32rem;
     border: 1px solid var(--line);
@@ -1412,111 +1316,6 @@ td {
     font-weight: 700;
     white-space: nowrap;
     line-height: 1.05;
-}
-
-.picture-manager-actions,
-.picture-manager-inline-fields {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.28rem;
-}
-
-.picture-manager-actions {
-    flex: 0 0 auto;
-    justify-content: flex-end;
-}
-
-.picture-manager-action-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    gap: 0.38rem;
-}
-
-.picture-manager-action-card {
-    display: grid;
-    align-content: start;
-    gap: 0.24rem;
-    padding: 0.38rem;
-    border: 1px solid var(--line);
-    border-radius: min(var(--radius, 16px), 12px);
-    background: color-mix(in srgb, var(--panel) 91%, #ffffff 9%);
-}
-
-.picture-manager-action-card label {
-    margin: 0;
-    font-size: 0.66rem;
-    line-height: 1.1;
-    font-weight: 800;
-}
-
-.picture-manager-inline-fields > select,
-.picture-manager-inline-fields > input {
-    flex: 1 1 8.5rem;
-    min-width: min(100%, 7.5rem);
-    min-height: 1.82rem;
-    padding: 0.24rem 0.42rem;
-    font-size: 0.66rem;
-    line-height: 1.1;
-}
-
-.picture-manager-icon-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.22rem;
-    flex: 0 0 auto;
-    min-height: 1.72rem;
-    padding: 0.2rem 0.42rem;
-    border-radius: min(var(--radius, 16px), 10px);
-    font-size: 0.64rem;
-    font-weight: 800;
-    line-height: 1;
-    white-space: nowrap;
-}
-
-.picture-manager-button-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1rem;
-    height: 1rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-    font-size: 0.66rem;
-    line-height: 1;
-}
-
-.picture-manager-icon-button.is-primary-action .picture-manager-button-icon {
-    background: color-mix(in srgb, #ffffff 24%, transparent);
-}
-
-.picture-manager-button-label {
-    line-height: 1;
-}
-
-.picture-manager-status {
-    justify-self: start;
-    max-width: 100%;
-    padding: 0.08rem 0.32rem;
-    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--panel) 92%, #ffffff 8%);
-}
-
-.picture-manager-status[data-state="ok"] {
-    color: color-mix(in srgb, var(--accent-dark) 72%, #166534);
-    font-weight: 700;
-}
-
-.picture-manager-status[data-state="error"] {
-    color: var(--danger, #b42318);
-    font-weight: 700;
-}
-
-.picture-manager-status[data-state="working"] {
-    color: var(--accent-dark);
-    font-weight: 700;
 }
 
 .image-card.has-picture-manager-select {
@@ -1597,12 +1396,7 @@ button:disabled,
 }
 
 @media (max-width: 760px) {
-    .public-page .site-main:has(.picture-manager-toolbar) {
-        padding-top: 2.8rem;
-    }
-
-    .top-tool-hud,
-    .picture-manager-toolbar {
+    .top-tool-hud {
         top: 0;
         left: 0.4rem;
         right: 0.4rem;
@@ -1612,43 +1406,10 @@ button:disabled,
         border-radius: 0 0 14px 14px;
     }
 
-    .picture-manager-summary,
-    .picture-manager-heading,
-    .picture-manager-inline-fields {
-        align-items: stretch;
-        flex-direction: column;
-    }
-
-    .picture-manager-actions {
-        justify-content: stretch;
-    }
-
-    .picture-manager-toggle {
-        width: 100%;
-    }
-
-    .top-tool-hud-panel,
-    .picture-manager-panel {
+    .top-tool-hud-panel {
         top: calc(100% + 0.12rem);
         padding: 0.5rem;
         max-height: min(72vh, 38rem);
-    }
-
-    .picture-manager-count,
-    .picture-manager-inline-fields > button,
-    .picture-manager-actions > button {
-        width: 100%;
-        text-align: center;
-    }
-
-    .picture-manager-action-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .picture-manager-inline-fields > select,
-    .picture-manager-inline-fields > input {
-        flex-basis: auto;
-        min-width: 0;
     }
 }
 
@@ -1839,102 +1600,35 @@ button:disabled,
     font-weight: 700;
 }
 
-.picture-manager-inline-fields > .gallery-search-picker {
-    flex: 1 1 15rem;
-    min-width: min(100%, 13rem);
-}
-
-.picture-manager-toolbar .gallery-search-picker {
-    gap: 0.18rem;
-}
-
-.picture-manager-toolbar .gallery-search-picker-field input[type="text"] {
-    min-height: 1.82rem;
-    padding: 0.24rem 1.95rem 0.24rem 0.42rem;
-    font-size: 0.66rem;
-    line-height: 1.1;
-}
-
-.picture-manager-toolbar .gallery-search-picker-clear {
-    right: 0.24rem;
-    width: 1.34rem;
-    height: 1.34rem;
-    min-width: 1.34rem;
-    min-height: 1.34rem;
-    font-size: 0.9rem;
-}
-
-.picture-manager-toolbar .gallery-search-picker-help,
-.picture-manager-toolbar .gallery-search-picker-empty {
-    font-size: 0.62rem;
-    line-height: 1.18;
-}
-
-.picture-manager-toolbar .gallery-search-picker-menu {
-    top: calc(100% + 0.16rem);
-    max-height: min(18rem, 52vh);
-    padding: 0.24rem;
-    border-radius: min(var(--radius, 16px), 12px);
-}
-
-.picture-manager-toolbar .gallery-search-picker-option {
-    gap: 0.06rem;
-    padding: 0.42rem 0.5rem 0.42rem calc(0.5rem + (var(--gallery-picker-depth, 0) * 0.75rem));
-    border-radius: 8px;
-}
-
-.picture-manager-toolbar .gallery-search-picker-option-title {
-    font-size: 0.68rem;
-}
-
-.picture-manager-toolbar .gallery-search-picker-option-path {
-    font-size: 0.6rem;
-    line-height: 1.15;
-}
-
-/* Picture manager follows the compact media-panel design without changing
-   the other consumers of the shared top-tool-hud shell. */
+/* The manager's own placement keeps the gallery visible beneath its panel.
+   Type: CSS length. Units: rem. Scope: Picture manager HUD.
+   Consumers: expanded toolbar. Value: 46rem.
+   Rationale: fit one destination picker and two actions at readable size. */
 .public-page .picture-manager-toolbar {
-    /* Bound the task surface so it does not cover a whole gallery row.
-       Type: CSS length. Units: rem. Scope: Picture manager HUD.
-       Consumers: expanded toolbar. Value: 46rem.
-       Rationale: fit one destination picker and two actions at readable size. */
     --picture-manager-width: 46rem;
-    /* Keep desktop controls compact and mobile controls comfortably tappable.
-       Type: CSS length. Units: px. Scope: Picture manager HUD.
-       Consumers: buttons, inputs and disclosures. Value: 28px desktop.
-       Rationale: match the Admin toolbar contract; mobile overrides to 44px. */
-    --picture-manager-target: 28px;
-    left: 50%;
-    right: auto;
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline-start: 50%;
+    z-index: 45;
     transform: translateX(-50%);
     inline-size: min(var(--picture-manager-width), calc(100% - 1rem));
     padding: .25rem .5rem;
-    border-color: color-mix(in srgb, var(--ink) 18%, transparent);
-    border-radius: 0 0 min(var(--radius, 8px), 8px) min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 92%, transparent);
-    /* The panel must blur the gallery behind it. An ancestor backdrop
-       filter would isolate the panel from the underlying gallery. */
-    backdrop-filter: none;
-    box-shadow: 0 6px 24px #0002;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
 }
 
 /* Keep an empty manager above the viewport, with a narrow invisible hover
    target at the top edge. Selection, keyboard focus and open help keep it
-   available without requiring a mouse or a persistent empty toolbar. */
-.public-page [data-picture-manager] {
-    /* Type: CSS length. Units: px. Scope: empty Picture manager reveal area.
-       Consumers: toolbar ::before hit area. Value: 8px.
-       Rationale: a reachable top edge without covering normal header actions. */
-    --picture-manager-reveal-edge: 8px;
-}
-
+   available without requiring a mouse or a persistent empty toolbar.
+   Type: CSS length. Units: px. Scope: empty Picture manager reveal area.
+   Consumers: toolbar ::before hit area. Value: 8px.
+   Rationale: a reachable top edge without covering normal header actions. */
 .public-page [data-picture-manager]::before {
     content: '';
     position: absolute;
     top: 100%;
     inset-inline: 0;
-    height: var(--picture-manager-reveal-edge);
+    height: 8px;
 }
 
 .public-page [data-picture-manager]:not(
@@ -1950,262 +1644,120 @@ button:disabled,
     .has-picture-manager-selection, :hover,
     :has(:focus-visible), :has(:popover-open),
     .is-picture-manager-expanded:has(.picture-manager-status:not([data-state="idle"]))
-)
-    .picture-manager-panel {
+) .picture-manager-panel {
     visibility: hidden;
 }
 
-.public-page .picture-manager-toolbar.is-picture-manager-collapsed {
+.picture-manager-toolbar.is-picture-manager-collapsed {
     inline-size: fit-content;
     max-inline-size: calc(100% - 1rem);
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-summary {
+.picture-manager-summary {
+    display: flex;
+    align-items: center;
     gap: .75rem;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-toggle {
-    width: auto;
-    min-height: var(--picture-manager-target);
-    padding: 0 .25rem;
+.picture-manager-toggle {
     gap: .5rem;
-    background: transparent;
-    color: var(--ink);
-    box-shadow: none;
-    border-radius: 4px;
+    min-width: 0;
+    text-align: start;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-toggle strong {
-    font-size: .8rem;
-    line-height: 1.3;
-    font-weight: 600;
+.picture-manager-toggle-icon,
+.picture-manager-button-icon {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 16px;
+    inline-size: 16px;
+    block-size: 16px;
+    line-height: 1;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-toggle-icon {
-    width: 16px;
-    height: 16px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: inherit;
-    font-size: .75rem;
+.picture-manager-toolbar.is-picture-manager-expanded .picture-manager-toggle-icon {
+    transform: rotate(90deg);
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-count {
-    width: auto;
+.picture-manager-count {
     margin-inline-start: auto;
-    padding: .2rem .35rem;
-    border: 0;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--accent) 9%, transparent);
-    color: var(--ink);
-    font-size: .75rem;
-    font-weight: 500;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-help-toggle {
+.picture-manager-help-toggle {
     anchor-name: --picture-manager-help-anchor;
-    flex: 0 0 auto;
-    min-width: var(--picture-manager-target);
-    min-height: var(--picture-manager-target);
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    box-shadow: none;
-    font-size: .9rem;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-panel {
+.picture-manager-panel {
+    position: absolute;
+    inset-block-start: calc(100% + .12rem);
+    inset-inline: 0;
+    display: grid;
     gap: .65rem;
-    padding: .75rem;
-    max-height: calc(100dvh - 4rem);
-    border-color: color-mix(in srgb, var(--ink) 18%, transparent);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(16px);
-    box-shadow: 0 12px 32px #0003;
+    max-block-size: calc(100dvh - 4rem);
+    overflow: auto;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-heading {
-    display: block;
+.picture-manager-panel[hidden] {
+    display: none;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-actions {
-    justify-content: flex-start;
-    gap: .25rem;
+.picture-manager-actions,
+.picture-manager-inline-fields,
+.picture-manager-destination-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .4rem;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-share-button {
+.picture-manager-icon-button {
+    gap: .35rem;
+}
+
+.picture-manager-share-button {
     margin-inline-start: auto;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-action-grid {
-    grid-template-columns: minmax(0, 1fr);
+.picture-manager-action-grid,
+.picture-manager-action-card {
+    display: grid;
     gap: .5rem;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-action-card {
-    padding: 0;
-    gap: .4rem;
-    border: 0;
-    background: transparent;
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-action-card label {
-    font-size: .75rem;
-    line-height: 1.4;
-    font-weight: 600;
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-inline-fields {
-    gap: .4rem;
-}
-
-.public-page .picture-manager-toolbar .picture-manager-destination-fields {
+.picture-manager-destination-fields {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
 }
 
-.picture-manager-destination-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .4rem;
+.picture-manager-create-fields > input {
+    flex: 1 1 8.5rem;
 }
 
-.public-page .picture-manager-toolbar .picture-manager-icon-button[hidden] {
-    display: none;
+.picture-manager-inline-fields > .gallery-search-picker {
+    min-width: 0;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-icon-button {
-    min-height: var(--picture-manager-target);
-    padding: .25rem .5rem;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--ink);
-    box-shadow: none;
-    font-size: .75rem;
-    font-weight: 500;
-    gap: .35rem;
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-icon-button:disabled {
-    opacity: .45;
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-icon-button:not(:disabled):hover,
-.public-page .picture-manager-toolbar
-    .picture-manager-create-disclosure > summary:hover {
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-icon-button.is-primary-action {
-    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    color: var(--ink);
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-button-icon {
-    width: 16px;
-    height: 16px;
-    border-radius: 0;
-    background: transparent;
-    font-size: 1rem;
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-delete-button:not(:disabled) {
-    color: var(--danger, #b42318);
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-create-disclosure > summary {
-    display: flex;
-    align-items: center;
-    gap: .35rem;
-    min-height: var(--picture-manager-target);
-    padding: .2rem .35rem;
-    border-radius: 4px;
-    list-style: none;
-    cursor: pointer;
-    font-size: .75rem;
-    color: var(--ink);
-}
-
-.picture-manager-create-disclosure > summary::-webkit-details-marker {
-    display: none;
-}
-
-.picture-manager-create-disclosure > summary::after {
-    content: '';
-    width: .35rem;
-    height: .35rem;
-    margin-inline-start: auto;
-    border-right: 1px solid currentColor;
-    border-bottom: 1px solid currentColor;
-    transform: rotate(45deg);
-}
-
-.picture-manager-create-disclosure[open] > summary::after {
-    transform: rotate(225deg);
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-create-disclosure[open] > summary {
-    margin-block-end: .5rem;
-    box-shadow: inset 0 -1px color-mix(in srgb, var(--accent) 35%, transparent);
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-create-fields {
-    align-items: flex-start;
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-create-fields > .gallery-search-picker {
+.picture-manager-create-fields > .gallery-search-picker {
     flex-basis: 100%;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-inline-fields > input,
-.public-page .picture-manager-toolbar
-    .gallery-search-picker-field input[type="text"] {
-    min-height: var(--picture-manager-target);
-    font-size: .8rem;
-    line-height: 1.4;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--panel) 92%, transparent);
-    color: var(--ink);
+.picture-manager-toolbar .gallery-search-picker-field {
+    gap: .25rem;
 }
-/* The help disclosure carries the instructions. The directory is visible
+
+.picture-manager-toolbar .gallery-search-picker-field input[type="text"] {
+    flex: 1 1 auto;
+}
+
+/* The help popup carries the instructions. The directory is visible
    beside empty/error results, where it provides the existing recovery path. */
-.public-page .picture-manager-toolbar .gallery-search-picker-help,
-.public-page .picture-manager-toolbar .gallery-search-picker > a {
+.picture-manager-toolbar .gallery-search-picker-help,
+.picture-manager-toolbar .gallery-search-picker > a {
     display: none;
 }
 
-.public-page .picture-manager-toolbar .is-gallery-search-open:has(
+.picture-manager-toolbar .is-gallery-search-open:has(
     [data-gallery-search-picker-status]:not([hidden])
 ) > a {
     display: inline-block;
@@ -2216,72 +1768,24 @@ button:disabled,
    Type: CSS length. Units: dvh/rem. Scope: Picture manager search results.
    Consumers: shared picker menu. Rationale: 42dvh/18rem leaves room for
    the selection actions and the remaining form on short screens. */
-.public-page .picture-manager-toolbar .gallery-search-picker-menu {
+.picture-manager-toolbar .gallery-search-picker-menu {
     position: static;
     max-block-size: min(42dvh, 18rem);
 }
 
-.public-page .picture-manager-toolbar
-    .gallery-search-picker > a,
-.public-page .picture-manager-toolbar
-    .gallery-search-picker-help,
-.public-page .picture-manager-toolbar
-    .gallery-search-picker-empty {
-    font-size: .75rem;
-    line-height: 1.4;
-    text-decoration: none;
-}
-
-.public-page .picture-manager-toolbar
-    .gallery-search-picker-option-title {
-    font-size: .8rem;
-}
-
-.public-page .picture-manager-toolbar
-    .gallery-search-picker-option-path {
-    font-size: .7rem;
+.picture-manager-toolbar .gallery-search-picker-option-path {
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
-.public-page .picture-manager-toolbar
-    .picture-manager-status {
-    border: 0;
-    border-radius: 4px;
-    font-size: .75rem;
-    line-height: 1.4;
-}
-
-.public-page .picture-manager-toolbar
-    .picture-manager-status[data-state="idle"] {
+.picture-manager-status[data-state="idle"] {
     display: none;
 }
 
-.public-page .picture-manager-toolbar :is(button, summary, input, a):focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-}
-
-.public-page .picture-manager-help {
-    max-inline-size: min(24rem, calc(100vw - 2rem));
-    max-block-size: calc(100dvh - 4rem);
-    overflow: auto;
-    padding: 1rem;
-    border: 1px solid var(--line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: color-mix(in srgb, var(--panel) 42%, transparent);
-    backdrop-filter: blur(16px);
-    color: var(--ink);
-    box-shadow: 0 12px 32px #0003;
-    font-size: .85rem;
-    line-height: 1.5;
-}
-
 @supports (position-area: bottom span-left) {
-    .public-page .picture-manager-help {
+    .picture-manager-help {
         position-anchor: --picture-manager-help-anchor;
         position-area: bottom span-left;
-        inset: auto;
         justify-self: end;
         margin: .25rem .5rem 0;
     }
@@ -2290,55 +1794,21 @@ button:disabled,
 .picture-manager-help p {
     margin: .65rem 0 0;
 }
-@media (max-width: 760px) {
-    .public-page .picture-manager-toolbar .picture-manager-summary,
-    .public-page .picture-manager-toolbar .picture-manager-inline-fields {
-        flex-direction: row;
-        align-items: center;
-    }
-}
 
 @media (max-width: 640px) {
-    .public-page .picture-manager-toolbar {
-        --picture-manager-target: 44px;
-    }
-
-    .public-page .picture-manager-toolbar .picture-manager-summary {
+    .picture-manager-summary {
         gap: .2rem;
     }
 
-    .public-page .picture-manager-toolbar .picture-manager-count {
-        white-space: normal;
+    .picture-manager-count {
         text-align: center;
     }
 
-    .public-page .picture-manager-toolbar .picture-manager-destination-fields {
+    .picture-manager-destination-fields {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .public-page .picture-manager-toolbar .picture-manager-actions > button,
-    .public-page .picture-manager-toolbar .picture-manager-inline-fields > button {
-        width: auto;
-    }
-
-    .public-page .picture-manager-toolbar
-        .picture-manager-inline-fields > .gallery-search-picker {
-        flex-basis: 100%;
-        min-width: 0;
-    }
-
-    .public-page .picture-manager-toolbar .gallery-search-picker-clear {
-        min-width: 44px;
-        min-height: 44px;
-        right: 0;
-    }
-
-    .public-page .picture-manager-toolbar
-        .gallery-search-picker-field input[type="text"] {
-        padding-inline-end: 3rem;
-    }
-
-    .public-page .picture-manager-toolbar .picture-manager-create-fields > input {
+    .picture-manager-create-fields > input {
         flex-basis: 100%;
     }
 }
@@ -2376,89 +1846,43 @@ button:disabled,
 }
 
 .public-page .public-home-search-shell {
-    /* The two border pixels sit outside the inner controls: keep the whole
-       desktop shell at the shared 32px height even with a visible clear action. */
-    --public-search-inner-height: calc(var(--public-control-height) - 2px);
     display: flex;
     align-items: center;
     gap: 0.45rem;
-    min-height: var(--public-control-height);
-    padding: 0 0.35rem 0 0.6rem;
-    border: 1px solid var(--public-control-border);
-    border-radius: var(--public-control-radius);
-    background: var(--public-control-surface);
-    box-shadow: none;
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
 }
 
-.public-page .public-home-search-shell:focus-within {
-    border-color: var(--accent-dark);
-    box-shadow: inset 0 -1px 0 var(--accent-dark);
+.public-home-search-field {
+    position: relative;
+    flex: 1 1 auto;
 }
 
 .public-home-search-icon {
-    flex: 0 0 auto;
-    width: 1.35rem;
-    text-align: center;
-    color: var(--muted, #65758b);
-    font-size: 0.82rem;
-    line-height: 1;
+    position: absolute;
+    inset-inline-start: var(--ui-field-padding-x);
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
 }
 
 .public-page .public-home-search-input {
-    flex: 1 1 auto;
-    width: 100%;
-    min-width: 0;
-    min-height: var(--public-search-inner-height);
-    padding: 0.2rem 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    border-radius: 0;
-    box-shadow: none;
-    color: var(--ink);
-    font: inherit;
-    font-size: 0.82rem;
+    min-height: var(--public-control-height);
+    padding-inline-start: calc(var(--ui-field-padding-x) + 1.5rem);
 }
 
-.public-home-search-input::placeholder {
-    color: color-mix(in srgb, var(--muted, #65758b) 86%, transparent);
+.public-home-search-clear {
+    flex: none;
+    align-self: stretch;
 }
 
-.public-page .public-home-search-clear {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: center;
-    width: var(--public-control-height);
-    height: var(--public-search-inner-height);
-    min-width: var(--public-control-height);
-    min-height: var(--public-search-inner-height);
-    padding: 0;
-    border: 0;
-    border-radius: var(--public-control-radius);
-    background: transparent;
-    color: var(--muted, #65758b);
+/* Leave the browser's clear affordance available until search enhances it. */
+.public-home-search:has(.public-home-search-clear:not([hidden]))
+    .public-home-search-input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.public-home-search-clear > span {
     font-size: 1rem;
     line-height: 1;
-    cursor: pointer;
-}
-
-.public-page .public-home-search-clear:hover {
-    background: var(--public-control-hover);
-    color: var(--accent-dark, #1d4ed8);
-}
-
-.public-page .public-home-search-clear:focus-visible,
-.public-page .public-home-search-context:has(input:focus-visible) {
-    outline: 2px solid var(--accent-dark);
-    outline-offset: 2px;
-}
-
-/* Authoritative hiding wins over the flex display used by the clear control. */
-.public-page .public-home-search-clear[hidden] {
-    display: none;
 }
 
 .public-page .public-home-search-context {
@@ -2467,21 +1891,19 @@ button:disabled,
     align-items: center;
     gap: 0.32rem;
     max-width: min(42vw, 21rem);
-    min-height: var(--public-search-inner-height);
+    min-height: var(--public-control-height);
     padding: 0.2rem 0.48rem;
-    border-radius: var(--public-control-radius);
-    background: transparent;
-    color: var(--ink);
+    border-radius: var(--ui-control-radius);
     font-size: 0.72rem;
+    font-weight: 600;
     line-height: 1.15;
     white-space: nowrap;
     user-select: none;
     cursor: pointer;
 }
 
-.public-page .public-home-search-context:hover,
-.public-page .public-home-search-context:has(input:checked) {
-    background: color-mix(in srgb, var(--accent) 4%, transparent);
+.public-home-search-context:is(:hover, :has(input:checked)) {
+    background: var(--ui-surface-subtle);
 }
 
 .public-home-search-context span {
@@ -2491,16 +1913,10 @@ button:disabled,
 
 .public-page .public-home-search-results {
     position: absolute;
-    left: 0;
-    right: 0;
+    inset-inline: 0;
     top: calc(100% + 0.28rem);
     overflow: hidden;
-    border: 1px solid var(--public-control-border);
-    border-radius: var(--public-control-radius);
-    background: color-mix(in srgb, var(--panel, #ffffff) 96%, transparent);
-    box-shadow: 0 18px 45px color-mix(in srgb, #0f172a 16%, transparent);
-    -webkit-backdrop-filter: blur(18px);
-    backdrop-filter: blur(18px);
+    padding: 0;
 }
 
 .public-home-search-result-list {
@@ -2512,21 +1928,17 @@ button:disabled,
     overscroll-behavior: contain;
 }
 
+/* ARIA combobox options keep their progressive selection and grid layout. */
 .public-home-search-result {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) 1.4rem;
     gap: 0.45rem;
     align-items: center;
-    min-height: 2.35rem;
-    box-sizing: border-box;
+    min-height: var(--ui-control-height);
     padding: 0.3rem 0.5rem;
-    border-radius: min(var(--public-control-radius), 8px);
-    color: inherit;
+    border-radius: var(--ui-control-radius);
+    color: var(--ui-text);
     text-decoration: none;
-}
-
-
-.public-home-search-result {
     transition: opacity 160ms ease, transform 160ms ease, background-color 160ms ease;
 }
 
@@ -2535,17 +1947,19 @@ button:disabled,
     transform: translateY(-0.22rem);
 }
 
-.public-home-search-result.is-selected,
+.public-home-search-result.is-selected {
+    background: var(--ui-surface-subtle);
+    box-shadow: inset 2px 0 var(--ui-focus-ring);
+}
+
 .public-home-search-result:focus-visible {
-    background: color-mix(in srgb, var(--accent, #3b82f6) 12%, transparent);
-    outline: none;
-    box-shadow: inset 2px 0 var(--accent, #3b82f6);
+    outline: 2px solid var(--ui-focus-ring);
+    outline-offset: -2px;
 }
 
 .public-home-search-result::after {
     content: '\21B5';
-    color: var(--accent, #3b82f6);
-    font-size: 0.9rem;
+    color: var(--ui-text);
     text-align: center;
     opacity: 0;
 }
@@ -2555,15 +1969,8 @@ button:disabled,
 }
 
 .public-home-search-result-kind {
+    justify-content: center;
     min-width: 3.2rem;
-    padding: 0.13rem 0.32rem;
-    border-radius: 5px;
-    background: color-mix(in srgb, var(--accent, #3b82f6) 12%, transparent);
-    color: var(--accent-dark, #1d4ed8);
-    font-size: 0.62rem;
-    font-weight: 800;
-    line-height: 1.2;
-    text-align: center;
 }
 
 .public-home-search-result-text {
@@ -2572,30 +1979,33 @@ button:disabled,
     min-width: 0;
 }
 
-.public-home-search-result-text strong {
+.public-home-search-result-text :is(strong, small) {
     overflow: hidden;
-    color: var(--text, #172033);
-    font-size: 0.86rem;
-    line-height: 1.2;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.public-home-search-result-text small,
-.public-home-search-status {
-    color: var(--muted, #65758b);
+.public-home-search-result-text strong {
+    font-size: 0.86rem;
+    line-height: 1.2;
+}
+
+.public-home-search-result-text small {
+    color: var(--ui-text-muted);
     font-size: 0.7rem;
     line-height: 1.35;
 }
 
-.public-home-search-status {
-    padding: 0.4rem 0.75rem;
+.public-home-search-status,
+.public-search-save-smart-gallery {
+    margin: 0.35rem 0.5rem;
 }
 
-.public-home-search-result-text small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+@media (max-width: 700px), (pointer: coarse) {
+    .public-page :is(.public-home-search-input, .public-home-search-context),
+    .public-home-search-result {
+        min-height: var(--ui-touch-height);
+    }
 }
 
 @media (max-width: 640px) {
@@ -2603,36 +2013,19 @@ button:disabled,
         margin-top: 0.35rem;
     }
 
-
     .public-page .public-home-search-shell {
-        --public-search-inner-height: var(--public-control-height);
         display: grid;
-        grid-template-columns: 1.35rem minmax(0, 1fr) auto;
-    }
-
-    .public-page .public-home-search-input {
-        flex-basis: calc(100% - 4.2rem);
-        min-height: var(--public-control-height);
+        grid-template-columns: minmax(0, 1fr) auto;
     }
 
     .public-page .public-home-search-context {
         grid-column: 1 / -1;
-        order: 4;
-        width: 100%;
+        grid-row: 2;
         max-width: none;
         justify-content: center;
-        min-height: var(--public-control-height);
-        margin: 0.05rem 0 0;
-        font-size: 0.72rem;
-    }
-
-    .public-home-search-results {
-        left: 0;
-        right: 0;
     }
 
     .public-home-search-result {
-        min-height: 44px;
         gap: 0.35rem;
     }
 
@@ -2803,12 +2196,6 @@ body.gallery-download-modal-open {
     white-space: normal;
 }
 
-@media (max-width: 640px), (pointer: coarse) {
-    .gallery-download-contents > summary {
-        min-height: 44px;
-    }
-}
-
 /* Picture manager mixed-selection extensions for physical gallery cards. */
 .gallery-card.has-picture-manager-select {
     isolation: isolate;
@@ -2832,20 +2219,6 @@ body.gallery-download-modal-open {
 
 .gallery-card.has-picture-manager-select .gallery-card-media {
     position: relative;
-}
-
-.picture-manager-delete-button {
-    color: var(--danger, #b42318);
-}
-
-.picture-manager-delete-button:not(:disabled):hover,
-.picture-manager-delete-button:not(:disabled):focus-visible {
-    border-color: color-mix(in srgb, var(--danger, #b42318) 58%, var(--line));
-    background: color-mix(in srgb, var(--danger, #b42318) 10%, var(--panel));
-}
-
-.picture-manager-create-fields > .gallery-search-picker {
-    flex: 1 1 12rem;
 }
 
 .public-page .gallery-card.has-picture-manager-select .public-gallery-reorder-handle {

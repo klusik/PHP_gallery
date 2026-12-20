@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.14.8}
+\newcommand{\version}{1.15.0}
 \newcommand{\manualdate}{20 December 2026}
 
 \hypersetup{
@@ -7008,6 +7008,18 @@ and~its isolated preview. The~standalone Admin area uses its built-in appearance
 If~the~gallery becomes unreadable, sign in~to~Admin and~open
 \ui{Theme > Custom CSS} to~reset the~installed skin or~clear saved overrides.
 Adjust the~public colors under \ui{Appearance} and~check the~public preview.
+
+Use the shared component presets in Advanced appearance to change density,
+desktop control size, corners, translucency and elevation. The defaults retain
+the~existing appearance, and touch targets retain their minimum sizes.
+
+Under \ui{Cards \& tags}, choose a~public tag preset and adjust its corners,
+padding, spacing, text, fill, border and hover or focus colors. Leave an input
+empty to follow the~preset. A~hex color can include an~alpha byte, such as
+\codeword{\#283849cc}. Check contrast in the~preview before saving. In the~
+Live Visual CSS Editor, select a~tag pill to style all public pills or the~
+available card, gallery header or photo context. Apply the~draft to Manual CSS
+and use \ui{Save overrides} to publish it. Admin tag entry is independent.
 
 Open \ui{Theme > Appearance > Advanced appearance} for~gallery-grid gaps (0--64
 pixels), gallery-card internal padding (0--48 pixels), card elevation (current,

@@ -61,7 +61,7 @@ function serveVisualPreview(request, response) {
         + '<div class="theme-background-shell" aria-hidden="true"><div class="theme-background-base"></div><div class="theme-background-image" data-theme-background-visual-editor-target="' + (isGallery ? 'none' : 'theme') + '" data-theme-background-visible-owner="' + (isGallery ? 'gallery_override' : 'theme_image') + '" data-theme-background-visible-mode="' + (isGallery ? 'existing' : 'theme_image') + '"></div></div>'
         + '<header class="site-header">Public header</header><main class="site-main"><section id="hero" class="hero"><h1 id="hero-title">Theme hero</h1><p>Hero content stays opaque</p></section>'
         + '<h1>Fixture ' + (isGallery ? 'gallery' : 'home') + '</h1><p id="draft-target" class="draft-target">Public preview content</p>'
-        + '<article id="fixture-gallery-card" class="gallery-card" data-gallery-id="17"><a id="gallery-link" href="/app/gallery/album/?preview=visual">A gallery link</a><button type="button" id="fixture-action-button">Action</button></article>'
+        + '<article id="fixture-gallery-card" class="gallery-card" data-gallery-id="17"><a id="gallery-link" href="/app/gallery/album/?preview=visual">A gallery link</a><button type="button" id="fixture-action-button">Action</button><a class="ui-chip ui-chip--link tag" data-public-tag-pill href="/app/gallery/album/?preview=visual">Marsh</a></article><span class="ui-chip ui-chip--metadata tag" data-public-tag-pill>Hills</span>'
         + '<a id="home-pagination-link" href="/app/galleries/2/?preview=visual">A home pagination link</a>'
         + '<a id="private-gallery-link" href="/app/gallery/private/?preview=visual">A gated gallery link</a>'
         + '<a id="refusal-import-link" href="/app/gallery/refusal-import/?preview=visual">Import refusal</a>'
@@ -103,7 +103,7 @@ function serveVisualAvailabilityFixture(response, scenario) {
 <button type="submit" name="css_override_action" value="save" form="css-form">Save</button>
 <button type="button" data-css-override-clear-draft>Clear</button><button type="button" data-css-override-undo-clear-draft hidden>Undo</button><p data-css-override-status></p><p data-css-override-message></p></section>
 <pre id="results"></pre><script type="module">
-import {setupThemeCssOverrideEditor,setupThemeAdvancedAppearance,setupOptionalThemeVisualEditor} from '${prefix}/public/assets/gallery-modules/theme-customization.js?v=20261010-visual-editor-draft-availability';
+import {setupThemeCssOverrideEditor,setupThemeAdvancedAppearance,setupOptionalThemeVisualEditor} from '${prefix}/public/assets/gallery-modules/theme-customization.js?v=20261220-stage6-appearance-v1';
 const root=document.querySelector('[data-css-override-editor]');
 const text=root.querySelector('textarea');
 const initialUrl=location.href;
@@ -214,7 +214,8 @@ data-visual-editor-title="Live Visual CSS Editor" data-visual-editor-home-label=
 data-visual-editor-signed-in-label="Signed-in view" data-visual-editor-anonymous-label="Anonymous view"
 data-visual-editor-desktop-label="Desktop" data-visual-editor-tablet-label="Tablet" data-visual-editor-mobile-label="Mobile"
 data-visual-editor-exit-label="Exit preview" data-visual-editor-status-label="Draft loaded"
-data-visual-editor-style-element-label="Style element" data-visual-editor-follow-link-label="Follow link"
+data-visual-editor-profile-tag-pill-label="Tag pill" data-visual-editor-tag-context-label="Tag pills in this context"
+ data-visual-editor-style-element-label="Style element" data-visual-editor-follow-link-label="Follow link"
 data-visual-editor-follow-unavailable-label="This link cannot be opened in the preview." data-visual-editor-navigation-blocked-label="This destination is outside the protected preview routes."
 data-visual-editor-background-label="Page background" data-visual-editor-matches-label="Matches"
 data-visual-editor-scope-label="CSS scope" data-visual-editor-scope-site-label="All viewports"
@@ -332,8 +333,8 @@ window.__visualKeyboardCompletion=null;
 window.__visualKeyboardPublishRequest=request=>{window.__visualKeyboardPendingRequest=request;};
 </script>
 <script type="module">
-import {setupThemeCssOverrideEditor, setupOptionalThemeVisualEditor} from '/public/assets/gallery-modules/theme-customization.js?v=20261010-visual-editor-draft-availability';
-import {setupThemeVisualEditor} from '/public/assets/gallery-modules/theme-visual-editor.js?v=20261010-visual-editor-draft-availability';
+import {setupThemeCssOverrideEditor, setupOptionalThemeVisualEditor} from '/public/assets/gallery-modules/theme-customization.js?v=20261220-stage6-appearance-v1';
+import {setupThemeVisualEditor} from '/public/assets/gallery-modules/theme-visual-editor.js?v=20261220-stage6-appearance-v1';
 import {applyVisualCssDraftChanges, parseVisualCssDraft, serializeVisualCssDraft, visualCssDraftSelectorIsValid} from '/public/assets/gallery-modules/theme-visual-css-draft.js?v=20261009-visual-editor-overlay-routing';
 import {classifyVisualCssResizeProfile, createVisualCssResizeTransaction} from '/public/assets/gallery-modules/theme-visual-css-resize.js?v=20261009-visual-editor-overlay-routing';
 const root=document.querySelector('[data-css-override-editor]');
@@ -1217,6 +1218,37 @@ check(dialog.querySelector('.theme-visual-editor-inspector').hidden
  check(stage3Frame.contentWindow.getComputedStyle(linkTarget).padding===linkPaddingBefore
      &&stage3Frame.contentWindow.getComputedStyle(linkTarget).backgroundColor==='rgba(51, 102, 153, 0.4)',
      'Reset removes only the managed padding and preserves the link color and radius edits');
+ const selectedTag=stage3Frame.contentDocument.querySelector('.gallery-card [data-public-tag-pill]');
+ const otherTag=stage3Frame.contentDocument.querySelector('span[data-public-tag-pill]');
+ const cssBeforeTag=stage3Frame.contentDocument.querySelector('style[data-theme-visual-editor-draft]')?.textContent;
+ selectedTag.click();
+ const tagInspector=stage3Dialog.querySelector('.theme-visual-editor-inspector');
+ check(tagInspector.textContent.includes('Tag pill')
+     && tagInspector.textContent.includes('Matches: 2')
+     && tagInspector.querySelector('code').textContent==='body.public-page [data-public-tag-pill]',
+     'tag inspector reports a stable family selector with its actual match count');
+ [...tagInspector.querySelectorAll('button')].find(button=>button.textContent==='Style element').click();
+ check(stage3Frame.contentDocument.querySelector('style[data-theme-visual-editor-draft]')?.textContent===cssBeforeTag,
+     'selecting a tag profile leaves the draft unchanged');
+ const tagScope=tagInspector.querySelector('option[value=context]').parentElement;
+ tagScope.value='context';
+ tagScope.dispatchEvent(new Event('change'));
+ check(tagInspector.textContent.includes('Matches: 1')
+     && tagInspector.querySelector('code').textContent==='body.public-page .gallery-card [data-public-tag-pill]',
+     'tag scope matches only the real card context');
+ const tagRadius=[...tagInspector.querySelectorAll('fieldset')].find(field=>field.querySelector('legend')?.textContent==='border-radius');
+ const tagRadiusInput=tagRadius.querySelector('input[type=text]');
+ tagRadiusInput.value='12px';
+ tagRadiusInput.dispatchEvent(new Event('change',{bubbles:true}));
+ check(stage3Frame.contentWindow.getComputedStyle(selectedTag).borderTopLeftRadius==='12px'
+     &&stage3Frame.contentWindow.getComputedStyle(otherTag).borderTopLeftRadius!=='12px',
+     'managed tag CSS affects the scoped public tag only');
+ [...stage3Dialog.querySelectorAll('button')].find(button=>button.textContent==='Undo').click();
+ check(stage3Frame.contentWindow.getComputedStyle(selectedTag).borderTopLeftRadius!=='12px',
+     'undo restores the prior scoped tag appearance');
+ [...stage3Dialog.querySelectorAll('button')].find(button=>button.textContent==='Redo').click();
+ check(stage3Frame.contentWindow.getComputedStyle(selectedTag).borderTopLeftRadius==='12px',
+     'redo reapplies the scoped tag appearance');
  const buttonTarget=stage3Frame.contentDocument.querySelector('#fixture-action-button');
  buttonTarget.click();
  const buttonInspector=stage3Dialog.querySelector('.theme-visual-editor-inspector');
@@ -1346,6 +1378,8 @@ check(dialog.querySelector('.theme-visual-editor-inspector').hidden
      &&stage3Frame.contentWindow.getComputedStyle(headerTarget).backdropFilter===headerBackdropBefore
      &&text.value===cssBytesBeforeStage3Profiles,'Redo restores the isolated prefixed reset without saving CSS');
  stage3Dialog.querySelector('[data-visual-editor-apply-exit]').click();
+ check(text.value.includes('body.public-page .gallery-card [data-public-tag-pill]'),
+     'handoff includes the scoped tag rule in the unsaved textarea');
  check(text.value.startsWith(originalDraft)&&text.value.includes('PHP Gallery managed visual CSS'),'Apply merges the visual block while preserving the exact manual CSS prefix');
  check(!text.value.includes('blob:')&&backgroundInput.files[0]?.name==='first.png','Apply keeps the File pending for explicit Save and never serializes its object URL');
  const backgroundStatus=document.querySelector('[data-visual-editor-background-status]');

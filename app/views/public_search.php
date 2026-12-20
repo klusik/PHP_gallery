@@ -100,23 +100,24 @@ function view_render_public_search_bar(array $viewModel): void
             . e($ariaLabel)
             . '"'
                 . "\n                " . 'aria-busy="false">';
+    echo "\n                " . '<div class="public-home-search-shell">';
+    echo "\n                    " . '<div class="public-home-search-field ui-field">';
     echo
-        "\n                " . '<label class="visually-hidden" for="'
+        "\n                        " . '<label class="visually-hidden ui-field__label" for="'
             . e($searchId)
             . '">'
             . e($ariaLabel)
             . '</label>';
-    echo "\n                " . '<div class="public-home-search-shell">';
     echo
-        "\n                    " . '<span class="public-home-search-icon"'
+        "\n                        " . '<span class="public-home-search-icon"'
         . ' aria-hidden="true">&#128269;</span>';
     echo
-        "\n                    " . '<input id="'
+        "\n                        " . '<input id="'
             . e($searchId)
-            . '" class="public-home-search-input" type="search" autocomplete="off" spellcheck="false" placeholder="'
+            . '" class="public-home-search-input ui-field__control" data-public-home-search-input type="search" autocomplete="off" spellcheck="false" placeholder="'
             . e($placeholder)
-            . '"'
-                . "\n                " . 'data-public-home-search-input>';
+            . '">';
+    echo "\n                    </div>";
     if ($galleryId > 0 && $contextId !== '') {
         echo
             "\n                    " . '<label class="public-home-search-context" for="'
@@ -129,15 +130,14 @@ function view_render_public_search_bar(array $viewModel): void
     }
     echo
         "\n                    " . '<button type="button"'
-            . "\n                        " . 'class="public-home-search-clear"'
+            . "\n                        " . 'class="public-home-search-clear ui-button ui-button--quiet ui-button--icon"'
             . "\n                        data-public-home-search-clear"
             . "\n                        " . 'aria-label="'
             . e((string) ($viewModel['clear_label'] ?? ''))
-            . '" hidden>&times;</button>';
+            . '" hidden><span aria-hidden="true">&times;</span></button>';
     echo "\n                </div>";
     echo
-        "\n                " . '<div class="public-home-search-results"'
-            . "\n                " . 'data-public-home-search-results role="region"'
+        "\n                " . '<div class="public-home-search-results ui-surface ui-surface--media ui-surface--elevated" data-public-home-search-results role="region"'
             . "\n                " . 'aria-label="'
             . e($ariaLabel)
             . '" hidden></div>';

@@ -222,7 +222,7 @@ function view_script_asset_for_context(
  * Render the prepared public/Admin document head, branding and navigation shell.
  *
  * @param string $title Page title before site branding is appended.
- * @param array{user?:array{id?:int|string,username?:string,email?:string|null,role?:string,support_access?:bool}|null,admin_account_url?:string,anonymous_preview?:bool,public_preview_url?:string,site_name?:string,admin_side_panel_motion_ms?:int|null,body_class?:string,page_width_class?:string,active_language?:string,favicon_url?:string|null,favicon_version?:string,custom_css_url?:string,custom_css_version?:int,custom_css_overrides_url?:string,stylesheet_urls?:list<string>,head_extras?:string,canonical_url?:string,dev_mode_active?:bool,branding?:array{banner_url:string,logo_url:string,separator_url:string},visual_background?:array{target:'theme'|'none',owner:'theme_image'|'theme_gallery_fallback'|'gallery_override'|'none',mode:'theme_image'|'upload'|'existing'|'collage'|'none',url:string}|null,language_selector?:array{enabled:bool,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>},favorite_gallery_items?:list<array{id:int|string,title:string,url:string,gallery?:array<string,scalar|null>|null}>,visit_progress?:bool,viewer_accounts_enabled?:bool,viewer_logged_in?:bool,viewer_open_registration?:bool,update_pending?:bool,update_label?:string,admin_test_runs_enabled?:bool,admin_test_run_active?:bool,admin_login_return?:string,admin_chrome?:array{update_pending?:bool,update_label?:string,feature_enabled?:array<string,bool>,admin_legacy_upload_navigation_enabled?:bool}} $model Prepared context and ordered stylesheet URLs; direct callers must supply stylesheet URLs because asset selection belongs to the layout controller.
+ * @param array{user?:array{id?:int|string,username?:string,email?:string|null,role?:string,support_access?:bool}|null,admin_account_url?:string,anonymous_preview?:bool,public_preview_url?:string,site_name?:string,admin_side_panel_motion_ms?:int|null,admin_component_appearance_css?:string,body_class?:string,page_width_class?:string,active_language?:string,favicon_url?:string|null,favicon_version?:string,custom_css_url?:string,custom_css_version?:int,custom_css_overrides_url?:string,stylesheet_urls?:list<string>,head_extras?:string,canonical_url?:string,dev_mode_active?:bool,branding?:array{banner_url:string,logo_url:string,separator_url:string},visual_background?:array{target:'theme'|'none',owner:'theme_image'|'theme_gallery_fallback'|'gallery_override'|'none',mode:'theme_image'|'upload'|'existing'|'collage'|'none',url:string}|null,language_selector?:array{enabled:bool,classes?:string,style?:string,show_codes?:bool,show_names?:bool,show_flags?:bool,items:list<array{code:string,name:string,flag_asset:string,active:bool,url:string}>},favorite_gallery_items?:list<array{id:int|string,title:string,url:string,gallery?:array<string,scalar|null>|null}>,visit_progress?:bool,viewer_accounts_enabled?:bool,viewer_logged_in?:bool,viewer_open_registration?:bool,update_pending?:bool,update_label?:string,admin_test_runs_enabled?:bool,admin_test_run_active?:bool,admin_login_return?:string,admin_chrome?:array{update_pending?:bool,update_label?:string,feature_enabled?:array<string,bool>,admin_legacy_upload_navigation_enabled?:bool}} $model Prepared context and ordered stylesheet URLs; direct callers must supply stylesheet URLs because asset selection belongs to the layout controller.
  * @param string $requestUri Current request URI used for navigation state.
  * @param string $page Normalized route identifier, defaulting to the public home page.
  * @return void Emits the trusted Admin palette context or the public head,
@@ -247,6 +247,11 @@ function view_render_header(
     );
     $adminDocument = $bodyClass === 'admin-page';
     $adminMotionMs = $model['admin_side_panel_motion_ms'] ?? null;
+    $adminRootStyle = $adminDocument ? (string) ($model['admin_component_appearance_css'] ?? '') : '';
+    if ($adminDocument && is_int($adminMotionMs)) {
+        $motion = '--admin-side-panel-motion-duration:' . $adminMotionMs . 'ms';
+        $adminRootStyle = $adminRootStyle === '' ? $motion : $motion . ';' . $adminRootStyle;
+    }
     $pageWidthClass = (string) ($model['page_width_class'] ?? '');
     $activeLanguage = trim((string) ($model['active_language'] ?? 'en'))
     ?: 'en';
@@ -256,9 +261,7 @@ function view_render_header(
             . e($activeLanguage)
             . '" translate="no"'
             . ($adminDocument ? ' class="admin-document"' : '')
-            . ($adminDocument && is_int($adminMotionMs)
-                ? ' style="--admin-side-panel-motion-duration:' . $adminMotionMs . 'ms"'
-                : '')
+            . ($adminRootStyle !== '' ? ' style="' . e($adminRootStyle) . '"' : '')
             . '>'
                 . "\n\n    <!-- DOCUMENT HEAD -->\n"
             . "    <head>\n"

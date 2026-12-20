@@ -85,7 +85,7 @@ function renderSmartAttachmentResults(root) {
     for (const row of matches.slice(0, SMART_ATTACHMENT_RESULT_LIMIT)) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'button secondary';
+        button.className = 'button secondary ui-button ui-button--quiet';
         button.dataset.smartAttachmentAdd = String(row.id);
         const name = document.createElement('strong');
         name.textContent = row.title;

@@ -14,6 +14,7 @@ require_once __DIR__ . '/theme_appearance_fixture.php';
 require_once __DIR__ . '/theme_css_fixture.php';
 require_once dirname(__DIR__, 2) . '/app/views/gallery_descriptions.php';
 require_once dirname(__DIR__, 2) . '/app/views/public_gallery_cards.php';
+require_once dirname(__DIR__, 2) . '/app/views/public_tags.php';
 
 /** Render representative authorized picture markup without fetching installation media.
  * @param string $renderer Supported progressive or responsive renderer.
@@ -55,7 +56,15 @@ function public_layout_document(): string
     echo
         '<style id="fixture-theme-css">'
             . theme_fixture_css([])
-            . '</style></head><body class="public-page"><header class="site-header"><a href="#home" class="brand">Fixture logo</a><nav class="nav"><a href="#gallery">Gallery</a><a href="#admin">Admin</a><div class="public-language-switcher" style="--language-button-bg:#102030;--language-selector-text:#e0d0c0;--language-selector-active-bg:#405060;--language-selector-active-text:#fff;--language-selector-border:#708090;--language-button-radius:13px;--language-button-padding-x:14px"><a class="public-language-button" href="#en">EN</a><a class="public-language-button is-active" href="#cs" aria-current="true">CS</a></div></nav><div class="public-language-switcher"><a href="#en">EN</a></div></header><main class="site-main"><section class="hero"><h1>Public gallery</h1><p>Hero backdrop stays present.</p></section><section class="grid pagination-grid-columns-1">';
+            . '</style></head><body class="public-page"><header class="site-header"><a href="#home" class="brand">Fixture logo</a><nav class="nav"><a href="#gallery">Gallery</a><a href="#admin">Admin</a><div class="public-language-switcher" style="--language-button-bg:#102030;--language-selector-text:#e0d0c0;--language-selector-active-bg:#405060;--language-selector-active-text:#fff;--language-selector-border:#708090;--language-button-radius:13px;--language-button-padding-x:14px"><a class="public-language-button" href="#en">EN</a><a class="public-language-button is-active" href="#cs" aria-current="true">CS</a></div></nav><div class="public-language-switcher"><a href="#en">EN</a></div></header><main class="site-main"><section class="hero"><h1>Public gallery</h1><p>Hero backdrop stays present.</p>'
+            . '<button type="button" class="ui-button ui-button--icon" id="fixture-component-button" aria-label="Sample action">+</button>';
+    \Gallery\Views\view_render_tag_list([
+        'items' => [
+            ['name' => 'Coastal photographs with a long label', 'href' => '#tag'],
+            ['name' => 'Marsh', 'href' => null],
+        ],
+    ]);
+    echo '</section><section class="grid pagination-grid-columns-1">';
     $id = 500;
     foreach (['vertical', 'horizontal'] as $layout) {
         foreach (['progressive', 'responsive'] as $renderer) {
@@ -94,7 +103,21 @@ function public_layout_document(): string
                 'theme_public_type_scale' => '120',
                 'theme_header_transparent' => '1',
             ]))
-            . '</template></body></html>';
+            . '</template>';
+    foreach ([
+        'light' => ['theme_paper' => '#ffffff', 'theme_ink' => '#102030', 'theme_panel' => '#ffffff', 'theme_tag_text' => '#102030', 'theme_tag_background' => '#ffffff'],
+        'dark' => ['theme_paper' => '#101820', 'theme_ink' => '#faffff', 'theme_panel' => '#101820', 'theme_tag_text' => '#faffff', 'theme_tag_background' => '#182430'],
+    ] as $palette => $colors) {
+        echo '<template id="fixture-stage6-' . $palette . '">'
+            . \Gallery\Core\e(theme_fixture_css($colors + [
+                'theme_component_geometry' => 'roomy',
+                'theme_component_radius' => 'square',
+                'theme_tag_radius' => '7',
+                'theme_tag_padding_x' => '11',
+                'theme_tag_font_weight' => '700',
+            ])) . '</template>';
+    }
+    echo '</body></html>';
     return (string) ob_get_clean();
 }
 

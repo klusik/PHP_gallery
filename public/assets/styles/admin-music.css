@@ -158,26 +158,32 @@
     position: relative;
 }
 
-.admin-music-preferences > summary,
-.admin-music-album-options > summary {
-    display: inline-flex;
-    align-items: center;
+.admin-music :is(
+    .admin-music-preferences,
+    .admin-music-album-options,
+    .admin-music-merge,
+    .admin-music-split,
+    .admin-music-tags,
+    .admin-music-variants,
+    .admin-music-locations
+) > .ui-disclosure__summary {
+    min-inline-size: var(--ui-control-height);
+    padding-inline: 0;
     justify-content: center;
-    width: var(--ui-control-height);
-    min-height: var(--ui-control-height);
-    list-style: none;
-    color: var(--ui-text);
-    cursor: pointer;
 }
 
-.admin-music-preferences > summary::-webkit-details-marker,
-.admin-music-album-options > summary::-webkit-details-marker {
-    display: none;
-}
-
-.admin-music-preferences > summary:hover,
-.admin-music-album-options > summary:hover {
-    color: var(--ui-accent);
+@media (max-width: 700px), (pointer: coarse) {
+    .admin-music :is(
+        .admin-music-preferences,
+        .admin-music-album-options,
+        .admin-music-merge,
+        .admin-music-split,
+        .admin-music-tags,
+        .admin-music-variants,
+        .admin-music-locations
+    ) > .ui-disclosure__summary {
+        min-inline-size: var(--ui-touch-height);
+    }
 }
 
 .admin-music-preferences > form,
@@ -200,6 +206,13 @@
 .admin-music-preferences .admin-music-check {
     flex: 1;
     min-width: 0;
+    min-height: var(--ui-control-height);
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .admin-music-preferences .admin-music-check {
+        min-height: var(--ui-touch-height);
+    }
 }
 
 #music-manager .admin-music-preferences form,
@@ -366,41 +379,6 @@
     margin-bottom: .3rem;
 }
 
-#music-manager .admin-music-edit > summary,
-#music-manager .admin-music-split > summary,
-#music-manager .admin-music-merge > summary {
-    display: inline-flex;
-    min-width: var(--ui-control-height);
-    min-height: var(--ui-control-height);
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    color: var(--ui-text);
-    list-style: none;
-    cursor: pointer;
-}
-
-#music-manager .admin-music-edit > summary::-webkit-details-marker,
-#music-manager .admin-music-split > summary::-webkit-details-marker,
-#music-manager .admin-music-merge > summary::-webkit-details-marker {
-    display: none;
-}
-
-#music-manager .admin-music-edit > summary svg,
-#music-manager .admin-music-split > summary svg,
-#music-manager .admin-music-merge > summary svg {
-    display: block;
-    width: 1rem;
-    height: 1rem;
-    flex: 0 0 1rem;
-}
-
-#music-manager .admin-music-edit[open] > summary,
-#music-manager .admin-music-split[open] > summary,
-#music-manager .admin-music-merge[open] > summary {
-    color: var(--ui-accent);
-}
-
 .admin-music-merge > form {
     position: absolute;
     inset-block-start: 100%;
@@ -415,7 +393,7 @@
     max-width: 100%;
 }
 
-.admin-music summary {
+.admin-music summary:where(:not(.ui-disclosure__summary, .ui-help__trigger)) {
     cursor: pointer;
     font-size: .82rem;
 }
@@ -445,8 +423,12 @@
     inset-block-end: 100%;
 }
 
-.admin-music td details > ul {
-    padding-inline-start: 1.5rem;
+.admin-music td details > .ui-list {
+    padding: .2rem;
+}
+
+.admin-music td details > .ui-list > .ui-list__group {
+    display: block;
 }
 
 .admin-music td details > form {
@@ -494,18 +476,8 @@
 #music-manager .admin-music-song-edit > summary.admin-music-song-title {
     display: block;
     min-width: 0;
-    min-height: var(--ui-control-height);
-    color: var(--ui-text);
     text-align: start;
     overflow-wrap: anywhere;
-}
-
-#music-manager .admin-music-song-edit > summary.admin-music-song-title:hover {
-    color: var(--ui-accent);
-}
-
-#music-manager .admin-music-song-edit > summary.admin-music-song-title:focus-visible {
-    outline-offset: 1px;
 }
 
 #music-manager .admin-music-song-popover {
@@ -609,37 +581,8 @@
     overflow-y: auto;
 }
 
-#music-manager td:nth-child(2) > .admin-music-variants > summary,
-#music-manager tbody td:nth-child(3) > details > summary {
-    display: inline-flex;
-    align-items: center;
-    color: var(--music-muted);
-    line-height: 1.2;
-    list-style: none;
-    cursor: pointer;
-}
-
-#music-manager td:nth-child(2) > .admin-music-variants > summary {
-    display: inline-flex;
-    min-width: 2rem;
-    min-height: 2rem;
-    align-items: center;
-    justify-content: center;
+.admin-music :is(.admin-music-variants, .admin-music-locations) > .ui-disclosure__summary {
     gap: .28rem;
-    padding: 0 .12rem;
-    color: var(--music-muted);
-    font-size: .76rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-}
-
-#music-manager td:nth-child(4) .admin-music-edit > summary {
-    color: var(--ui-text-muted);
-}
-
-#music-manager td:nth-child(4) .admin-music-edit[open] > summary,
-#music-manager td:nth-child(4) .admin-music-edit > summary:hover {
-    color: var(--ui-accent);
 }
 
 #music-manager .admin-music-tag-list {
@@ -648,12 +591,6 @@
     gap: .2rem;
     max-width: 100%;
     min-width: 0;
-}
-
-#music-manager td:nth-child(2) > .admin-music-variants > summary:hover,
-#music-manager tbody td:nth-child(3) > details > summary:hover,
-#music-manager td:nth-child(4) .admin-music-edit > summary:hover {
-    color: var(--music-accent-dark);
 }
 
 #music-manager .admin-music-variants .subgallery-stack-icon {
@@ -694,21 +631,7 @@
 #music-manager .admin-music-variants .subgallery-stack-count {
     min-width: 1.1rem;
     text-align: right;
-}
-
-#music-manager tbody td:nth-child(3) > details > summary {
-    display: inline-flex;
-    min-width: 2rem;
-    min-height: 2rem;
-    justify-content: center;
-    font-size: .8rem;
-    font-weight: 700;
     font-variant-numeric: tabular-nums;
-}
-
-#music-manager td:nth-child(2) > .admin-music-variants > summary::-webkit-details-marker,
-#music-manager tbody td:nth-child(3) > details > summary::-webkit-details-marker {
-    display: none;
 }
 
 .admin-music svg {
@@ -717,7 +640,7 @@
     height: 1rem;
 }
 
-#music-manager :where(summary:not(.ui-help__trigger), .admin-music-album-drag-handle):focus-visible {
+#music-manager :where(summary:not(.ui-help__trigger, .ui-disclosure__summary), .admin-music-album-drag-handle):focus-visible {
     outline: 2px solid var(--ui-focus-ring);
     outline-offset: 2px;
 }
@@ -771,7 +694,7 @@
     min-width: 0;
 }
 
-#music-manager .admin-music-album-detail > nav[aria-label] {
+#music-manager .admin-music-album-detail > nav[aria-label]:where(:not(.ui-navigation)) {
     display: flex;
     flex-wrap: wrap;
     gap: .15rem .3rem;
@@ -781,11 +704,11 @@
     line-height: 1.3;
 }
 
-#music-manager .admin-music-album-detail > nav[aria-label]:empty {
+#music-manager .admin-music-album-detail > nav[aria-label]:where(:not(.ui-navigation)):empty {
     display: none;
 }
 
-#music-manager .admin-music-album-detail > nav[aria-label] > a {
+#music-manager .admin-music-album-detail > nav[aria-label]:where(:not(.ui-navigation)) > a {
     text-decoration: none;
 }
 
@@ -799,10 +722,6 @@
     min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;
-}
-
-.admin-music-album-options > summary {
-    min-height: 2rem;
 }
 
 .admin-music-album-detail .admin-music-album-fields {
@@ -852,7 +771,7 @@
     order: 1;
 }
 
-#music-manager .admin-music-album-detail > nav[aria-label] {
+#music-manager .admin-music-album-detail > nav[aria-label]:where(:not(.ui-navigation)) {
     order: 2;
 }
 
@@ -1086,11 +1005,6 @@
     padding: 0;
 }
 
-.admin-music-pagination a {
-    color: var(--music-accent-dark);
-    text-decoration: none;
-}
-
 #music-manager a,
 #music-manager a:hover,
 #music-manager a:focus-visible,
@@ -1134,12 +1048,15 @@
 }
 
 #music-manager .admin-music-album-members > li:has(> .admin-music-row-play) {
-    grid-template-columns: 2rem 28px minmax(0, 1fr) repeat(3, 2rem);
+    grid-template-columns: 2rem var(--ui-control-height) minmax(0, 1fr) repeat(3, 2rem);
 }
 
-#music-manager .admin-music-player .admin-music-player-actions button,
 #music-manager .admin-music-title-line > .admin-music-row-play,
 #music-manager .admin-music-album-members > li > .admin-music-row-play {
+    flex: none;
+}
+
+#music-manager .admin-music-player .admin-music-player-actions button {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
@@ -1168,8 +1085,7 @@
     cursor: default;
 }
 
-#music-manager .admin-music-player button svg,
-#music-manager .admin-music-row-play svg {
+#music-manager .admin-music-player button svg {
     width: 16px;
     height: 16px;
 }
@@ -1283,8 +1199,6 @@
 
 @media (max-width: 640px), (pointer: coarse) {
     #music-manager .admin-music-player .admin-music-player-actions button,
-    #music-manager .admin-music-title-line > .admin-music-row-play,
-    #music-manager .admin-music-album-members > li > .admin-music-row-play,
     #music-manager .admin-music-player .admin-music-timeline input[type="range"] {
         min-width: 44px;
         min-height: 44px;
@@ -1302,9 +1216,12 @@
         grid-column: 1 / 3;
     }
     #music-manager .admin-music-album-members > li:has(> .admin-music-row-play) {
-        grid-template-columns: 44px 44px minmax(0, 1fr) repeat(3, 44px);
+        grid-template-columns:
+            var(--ui-touch-height) max(var(--ui-control-height), var(--ui-touch-height))
+            minmax(0, 1fr) repeat(3, var(--ui-touch-height));
     }
-    #music-manager .admin-music-album-members > li:has(> .admin-music-row-play) button {
+    #music-manager .admin-music-album-members > li:has(> .admin-music-row-play)
+        button:where(:not(.ui-button--icon)) {
         width: 44px;
         min-width: 44px;
         min-height: 44px;

@@ -124,6 +124,8 @@ async function checkPictureManagerMove() {
     await waitFor(
         /** Await canonical refresh and its durable success caption. @return {boolean} Action completion. */
         () => toolbar.querySelector('[data-picture-manager-status]').dataset.state === 'ok');
+    check(toolbar.querySelector('[data-picture-manager-status]').dataset.uiState === 'success',
+        'Confirmed move advances the shared feedback state');
     check(moveFields?.['gallery_ids[]'] === '2' && moveFields?.['destination_gallery_id'] === '777'
         && !Object.hasOwn(moveFields, 'image_ids[]'), 'Move submits the selected subtree and exact committed destination');
     check(location.href === originalUrl && toolbar.isConnected && !panel.hidden

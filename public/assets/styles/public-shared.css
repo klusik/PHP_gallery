@@ -363,11 +363,6 @@
     .gallery-visit-bell-dot { background: Highlight; }
 }
 
-.public-page .public-home-search-input,
-.public-page .public-home-search-input:focus {
-    color: var(--ink);
-}
-
 .public-page .public-home-search-input::placeholder {
     color: var(--public-muted-ink);
     opacity: 1;
@@ -382,68 +377,13 @@
     margin: 0.75rem 0 1rem;
 }
 
-/* Styles one public pagination link or inactive pagination item. */
-.public-page .pagination-link {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: var(--public-control-height);
-    min-height: var(--public-control-height);
-    padding: 0.35rem 0.65rem;
-    border: 1px solid var(--public-control-border);
-    border-radius: var(--public-control-radius);
-    background: var(--public-control-surface);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-    color: var(--ink);
-    font-size: 0.82rem;
-    font-weight: 600;
-    line-height: 1;
-    text-decoration: none;
-}
-
-.public-page a.pagination-link:hover {
-    border-color: color-mix(in srgb, var(--accent-dark) 45%, transparent);
-    background: var(--public-control-hover);
-}
-
-.public-page a.pagination-link:focus-visible {
-    outline: 2px solid var(--accent-dark);
-    outline-offset: 2px;
-}
-
-/* Styles the current pagination page. */
-.public-page .pagination-link.is-current {
-    background: color-mix(in srgb, var(--accent) 6%, var(--panel));
-    color: var(--ink);
-    border-color: color-mix(in srgb, var(--accent-dark) 28%, transparent);
-    box-shadow: inset 0 -1px 0
-        color-mix(in srgb, var(--accent-dark) 55%, transparent);
-}
-
-/* Styles disabled pagination controls. */
-.public-page .pagination-link.is-disabled {
-    opacity: 0.48;
-    cursor: not-allowed;
-}
-
 /* Styles compact pagination gaps between page-number ranges. */
 .public-page .pagination-gap {
     color: var(--muted);
     padding: 0 0.15rem;
 }
 
-/* Styles the current page text next to pagination controls. */
-.public-page .pagination-status {
-    padding: 0.3rem 0.55rem;
-    border-radius: var(--public-control-radius);
-    background: var(--public-control-surface);
-    color: var(--ink);
-    font-size: 0.78rem;
-    font-weight: 500;
-}
-
-@media (max-width: 640px) {
+@media (max-width: 700px), (pointer: coarse) {
     .public-page {
         --public-control-height: 44px;
     }
@@ -468,39 +408,15 @@
 .public-page .back-to-top-button {
     grid-row: 1;
     pointer-events: auto;
-    display: grid;
-    align-items: center;
-    grid-template-columns: 1fr;
-    justify-content: center;
-    text-align: left;
-    gap: 0.45rem;
     width: var(--public-control-height);
     height: var(--public-control-height);
-    min-width: var(--public-control-height);
-    min-height: var(--public-control-height);
-    padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: var(--public-control-radius);
-    /* Match the translucent photo-overlay controls, keeping white labels readable over images. */
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    color: rgba(255, 255, 255, 0.95);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-    font: inherit;
-    font-weight: 700;
-    line-height: 1;
     opacity: 0;
     transform: translateY(0.75rem);
-    transition: opacity 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+    transition: opacity 0.18s ease, transform 0.18s ease;
 }
 
 .public-page .back-to-top-button[data-scroll-to-bottom-button] {
     grid-row: 2;
-}
-
-.public-page .back-to-top-button[hidden] {
-    display: none;
 }
 
 .public-page .back-to-top-button.is-visible {
@@ -508,31 +424,9 @@
     transform: translateY(0);
 }
 
-.public-page .back-to-top-button:hover,
-.public-page .back-to-top-button:focus-visible {
-    background: rgba(15, 23, 42, 0.72);
-    border-color: rgba(255, 255, 255, 0.65);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-    transform: translateY(-2px);
-    outline: none;
-}
-
-.public-page .back-to-top-button span:first-child {
-    display: inline-grid;
-    place-items: center;
-    width: 1.45rem;
-    height: 1.45rem;
-    border-radius: 999px;
-    background: transparent;
-    font-size: 1.05rem;
-}
-
-.public-page .back-to-top-button span:last-child {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+.public-page .back-to-top-button > [aria-hidden] {
+    font-size: 1rem;
+    line-height: 1;
 }
 
 .public-page:has(input:focus, textarea:focus, select:focus,
@@ -554,9 +448,10 @@
         margin-right: 0;
     }
 
-    .public-page .back-to-top-button {
-        padding: 0;
-    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .public-page .back-to-top-button { transition: none; }
 }
 
 /* Public design refinements */
@@ -640,8 +535,7 @@
     align-items: center;
 }
 
-.public-page .hero-actions .button,
-.public-page .hero-actions button {
+.public-page .hero-actions :is(.button, button):where(:not(.ui-button)) {
     min-height: 0;
     padding: 0.48rem 0.75rem;
     border-radius: var(--radius, 16px);
@@ -968,12 +862,14 @@
 }
 
 /* Type: CSS lengths. Units: em, rem and px. Scope: public tag scrollbars.
- * Consumers: hero and gallery-card tag lists. Each row uses 1.35em of text
- * plus .2rem padding and 2px border. Only adjacent rows need the .28rem gap. */
+ * Consumers: hero and gallery-card tag lists. Keep the 1.35 line height,
+ * include both padding and border edges, and add gaps only between rows. */
 .public-page [data-hero-tags][data-hero-tag-scrollbar-enabled="1"] {
     --hero-tag-scrollbar-height: calc(
-        (1.35em + .2rem + 2px) * var(--hero-tag-scrollbar-rows)
-        + .28rem * (var(--hero-tag-scrollbar-rows) - 1)
+        (1.35 * var(--theme-tag-font-size, 1em)
+            + 2 * var(--theme-tag-padding-y, .1rem)
+            + 2 * var(--theme-tag-border-width, 1px)) * var(--hero-tag-scrollbar-rows)
+        + var(--ui-chip-public-gap, .28rem) * (var(--hero-tag-scrollbar-rows) - 1)
     );
 }
 
@@ -1764,66 +1660,6 @@
     width: 26px;
 }
 
-.gallery-map-viewport-control {
-    overflow: hidden;
-}
-.gallery-map-viewport-control button {
-    appearance: none;
-    background: #fff;
-    border: 0;
-    border-bottom: 1px solid #ccc;
-    color: #000;
-    cursor: pointer;
-    display: block;
-    font: 700 14px/28px Arial, Helvetica, sans-serif;
-    height: 28px;
-    min-width: 28px;
-    padding: 0 8px;
-    text-align: center;
-}
-.gallery-map-viewport-control button:first-child {
-    font-size: 12px;
-    min-width: 56px;
-}
-.gallery-map-viewport-control button:hover,
-.gallery-map-viewport-control button:focus-visible {
-    background: #f4f4f4;
-    outline: none;
-}
-.gallery-map-viewport-control button:focus-visible {
-    box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.55);
-}
-.gallery-map-viewport-checkbox {
-    align-items: center;
-    background: #fff;
-    color: #000;
-    cursor: pointer;
-    display: flex;
-    font: 600 12px/1.2 Arial, Helvetica, sans-serif;
-    gap: 6px;
-    max-width: 148px;
-    padding: 8px 10px;
-    user-select: none;
-}
-.gallery-map-viewport-checkbox input {
-    accent-color: #2563eb;
-    cursor: pointer;
-    flex: 0 0 auto;
-    height: 14px;
-    margin: 0;
-    width: 14px;
-}
-.gallery-map-viewport-checkbox span {
-    display: inline-block;
-}
-.gallery-map-viewport-checkbox:hover,
-.gallery-map-viewport-checkbox:focus-within {
-    background: #f4f4f4;
-}
-.gallery-map-viewport-checkbox:focus-within {
-    box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.55);
-}
-
 .leaflet-control-zoom a:hover,
 .leaflet-control-zoom a:focus {
     background: #f4f4f4;
@@ -2024,35 +1860,6 @@ svg.leaflet-image-layer.leaflet-interactive path {
 .map-overlay[hidden] {
     display: none;
 }
-.map-dialog {
-    background: var(--panel);
-    background: color-mix(in srgb, var(--panel) 94%, transparent);
-    border: 1px solid var(--public-control-border);
-    border-radius: var(--public-control-radius);
-    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
-    color: var(--ink);
-    max-width: 1120px;
-    padding: 1rem;
-    position: relative;
-    width: min(96vw, 1120px);
-    max-height: calc(100dvh - 2rem);
-    overflow: auto;
-    backdrop-filter: blur(14px);
-}
-.map-dialog h2 {
-    margin: 0 4.5rem 0.75rem 0;
-}
-.map-close {
-    position: absolute;
-    right: 1rem;
-    top: 1rem;
-    min-height: var(--public-control-height);
-    padding: 0.25rem 0.5rem;
-    border: 1px solid var(--public-control-border);
-    border-radius: var(--public-control-radius);
-    background: transparent;
-    color: var(--ink);
-}
 .map-canvas {
     border-radius: 0.75rem;
     height: min(70vh, 720px);
@@ -2086,19 +1893,6 @@ body.has-map-overlay {
     overflow: hidden;
 }
 
-/* Shared public map chrome includes the gallery overlay and the lightbox's
-   normal, fullscreen split and slideshow maps. Tile/route colors stay owned
-   by the map provider. Type: CSS lengths/colors. Units: px, rem, sRGB.
-   Scope: public map surfaces and controls. Consumers: the shared Leaflet UI.
-   Rationale: 42% Theme backing/12px blur and 8px maximum rounding match media
-   panels; 28px desktop and 44px narrow/coarse targets preserve accessibility.
-   The .7 backdrop brightness keeps Theme text legible over bright map tiles
-   without changing provider tiles, markers or routes themselves. */
-.public-page {
-    --public-map-surface: color-mix(in srgb, var(--panel) 42%, transparent);
-    --public-map-line: color-mix(in srgb, var(--ink) 16%, transparent);
-}
-
 .public-page .public-header-preview svg {
     display: block;
     width: 16px;
@@ -2113,46 +1907,37 @@ body.has-map-overlay {
 .public-page .map-overlay {
     background: transparent;
     padding: .5rem;
+    z-index: var(--map-overlay-layer);
 }
 
+/* Shared surfaces and controls own map chrome; keep Leaflet's viewport sized
+   for overlays and the surrounding tile, route and attribution layout here. */
 .public-page .map-overlay .map-dialog {
     width: min(72rem, calc(100vw - 1rem));
     max-width: 100%;
     max-height: calc(100dvh - 1rem);
     padding: .5rem .65rem;
-    border: 1px solid var(--public-map-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--public-map-surface);
-    backdrop-filter: blur(12px) brightness(.7);
-    -webkit-backdrop-filter: blur(12px) brightness(.7);
-    box-shadow: 0 .35rem 1.25rem rgb(0 0 0 / 12%);
-    color: var(--ink);
+    overflow: auto;
 }
 
-.public-page .map-dialog h2 {
+.public-page .map-dialog-header {
     display: flex;
     align-items: center;
-    min-height: 28px;
-    margin: 0 4.5rem .4rem 0;
-    color: var(--ink);
+    justify-content: space-between;
+    gap: .45rem;
+    margin-block-end: .4rem;
+}
+
+.public-page .map-dialog-header h2 {
+    margin: 0;
     font-size: .85rem;
     font-weight: 650;
     line-height: 1.35;
     overflow-wrap: anywhere;
 }
 
-.public-page .map-overlay .map-close {
-    top: .5rem;
-    right: .65rem;
-    min-height: 28px;
-    padding: .15rem .45rem;
-    border: 1px solid var(--public-map-line);
-    border-radius: min(var(--radius, 8px), 6px);
-    background: transparent;
-    color: var(--ink);
-    box-shadow: none;
-    font-size: .8rem;
-    font-weight: 600;
+.public-page .map-dialog-header .map-close {
+    flex: none;
 }
 
 .public-page .map-dialog .map-canvas {
@@ -2174,81 +1959,27 @@ body.has-map-overlay {
     gap: .15rem;
     max-width: min(28rem, calc(100vw - 4rem));
     padding: .2rem;
-    border: 1px solid var(--public-map-line);
-    border-radius: min(var(--radius, 8px), 8px);
-    background: var(--public-map-surface);
-    backdrop-filter: blur(12px) brightness(.7);
-    -webkit-backdrop-filter: blur(12px) brightness(.7);
-    box-shadow: none;
-    color: var(--ink);
-}
-
-.public-page .gallery-map-viewport-control button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: auto;
-    min-height: 28px;
-    min-width: 28px;
-    padding: .1rem .4rem;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--ink);
-    box-shadow: none;
-    font: 600 .8rem/1.35 var(--font-family, sans-serif);
-}
-
-.public-page .gallery-map-viewport-control button:first-child {
-    min-width: 0;
-    font-size: .75rem;
 }
 
 .public-page .gallery-map-viewport-checkbox {
-    min-height: 28px;
-    max-width: none;
+    display: flex;
+    align-items: center;
+    min-height: var(--ui-control-height);
     padding: .1rem .4rem;
     gap: .4rem;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--ink);
-    font: 600 .75rem/1.35 var(--font-family, sans-serif);
-}
-
-.public-page .gallery-map-viewport-control button:hover,
-.public-page .gallery-map-viewport-checkbox:hover {
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-}
-
-.public-page .gallery-map-viewport-control :is(button, input):focus-visible,
-.public-page .map-overlay .map-close:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-}
-
-.public-page .gallery-map-viewport-checkbox:focus-within {
-    box-shadow: none;
+    font-size: .75rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
 }
 
 @media (max-width: 640px), (pointer: coarse) {
+    .public-page .gallery-map-viewport-checkbox {
+        min-height: var(--ui-touch-height);
+    }
+
     .public-page .gallery-map-viewport-control button,
-    .public-page .gallery-map-viewport-checkbox,
-    .public-page .map-dialog h2,
-    .public-page .map-overlay .map-close {
-        min-height: 44px;
-    }
-
-    .public-page .gallery-map-viewport-control button {
-        min-width: 44px;
-    }
-}
-
-@media (forced-colors: active) {
-    .public-page .map-overlay .map-dialog,
-    .public-page .gallery-map-viewport-control {
-        background: Canvas;
-        color: CanvasText;
-        border-color: CanvasText;
+    .public-page .map-dialog-header .map-close {
+        min-width: var(--ui-touch-height);
     }
 }
 .exif-admin-summary dl {
@@ -2639,6 +2370,16 @@ body.has-map-overlay {
 }
 
 /* Phase 1.1 viewer favourites stay visually small and do not change public card geometry. */
+.image-card {
+    --viewer-card-action-size: var(--ui-control-height);
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+    .image-card {
+        --viewer-card-action-size: var(--ui-touch-height);
+    }
+}
+
 .viewer-favourite-card-overlay {
     position: absolute;
     top: 0.6rem;
@@ -2653,36 +2394,9 @@ body.has-map-overlay {
     top: 3.05rem;
 }
 
-.viewer-favourite-card-overlay .viewer-favourite-button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    min-width: 2rem;
-    height: 2rem;
-    min-height: 2rem;
-    padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.55);
-    color: rgba(255, 255, 255, 0.95);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    cursor: pointer;
-    font-size: 1.15rem;
+.viewer-favourite-card-overlay [data-viewer-favourite-icon] {
+    font-size: 1rem;
     line-height: 1;
-}
-
-.viewer-favourite-card-overlay.is-favourite .viewer-favourite-button {
-    border-color: rgba(255, 255, 255, 0.82);
-    background: var(--accent);
-    color: #fff;
-}
-
-.viewer-favourite-card-overlay .viewer-favourite-button:disabled {
-    cursor: progress;
-    opacity: 0.65;
 }
 
 .viewer-favourites-grid {
@@ -2694,10 +2408,11 @@ body.has-map-overlay {
 .viewer-collection-card-overlay {
     position: absolute;
     top: 0.6rem;
-    left: 3rem;
+    inset-inline: 0;
     z-index: 8;
     margin: 0;
     line-height: 1.2;
+    pointer-events: none;
 }
 
 .image-card.has-public-reorder-handle .viewer-collection-card-overlay,
@@ -2706,39 +2421,46 @@ body.has-map-overlay {
 }
 
 .viewer-collection-add-button {
-    display: inline-flex;
-    align-items: center;
     justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.55);
-    color: rgba(255, 255, 255, 0.95);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    cursor: pointer;
-    font-size: 1.15rem;
-    list-style: none;
+    width: fit-content;
+    min-width: var(--ui-control-height);
 }
 
-.viewer-collection-add-button::-webkit-details-marker {
-    display: none;
+.viewer-collection-card-overlay > .viewer-collection-add-button {
+    margin-inline-start: calc(1rem + var(--viewer-card-action-size));
+    pointer-events: auto;
+}
+
+.viewer-collection-card-overlay > .viewer-collection-add-menu {
+    width: min(16rem, calc(100% - 0.5rem));
+    margin-inline-start: clamp(.25rem, calc(100% - 16.25rem), calc(1rem + var(--viewer-card-action-size)));
+    pointer-events: auto;
+}
+
+/* A native disclosure needs room to show its entire form below the photo. */
+.image-card:has(> .image-stage > .viewer-collection-card-overlay[open]),
+.image-stage:has(> .viewer-collection-card-overlay[open]) {
+    overflow: visible;
+}
+
+.image-card:has(> .image-stage > .viewer-collection-card-overlay[open]) {
+    z-index: 20;
+}
+
+.image-stage:has(> .viewer-collection-card-overlay[open]),
+.image-stage:has(> .viewer-collection-card-overlay[open]) > .image-preview-link {
+    border-radius: inherit;
+}
+
+.image-stage:has(> .viewer-collection-card-overlay[open]) > .image-preview-link {
+    overflow: hidden;
 }
 
 .viewer-collection-add-menu {
-    width: min(16rem, calc(100vw - 3rem));
+    width: min(16rem, calc(100vw - 5.5rem));
     max-height: 15rem;
     margin-top: 0.35rem;
-    padding: 0.55rem;
     overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--panel);
-    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24);
-    color: var(--text);
-    line-height: 1.25;
 }
 
 .viewer-collection-add-menu strong,
@@ -2754,17 +2476,23 @@ body.has-map-overlay {
     margin: 0.25rem 0 0;
 }
 
-.viewer-collection-add-menu select {
-    width: 100%;
-    max-width: 100%;
+.viewer-collection-panel,
+.viewer-collection-index-feedback {
+    margin-block-end: 0.75rem;
 }
 
-.viewer-collection-list {
-    display: grid;
-    gap: 0.75rem;
+.viewer-collection-panel h2 {
+    margin-block-start: 0;
 }
 
-.viewer-collection-list-item,
+.viewer-collection-create .form-grid {
+    max-width: 32rem;
+}
+
+.viewer-collection-create .form-grid > button {
+    justify-self: start;
+}
+
 .viewer-collection-manage-row,
 .viewer-collection-item-actions {
     display: flex;
@@ -2774,13 +2502,7 @@ body.has-map-overlay {
 }
 
 .viewer-collection-list-item {
-    justify-content: space-between;
-    padding: 0.8rem 0;
-    border-bottom: 1px solid var(--border);
-}
-
-.viewer-collection-list-item:last-child {
-    border-bottom: 0;
+    flex-wrap: wrap;
 }
 
 .viewer-collection-list-main h3,
@@ -2796,20 +2518,17 @@ body.has-map-overlay {
     flex-wrap: wrap;
 }
 
+.viewer-collection-manage .viewer-collection-manage-row,
+.viewer-collection-manage .viewer-collection-inline-form {
+    align-items: end;
+}
+
 .viewer-collection-inline-form input[type="text"] {
     width: min(22rem, 55vw);
 }
 
-.viewer-collection-delete-form .button.danger {
-    border-color: #a62a2a;
-    background: #a62a2a;
-    color: #fff;
-}
-
 .viewer-collection-share-url {
-    display: block;
-    width: 100%;
-    margin-top: 0.4rem;
+    max-width: 42rem;
 }
 
 .viewer-collection-share-actions {
@@ -2835,16 +2554,16 @@ body.has-map-overlay {
     margin: 0;
 }
 
-.viewer-collection-item-actions .button.small {
-    padding: 0.35rem 0.55rem;
-    font-size: 0.85rem;
+@media (max-width: 700px), (pointer: coarse) {
+    .viewer-collection-add-button {
+        min-width: var(--ui-touch-height);
+    }
 }
 
 @media (max-width: 700px) {
     .viewer-collection-list-item,
-    .viewer-collection-list-actions,
-    .viewer-collection-inline-form,
-    .viewer-collection-manage-row {
+    .viewer-collection-manage .viewer-collection-inline-form,
+    .viewer-collection-manage .viewer-collection-manage-row {
         align-items: stretch;
         flex-direction: column;
     }

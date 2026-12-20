@@ -300,9 +300,9 @@ function renderDiscoveryResults(container, payload) {
     if (candidates.length === 0) {
         const metadataOnly = Number(payload?.metadata_only_count || 0);
         const metadataNotice = metadataOnly > 0
-            ? `<div class="notice">${escapeHtmlText(i18n('admin.galleries.discover_metadata_only_ignored', 'Ignored {count} metadata-only folder(s) because they do not contain supported photos. Use Add gallery if you intentionally want an empty gallery.', {count: metadataOnly}))}</div>`
+            ? `<div class="notice ui-feedback ui-feedback--notice" data-ui-state="info">${escapeHtmlText(i18n('admin.galleries.discover_metadata_only_ignored', 'Ignored {count} metadata-only folder(s) because they do not contain supported photos. Use Add gallery if you intentionally want an empty gallery.', {count: metadataOnly}))}</div>`
             : '';
-        target.innerHTML = `<p>${escapeHtmlText(i18n('admin.galleries.discover_none_found', 'No new importable photo folders found.'))}</p>${metadataNotice}`;
+        target.innerHTML = `<p class="ui-feedback" data-ui-state="info">${escapeHtmlText(i18n('admin.galleries.discover_none_found', 'No new importable photo folders found.'))}</p>${metadataNotice}`;
         return;
     }
 
@@ -313,22 +313,31 @@ function renderDiscoveryResults(container, payload) {
     target.innerHTML = `
         <form method="post" action="${escapeHtmlAttribute(importUrl)}" data-import-galleries-form data-discovery-action-form>
             <input type="hidden" name="csrf_token" value="${escapeHtmlAttribute(csrfToken)}">
-            <div class="notice">${escapeHtmlText(i18n('admin.galleries.discover_action_explanation', 'Choose what to do with the checked folders. Import creates new CMS galleries at their current disk folders. Move physically moves photo files into an existing gallery folder and scans them there. Delete removes the checked unmanaged folders from disk.'))}</div>
+            <div class="notice ui-feedback ui-feedback--notice" data-ui-state="info">${escapeHtmlText(i18n('admin.galleries.discover_action_explanation', 'Choose what to do with the checked folders. Import creates new CMS galleries at their current disk folders. Move physically moves photo files into an existing gallery folder and scans them there. Delete removes the checked unmanaged folders from disk.'))}</div>
             <div class="admin-discovery-actions">
                 <label><input type="radio" name="discovery_action" value="import_in_place" checked> ${escapeHtmlText(i18n('admin.galleries.discover_action_import', 'Import here as new galleries'))}</label>
                 <label><input type="radio" name="discovery_action" value="move_photos"> ${escapeHtmlText(i18n('admin.galleries.discover_action_move', 'Move photos into an existing gallery'))}</label>
                 <label><input type="radio" name="discovery_action" value="delete_from_disk"> ${escapeHtmlText(i18n('admin.galleries.discover_action_delete', 'Delete selected folders from disk'))}</label>
             </div>
             <div class="admin-discovery-move-target" data-discovery-move-target hidden>
-                <label>${escapeHtmlText(i18n('admin.galleries.discover_move_target_label', 'Destination gallery'))}<select name="target_gallery_id">${moveOptions}</select></label>
+                <label class="ui-field"><span class="ui-field__label">${escapeHtmlText(i18n('admin.galleries.discover_move_target_label', 'Destination gallery'))}</span><select class="ui-field__control" name="target_gallery_id">${moveOptions}</select></label>
                 <p class="muted">${escapeHtmlText(i18n('admin.galleries.discover_move_help', 'Move copies no database gallery structure. It physically moves supported photo files into the selected gallery folder, keeps existing destination files, adds numbered suffixes for duplicate filenames, scans that destination gallery, and removes source folders only if they become empty.'))}</p>
             </div>
             <p data-discovery-thumbnail-row><label><input type="checkbox" name="create_thumbnails" value="1" checked> ${escapeHtmlText(i18n('admin.galleries.discover_create_thumbnails', 'Create optimized thumbnails after import or move'))}</label></p>
-            <table>
-                <thead><tr><th>${escapeHtmlText(i18n('admin.galleries.discover_column_select', 'Use'))}</th><th>${escapeHtmlText(i18n('admin.galleries.discover_column_folder', 'Folder'))}</th><th>${escapeHtmlText(i18n('admin.galleries.discover_column_destination', 'Destination'))}</th><th>${escapeHtmlText(i18n('admin.galleries.discover_column_photos', 'Photos found'))}</th><th>${escapeHtmlText(i18n('admin.galleries.discover_column_visibility', 'Visibility'))}</th><th>${escapeHtmlText(i18n('admin.galleries.discover_column_effect', 'What happens'))}</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table>
-            <button type="submit">${escapeHtmlText(i18n('admin.galleries.discover_run_selected_action', 'Run selected action'))}</button>
+            <div class="admin-discovery-table-scroll" role="region" tabindex="0" aria-label="${escapeHtmlAttribute(i18n('admin.dashboard.discover_folders', 'Discover folders'))}">
+                <table class="ui-table">
+                    <thead><tr>
+                        <th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.galleries.discover_column_select', 'Use'))}</th>
+                        <th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.galleries.discover_column_folder', 'Folder'))}</th>
+                        <th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.galleries.discover_column_destination', 'Destination'))}</th>
+                        <th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.galleries.discover_column_photos', 'Photos found'))}</th>
+                        <th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.galleries.discover_column_visibility', 'Visibility'))}</th>
+                        <th class="ui-table__heading" scope="col">${escapeHtmlText(i18n('admin.galleries.discover_column_effect', 'What happens'))}</th>
+                    </tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+            <button type="submit" class="ui-button">${escapeHtmlText(i18n('admin.galleries.discover_run_selected_action', 'Run selected action'))}</button>
         </form>
     `;
 
@@ -433,9 +442,16 @@ function discoveryCandidateRow(candidate) {
     const effect = discoveryImportEffect(descendantCount, hasTitleConflict, conflictTitle, conflictPath);
     const checkboxLabel = i18n('admin.galleries.discover_select_folder', 'Use {folder}', {folder: folderPath});
     const checkboxState = branchImageCount > 0 && !hasTitleConflict ? 'checked' : '';
-    const warningClass = hasTitleConflict ? ' class="warning"' : '';
+    const warningClass = hasTitleConflict ? ' warning' : '';
 
-    return `<tr${warningClass}><td><input type="checkbox" name="folders[]" value="${escapeHtmlAttribute(folderPath)}" ${checkboxState} aria-label="${escapeHtmlAttribute(checkboxLabel)}"></td><td><strong>${escapeHtmlText(folderPath)}</strong></td><td>${escapeHtmlText(destination)}</td><td>${escapeHtmlText(photoSummary)}</td><td>${escapeHtmlText(visibility)}</td><td>${escapeHtmlText(effect)}</td></tr>`;
+    return `<tr class="ui-table__row${warningClass}">
+        <td class="ui-table__cell"><input type="checkbox" name="folders[]" value="${escapeHtmlAttribute(folderPath)}" ${checkboxState} aria-label="${escapeHtmlAttribute(checkboxLabel)}"></td>
+        <th class="ui-table__row-heading" scope="row">${escapeHtmlText(folderPath)}</th>
+        <td class="ui-table__cell">${escapeHtmlText(destination)}</td>
+        <td class="ui-table__cell">${escapeHtmlText(photoSummary)}</td>
+        <td class="ui-table__cell">${escapeHtmlText(visibility)}</td>
+        <td class="ui-table__cell">${escapeHtmlText(effect)}</td>
+    </tr>`;
 }
 
 /**

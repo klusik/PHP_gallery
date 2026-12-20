@@ -101,6 +101,25 @@
 .admin-page .admin-workspace--form { max-inline-size: 74rem; margin-inline: auto; }
 .admin-page .admin-workspace--focused { max-inline-size: 42rem; }
 
+.admin-gallery-date-suggestions .admin-table-scroll { max-inline-size: 100%; overflow-x: auto; }
+.admin-gallery-date-suggestions .admin-form-actions { margin-block-start: .5rem; }
+.admin-gallery-date-source { display: block; margin-block-start: .25rem; font-weight: normal; }
+.admin-gallery-date-suggestions .is-muted-row .admin-checkbox-row { color: var(--ui-text-muted); }
+
+/* Leave room for secondary text beside both date editors on wide screens. */
+@media (min-width: 1200px) {
+    .admin-gallery-date-current { min-inline-size: 7rem; }
+    .admin-gallery-date-suggestion-summary { min-inline-size: 14rem; }
+}
+
+/* The adjacent calendar button replaces the native indicator in this editor. */
+.admin-gallery-date-suggestions .admin-date-picker-control:has(> .admin-date-picker-trigger)
+    > input[type="date"] { flex-basis: 7.25rem; }
+
+@media (max-width: 700px), (pointer: coarse) {
+    .admin-gallery-date-suggestions .admin-checkbox-row { min-block-size: var(--ui-touch-height); }
+}
+
 :where(.admin-page) :where(a, button, input, select, textarea, summary):focus-visible {
     outline: 2px solid var(--ui-focus-ring);
     outline-offset: 2px;
@@ -131,6 +150,8 @@
     font-size: 1.35rem;
     line-height: 1.25;
 }
+.admin-page .admin-gallery-date-intro > h2 { margin-block-end: 0; }
+.admin-gallery-date-intro > p:last-child { margin-block: .25rem .5rem; }
 .admin-page .bulk-row {
     align-items: center;
     gap: 0.5rem;
@@ -192,8 +213,8 @@
     font-weight: 600;
 }
 
-.admin-page th,
-.admin-page td {
+.admin-page th:where(:not(.ui-table__heading, .ui-table__row-heading)),
+.admin-page td:where(:not(.ui-table__cell)) {
     padding: 0.22rem 0.45rem;
     vertical-align: middle;
 }
@@ -207,10 +228,10 @@
     display: inline-block;
     min-width: 1ch;
 }
-.admin-page tr:hover td {
+.admin-page tr:hover td:where(:not(.ui-table__cell)) {
     background: var(--admin-brand-soft, var(--panel));
 }
-.admin-page tr.is-subgallery td {
+.admin-page tr.is-subgallery td:where(:not(.ui-table__cell)) {
     background: var(--admin-mist, var(--panel));
 }
 .admin-page .admin-thumb {
@@ -274,84 +295,9 @@
 .gallery-image-grid {
     min-width: 0;
 }
-.floating-scroll-controls {
-    position: sticky;
-    top: max(0.85rem, calc(100dvh - 8rem));
-    z-index: 900;
-    /* Keep the stack inside the listing edge so its zero-width grid track cannot widen the page. */
-    justify-self: end;
-    margin-right: 0.85rem;
-    display: grid;
-    grid-template-rows: repeat(2, minmax(2.85rem, auto));
-    gap: 0.45rem;
-    width: max-content;
-    pointer-events: none;
-}
-.back-to-top-button {
-    grid-row: 1;
-    pointer-events: auto;
-    display: grid;
-    align-items: center;
-    grid-template-columns: 1.45rem minmax(0, 1fr);
-    justify-content: start;
-    text-align: left;
-    gap: 0.45rem;
-    min-width: max-content;
-    padding: 0.7rem 0.95rem;
-    border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: var(--radius, 16px);
-    /* Match the translucent photo-overlay controls, keeping white labels readable over images. */
-    background: rgba(15, 23, 42, 0.55);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    color: rgba(255, 255, 255, 0.95);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-    font-weight: 700;
-    line-height: 1;
-    opacity: 0;
-    transform: translateY(0.75rem);
-    transition: opacity 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
-}
-.back-to-top-button[data-scroll-to-bottom-button] {
-    grid-row: 2;
-}
-.back-to-top-button[hidden] {
-    display: none;
-}
-.back-to-top-button.is-visible {
-    opacity: 1;
-    transform: translateY(0);
-}
-
-.back-to-top-button:hover,
-.back-to-top-button:focus-visible {
-    background: rgba(15, 23, 42, 0.72);
-    border-color: rgba(255, 255, 255, 0.65);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-    transform: translateY(-2px);
-}
-.back-to-top-button span:first-child {
-    display: inline-grid;
-    place-items: center;
-    width: 1.45rem;
-    height: 1.45rem;
-    border-radius: 999px;
-    background: transparent;
-    font-size: 1.05rem;
-}
 @media (max-width: 980px) {
-.gallery-list-frame {
+    .gallery-list-frame {
         display: block;
-    }
-.floating-scroll-controls {
-        position: fixed;
-        right: max(0.85rem, env(safe-area-inset-right, 0px));
-        bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
-        top: auto;
-        margin-right: 0;
-    }
-.back-to-top-button {
-        padding: 0.65rem 0.8rem;
     }
 }
 
@@ -426,24 +372,6 @@
 .public-page .hero-description {
     max-width: min(84ch, 100%);
     margin-top: 0.15rem;
-}
-
-.public-page .hero-actions {
-    display: inline-flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.45rem;
-    align-items: center;
-}
-
-.public-page .hero-actions .button,
-.public-page .hero-actions button {
-    min-height: 0;
-    padding: 0.48rem 0.75rem;
-    border-radius: var(--radius, 16px);
-    font-size: 0.82rem;
-    font-weight: 600;
-    white-space: nowrap;
 }
 
 .public-page .hero .tag-list,
@@ -878,10 +806,10 @@
     width: 26px;
 }
 
-.gallery-map-viewport-control {
+:where(.admin-page) .gallery-map-viewport-control {
     overflow: hidden;
 }
-.gallery-map-viewport-control button {
+:where(.admin-page) .gallery-map-viewport-control button:where(:not(.ui-button)) {
     appearance: none;
     background: #fff;
     border: 0;
@@ -895,19 +823,18 @@
     padding: 0 8px;
     text-align: center;
 }
-.gallery-map-viewport-control button:first-child {
+:where(.admin-page) .gallery-map-viewport-control button:first-child:where(:not(.ui-button)) {
     font-size: 12px;
     min-width: 56px;
 }
-.gallery-map-viewport-control button:hover,
-.gallery-map-viewport-control button:focus-visible {
+:where(.admin-page) .gallery-map-viewport-control button:where(:not(.ui-button)):is(:hover, :focus-visible) {
     background: #f4f4f4;
     outline: none;
 }
-.gallery-map-viewport-control button:focus-visible {
+:where(.admin-page) .gallery-map-viewport-control button:where(:not(.ui-button)):focus-visible {
     box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.55);
 }
-.gallery-map-viewport-checkbox {
+:where(.admin-page) .gallery-map-viewport-checkbox {
     align-items: center;
     background: #fff;
     color: #000;
@@ -919,7 +846,7 @@
     padding: 8px 10px;
     user-select: none;
 }
-.gallery-map-viewport-checkbox input {
+:where(.admin-page) .gallery-map-viewport-checkbox input:where(:not(.ui-switch)) {
     accent-color: #2563eb;
     cursor: pointer;
     flex: 0 0 auto;
@@ -927,14 +854,13 @@
     margin: 0;
     width: 14px;
 }
-.gallery-map-viewport-checkbox span {
+:where(.admin-page) .gallery-map-viewport-checkbox span {
     display: inline-block;
 }
-.gallery-map-viewport-checkbox:hover,
-.gallery-map-viewport-checkbox:focus-within {
+:where(.admin-page) .gallery-map-viewport-checkbox:is(:hover, :focus-within) {
     background: #f4f4f4;
 }
-.gallery-map-viewport-checkbox:focus-within {
+:where(.admin-page) .gallery-map-viewport-checkbox:focus-within {
     box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.55);
 }
 
@@ -1134,7 +1060,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 .map-overlay[hidden] {
     display: none;
 }
-.map-dialog {
+.map-dialog:where(:not(.ui-surface)) {
     background: var(--panel-bg, #fff);
     border: 1px solid var(--border, rgba(148, 163, 184, 0.35));
     border-radius: 1rem;
@@ -1145,10 +1071,10 @@ svg.leaflet-image-layer.leaflet-interactive path {
     position: relative;
     width: min(96vw, 1120px);
 }
-.map-dialog h2 {
+.map-dialog:where(:not(.ui-surface)) h2 {
     margin: 0 4.5rem 0.75rem 0;
 }
-.map-close {
+.map-close:where(:not(.ui-button)) {
     position: absolute;
     right: 1rem;
     top: 1rem;

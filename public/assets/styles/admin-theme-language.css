@@ -352,29 +352,11 @@
 .theme-language-details {
     min-width: 0;
     margin: 0;
-    font-size: 0.82rem;
 }
 
-.theme-language-details > summary {
-    width: fit-content;
-    color: var(--admin-muted-text, #52616f);
-    cursor: pointer;
-}
-
-.theme-language-details > p {
-    margin: 8px 0;
-    color: var(--admin-muted-text, #52616f);
-    font-size: 0.8rem;
-    line-height: 1.45;
-}
-
-.theme-language-details .admin-language-design-field > label {
-    font-size: 0.8rem;
-    font-weight: 600;
-}
-
-.theme-language-details > .admin-language-design-field {
-    margin-top: 10px;
+.theme-language-design-fields {
+    display: grid;
+    gap: .5rem;
 }
 
 .theme-language-workspace [data-language-theme-editor]:not([data-language-design-ready]) [data-language-design-reset-field],
@@ -398,6 +380,8 @@
 }
 
 .theme-language-workspace .admin-language-coverage-summary {
+    display: flex;
+    flex-wrap: wrap;
     flex: 1 1 auto;
     gap: 6px 16px;
     margin: 0;
@@ -405,32 +389,39 @@
     font-size: 0.78rem;
 }
 
-.theme-language-workspace .admin-language-coverage-summary span {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-}
-
 .theme-language-workspace .admin-language-table-wrap {
     min-width: 0;
-    margin: 0;
-    border: 1px solid var(--admin-border, #ccd7e3);
-    border-radius: 6px;
+    max-inline-size: 100%;
+    overflow-x: auto;
 }
 
-.admin-page .theme-language-workspace .admin-language-table th,
-.admin-page .theme-language-workspace .admin-language-table td {
-    padding: 7px 10px;
-    font-size: 0.78rem;
-    line-height: 1.4;
+.theme-language-workspace .admin-language-table { inline-size: 100%; }
+.theme-language-workspace .admin-language-table code { white-space: nowrap; }
+.theme-language-workspace .admin-language-editor { margin-block-start: .65rem; }
+
+.theme-language-workspace .admin-language-key-list {
+    display: block;
+    max-block-size: 14rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.theme-language-workspace .admin-language-convention-list {
+    display: grid;
+    gap: .45rem;
+    margin: .65rem 0 0;
+    padding-inline-start: 1.25rem;
 }
 
 .theme-language-workspace .admin-language-json-editor {
+    inline-size: 100%;
     min-height: 220px;
     font-family: ui-monospace, Consolas, monospace;
     font-size: 0.78rem;
     line-height: 1.5;
+    tab-size: 2;
+    white-space: pre;
     resize: vertical;
 }
 

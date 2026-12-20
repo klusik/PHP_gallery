@@ -560,7 +560,7 @@ namespace Gallery\Core {
         ) >= 1
             && php_source_contains(
                 $publicTagViewSource,
-                '<span class="ui-chip ui-chip--metadata tag">',
+                '<span class="ui-chip ui-chip--metadata tag" data-public-tag-pill>',
             )
             && $sourceTokenCount(
                 $adminTagSource,

@@ -60,9 +60,9 @@ function view_render_admin_navigation_data(array $model): void
     render_header(t('admin.navdata.page_title', 'Navigation data'));
 
     echo '<div class="admin-navdata-page">';
-    echo '<header class="admin-navdata-toolbar">';
+    echo '<header class="admin-navdata-toolbar admin-workspace-header">';
     echo '<h1>' . e(t('admin.navdata.title', 'Navigation data')) . '</h1>';
-    echo '<a class="button secondary" href="' . e(url_for('admin', [
+    echo '<a class="button secondary ui-button ui-button--secondary" href="' . e(url_for('admin', [
         'dashboard_tab' => 'maintenance',
     ])
         . '#admin-tab-maintenance') . '">' . e(t('admin.navdata.back_to_maintenance', 'Back to maintenance')) . '</a>';
@@ -78,7 +78,7 @@ function view_render_admin_navigation_data(array $model): void
 
     echo '<div class="admin-navdata-tools">';
     echo
-        '<section class="panel admin-navdata-panel" aria-labelledby="navdata-sources-title">';
+        '<section class="panel admin-navdata-panel ui-surface ui-surface--subtle" aria-labelledby="navdata-sources-title">';
     echo
         '<h2 id="navdata-sources-title">'
             . e(t('admin.navdata.status_title', 'Route data sources'))
@@ -87,7 +87,7 @@ function view_render_admin_navigation_data(array $model): void
     echo '</section>';
 
     echo
-        '<section class="panel admin-navdata-panel" aria-labelledby="navdata-lookup-title">';
+        '<section class="panel admin-navdata-panel ui-surface ui-surface--subtle" aria-labelledby="navdata-lookup-title">';
     echo
         '<h2 id="navdata-lookup-title">'
             . e(t('admin.navdata.lookup_title', 'Lookup tester'))
@@ -102,12 +102,12 @@ function view_render_admin_navigation_data(array $model): void
     view_render_admin_navigation_data_lookup_tester();
     echo '</section></div>';
 
-    echo '<details class="panel admin-navdata-rules-panel">';
+    echo '<details class="admin-navdata-rules-panel ui-disclosure">';
     echo
-        '<summary>'
+        '<summary class="ui-disclosure__summary">'
             . e(t('admin.navdata.rules_title', 'Fallback rules'))
             . '</summary>';
-    echo '<ol class="admin-navdata-rules">';
+    echo '<div class="ui-disclosure__body"><ol class="admin-navdata-rules">';
     echo
         '<li>'
             . e(t(
@@ -136,7 +136,7 @@ function view_render_admin_navigation_data(array $model): void
                 'If SimBrief is unavailable later, saved OFP files and stored route coordinates remain usable.',
             ))
             . '</li>';
-    echo '</ol>';
+    echo '</ol></div>';
     echo '</details></div>';
 
     render_footer();
@@ -194,14 +194,14 @@ function view_render_admin_navigation_data_lookup_tester(): void
             . e(url_for('navdata_lookup'))
             . '">';
     echo
-        '<label>'
+        '<label class="ui-field"><span class="ui-field__label">'
             . e(t('admin.navdata.lookup_ident', 'Identifier'))
-            . '<input name="ident" placeholder="LKPR, OKL, ABERU" minlength="2" maxlength="32" autocomplete="off" required></label>';
+            . '</span><input class="ui-field__control" name="ident" placeholder="LKPR, OKL, ABERU" minlength="2" maxlength="32" autocomplete="off" required></label>';
     echo
-        '<button type="submit" class="secondary">'
+        '<button type="submit" class="secondary ui-button ui-button--secondary">'
             . e(t('admin.navdata.run_lookup', 'Run lookup'))
             . '</button>';
     echo
-        '<div class="admin-navdata-lookup-result" data-admin-navdata-lookup-result role="status" aria-live="polite" hidden></div>';
+        '<div class="admin-navdata-lookup-result ui-feedback ui-feedback--notice" data-ui-state="info" data-admin-navdata-lookup-result role="status" aria-live="polite" hidden></div>';
     echo '</form>';
 }

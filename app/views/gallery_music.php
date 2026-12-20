@@ -105,9 +105,8 @@ function view_render_gallery_music(array $model): void
         : 'Music playlist: ' . $trackCount . ($trackCount === 1 ? ' track' : ' tracks');
     echo
         "\n\n                        <!-- " . $label . " -->\n"
-            . '                        <section class="gallery-music'
-            . ($model['editor'] ? ' ui-surface ui-surface--translucent' : '')
-            . '" data-gallery-music data-music-editor="'
+            . '                        <section class="gallery-music ui-surface ui-surface--translucent"'
+            . ' data-gallery-music data-music-editor="'
             . ($model['editor'] ? '1' : '0')
             . '" data-music-gallery="'
             . $model['gallery_id']
@@ -189,18 +188,16 @@ function view_render_gallery_music(array $model): void
         $model['editor'],
         $headerControls,
     );
-    $warningClass = $model['editor'] ? ' ui-feedback ui-feedback--notice' : '';
-    $warningState = $model['editor'] ? ' data-ui-state="warning"' : '';
     if (!empty($model['over_limit'])) {
-        echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
+        echo '<p class="gallery-music-warning ui-feedback ui-feedback--notice" data-ui-state="warning" role="status">'
             . e(t('music.over_limit_notice')) . '</p>';
     }
     if (!empty($model['partial'])) {
-        echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
+        echo '<p class="gallery-music-warning ui-feedback ui-feedback--notice" data-ui-state="warning" role="status">'
             . e(t('music.partial_notice')) . '</p>';
     }
     if ($model['editor'] && (int) ($model['unavailable'] ?? 0) > 0) {
-        echo '<p class="gallery-music-warning' . $warningClass . '"' . $warningState . ' role="status">'
+        echo '<p class="gallery-music-warning ui-feedback ui-feedback--notice" data-ui-state="warning" role="status">'
             . e(t('music.unavailable_notice', '{count} assigned item(s) are currently unavailable.', [
                 'count' => (int) $model['unavailable'],
             ])) . '</p>';
@@ -403,7 +400,7 @@ function view_render_gallery_music(array $model): void
                 . e(t('music.download')) . '</span>';
         } elseif ($track['download_url'] !== '') {
             echo
-                '<a class="music-icon" href="'
+                '<a class="music-icon ui-button ui-button--quiet ui-button--icon" href="'
                     . e($track['download_url'])
                     . '" download title="'
                     . e(t('music.download'))

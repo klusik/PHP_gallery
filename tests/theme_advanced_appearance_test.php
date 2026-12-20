@@ -65,6 +65,53 @@ namespace {
         \Gallery\Services\theme_advanced_appearance_css($defaults) === '',
         'upgrade defaults must leave the original CSS appearance exactly intact',
     );
+    advanced_require(
+        \Gallery\Services\theme_component_appearance_declarations($defaults) === '',
+        'Default global appearance must leave the component cascade intact.',
+    );
+    \Gallery\Services\theme_advanced_appearance_save([
+        'component_geometry' => 'roomy',
+        'component_radius' => 'square',
+        'component_translucency' => 'arbitrary; color:red',
+    ]);
+    $componentCss = \Gallery\Services\theme_component_appearance_declarations(
+        \Gallery\Services\theme_advanced_appearance_settings(),
+    );
+    advanced_require(
+        $componentCss === '--ui-control-height:32px;--theme-component-radius:0px;',
+        'Only registered declarations can reach the component cascade.',
+    );
+    \Gallery\Services\theme_advanced_appearance_reset('component_radius');
+    advanced_require(
+        \Gallery\Services\theme_component_appearance_declarations(
+            \Gallery\Services\theme_advanced_appearance_settings(),
+        ) === '--ui-control-height:32px;',
+        'Reset must restore the default radius without changing geometry.',
+    );
+    advanced_require(
+        \Gallery\Services\theme_public_tag_appearance_declarations($defaults) === '',
+        'Existing public tags must retain the original layout by default.',
+    );
+    \Gallery\Services\theme_advanced_appearance_save([
+        'tag_style' => 'soft',
+        'tag_radius' => '100',
+        'tag_background' => '#AABBCC80',
+        'tag_focus' => 'red; } body { display:none',
+    ]);
+    $tagCss = \Gallery\Services\theme_public_tag_appearance_declarations(
+        \Gallery\Services\theme_advanced_appearance_settings(),
+    );
+    advanced_require(
+        $tagCss === '--theme-tag-radius:6px;--theme-tag-border:transparent;--theme-tag-radius:32px;--theme-tag-bg:#aabbcc80;',
+        'Tag presets precede bounded direct values and only normalized hex reaches CSS.',
+    );
+    \Gallery\Services\theme_advanced_appearance_reset('tag_radius');
+    advanced_require(
+        !str_contains(\Gallery\Services\theme_public_tag_appearance_declarations(
+            \Gallery\Services\theme_advanced_appearance_settings(),
+        ), '32px'),
+        'A direct reset restores the preset without clearing unrelated tag controls.',
+    );
     foreach (\Gallery\Services\theme_advanced_appearance_definitions() as $key => $definition) {
         advanced_require(
             \Gallery\Services\theme_advanced_appearance_value($key, 'invalid')

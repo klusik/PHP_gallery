@@ -41,6 +41,12 @@ try {
     check(!find('#admin-theme-tab-media').hidden,'existing primary tabs reveal the real Media panel');
     edit('[name="theme_branding_separator_width"]','800'); edit('[name="theme_branding_separator_height"]','64');
     tab('background'); edit('[data-theme-background-optimized-size]','2560'); edit('[data-theme-background-opacity]','37'); edit('[name="theme_background_source"]','collage');
+    const backgroundReset = find('[name="reset_all_gallery_backgrounds"]');
+    const maintenance = backgroundReset.closest('details');
+    check(!maintenance.open && !backgroundReset.checkVisibility(), 'background maintenance begins collapsed');
+    maintenance.querySelector('summary').click();
+    check(maintenance.open && backgroundReset.checkVisibility() && backgroundReset.form === form,
+        'native expansion reveals the background reset within the existing Theme form');
     check(find('[data-theme-background-optimized-size-display]').textContent.includes('2560'),'optimized slider readout follows staged value');
     check(find('[data-theme-background-opacity-display]').textContent.includes('37'),'opacity slider readout follows staged value');
     find('[data-admin-tab-target="admin-theme-tab-appearance"]').click(); edit('[data-theme-color-hex]','invalid');

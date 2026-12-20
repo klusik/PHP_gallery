@@ -393,10 +393,10 @@ lightbox_zoom_quality_lifecycle_assert(
     'Teardown, navigation, and close must invalidate pending quality work.',
 );
 lightbox_zoom_quality_lifecycle_assert(
-    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261216-p2d-assets-v1')
+    str_contains($publicEntrypointSource, 'lightbox-deferred.js?v=20261220-stage5-adoption-v1')
         && str_contains(
             $authenticatedEntrypointSource,
-            'lightbox-deferred.js?v=20261216-p2d-assets-v1',
+            'lightbox-deferred.js?v=20261220-stage5-adoption-v1',
         )
         && str_contains(
             $lightboxSource,

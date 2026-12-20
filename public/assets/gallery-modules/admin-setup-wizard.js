@@ -11,7 +11,7 @@
  * Contact: https://github.com/klusik
  * License: MIT
  */
-import { setupThemeLivePreview } from './theme-form.js?v=20261009-visual-editor-overlay-routing-20261203-r1';
+import { setupThemeLivePreview } from './theme-form.js?v=20261220-stage6-appearance-v1';
 
 /** Enable or disable one field's submitted values without losing its staged browser value.
  * @param {HTMLInputElement} include Inclusion checkbox.

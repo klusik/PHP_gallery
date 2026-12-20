@@ -75,6 +75,7 @@ namespace {
     function creation_fixture_model(array $overrides = []): array
     {
         $picker = \Gallery\Views\view_render_gallery_search_picker([
+            'canonical_ui' => true,
             'field_name' => 'parent_id',
             'picker_id' => 'creation-parent',
             'list_id' => 'creation-parent-list',

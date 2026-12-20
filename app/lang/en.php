@@ -2028,7 +2028,7 @@ return [
     'admin.theme.language.interface_group' => 'Interface languages',
     'admin.theme.appearance.save_scope_hint' => 'Switches save immediately. Use Save theme for other changes.',
     'admin.theme.appearance.switch_refused' => 'This preference could not be changed. Reload its saved state.',
-    'admin.theme.advanced.hint' => 'Public gallery presentation only. Each reset restores one control. Use Save theme to apply spacing, typography and elevation changes.',
+    'admin.theme.advanced.hint' => 'Shared component and public gallery presentation. Each reset restores one control. Use Save theme to apply spacing, typography and elevation changes.',
     'admin.telemetry.tab_overview' => 'Overview',
     'admin.telemetry.tab_collection' => 'Collection and privacy',
     'admin.telemetry.tab_storage' => 'History and maintenance',

@@ -327,10 +327,8 @@
         right: max(0.72rem, env(safe-area-inset-right));
         display: inline-grid;
         place-items: center;
-        width: 2.55rem;
-        height: 2.55rem;
-        min-width: 2.55rem;
-        min-height: 2.55rem;
+        width: var(--lightbox-action-size);
+        height: var(--lightbox-action-size);
         padding: 0;
         border: 1px solid rgba(255, 253, 248, 0.16);
         border-radius: 999px;

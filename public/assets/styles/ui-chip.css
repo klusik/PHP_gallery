@@ -61,20 +61,21 @@
     max-width: 100%;
     gap: var(--ui-chip-public-gap, .35rem);
     padding: var(--ui-chip-public-padding);
-    border: 1px solid var(--ui-chip-public-border);
-    border-radius: var(--ui-chip-public-radius);
-    background: var(--ui-chip-public-bg);
-    color: var(--ui-chip-public-text);
-    font-size: var(--ui-chip-public-font-size);
+    border: var(--theme-tag-border-width, 1px) var(--theme-tag-border-style, solid) var(--theme-tag-border, var(--ui-chip-public-border));
+    border-radius: var(--theme-tag-radius, var(--ui-chip-public-radius));
+    background: var(--theme-tag-bg, var(--ui-chip-public-bg));
+    color: var(--theme-tag-text, var(--ui-chip-public-text));
+    font-size: var(--theme-tag-font-size, var(--ui-chip-public-font-size));
+    font-weight: var(--theme-tag-font-weight, inherit);
     line-height: var(--ui-chip-public-line-height);
     text-decoration: none;
     overflow-wrap: anywhere;
 }
 
-.ui-chip--link { color: var(--ui-chip-public-text); }
+.ui-chip--link { color: var(--theme-tag-text, var(--ui-chip-public-text)); }
 .ui-chip:is(.ui-chip--link, .ui-chip--disclosure):is(:hover, :focus-visible) {
-    border-color: var(--ui-chip-public-hover-border);
-    background: var(--ui-chip-public-hover-bg);
+    border-color: var(--theme-tag-hover-border, var(--ui-chip-public-hover-border));
+    background: var(--theme-tag-hover-bg, var(--ui-chip-public-hover-bg));
 }
 .ui-chip--metadata { cursor: default; }
 .ui-chip--disclosure {
@@ -84,7 +85,7 @@
 .ui-chip--overflow { justify-content: center; min-width: 1.8rem; }
 .ui-chip[hidden] { display: none; }
 .ui-chip:focus-visible {
-    outline: 2px solid var(--ui-chip-public-focus);
+    outline: 2px solid var(--theme-tag-focus, var(--ui-chip-public-focus));
     outline-offset: 2px;
 }
 .ui-chip-pill:focus-visible,

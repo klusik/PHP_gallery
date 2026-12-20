@@ -132,6 +132,30 @@ try {
     check(find('[data-theme-tag-grid-columns-display]').textContent==='5' && find('[data-theme-tag-grid-rows-display]').textContent==='6','tag grid readouts synchronize');
     check(find('[data-theme-tag-grid-capacity]').textContent.includes('30'),'tag grid capacity uses product');
     check(find('[data-theme-preview-root]').dataset.themePreviewContext==='tag' && find('[data-theme-preview-tag-grid-state]').textContent.includes('5'),'tag tab updates shared preview context');
+    const tagChip=find('[data-theme-tag-preview] [data-public-tag-pill]');
+    const defaultTagRadius=getComputedStyle(tagChip).borderTopLeftRadius;
+    edit('[name="theme_tag_style"]','soft');
+    check(getComputedStyle(tagChip).borderTopLeftRadius==='6px','public tag preset changes the actual chip');
+    edit('[data-theme-tag-radius-range]','12');
+    check(find('[name="theme_tag_radius"]').value==='12' && getComputedStyle(tagChip).borderTopLeftRadius==='12px','tag radius slider persists the bounded value');
+    const defaultTagWeight=getComputedStyle(tagChip).fontWeight;
+    edit('[name="theme_tag_font_weight"]','700');
+    check(getComputedStyle(tagChip).fontWeight==='700','public tag weight updates the actual preview');
+    find('[data-theme-advanced-key="tag_font_weight"] [data-theme-advanced-reset]').click();
+    check(getComputedStyle(tagChip).fontWeight===defaultTagWeight,'weight reset restores inherited typography');
+    edit('[name="theme_tag_background"]','#e5efffe6');
+    check(getComputedStyle(tagChip).backgroundColor==='rgba(229, 239, 255, 0.9)','tag background alpha leaves text opacity intact');
+    find('[data-theme-advanced-key="tag_radius"] [data-theme-advanced-reset]').click();
+    check(getComputedStyle(tagChip).borderTopLeftRadius==='6px','tag reset restores the preset radius');
+    find('[data-theme-advanced-key="tag_style"] [data-theme-advanced-reset]').click();
+    check(getComputedStyle(tagChip).borderTopLeftRadius===defaultTagRadius,'preset reset restores the existing pill shape');
+    tab('advanced'); await settle();
+    edit('[name="theme_component_geometry"]','roomy');
+    const sampleControl=find('.theme-preview-component-sample button');
+    check(Number.parseFloat(getComputedStyle(sampleControl).minHeight)>=32,'canonical control reflects the geometry draft');
+    edit('[name="theme_component_radius"]','square');
+    check(getComputedStyle(sampleControl).borderTopLeftRadius==='0px','canonical control reflects the radius draft');
+    tab('gallery-tags'); await settle();
     edit('[data-theme-hero-tag-limit-number]','27');
     check(find('[data-theme-hero-tag-limit-slider]').value==='27','hero limit synchronizes pair');
     const all=find('[data-theme-hero-tag-display-all]'); all.checked=true; all.dispatchEvent(new Event('change',{bubbles:true}));
@@ -144,6 +168,7 @@ try {
     check(submits.length===2 && !submits[1].prevented,'valid ordinary save reaches native shared form');
     const data=submits[1].data;
     for (const name of ['theme_accent','theme_page_width_custom','theme_hero_tag_visible_limit','theme_hero_tag_scrollbar_rows','tag_page_gallery_grid_columns','tag_page_gallery_grid_rows','custom_css','pagination_columns','cms_language','public_language']) check(data.has(name),'complete POST retains hidden-tab '+name);
+    check(data.get('theme_component_geometry')==='roomy' && data.get('theme_tag_background')==='#e5efffe6','ordinary form submits both new appearance scopes');
     check(data.get('theme_accent')==='#445566' && data.get('theme_hero_tag_visible_limit')==='27','POST contains edited native values');
     check(data.get('theme_gallery_description_layout')==='vertical' && data.get('tag_page_gallery_description_layout')==='horizontal','complete POST retains independently staged global and tag layouts');
     const first=find('[data-admin-subtab-target="admin-theme-appearance-subtab-colors"]'); first.focus(); first.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
@@ -223,7 +248,7 @@ try {
     check(gap.value==='16' && padding.value==='8' && type.value==='120','spacing reset is independent');
     for(const width of [1280,390]) {
         await resizeViewport(width);
-        const advanced=find('.theme-advanced-appearance');
+        const advanced=find('#admin-theme-appearance-subtab-advanced .theme-advanced-appearance');
         check(advanced.scrollWidth<=advanced.clientWidth+1 && advanced.getBoundingClientRect().right<=innerWidth+1,width+' advanced controls have no horizontal overflow');
         for(const control of advanced.querySelectorAll('input[type="number"],select,button')) check(control.getBoundingClientRect().width>0 && control.getBoundingClientRect().right<=innerWidth+1,width+' numeric alternatives and resets remain usable');
         const doc=publicFrame.contentDocument, css=doc.querySelector('#fixture-theme-css'), header=doc.querySelector('.site-header'), hero=doc.querySelector('.hero');
@@ -237,6 +262,30 @@ try {
         const originalCss=css.textContent, opaqueHeader=getComputedStyle(header).backgroundColor, heroBackdrop=getComputedStyle(hero).backgroundColor, headerHeight=header.getBoundingClientRect().height;
         const typeTargets=[doc.querySelector('.site-main'),hero.querySelector('h1'),hero.querySelector('p'),doc.querySelector('.gallery-card-body h2'),doc.querySelector('.gallery-card.is-gallery-description-horizontal .gallery-card-body h2'),doc.querySelector('.gallery-card.is-gallery-description-horizontal .gallery-card-description')];
         const defaultTypeSizes=typeTargets.map(element=>parseFloat(getComputedStyle(element).fontSize));
+        const renderedTag=hero.querySelector('[data-public-tag-pill]');
+        const renderedControl=hero.querySelector('#fixture-component-button');
+        const defaultChip=getComputedStyle(renderedTag).borderTopLeftRadius;
+        check(defaultChip==='999px',width+' historical pill default survives without settings');
+        for (const palette of ['light','dark']) {
+            css.textContent=doc.querySelector('#fixture-stage6-'+palette).content.textContent;
+            await settle();
+            const style=getComputedStyle(renderedTag), buttonStyle=getComputedStyle(renderedControl);
+            check(style.borderTopLeftRadius==='7px' && style.paddingLeft==='11px' && style.fontWeight==='700',
+                width+' '+palette+' production tag consumes saved radius, padding and weight');
+            check(palette==='light'
+                ? style.color==='rgb(16, 32, 48)' && style.backgroundColor==='rgb(255, 255, 255)'
+                : style.color==='rgb(250, 255, 255)' && style.backgroundColor==='rgb(24, 36, 48)',
+                width+' '+palette+' high-contrast color pair is preserved on the public chip');
+            check(buttonStyle.borderTopLeftRadius==='0px' && renderedControl.getBoundingClientRect().height>=(width===390?44:32),
+                width+' '+palette+' canonical geometry preserves the interaction minimum');
+        }
+        const tagOverride=doc.createElement('style');
+        tagOverride.textContent='.tag{padding-inline:3px; border-radius:5px}';
+        doc.head.append(tagOverride);
+        check(getComputedStyle(renderedTag).paddingLeft==='3px' && getComputedStyle(renderedTag).borderTopLeftRadius==='5px',
+            width+' final handwritten tag CSS retains precedence');
+        tagOverride.remove();
+        check(getComputedStyle(renderedTag).borderTopLeftRadius==='7px',width+' removing the override restores the saved tag setting');
         css.textContent=doc.querySelector('#fixture-transparent-css').content.textContent; await settle();
         const headerStyle=getComputedStyle(header);
         check(headerStyle.backgroundColor==='rgba(0, 0, 0, 0)' && headerStyle.backgroundImage==='none' && headerStyle.boxShadow==='none' && headerStyle.backdropFilter==='none' && headerStyle.borderColor==='rgba(0, 0, 0, 0)',width+' actual generated header has no backdrop, image, shadow, blur or border');

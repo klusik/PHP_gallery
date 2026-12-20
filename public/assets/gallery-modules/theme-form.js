@@ -32,7 +32,7 @@
 
 import { setupThemeAppearanceResize } from './theme-appearance-resizer.js?v=20261002-theme-appearance-v5';
 import { setupAdminGalleryGridControls } from './admin-gallery-grid-controls.js?v=20261003-grid-default-v1';
-import { setupThemeAdvancedAppearance, setupThemeCssOverrideEditor } from './theme-customization.js?v=20261214-ui-theme-controls-v1';
+import { setupThemeAdvancedAppearance, setupThemeCssOverrideEditor } from './theme-customization.js?v=20261220-stage6-appearance-v1';
 
 /**
  * Theme and pagination form helpers
