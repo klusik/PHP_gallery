@@ -15,6 +15,7 @@
 import copy
 import hashlib
 import json
+import logging
 import math
 import os
 import os
@@ -752,8 +753,12 @@ class _ConfigModeTransaction:
             raise ConfigSnapshotError('Configuration transaction is unavailable.')
         self._store._lock.acquire()
         try:
+            if self._config._snapshot_token is not self._store._revision:
+                logging.getLogger(__name__).warning(
+                    'Upload mode configuration refused: reason=config_revision_stale',
+                )
+                raise ConfigSnapshotError('Configuration selection is stale.')
             if (self._store._mode_transaction_active
-                    or self._config._snapshot_token is not self._store._revision
                     or str(self._store.path) != self._path
                     or str(self._store._snapshot_store.path) != self._path
                     or self._store._mode_raw_path != self._raw_path

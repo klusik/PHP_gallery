@@ -1,5 +1,12 @@
 # Patch notes
 
+## Upcoming WinApp 2.4.6
+
+- Fixed Watcher startup and runtime settings saves when live flight acquisition
+  opened SimConnect for a saved OBS Overlay. Acquisition now reads the accepted
+  DLL setting without invalidating upload configuration evidence.
+  [#589](https://github.com/klusik/PHP_gallery/issues/589)
+
 ## Version 1.15.0
 
 This release expanded the shared web interface components across Admin and

@@ -598,10 +598,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         if handshake is not None:
             qt_mode: GuiModeOwner | None = None
             qt_mode_lock = threading.Lock()
-            flight_telemetry = FlightTelemetry(
-                lambda: store.load(read_only=True).simconnect_dll_path,
-            )
-
             def saved_gui_mode() -> GuiModeOwner:
                 """Initialize the shared Qt mode owner before work admission.
 
@@ -683,6 +679,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                         capture_scope = record.scope or ''
                 except (OSError, ModeCoordinatorError):
                     logging.warning('Qt local upload settings could not be verified.')
+            # ConfigStore.load() replaces the revision held by the upload mode
+            # owner. Read the accepted desktop object, which Save replaces after
+            # verification, when a new native client needs its DLL path.
+            flight_telemetry = FlightTelemetry(
+                lambda: (desktop.current() if desktop is not None else config).simconnect_dll_path,
+            )
             if args.after_update is not None:
                 try:
                     ticket = update_helper.load_ticket(

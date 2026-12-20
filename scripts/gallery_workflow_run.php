@@ -65,10 +65,12 @@ const GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS = 1200;
  * Include isolated native Linux Qt processes in the local fixture lifetime.
  * Type: int. Units: seconds. Scope: one complete Linux local-integration audit.
  * Consumers: Fixture::run for the local integration profile.
- * Rationale: adding Linux CI's per-case Qt process isolation to the measured
- *     18-minute local matrix exceeds the general 1200-second launcher budget.
+ * Rationale: the 2400-second Cloud deadline interrupted the final Chromium
+ *     owner after the earlier suites completed. Allow 3000 seconds for the
+ *     local matrix, including per-case native Qt isolation and fixture load.
+ *     The audit's suite and child deadlines continue to bound their owners.
  */
-const GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS = 2400;
+const GALLERY_WORKFLOW_LOCAL_LINUX_TIMEOUT_SECONDS = 3000;
 
 $fixture = null;
 $localRunDirectory = null;

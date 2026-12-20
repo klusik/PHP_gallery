@@ -3199,6 +3199,10 @@ DLL lookup order:
 4. source-tree/legacy local DLL locations (including an adjacent EXE DLL if
    present), then common SDK locations.
 
+Continuous flight acquisition reads the accepted desktop DLL setting when it
+creates a native client. This passive read preserves the config revision used
+by Watcher, linked gallery selection, and runtime settings saves.
+
 Normal installed use requires no SDK, manual DLL copying, simulator selection or
 SimConnect configuration. The bundled x64 DLL is an unchanged copy of
 `winapp/SimConnect.dll` for both supported simulator generations.
