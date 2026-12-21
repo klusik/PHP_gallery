@@ -56,7 +56,11 @@ export test. Run it only on an explicit owner request.
 
 1. Finish source, tests, permanent docs and membership staging. Run the central
    [authoring preflight and planned local qualification](../TESTING.md#agent-execution-rule)
-   before pushing. Resolve missing or failed local coverage on the final candidate.
+   before pushing a candidate. Resolve missing or failed local coverage on the
+   final candidate. The [checkpoint procedure](../TESTING.md#remote-work-checkpoints)
+   permits earlier storage on a dedicated `codex/wip/` ref. Keep that ref out of
+   PRs and protected dispatch. Ordinary push-triggered BASIC remains advisory
+   feedback for a checkpoint.
    Commit and push only the authorized working branch with an exact ref and a
    checked remote-head lease. `candidate-preparation.yml` runs **Basic source
    checks** with `--changed` on ordinary feature pushes.

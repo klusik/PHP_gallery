@@ -386,7 +386,7 @@ consumers.
 | Runtime dependency | Exact trusted-base/candidate graph diff, route ownership, resource evidence, and structural changes requiring review. |
 | Catalog/policy | All four JSON key/placeholder sets and comments attached to owning policy sites. |
 
-Run focused checks during implementation. Before pushing, require the complete
+Run focused checks during implementation. Before pushing a candidate, require the complete
 local integration audit and the authoring preflight. Use your own execution
 environment, including Codex Cloud, containers and isolated database fixtures
 when needed. The preflight uses the feature BASIC merge-base with fetched

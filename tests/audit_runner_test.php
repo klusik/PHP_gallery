@@ -46,33 +46,75 @@ require_once dirname(__DIR__) . '/scripts/audit_winapp.php';
 $registry = require dirname(__DIR__) . '/scripts/audit_registry.php';
 
 require_once dirname(__DIR__) . '/scripts/audit_local_plan.php';
+require_once dirname(__DIR__) . '/scripts/audit_source_evidence.php';
 
-$docsPlan = \PhpGallery\Audit\audit_local_plan(['docs/ADMIN_DESIGN.md']);
+$docsPlan = \PhpGallery\Audit\audit_local_plan([['status' => 'M', 'path' => 'docs/ADMIN_DESIGN.md']]);
 audit_test_assert(!$docsPlan['full'] && $docsPlan['owners'] === [], 'Reviewed Admin design documentation has no functional local owner.');
 $leafPlan = \PhpGallery\Audit\audit_local_plan([
-    'public/assets/styles/admin-logs.css',
-    'public/assets/gallery-modules/admin-logs.js',
+    ['status' => 'M', 'path' => 'public/assets/styles/admin-logs.css'],
+    ['status' => 'M', 'path' => 'public/assets/gallery-modules/admin-logs.js'],
+    ['status' => 'M', 'path' => 'tests/fixtures/admin_log_exports.mjs'],
 ]);
 audit_test_assert(!$leafPlan['full']
     && $leafPlan['owners']['php-regression'] === ['ui_component_ownership_test.php']
     && $leafPlan['owners']['node-full'] === ['frontend_operational_policy_test.mjs']
-    && count($leafPlan['owners']['browser-map']) === 2,
-    'Admin Logs leaf changes retain all reviewed owners and deduplicate the shared browser fixture.');
+    && $leafPlan['owners']['browser-map'] === ['admin_navigation_browser_test.mjs', 'admin_log_archive_refresh_browser_test.mjs']
+    && $leafPlan['reasons']['tests/fixtures/admin_log_exports.mjs']['owners'] === [
+        'node-full' => ['frontend_operational_policy_test.mjs'],
+    ],
+    'Admin Logs leaf changes explain all reviewed owners and deduplicate cases shared by changed inputs.');
+$fixturePlan = \PhpGallery\Audit\audit_local_plan([
+    ['status' => 'M', 'path' => 'tests/admin_log_archive_refresh_browser_test.mjs'],
+    ['status' => 'M', 'path' => 'tests/admin_log_export_selection_test.php'],
+]);
+audit_test_assert(!$fixturePlan['full'] && $fixturePlan['owners'] === [
+    'browser-map' => ['admin_log_archive_refresh_browser_test.mjs'],
+    'php-regression' => ['admin_log_export_selection_test.php'],
+], 'Changing standalone export fixtures selects their existing cases.');
 foreach ([
     'public/assets/styles/ui-table.css',
+    'public/assets/gallery.js',
+    'app/views/admin_logs.php',
+    'app/lang/en.json',
+    'app/core-manifest.json',
     'app/controllers/admin_logs.php',
     'app/models/admin_logs.php',
+    'app/services/admin_log_export_jobs/storage.php',
+    'app/services/request_scheduler/status.php',
     'app/security.php',
     'app/bootstrap.php',
     'winapp/uploader/photos/qt/media.py',
+    'tests/support/headless_browser_fixture.mjs',
+    '.github/workflows/develop-integration.yml',
     'scripts/audit_registry.php',
     'docs/CI_COVERAGE_REUSE_CONTRACT.md',
     'unknown.txt',
 ] as $unclassified) {
-    $plan = \PhpGallery\Audit\audit_local_plan(['public/assets/styles/admin-logs.css', $unclassified]);
-    audit_test_assert($plan['full'] && $plan['unclassified'] === [$unclassified],
+    $plan = \PhpGallery\Audit\audit_local_plan([
+        ['status' => 'M', 'path' => 'public/assets/styles/admin-logs.css'],
+        ['status' => 'M', 'path' => $unclassified],
+    ]);
+    audit_test_assert($plan['full'] && $plan['unclassified'] === [$unclassified]
+        && $plan['reasons'][$unclassified]['reason'] !== '',
         'Shared or unclassified input must expand rather than inherit the narrow leaf plan.');
 }
+$renameChanges = \PhpGallery\Audit\parse_git_name_status_z(
+    "D\0public/assets/styles/admin-logs.css\0A\0public/assets/styles/renamed-logs.css\0",
+);
+audit_test_assert($renameChanges !== null, 'The complete rename delta contains both memberships.');
+$renamePlan = \PhpGallery\Audit\audit_local_plan($renameChanges);
+audit_test_assert($renamePlan['full'] && $renamePlan['unclassified'] === [
+    'public/assets/styles/admin-logs.css', 'public/assets/styles/renamed-logs.css',
+], 'Known deleted and new paths require the complete fixture.');
+foreach (['A', 'D', 'T'] as $status) {
+    $membershipPlan = \PhpGallery\Audit\audit_local_plan([
+        ['status' => $status, 'path' => 'tests/admin_log_export_selection_test.php'],
+    ]);
+    audit_test_assert($membershipPlan['full'] && $membershipPlan['owners'] === [],
+        'An exact known path cannot authorize narrowing when its membership or file type changed.');
+}
+audit_test_assert(\PhpGallery\Audit\parse_git_name_status_z("M\0docs/ADMIN_DESIGN.md") === null,
+    'A truncated final Git record cannot become a documentation-only qualification.');
 
 /**
  * Bound polling intervals while waiting for process-tree fixture readiness.
@@ -1881,6 +1923,70 @@ try {
                 && $outcome['completed_suites'] === 1 && !$outcome['qualification_complete'],
             'Completed assertions must never turn a timeout or crash into qualification.',
         );
+    }
+    if (PHP_OS_FAMILY === 'Linux') {
+        $directory = dirname($progressDirectory) . '/focused-reuse';
+        audit_test_assert(mkdir($directory, 0700), 'Cannot allocate private focused evidence storage.');
+        $createdProgressDirectories[] = $directory;
+        $reportPath = $directory . '/report.json';
+        $logPath = 'cache/test-audit/focused-reuse/node-full.log';
+        file_put_contents($localProgressRoot . '/' . $logPath, "PASS reviewed fixture\n");
+        $source = [
+            'head_sha' => str_repeat('a', 40),
+            'head_tree' => str_repeat('b', 40),
+            'worktree_dirty' => false,
+            'worktree_sha256' => str_repeat('c', 64),
+            'index_sha256' => str_repeat('d', 64),
+        ];
+        $inputs = [
+            'case' => 'frontend_operational_policy_test.mjs',
+            'tree' => $source['head_tree'],
+            'worktree' => $source['worktree_sha256'],
+            'index' => $source['index_sha256'],
+            'runtime' => ['node' => 'reviewed-Node-version'],
+            'fixtures' => ['fixture.mjs' => 'reviewed-fixture'],
+        ];
+        $report = [
+            'profile' => 'local-focused',
+            'started_at' => gmdate(DATE_ATOM),
+            'focused_node_inputs' => $inputs,
+            'source' => $source,
+            'tasks' => [
+                ['id' => 'git-diff-check', 'status' => 'PASS'],
+                ['id' => 'generated-source-check', 'status' => 'PASS'],
+                [
+                    'id' => 'node-full', 'status' => 'PASS', 'log' => $logPath,
+                    'counts' => ['total' => 1, 'passed' => 1, 'failed' => 0, 'skipped' => 0, 'blocked' => 0],
+                    'details' => ['tests' => [[
+                        'name' => $inputs['case'], 'status' => 'PASS', 'exit_code' => 0, 'timed_out' => false,
+                    ]]],
+                ],
+                ['id' => 'local-focused-source-state', 'status' => 'PASS', 'details' => ['source_after' => $source]],
+            ],
+        ];
+        file_put_contents($reportPath, json_encode($report, JSON_THROW_ON_ERROR));
+        audit_test_assert(
+            PhpGallery\Audit\audit_reuse_focused_node($localProgressRoot, $reportPath, $inputs) === [
+                'report' => 'cache/test-audit/focused-reuse/report.json',
+                'head_sha' => $source['head_sha'],
+                'started_at' => $report['started_at'],
+            ],
+            'Complete focused Node evidence retains original source identity and timestamp.',
+        );
+        foreach (['runtime', 'fixtures'] as $field) {
+            $changed = $inputs;
+            $changed[$field] = ['changed' => true];
+            audit_test_assert(PhpGallery\Audit\audit_reuse_focused_node($localProgressRoot, $reportPath, $changed) === null,
+                'A different runtime or fixture must invalidate focused reuse.');
+        }
+        // Conflicting duplicate evidence cannot hide behind a matching summary and first row.
+        $report['tasks'][2]['details']['tests'][] = ['name' => $inputs['case'], 'status' => 'FAIL'];
+        file_put_contents($reportPath, json_encode($report, JSON_THROW_ON_ERROR));
+        audit_test_assert(PhpGallery\Audit\audit_reuse_focused_node($localProgressRoot, $reportPath, $inputs) === null,
+            'Conflicting case evidence must invalidate focused reuse.');
+        file_put_contents($reportPath, '{"profile":"local-focused"');
+        audit_test_assert(PhpGallery\Audit\audit_reuse_focused_node($localProgressRoot, $reportPath, $inputs) === null,
+            'An incomplete report must invalidate focused reuse.');
     }
 } finally {
     foreach ($createdProgressDirectories as $directory) {

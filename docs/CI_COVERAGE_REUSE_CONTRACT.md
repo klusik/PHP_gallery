@@ -11,9 +11,11 @@ either command fails the hosted BASIC job. `scripts/audit.php` and its registrie
 remain the sole test orchestrator. BASIC does not replace complete integration.
 
 Run the [authoring preflight and planned local qualification](../TESTING.md#agent-execution-rule)
-in the agent workspace before pushing. Record both reports for the tested
-candidate. Protected publication requires the authenticated hosted qualification
-below for the exact prepared SHA.
+in the agent workspace before pushing a candidate. The
+[checkpoint procedure](../TESTING.md#remote-work-checkpoints) permits earlier
+storage of reviewed work. Record both reports for the tested candidate.
+Protected publication requires the authenticated hosted qualification below
+for the exact prepared SHA.
 
 Focused local qualification uses reviewed leaf consumers and checks generated state before functional work. Shared or unknown inputs use the complete local profile. Neither report replaces hosted evidence. The native Linux diagnostic and the local WinApp owner share
 the Xvfb, font, dependency and process-isolation preflight. The ordinary hosted

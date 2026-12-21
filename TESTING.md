@@ -2944,6 +2944,66 @@ failed record upload must never reach deletion. Cleanup failure leaves the
 completed develop integration and retained evidence intact. BASIC alone does
 not execute this final cleanup step.
 
+### Remote work checkpoints
+
+Use a dedicated `codex/wip/<task>-<owner>` branch for an early checkpoint of
+approved work that can be shared in this public repository. Verify that both
+the fetch and push URLs for `origin` identify `klusik/PHP_gallery` on GitHub.
+Start from the freshly fetched `origin/develop` and use the exact branch name
+for both local and remote refs. Validate it with the existing
+`validIntegrationBranch` helper and require the narrower `codex/wip/` prefix.
+
+Stage explicit paths. Before each checkpoint push, review `git status --short`,
+the staged patch and every outgoing commit's full patch and message, including
+binary changes and files deleted in a later commit. Confirm that credentials,
+private config, ignored workstation files, data and fixtures containing private
+content are absent. Keep repository and provider safeguards enabled. When a
+change cannot be reviewed or shared publicly, keep that change out of the ref.
+
+Record the last confirmed remote SHA outside the disposable checkout, or an
+empty expected SHA for a newly allocated ref. Verify the advertised head before
+each push. Stop for a moved or unexpectedly missing ref and reconcile the other
+writer's commits. Confirm the recorded SHA is an ancestor of the outgoing
+commit for subsequent checkpoints. Use an exact ref lease to keep the check
+valid through the write. For example, after those checks, with the validated
+branch in `checkpoint` and the recorded SHA in `expected`:
+
+```bash
+set -euo pipefail
+test "$(git symbolic-ref --short HEAD)" = "$checkpoint"
+node --input-type=module -e '
+  import {validIntegrationBranch} from "./.github/scripts/integration-branches.mjs";
+  const branch = process.argv[1];
+  if (!validIntegrationBranch(branch) || !branch.startsWith("codex/wip/")) process.exit(1);
+' "$checkpoint"
+ref="refs/heads/$checkpoint"
+advertised=$(git ls-remote origin "$ref" | cut -f1)
+test "$advertised" = "$expected"
+outgoing=$(git rev-parse HEAD)
+if test -n "$expected"; then
+    git merge-base --is-ancestor "$expected" "$outgoing"
+fi
+git push --force-with-lease="$ref:$expected" origin "$outgoing:$ref"
+test "$(git ls-remote --exit-code origin "$ref" | cut -f1)" = "$outgoing"
+git branch --set-upstream-to="origin/$checkpoint" "$checkpoint"
+```
+
+Verify the advertised SHA against the outgoing commit and record it with the
+branch. After an ambiguous response, inspect that exact remote ref before
+retrying. Recover in a new workspace by fetching the checkpoint and verifying
+the recorded SHA and branch before continuing. Use the same ancestry and lease
+checks for the next update.
+
+The existing push trigger may run fast BASIC for feedback. A checkpoint stays
+WIP regardless of that result. Keep its ref out of PRs and protected dispatch.
+Create the candidate on the ordinary task branch from the latest verified
+`origin/develop`, then squash or transfer the reviewed changes onto that base.
+Run the authoring and planned local gates for the resulting candidate. Obtain
+independent hosted BASIC and complete hosted FULL under the normal integration
+sequence. Evidence tied to a checkpoint's SHA, branch, base or modified inputs
+requires fresh execution on the candidate. Keep the checkpoint through
+verified publication and check for unique work before any separate cleanup.
+
 ### Agent execution rule
 
 Read the [root verification and branch rules](AGENTS.md#mandatory-agent-verification-contract)
@@ -2961,7 +3021,7 @@ exact-candidate qualification and required platform or infrastructure evidence.
 php scripts/audit.php --profile=authoring
 ```
 
-Before feature push or protected dispatch, run the central local planner and
+Before a candidate push or protected dispatch, run the central local planner and
 its selected cases on the same source inputs as authoring.
 
 ```bash
@@ -2969,17 +3029,36 @@ php scripts/audit.php --profile=local-focused
 ```
 
 The plan checks an approved integration branch and verifies ancestry against
-the fetched develop ref. It retains both sides of renames and all tracked
-worktree edits. Reviewed documentation and Admin Logs stylesheet/module leaves
-have explicit consumers. Shared, unclear, security-sensitive, WinApp and CI
-inputs still require the complete local integration profile. Preserve the plan
-JSON, authoring report and selected case outcomes. The focused result has no
-authority over hosted BASIC or FULL. Missing selected capabilities or coverage
-block local qualification. The focused run verifies checked-in translation
-mirrors and runtime module plans before selected cases. Hosted preparation and
-exact-candidate preflight own the final generated production inventory and
-manifest. A complete local run can prepare those artifacts in a disposable
-checkout.
+the fetched develop ref. It records Git status and a coverage reason for every
+tracked change. Only modifications of reviewed leaves admit focused coverage.
+Both sides of a rename, new and deleted paths, and file type changes require the
+complete local integration profile. An incomplete Git inventory blocks planning.
+
+The Admin Logs stylesheet and module select the existing component, browser,
+and frontend policy cases that consume them. Changes limited to the standalone
+archive browser or PHP export selection cases and the export selection policy
+fixture select their respective cases. Reviewed documentation keeps the global
+checks. Shared inputs, including the gallery entry point, locale bundles,
+maintenance scheduler, shared test fixtures, and policy require the complete
+local profile. Preserve the plan JSON, authoring report and selected case
+outcomes.
+
+The focused run verifies checked-in translation mirrors and runtime module
+plans before selected cases. Missing selected capabilities or coverage block
+local qualification. Independent hosted BASIC and FULL remain required.
+Hosted preparation and exact-candidate preflight own the final generated
+production inventory and manifest. A complete local run can prepare those
+artifacts in a disposable checkout. When local preparation is authorized, run
+`php scripts/prepare_candidate.php` on the final staged membership before the
+expensive audit and verify it with `--check`. The protected workflow still
+checks the exact prepared candidate and can regenerate under its own lease.
+
+The Admin Logs change in PR #596 continues to require the complete local profile
+because it changes shared localization, scheduling, and frontend entry points.
+PR #598 also requires the complete profile because the edited shell block
+validates authorization in the same step that deletes an exact leased ref
+after protected publication. File count, diff size and runtime-plan equality
+do not establish an isolated contract for protected workflow steps.
 
 An explicitly selected earlier `report.json` can satisfy the reviewed focused
 Node case via `--reuse-local-focused=cache/test-audit/RUN/report.json`. Both
@@ -2988,6 +3067,18 @@ inputs. The report retains the original SHA and time as historical evidence.
 Unavailable, changed or incomplete evidence runs the selected case again.
 Git, Chromium, PHP and Qt checks retain their current execution requirements.
 Hosted owners never consume this option.
+
+The #476 local-integration recovery trial was rejected on cost. In the Cloud
+sample the visit-progress and frontend operational-policy Node cases ran fresh
+in 0.169 s and 0.404 s. One complete checkout fingerprint took 0.316 s for
+2,870 files. One Node runtime and native-library fingerprint took 0.495 s
+after clearing the Cloud loader overrides in the diagnostic process. The
+proposed recovery needed before-and-after checks, which cost more than the
+two fresh cases, even before accounting for concurrent Node scheduling.
+The local-integration profile still executes these cases. No replay admission
+was established for PHP database fixtures, complete Node regression, or native
+WinApp partitions.
+
 
 For a complete local run, use the existing fixture launcher.
 
@@ -3005,7 +3096,7 @@ unavailable on Windows, so run that coverage on a non-Windows host.
 Use the final candidate and prepare generated artifacts in a disposable
 checkout when needed. Both audit reports record the worktree and index
 fingerprints and block if the source changes during the run. Set up missing
-local prerequisites and resolve failures before pushing. Record native
+local prerequisites and resolve failures before pushing a candidate. Record native
 platform-dependent WinApp cases separately. Repeat the gate when the
 candidate changes. Hosted qualification covers its operating systems and
 database combinations independently.
@@ -3017,6 +3108,12 @@ xauth, DejaVu Sans, Liberation Sans, fontconfig and XCB/graphics packages. Insta
 sandbox and configure Apache's PHP module and a dedicated MySQL or MariaDB
 service as described in the disposable fixture instructions.
 [Linux WinApp job](.github/workflows/winapp-gallery-sections.yml) · [Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
+
+Use a private, writable `TMPDIR` when the container default fails the
+preflight inode or lock checks. For example, an overlay can expose a system
+temporary directory whose inode exceeds PHP's signed integer range. Select a
+workspace-owned directory that supports creation, locking, renaming and
+positive Linux inode values before starting the fixture.
 
 Select the pinned base interpreter with `PHP_GALLERY_PYTHON` and prepare or
 refresh the dedicated environment. The command prints its prepared
@@ -3148,7 +3245,7 @@ source snapshots blocks the result. The direct command runs in ordinary and
 managed checkouts without versioned hooks. An equivalent `pre-commit` hook would
 need to check an isolated staged snapshot. If the index holds different bytes,
 align the edits before committing or run authoring in a clean checkout of the
-exact commit before pushing.
+exact commit before pushing a candidate.
 
 #### Runtime and isolated fixtures
 
@@ -3760,13 +3857,25 @@ fixtures. No npm install, Playwright, Selenium, or Composer stack is added.
 Missing/unstartable Chromium, skipped required fixtures, or zero executed
 browser coverage produce nonzero failure or BLOCKED coverage.
 
-Database/runtime matrix jobs set `PHP_GALLERY_BROWSER=disabled` and
-`GALLERY_WORKFLOW_BROWSER=disabled` in their own job environments to avoid
-redundant Chromium execution. Local browser coverage remains optional unless
-required mode is explicitly enabled. The dedicated job covers isolated
-DOM/runtime fixtures; the disposable migrated-database browser journey described
-in [GALLERY_WORKFLOWS.md](docs/GALLERY_WORKFLOWS.md) remains a separate opt-in
-path.
+Database and runtime jobs disable the separate `browser-map` suite. The hosted
+MySQL lane requires the registered real-application Chromium journeys and the
+MariaDB lanes declare their browser journey skips. Local browser coverage is
+optional unless required mode is enabled. See the [disposable fixture
+setup](docs/GALLERY_WORKFLOWS.md).
+
+The existing `gallery_workflow_browser_test.php` owner exercises Admin Logs
+through real sign-in, a migrated database and a disposable Chromium profile.
+It checks exact Severity results, desktop row density, narrow card layout,
+expanded identifiers and messages, and the database status of selected and
+unselected records after a bulk action. The export path checks the native TXT
+attachment and the new clipboard value against seeded IDs, Unicode messages
+and the complete canonical bytes.
+The clipboard regression crosses the historical 1,000-record boundary with a
+sparse fixture at the persistent-storage limit. It also checks that no export
+job appears, simulated clipboard denial exposes the complete manual copy text,
+and an injected HTTP 503 leaves the original clipboard value in place. The
+archive-refresh Chromium owner retains polling and replacement behavior, and
+the Node export fixture retains request-ordering and feedback edge cases.
 
 Browser failures print the fixture filename and its specific `BROWSER FAIL`
 assertion or runtime error directly in the central audit console and Markdown
@@ -3776,6 +3885,11 @@ retained for seven days. `Report: cache/test-audit/latest.md` is a runner-local
 path, not a downloadable GitHub link. Open the run's **Artifacts >
 required-chromium** ZIP for `latest.md`, `latest.json`, and the timestamped
 suite log.
+
+The local browser checkpoints retain startup, document readiness, result and
+browser exit timings. Repeated wait heartbeats update one entry so that a long
+journey preserves the earlier phases. Use the central case duration alongside
+these timings to include work outside the browser process.
 
 The shared Admin browser harness retains a bounded Chrome stderr tail and page
 exceptions on failure and reports the last assertion progress when its deadline
@@ -5395,7 +5509,7 @@ invariants in their current owners.
 
 ### 2. Script-Level Tests
 
-Historical focused commands below are diagnostic references. Before pushing,
+Historical focused commands below are diagnostic references. Before pushing a candidate,
 use the [local integration audit](#agent-execution-rule) for complete local
 regression. The hosted matrix still qualifies the exact prepared candidate.
 For local diagnostics, the existing full audit command is:
@@ -10389,6 +10503,9 @@ concurrent invocation refusal, corrupt-state protection and recovery after
 detachment before cursor commit. It creates no large production payload and
 installs no scheduler. Production throughput, host limits and actual recurring
 arrivals require deployment evidence; BASIC cannot substitute for runtime proof.
+The ownership overlap fixture advances the expired scheduler by one slice and
+finishes inventory before switching producer ownership. The queued child
+remains pending for the race assertion regardless of filesystem enumeration order.
 
 `tests/cache_lifecycle_visitor_test.php` covers a sparse 100 MiB few-file cache
 in
@@ -10584,6 +10701,13 @@ reply. Qt cases cover failed construction, refused delayed entry, held reads
 and start exceptions after completion; they require one ordered terminal
 result and reusable foreground admission. The existing pre-start and
 cancellation regressions remain intact.
+
+The Photos selection and focus restoration case holds a real catalogue read
+at a fixture checkpoint and requests an ordinary tree refresh during that
+read. It checks the busy notice, unchanged selection and title, absence
+of a competing tree request, and completion of the original read. Once the
+lane is idle, a tree-only refresh publishes a renamed gallery while preserving
+photo selection and the existing renderer.
 
 Consistency presentation fixtures render the real PHP result view, require
 per-photo variant grouping, exact category totals, bounded examples, escaped

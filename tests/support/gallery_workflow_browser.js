@@ -146,6 +146,232 @@ async () => {
     }
 
     /**
+     * Exercise successful native copy and truthful failure feedback on the real export route.
+     * @param {Document} doc Loaded Admin Logs page with the 1001-record filter.
+     * @param {{records:Array<[string,string]>,digest:string}} expected Ordered database IDs, Unicode messages and complete canonical payload digest.
+     * @returns {Promise<void>} Checks the new clipboard value, fallback text and error state.
+     */
+    async function verifyAdminLogClipboard(doc, expected) {
+        const win = doc.defaultView;
+        const clipboard = win.navigator.clipboard;
+        const toolbar = doc.querySelector('[data-admin-log-export-toolbar]');
+        const button = toolbar.querySelector('[data-admin-log-copy-selection]');
+        const scope = toolbar.querySelector('[data-admin-log-export-scope]');
+        const status = toolbar.querySelector('[data-admin-log-export-state]');
+        const labels = JSON.parse(toolbar.dataset.labels);
+        const settle = () => until(
+            () => !button.hasAttribute('aria-busy') && status.textContent,
+            'Admin Logs clipboard terminal feedback',
+        );
+        const inspectRecords = text => {
+            const ids = [...text.matchAll(/^ID: (\d+)\r?$/gm)].map(match => match[1]);
+            const messages = [...text.matchAll(/^Message: ([^\r\n]*)\r?$/gm)].map(match => match[1]);
+            return ids.length === expected.records.length && messages.length === expected.records.length
+                && expected.records.every(([id, message], index) => ids[index] === id && messages[index] === message);
+        };
+        const payloadMatches = async text => {
+            // Native clipboard and textarea line endings vary by operating system.
+            const bytes = new TextEncoder().encode(text.replaceAll('\r\n', '\n'));
+            const digest = await crypto.subtle.digest('SHA-256', bytes);
+            return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') === expected.digest;
+        };
+        scope.value = 'filtered';
+        scope.dispatchEvent(new win.Event('change', {bubbles: true}));
+        win.focus();
+        const sentinel = 'Admin Logs fixture clipboard before Copy';
+        await clipboard.writeText(sentinel);
+        expect(await clipboard.readText() === sentinel, 'Admin Logs clipboard sentinel installed');
+        stage = 'Admin Logs native clipboard all 1001 Unicode records';
+        button.click();
+        await settle();
+        expect(status.dataset.uiState === 'success' && status.textContent === labels.copied,
+            'Admin Logs native clipboard write succeeds');
+        const copied = await clipboard.readText();
+        expect(copied !== sentinel && inspectRecords(copied), 'Admin Logs exact new clipboard records');
+        expect(await payloadMatches(copied), 'Admin Logs complete native clipboard payload');
+
+        stage = 'Admin Logs denied native clipboard fallback';
+        const nativeExecCommand = doc.execCommand;
+        const nativeWrite = clipboard.write;
+        const nativeWriteText = clipboard.writeText;
+        try {
+            await clipboard.writeText(sentinel);
+            doc.execCommand = (command, ...args) => command === 'copy' ? false : nativeExecCommand.call(doc, command, ...args);
+            clipboard.write = clipboard.writeText = () => Promise.reject(new Error('Fixture clipboard denial'));
+            button.click();
+            await settle();
+            const dialog = doc.querySelector('dialog.admin-log-copy-dialog[open]');
+            const manual = dialog?.querySelector('textarea');
+            expect(manual?.readOnly && inspectRecords(manual.value), 'Admin Logs complete manual clipboard fallback');
+            expect(await payloadMatches(manual.value), 'Admin Logs complete manual clipboard payload');
+            expect(status.textContent === labels.manual_copy && await clipboard.readText() === sentinel,
+                'Admin Logs clipboard denial leaves original value and exposes manual copy');
+            dialog.querySelector('button').click();
+            await until(() => !dialog.isConnected, 'Admin Logs manual clipboard dialog closes');
+        } finally {
+            doc.execCommand = nativeExecCommand;
+            clipboard.write = nativeWrite;
+            clipboard.writeText = nativeWriteText;
+        }
+
+        stage = 'Admin Logs failed clipboard response';
+        const originalFetch = win.fetch;
+        let failedCopies = 0;
+        try {
+            const exportUrl = new URL(toolbar.dataset.exportUrl, win.location.href).href;
+            win.fetch = (input, init) => {
+                if (new URL(input, win.location.href).href === exportUrl
+                    && init?.method === 'POST' && init.body?.get('clipboard') === '1') {
+                    failedCopies++;
+                    return Promise.resolve(new win.Response('Fixture failure', {status: 503}));
+                }
+                return originalFetch.call(win, input, init);
+            };
+            button.click();
+            await settle();
+            expect(failedCopies === 1 && status.dataset.uiState === 'error'
+                && status.textContent === labels.export_failed, 'Admin Logs export failure is explicit');
+            expect(await clipboard.readText() === sentinel && !doc.querySelector('dialog.admin-log-copy-dialog'),
+                'Admin Logs failed export preserves clipboard and offers no invalid fallback');
+        } finally {
+            win.fetch = originalFetch;
+        }
+    }
+
+    /**
+     * Exercise filtered record identity, layout and bulk selection on live Admin Logs.
+     * @param {HTMLIFrameElement} frame Owned authenticated Gallery browsing context.
+     * @returns {Promise<void>} Checks the rendered rows and submits one persistent update.
+     */
+    async function verifyAdminLogs(frame) {
+        const fixtureToken = location.pathname.match(/^\/__workflow_([a-f0-9]{24})$/)?.[1];
+        expect(fixtureToken, 'Admin Logs fixture identity');
+        const logUrl = new URL('/index.php', location.origin);
+        logUrl.search = new URLSearchParams({
+            page: 'admin_logs',
+            q: 'browser-log-' + fixtureToken + '-sample',
+            grouped: '0',
+            time_sort: 'asc',
+            reset_severity: '1',
+        });
+        const previousWidth = frame.style.width;
+        // Type: number. Units: CSS pixels. Scope: desktop log density.
+        // Consumers: Admin Logs iframe. Rationale: match the pilot's ordinary wide desktop.
+        const desktopWidth = 1440;
+        // Type: number. Units: CSS pixels. Scope: narrow log layout.
+        // Consumers: Admin Logs iframe. Rationale: match the pilot's representative phone width.
+        const narrowWidth = 390;
+        // Type: {min:number,max:number}. Units: CSS pixels. Scope: ordinary collapsed desktop row.
+        // Consumers: rendered row bounds. Rationale: retain the verified 32–40 px compact range.
+        const collapsedRowHeight = {min: 32, max: 40};
+        frame.style.width = desktopWidth + 'px';
+        try {
+            stage = 'Admin Logs real filtered route';
+            const previousDocument = frame.contentDocument;
+            frame.src = logUrl.href;
+            const doc = await until(() => {
+                const current = frame.contentDocument;
+                return current !== previousDocument && current?.readyState === 'complete'
+                    && current.querySelector('[data-admin-log-export-toolbar][data-ready="1"]')
+                    ? current : null;
+            });
+            diagnosticDocument = doc;
+            const win = frame.contentWindow;
+            const visibleRows = () => [...doc.querySelectorAll('tr[data-admin-log-row]')]
+                .filter(row => row.getBoundingClientRect().height > 0);
+            const rowMessages = () => visibleRows().map(row => row.querySelector('.admin-log-message').textContent);
+            expect(JSON.stringify(rowMessages()) === JSON.stringify([
+                'Příliš žluťoučký info', 'Příliš žluťoučký warning', 'Příliš žluťoučký error',
+            ]), 'Admin Logs initial exact records');
+
+            stage = 'Admin Logs native TXT attachment';
+            const scope = doc.querySelector('[data-admin-log-export-scope]');
+            scope.value = 'filtered';
+            scope.dispatchEvent(new win.Event('change', {bubbles: true}));
+            const save = doc.querySelector('button[data-admin-log-save-selection]:not([name])');
+            // Keep the intended HTTP form submission in this owned frame. A native
+            // attachment leaves the source document in place without a popup tab.
+            save.formTarget = '_self';
+            save.click();
+            expect(doc.querySelector('[data-admin-log-export-state]').textContent
+                === JSON.parse(doc.querySelector('[data-admin-log-export-toolbar]').dataset.labels).preparing,
+            'Admin Logs native TXT form submitted');
+
+            stage = 'Admin Logs compact desktop rows';
+            await doc.fonts.ready;
+            for (const row of visibleRows()) {
+                const height = row.getBoundingClientRect().height;
+                expect(height >= collapsedRowHeight.min && height <= collapsedRowHeight.max,
+                    'Admin Logs collapsed desktop row height ' + height);
+            }
+            expect(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
+                'Admin Logs desktop document width');
+
+            stage = 'Admin Logs Severity filter exact records';
+            doc.querySelector('.admin-log-severity-disclosure > summary').click();
+            const severity = doc.querySelector('[data-admin-log-severity-filter]');
+            severity.querySelector('input[value="warning"]').click();
+            const liveState = doc.querySelector('[data-admin-log-live-state]');
+            await until(() => ['success', 'error'].includes(liveState.dataset.uiState),
+                'Admin Logs first severity response');
+            expect(liveState.dataset.uiState === 'success', 'Admin Logs Severity request succeeds');
+            expect(JSON.stringify(rowMessages()) === JSON.stringify(['Příliš žluťoučký warning']),
+                'Admin Logs warning filter exact records');
+            severity.querySelector('input[value="error"]').click();
+            await until(() => ['success', 'error'].includes(liveState.dataset.uiState),
+                'Admin Logs second severity response');
+            expect(liveState.dataset.uiState === 'success', 'Admin Logs expanded Severity request succeeds');
+            expect(JSON.stringify(rowMessages()) === JSON.stringify([
+                'Příliš žluťoučký warning', 'Příliš žluťoučký error',
+            ]), 'Admin Logs warning and error filter exact records');
+            doc.querySelector('.admin-log-severity-disclosure > summary').click();
+
+            stage = 'Admin Logs narrow cards and full detail';
+            frame.style.width = narrowWidth + 'px';
+            await until(() => win.innerWidth === narrowWidth, 'Admin Logs narrow viewport');
+            const selectedRow = visibleRows()[0];
+            expect(win.getComputedStyle(selectedRow).display === 'grid', 'Admin Logs narrow card layout');
+            expect(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
+                'Admin Logs narrow document width');
+            selectedRow.querySelector('.log-entry-details > summary').click();
+            const expanded = await until(() => selectedRow.nextElementSibling?.matches('.admin-log-expanded-row')
+                ? selectedRow.nextElementSibling : null, 'Admin Logs expanded log details');
+            const detailValues = [...expanded.querySelectorAll('.log-detail-list dd')].map(value => value.textContent);
+            expect(detailValues.includes('id' + fixtureToken), 'Admin Logs complete expanded request identifier');
+            expect(expanded.querySelector('.admin-log-detail-message').textContent === 'Příliš žluťoučký warning',
+                'Admin Logs complete expanded message');
+            expect(doc.documentElement.scrollWidth <= doc.documentElement.clientWidth,
+                'Admin Logs expanded narrow document width');
+
+            stage = 'Admin Logs selected bulk update';
+            selectedRow.querySelector('input[data-admin-log-export-choice]').click();
+            const form = doc.getElementById('admin-log-bulk-form');
+            form.querySelector('select[name="status"]').value = 'done';
+            form.querySelector('button[name="action"][value="bulk"]').click();
+            const afterBulk = await until(() => {
+                const current = frame.contentDocument;
+                return current !== doc && current?.readyState === 'complete'
+                    && current.querySelector('[data-admin-log-filter-form]') ? current : null;
+            }, 'Admin Logs bulk update return document');
+
+            stage = 'Admin Logs clipboard selection at persistent quota';
+            logUrl.searchParams.set('q', 'browser-log-' + fixtureToken + '-copy');
+            frame.src = logUrl.href;
+            const copyDocument = await until(() => {
+                const current = frame.contentDocument;
+                return current !== afterBulk && current?.readyState === 'complete'
+                    && current.querySelector('[data-admin-log-export-toolbar][data-ready="1"]')
+                    ? current : null;
+            });
+            diagnosticDocument = copyDocument;
+            const {clipboard} = JSON.parse(document.querySelector('#admin-log-records').textContent);
+            await verifyAdminLogClipboard(copyDocument, clipboard);
+        } finally {
+            frame.style.width = previousWidth;
+        }
+    }
+
+    /**
      * Exercise Admin recovery and the public cascade in the real migrated browser fixture.
      * @param {HTMLIFrameElement} frame Owned application document used for all navigation.
      * @param {{username:string,password:string}} credentials Disposable administrator credentials.
@@ -419,6 +645,9 @@ async () => {
             + ' login-form ' + Boolean(afterLoginDocument.querySelector('input[name="password"]'));
         expect(new URL(frame.contentWindow.location.href).searchParams.get('page') === 'admin'
             && !afterLoginDocument.querySelector('input[name="password"]'));
+        const adminLogsStarted = performance.now();
+        await verifyAdminLogs(frame);
+        const adminLogsElapsedMs = Math.round(performance.now() - adminLogsStarted);
         await verifyStandaloneAdminAppearance(frame, credentials);
         stage = 'desktop Smart Gallery Admin photo overlay';
         const smartReadUrl = '/index.php?page=smart_gallery&slug=browser-smart-read';
@@ -2294,7 +2523,9 @@ async () => {
             && visualSaveResponses[2].body.background.target === 'theme'
             && backgroundRevision.value !== removeBackgroundRevision && cssRevision.value === removeCssRevision);
         stage = 'browser gallery workflows CSS and authenticated widget draft iframe';
-        await fetch(location.pathname + '/result', {method: 'POST', body: JSON.stringify({ok: true, stage, imageHash})});
+        await fetch(location.pathname + '/result', {method: 'POST', body: JSON.stringify({
+            ok: true, stage, imageHash, adminLogsElapsedMs,
+        })});
     } catch (error) {
         savedPublicFrame?.remove();
         await fetch(location.pathname + '/result', {method: 'POST',
