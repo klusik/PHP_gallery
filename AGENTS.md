@@ -136,15 +136,13 @@ Avoid new MVC baseline debt.
 
 ## Mandatory Agent Verification Contract
 
-Use the disposable fixture's local prerequisite check and focused tests during
-edits. Before feature pushes or protected dispatch require `local-integration`
-and `authoring` on the same Git candidate. Fix missing or failing local coverage.
-Use the [compact failure inventory](TESTING.md#failure-inventory-and-repair-batches)
-and one targeted repair batch first. Follow run-specific progress JSON and open
-linked detail logs only as needed. Diagnose interruptions and timeouts with
-focused checks before qualifying the stable candidate.
-[Local qualification](TESTING.md#agent-execution-rule) requires complete local
-JSON and a matching authoring fingerprint before hosted qualification.
+Run `authoring` and `local-focused` against the same source inputs before
+feature pushes and protected dispatch. Use the complete disposable
+`local-integration` profile when the central planner reports shared or
+unclassified paths, and for changes to qualification authority. Treat
+missing or failed selected coverage as blocking. Keep the plan and audit
+reports with their source fingerprints. The [compact failure inventory](TESTING.md#failure-inventory-and-repair-batches)
+and restrained diagnostic batches identify the smallest useful recovery.
 
 Protected policy review uses the [immutable equivalence check](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence)
 where it can prove the qualification contract is unchanged. Record the exact
@@ -159,8 +157,8 @@ and [release lifecycle](docs/RELEASE_LIFECYCLE.md).
 For shared implementation, lifecycle, fixture, dependency, cleanup or
 infrastructure failures, reproduce locally, identify the cause and review all
 affected owners and equivalent call sites. Correct the shared cause and test
-all affected cases before repeating the complete local audit on the final
-candidate. Preserve assertions and failure reporting. Increase timeouts only
+all affected cases before qualifying the final candidate at the scope selected
+by the central planner. Preserve assertions and failure reporting. Increase timeouts only
 with evidence the current limit is incorrect.
 
 ## Regression and capacity workload policy

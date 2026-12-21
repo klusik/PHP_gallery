@@ -316,6 +316,8 @@ if ($options['help']) {
       --no-report        Do not persist reports or logs.
       --diagnostic-inventory FILE  Select a diagnostic batch in the local fixture.
       --diagnostic-extra SUITES    Add comma-separated ordinary local suite IDs.
+      --profile=local-focused  Qualify reviewed changed-path consumers or request the complete local fixture.
+      --reuse-local-focused FILE  Try one completed focused report for the reviewed content-only Node case.
       --local-preflight  Run only the local-integration prerequisites inside the disposable fixture.
       --local-winapp      Use the canonical Linux display and isolation for --suite=winapp-partitioned.
       --local-status <progress.json>  Read one local audit's compact progress and liveness.
@@ -384,10 +386,16 @@ if ($options['suite'] !== null) {
 }
 $isAuthoringProfile = $profileLabel === 'authoring';
 $isLocalIntegrationProfile = $profileLabel === 'local-integration';
-$tracksWorktree = $isAuthoringProfile || $isLocalIntegrationProfile;
+$isLocalFocusedProfile = $profileLabel === 'local-focused';
+$tracksWorktree = $isAuthoringProfile || $isLocalIntegrationProfile || $isLocalFocusedProfile;
 $localPreflightOnly = $options['local-preflight'];
 $localWinAppOnly = $options['local-winapp'];
 $diagnosticInventory = $options['diagnostic-inventory'];
+$reuseFocused = $options['reuse-local-focused'];
+if ($reuseFocused !== null && (!$isLocalFocusedProfile || $options['no_report'])) {
+    fwrite(STDERR, "BLOCKED --reuse-local-focused requires a reporting local-focused invocation.\n");
+    exit(2);
+}
 $diagnosticSelection = [];
 if (($diagnosticInventory !== null && (!$isLocalIntegrationProfile || $localPreflightOnly
         || $options['no_report'] || $options['changed']))
@@ -490,6 +498,7 @@ $knownSuites = [
     'website',
     'release-consistency',
     'manifest',
+    'generated-source-check',
     'git-diff-check',
     'ci-workflow-contract',
     'readability-contract',
@@ -627,6 +636,74 @@ $sourceIdentity = $tracksWorktree
         $requestedSourceBase !== '' ? $requestedSourceBase : 'HEAD',
     );
 $authoringIdentityDuration = microtime(true) - $authoringIdentityStarted;
+$focusedNodeInputs = null;
+$focusedNodeEvidence = null;
+if ($isLocalFocusedProfile) {
+    require_once __DIR__ . '/audit_local_plan.php';
+    require_once __DIR__ . '/audit_local_integration.php';
+    try {
+        $base = $sourceIdentity['comparison_base'] ?? null;
+        if ($sourceIdentity['blocker'] !== null || !is_string($base)
+            || $sourceIdentity['untracked_paths'] !== 0 || $sourceIdentity['partially_staged_paths'] !== 0) {
+            throw new RuntimeException('Require a verified comparison base and complete tracked inputs for local planning.');
+        }
+        $branch = run_process([$git, 'symbolic-ref', '--short', 'HEAD'], $root);
+        if ($node === null || $branch['exit_code'] !== 0) {
+            throw new RuntimeException('Select a working branch and Node for integration eligibility validation.');
+        }
+        $eligibility = run_process([$node, '--input-type=module', '-e',
+            'import {validIntegrationBranch} from "./.github/scripts/integration-branches.mjs";'
+            . 'process.exit(validIntegrationBranch(process.argv[1]) ? 0 : 1);',
+            trim($branch['stdout'])], $root);
+        if ($eligibility['exit_code'] !== 0 || $eligibility['timed_out']) {
+            throw new RuntimeException('Select an eligible integration work branch before qualification.');
+        }
+        $develop = run_process([$git, 'rev-parse', '--verify', 'refs/remotes/origin/develop^{commit}'], $root);
+        $base = trim($develop['stdout']);
+        if ($develop['exit_code'] !== 0 || !preg_match('/^[a-f0-9]{40}$/D', $base)) {
+            throw new RuntimeException('Fetch origin/develop before planning local qualification.');
+        }
+        $ancestry = run_process([$git, 'merge-base', '--is-ancestor', $base, 'HEAD'], $root);
+        if ($ancestry['exit_code'] !== 0 || $ancestry['timed_out']) {
+            throw new RuntimeException('Bring the working branch onto the verified develop base before qualifying it.');
+        }
+        // --no-renames retains both the deleted source and new destination.
+        $delta = run_process([$git, 'diff', '--name-only', '-z', '--no-renames', $base, '--'], $root);
+        if ($delta['exit_code'] !== 0 || $delta['timed_out']) {
+            throw new RuntimeException('Cannot determine the complete local qualification delta.');
+        }
+        $paths = $delta['stdout'] === '' ? [] : explode("\0", rtrim($delta['stdout'], "\0"));
+        $plan = PhpGallery\Audit\audit_local_plan($paths);
+        $plan['develop'] = $base;
+        $plan['branch'] = trim($branch['stdout']);
+        $plan['paths'] = $paths;
+        fwrite(STDOUT, json_encode($plan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
+        if ($persistReports) {
+            file_put_contents($runDirectory . '/local-plan.json',
+                json_encode($plan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
+        }
+        if ($plan['full']) {
+            throw new RuntimeException('Unclassified or shared inputs require php scripts/gallery_workflow_run.php --audit-local-integration.');
+        }
+        $diagnosticSelection = $plan['owners'];
+        $suiteIds = [...$suiteIds, ...array_keys($diagnosticSelection)];
+        if ($persistReports) {
+            $focusedNodeInputs = PhpGallery\Audit\audit_focused_node_inputs($root, $node, $git, $sourceIdentity, $diagnosticSelection);
+        }
+        if ($reuseFocused !== null) {
+            $focusedNodeEvidence = PhpGallery\Audit\audit_reuse_focused_node($root, $reuseFocused, $focusedNodeInputs);
+            if ($focusedNodeEvidence === null) {
+                fwrite(STDOUT, "No matching focused Node evidence. Selected cases will run fresh.\n");
+            }
+        }
+        if (isset($diagnosticSelection['browser-map'])) {
+            putenv('PHP_GALLERY_BROWSER_REQUIRED=1');
+        }
+    } catch (RuntimeException|InvalidArgumentException $exception) {
+        fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . "\n");
+        exit(2);
+    }
+}
 if ($diagnosticInventory !== null) {
     require_once __DIR__ . '/audit_failure_inventory.php';
     try {
@@ -864,17 +941,26 @@ if ($isLocalIntegrationProfile) {
         if ($sourceIdentity['blocker'] !== null) {
             throw new RuntimeException($sourceIdentity['blocker']);
         }
-        $observations = PhpGallery\Audit\audit_local_runtime($root, $node);
-        $observations[] = 'Disposable database ' . PhpGallery\Audit\audit_local_database();
-        PhpGallery\Audit\audit_local_apache($runDirectory);
-        $observations[] = 'Apache executed the PHP loopback fixture marker.';
-        if (PHP_OS_FAMILY === 'Linux') {
+        // A diagnostic batch wholly within these independent owners does not
+        // need unrelated web capabilities. Unknown owners keep the full probe.
+        $independentOwners = ['browser-map', 'node-full', 'winapp-partitioned'];
+        $requiresWeb = $diagnosticInventory === null || array_diff($suiteIds, $independentOwners) !== [];
+        if ($requiresWeb) {
+            $observations = PhpGallery\Audit\audit_local_runtime($root, $node);
+            $observations[] = 'Disposable database ' . PhpGallery\Audit\audit_local_database();
+            PhpGallery\Audit\audit_local_apache($runDirectory);
+            $observations[] = 'Apache executed the PHP loopback fixture marker.';
+        }
+        if (($diagnosticInventory === null || in_array('winapp-partitioned', $suiteIds, true))
+            && PHP_OS_FAMILY === 'Linux') {
             $winAppEnvironment = audit_linux_winapp_command($python, $root, true);
             $linuxLocalWinAppCommand = $winAppEnvironment['command'];
             $observations[] = $winAppEnvironment['observation'];
         }
-        PhpGallery\Audit\audit_local_browser($root, $node, $browser);
-        $observations[] = 'Chromium passed the sandboxed loopback probe.';
+        if ($diagnosticInventory === null || in_array('browser-map', $suiteIds, true)) {
+            PhpGallery\Audit\audit_local_browser($root, $node ?? '', $browser, $requiresWeb);
+            $observations[] = 'Chromium passed the sandboxed loopback probe.';
+        }
     } catch (RuntimeException|InvalidArgumentException $exception) {
         $problem = $exception->getMessage();
         $observations[] = $problem;
@@ -4486,12 +4572,13 @@ function audit_run_js_lint(
  * Run git diff --check when the audit is executing inside a Git checkout.
  *
  * @param ?string $git Git executable.
+ * @param ?string $base Exact develop commit for a focused qualification, when selected.
  * @return array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array<string,mixed>} Normalized Git whitespace-check task result.
  */
-function audit_run_git_diff_check(?string $git): array
+function audit_run_git_diff_check(?string $git, ?string $base = null): array
 {
     global $root;
-    if ($git === null || !is_dir($root . '/.git')) {
+    if ($git === null || (!is_dir($root . '/.git') && !is_file($root . '/.git'))) {
         return task_result(
             'git-diff-check',
             'Git whitespace check',
@@ -4501,9 +4588,10 @@ function audit_run_git_diff_check(?string $git): array
             'Git checkout metadata is unavailable in this source package.',
         );
     }
-    $process = run_process([$git, 'diff', '--check'], $root, 30);
+    $arguments = $base === null ? ['diff', '--check'] : ['diff', '--check', $base, '--'];
+    $process = run_process([$git, ...$arguments], $root, 30);
     $output = audit_process_output($process);
-    $logPath = audit_write_log('git-diff-check', ['git diff --check', $output]);
+    $logPath = audit_write_log('git-diff-check', ['git ' . implode(' ', $arguments), $output]);
     return task_result(
         'git-diff-check',
         'Git whitespace check',
@@ -4570,6 +4658,7 @@ function audit_suite_console_label(string $suiteId): string
         'readability-advisory' => 'Advisory readability report',
         'release-consistency' => 'Release consistency',
         'manifest' => 'Generated candidate artifacts',
+        'generated-source-check' => 'Candidate translations and runtime plans',
         'git-diff-check' => 'Git whitespace check',
         default => $suiteId,
     };
@@ -4648,19 +4737,38 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     $position = $suiteIndex + 1;
     $consoleLabel = audit_suite_console_label($suiteId);
     $localProgress?->start($suiteId);
+    $usingPriorNodeEvidence = $suiteId === 'node-full' && $focusedNodeEvidence !== null;
     fwrite(
         STDOUT,
         '['
             . $position
             . '/'
             . $suiteCount
-            . '] RUN     '
+            . ($usingPriorNodeEvidence ? '] REUSE   ' : '] RUN     ')
             . $consoleLabel
             . "\n",
     );
     fflush(STDOUT);
 
-    $task = match ($suiteId) {
+    $focusedBrowserProblem = null;
+    if ($isLocalFocusedProfile && $suiteId === 'browser-map') {
+        try {
+            PhpGallery\Audit\audit_local_browser($root, $node ?? '', $browser, false);
+        } catch (RuntimeException|InvalidArgumentException $exception) {
+            $focusedBrowserProblem = $exception->getMessage();
+        }
+    }
+    $task = null;
+    if ($focusedBrowserProblem !== null) {
+        $task = task_result($suiteId, $consoleLabel, STATUS_BLOCKED, 0.0, [], $focusedBrowserProblem);
+    } elseif ($usingPriorNodeEvidence) {
+        $task = task_result(
+            $suiteId, $consoleLabel, STATUS_PASS, 0.0, [],
+            'Reused prior local Node execution at ' . $focusedNodeEvidence['head_sha'] . '.',
+            $focusedNodeEvidence['report'], ['reused' => $focusedNodeEvidence],
+        );
+    }
+    $task ??= match ($suiteId) {
         'winapp-qt-interactions' => audit_run_winapp_qt_interactions($python),
         'winapp-frozen-installer' => audit_run_winapp_frozen_installer($python),
         'thumbnail-batch-http' => audit_run_php_command(
@@ -4807,13 +4915,24 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             ['--check'],
             180,
         ),
-        'git-diff-check' => audit_run_git_diff_check($git),
+        'generated-source-check' => audit_run_php_command(
+            'generated-source-check',
+            'Candidate translations and runtime plans',
+            'scripts/prepare_candidate.php',
+            ['--check-source'],
+            180,
+        ),
+        'git-diff-check' => audit_run_git_diff_check($git, $isLocalFocusedProfile ? $plan['develop'] : null),
     };
-    if (($isAuthoringProfile || $isLocalIntegrationProfile) && $task['status'] === STATUS_SKIP) {
+    if (($isAuthoringProfile || $isLocalIntegrationProfile || $isLocalFocusedProfile) && $task['status'] === STATUS_SKIP) {
         $task['status'] = STATUS_BLOCKED;
         $task['details']['problems'][] = $isLocalIntegrationProfile
             ? 'Local integration requires this suite to complete.'
             : 'Authoring requires this selected source check to complete.';
+    }
+    if ($isLocalFocusedProfile && ($task['counts']['skipped'] ?? 0) > 0) {
+        $task['status'] = STATUS_BLOCKED;
+        $task['details']['problems'][] = 'Focused qualification requires every selected case to execute.';
     }
     $tasks[] = $task;
     $localProgress?->record($suiteId, $task);
@@ -4837,8 +4956,10 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     );
     fwrite(STDOUT, \PhpGallery\Audit\render_console_problems($task));
     fflush(STDOUT);
-    if ($isLocalIntegrationProfile && $diagnosticInventory === null && $task['status'] !== STATUS_PASS
-        && in_array($suiteId, $profiles['candidate-preflight'], true)) {
+    if ($task['status'] !== STATUS_PASS
+        && (($isLocalIntegrationProfile && $diagnosticInventory === null
+            && in_array($suiteId, $profiles['candidate-preflight'], true))
+            || ($isLocalFocusedProfile && in_array($suiteId, $profiles['local-focused'], true)))) {
         break;
     }
 }
@@ -4853,6 +4974,18 @@ if ($tracksWorktree) {
         if ($finalWorktreeIdentity !== $sourceIdentity) {
             $identityProblem = $finalWorktreeIdentity['blocker']
                 ?? 'HEAD, base, index or source bytes changed during the audit. Rerun after edits finish.';
+        }
+    }
+    if ($isLocalFocusedProfile) {
+        $currentDevelop = run_process([$git, 'rev-parse', '--verify', 'refs/remotes/origin/develop^{commit}'], $root);
+        $currentBranch = run_process([$git, 'symbolic-ref', '--short', 'HEAD'], $root);
+        if ($currentDevelop['exit_code'] !== 0 || trim($currentDevelop['stdout']) !== $plan['develop']
+            || $currentBranch['exit_code'] !== 0 || trim($currentBranch['stdout']) !== $plan['branch']) {
+            $identityProblem ??= 'The develop comparison ref or working branch changed during focused qualification.';
+        }
+        if ($focusedNodeEvidence !== null
+            && PhpGallery\Audit\audit_focused_node_inputs($root, $node, $git, $sourceIdentity, $diagnosticSelection) !== $focusedNodeInputs) {
+            $identityProblem ??= 'The reused Node inputs changed during focused qualification.';
         }
     }
     $sourceTask = task_result(
@@ -5097,6 +5230,13 @@ if ($profileLabel === 'release') {
 
 if ($isAuthoringProfile) {
     $report['selected_suites'] = $selectedSuiteIds;
+}
+if ($isLocalFocusedProfile) {
+    $report['local_plan'] = $plan;
+    if ($focusedNodeInputs !== null && $focusedNodeEvidence === null
+        && PhpGallery\Audit\audit_focused_node_inputs($root, $node, $git, $sourceIdentity, $diagnosticSelection) === $focusedNodeInputs) {
+        $report['focused_node_inputs'] = $focusedNodeInputs;
+    }
 }
 if ($localPreflight !== null) {
     $report['local_preflight'] = $localPreflight;

@@ -10,13 +10,12 @@ unchanged for inherited evidence readers. Failure or incomplete coverage in
 either command fails the hosted BASIC job. `scripts/audit.php` and its registries
 remain the sole test orchestrator. BASIC does not replace complete integration.
 
-Run the [authoring preflight and complete local integration audit](../TESTING.md#agent-execution-rule)
+Run the [authoring preflight and planned local qualification](../TESTING.md#agent-execution-rule)
 in the agent workspace before pushing. Record both reports for the tested
 candidate. Protected publication requires the authenticated hosted qualification
 below for the exact prepared SHA.
 
-Local qualification runs the same candidate integrity owners before expensive
-functional work. The native Linux diagnostic and the local WinApp owner share
+Focused local qualification uses reviewed leaf consumers and checks generated state before functional work. Shared or unknown inputs use the complete local profile. Neither report replaces hosted evidence. The native Linux diagnostic and the local WinApp owner share
 the Xvfb, font, dependency and process-isolation preflight. The ordinary hosted
 portable owner remains responsible for its own core-runtime evidence.
 [Inventory and timing evidence](CI_LOCAL_QUALIFICATION_567.md).

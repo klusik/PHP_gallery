@@ -126,6 +126,7 @@ function audit_local_runtime(string $root, ?string $node): array
             throw new RuntimeException('Required PHP extension is unavailable: ' . $name . '.');
         }
     }
+    audit_local_media();
     if (PHP_OS_FAMILY === 'Linux') {
         $configuredMemory = ini_parse_quantity((string) ini_get('memory_limit'));
         if ($configuredMemory !== -1 && $configuredMemory < LOCAL_PHP_MEMORY_BYTES) {
@@ -174,6 +175,54 @@ function audit_local_runtime(string $root, ?string $node): array
         'Available bytes: temporary ' . $tempBytes . ', checkout ' . $checkoutBytes,
         'Central PHP/Node worker limit: ' . worker_count(),
     ];
+}
+
+/**
+ * Verify the media operations used by the local web fixtures.
+ * @return void Verifies GD WebP round-trip and parses a known JPEG EXIF orientation.
+ * @throws RuntimeException When media support is incomplete.
+ */
+function audit_local_media(): void
+{
+    if (!function_exists('imagewebp') || !function_exists('imagecreatefromstring')) {
+        throw new RuntimeException('Enable GD with JPEG and WebP support for local qualification.');
+    }
+    if (!function_exists('exif_read_data') || !function_exists('imagejpeg')) {
+        throw new RuntimeException('Enable PHP EXIF and GD JPEG support for local qualification.');
+    }
+    $image = imagecreatetruecolor(2, 2);
+    ob_start();
+    $encoded = imagewebp($image);
+    $webp = (string) ob_get_clean();
+    $decoded = $encoded && $webp !== '' ? @imagecreatefromstring($webp) : false;
+    if ($decoded === false || imagesx($decoded) !== 2 || imagesy($decoded) !== 2) {
+        throw new RuntimeException('GD could not encode and decode a WebP image.');
+    }
+
+    ob_start();
+    $encoded = imagejpeg($image);
+    $jpeg = (string) ob_get_clean();
+    if (!$encoded || !str_starts_with($jpeg, "\xff\xd8")) {
+        throw new RuntimeException('GD could not encode the JPEG used for the EXIF probe.');
+    }
+    // JPEG APP1 with a little-endian TIFF IFD carrying Orientation = 6.
+    $payload = "Exif\0\0" . hex2bin('49492a0008000000010012010300010000000600000000000000');
+    $fixture = substr($jpeg, 0, 2) . "\xff\xe1" . pack('n', strlen($payload) + 2)
+        . $payload . substr($jpeg, 2);
+    $stream = fopen('php://temp', 'w+b');
+    if ($stream === false) {
+        throw new RuntimeException('Could not allocate the EXIF capability fixture.');
+    }
+    try {
+        fwrite($stream, $fixture);
+        rewind($stream);
+        $metadata = @exif_read_data($stream);
+        if (($metadata['Orientation'] ?? null) !== 6) {
+            throw new RuntimeException('PHP EXIF could not read the known JPEG orientation.');
+        }
+    } finally {
+        fclose($stream);
+    }
 }
 
 /**
@@ -264,14 +313,24 @@ function audit_local_apache(string $directory): void
  * @param string $root Repository root owning the browser harness.
  * @param string $node Verified Node 22 path.
  * @param string|null $browser Chromium executable resolved by the central audit.
+ * @param bool $requireWorkflowBrowser Whether to enforce disposable workflow browser identity.
  * @return void
  * @throws RuntimeException When the Chromium engine cannot load the owned test page.
  */
-function audit_local_browser(string $root, string $node, ?string $browser): void
+function audit_local_browser(string $root, string $node, ?string $browser, bool $requireWorkflowBrowser = true): void
 {
     $workflowBrowser = trim((string) getenv('GALLERY_WORKFLOW_BROWSER'));
-    if ($browser === null || realpath($browser) !== realpath($workflowBrowser)) {
+    if ($node === '' || $browser === null || ($requireWorkflowBrowser && realpath($browser) !== realpath($workflowBrowser))) {
         throw new RuntimeException('Select the same installed Chromium with PHP_GALLERY_BROWSER and GALLERY_WORKFLOW_BROWSER.');
+    }
+    if (PHP_OS_FAMILY === 'Linux') {
+        foreach (['Liberation Sans', 'DejaVu Sans'] as $family) {
+            $font = run_process(['fc-match', '--format=%{family}', $family], $root);
+            if ($font['exit_code'] !== 0 || !in_array($family, explode(',', trim($font['stdout'])), true)) {
+                throw new RuntimeException('Install fontconfig and the system font ' . $family
+                    . '; fc-match must resolve the requested family.');
+            }
+        }
     }
     $program = <<<'JS'
 import { once } from 'node:events';
@@ -286,13 +345,35 @@ server.listen(0, '127.0.0.1');
 try {
     await once(server, 'listening');
     const url = 'http://127.0.0.1:' + server.address().port;
-    const {result} = await runHeadlessBrowserFixture(process.argv[1], url, 'qual-preflight-');
+    const viewport = {width: 1280, height: 900};
+    const {result} = await runHeadlessBrowserFixture(process.argv[1], url, 'qual-preflight-', {
+        viewport,
+        async interact({evaluate}) {
+            const size = await evaluate('[innerWidth, innerHeight]');
+            if (size[0] !== viewport.width || size[1] !== viewport.height) {
+                throw new Error('Chromium did not apply the fixture viewport');
+            }
+            if (process.argv[2] === 'linux') {
+                const fonts = await evaluate(`Promise.all(['Liberation Sans', 'DejaVu Sans'].map(async name => {
+                    const family = name.replaceAll(' ', '') + 'Qualification';
+                    const font = await new FontFace(family, 'local("' + name + '")').load();
+                    document.fonts.add(font);
+                    const canvas = document.createElement('canvas').getContext('2d');
+                    canvas.font = '32px ' + family;
+                    return canvas.measureText('Gallery 0123456789').width;
+                }))`);
+                if (!fonts.every(width => width > 0) || fonts[0] === fonts[1]) {
+                    throw new Error('Chromium did not render the requested local font families');
+                }
+            }
+        },
+    });
     if (result !== marker) throw new Error('Chromium did not return the loopback marker');
 } finally {
     server.close();
 }
 JS;
-    $probe = run_process([$node, '--input-type=module', '-e', $program, $browser], $root);
+    $probe = run_process([$node, '--input-type=module', '-e', $program, $browser, strtolower(PHP_OS_FAMILY)], $root);
     if ($probe['exit_code'] !== 0 || $probe['timed_out']) {
         throw new RuntimeException('Chromium could not run the sandboxed loopback fixture. ' . trim(audit_process_output($probe)));
     }

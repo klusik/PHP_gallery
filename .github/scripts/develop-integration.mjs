@@ -23,6 +23,9 @@ import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,loadFullOwnerRuntimeProof
     verifyFeatureJobInventory} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {validIntegrationBranch} from './integration-branches.mjs';
+
+export {validBranchName,validIntegrationBranch} from './integration-branches.mjs';
 
 /** Bound the complete semantic version text admitted from an immutable Git blob.
  * Type: number. Units: bytes. Scope: one winapp/VERSION blob.
@@ -209,7 +212,7 @@ function integrationBranch(context) {
  */
 function trustedIntegrationRef(context) {
     return context.featureQualification
-        ? context.ref==='refs/heads/main' || context.ref.startsWith('refs/heads/feature/') && validBranchName(context.ref.slice(11))
+        ? context.ref==='refs/heads/main' || context.ref.startsWith('refs/heads/') && validIntegrationBranch(context.ref.slice(11))
         : context.ref===(context.authorityUpdate ? 'refs/heads/develop' : 'refs/heads/main');
 }
 
@@ -245,18 +248,6 @@ function requireFeatureDispatch(context,run,call) {
 /** Protected workflow identity taken from the current GitHub Actions environment.
  * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,stage?:'execution'|'publication',qualifiedRun?:string}} WorkflowContext
  */
-
-/** Validate a Git branch name while allowing ordinary punctuation such as comma and hash.
- * @param {string} branch Exact source branch name.
- * @returns {boolean} True when the name is a valid single Git ref component sequence.
- */
-export function validBranchName(branch) {
-    return typeof branch==='string' && branch.length>0 && branch.length<=240
-        && !branch.startsWith('-') && !branch.startsWith('/') && !branch.endsWith('/')
-        && !branch.endsWith('.') && !branch.includes('..') && !branch.includes('@{')
-        && !/[\x00-\x20\x7f~^:?*\[\\]/.test(branch)
-        && branch.split('/').every(part=>part.length>0 && !part.startsWith('.') && !part.endsWith('.lock'));
-}
 
 /** Require an exact selected branch SHA and current observed develop SHA.
  * @param {GithubApi} call Authenticated GitHub API adapter.
@@ -725,11 +716,11 @@ function validateBasicEvidence(call,repository,branch,sourceSha,runId,attempt) {
         throw new Error('BLOCKED BASIC native or custom check suite identity is unavailable.');
     }
     // GitHub can attach the REST-created check to an earlier suite for the same
-    // branch/SHA/App. Validate that suite's identity metadata, but its aggregate
+    // SHA and App. Validate that suite's identity metadata, but its aggregate
     // result belongs to unrelated jobs and is not BASIC execution evidence.
     const nativeSuite=run.check_suite_id===suite.id ? suite
         : call('repos/'+repository+'/check-suites/'+run.check_suite_id);
-    if (suite?.head_branch!==branch || suite?.head_sha!==sourceSha || suite?.app?.id!==15368
+    if (!validIntegrationBranch(suite?.head_branch) || suite?.head_sha!==sourceSha || suite?.app?.id!==15368
         || nativeSuite?.id!==run.check_suite_id || nativeSuite?.head_branch!==branch
         || nativeSuite?.head_sha!==sourceSha || nativeSuite?.status!=='completed'
         || nativeSuite?.conclusion!=='success' || nativeSuite?.app?.id!==15368) {
@@ -741,6 +732,22 @@ function validateBasicEvidence(call,repository,branch,sourceSha,runId,attempt) {
         && job.run_attempt===Number(attempt) && job.workflow_name==='Basic source checks');
     if (owners.length!==1 || owners[0].status!=='completed' || owners[0].conclusion!=='success') {
         throw new Error('BLOCKED native BASIC source job is missing, duplicated or unsuccessful.');
+    }
+    // A REST-created check can land on a different eligible branch's suite for
+    // this SHA. That association carries no authority: bind the publication to
+    // the selected native job and its successful live-ref and publication steps.
+    if (suite.head_branch!==branch) {
+        const steps=owners[0].steps;
+        for (const name of ['Reject superseded BASIC source evidence','Publish BASIC source identity without a FULL context']) {
+            const matching=Array.isArray(steps) ? steps.filter(step=>step.name===name) : [];
+            if (matching.length!==1 || matching[0].conclusion!=='success') {
+                throw new Error('BLOCKED cross-branch BASIC association lacks exact native evidence for '+name+'.');
+            }
+        }
+        const liveSource=call('repos/'+repository+'/git/ref/heads/'+encodedBranch(branch));
+        if (liveSource?.object?.sha!==sourceSha) {
+            throw new Error('BLOCKED cross-branch BASIC association has a moved source ref.');
+        }
     }
     return basic;
 }
@@ -906,7 +913,7 @@ function loadTrustedBasicEvidence(request,context,call) {
 export function selectDevelopIntegration(branch,context,repository,call,recovery=false) {
     if (typeof recovery!=='boolean') throw new Error('BLOCKED recovery mode must be boolean.');
     if (recovery && context?.authorityUpdate) throw new Error('BLOCKED CI authority update cannot be combined with recovery.');
-    if (!validBranchName(branch) || !branch.startsWith('feature/') || context?.repository!==repository
+    if (!validIntegrationBranch(branch) || context?.repository!==repository
         || context.workflowPath!==WORKFLOW_PATH || !trustedWorkflowRef(repository,context.workflowRef,context.authorityUpdate,context.featureQualification ? context.ref : '')
         || context.eventName!=='workflow_dispatch' || !trustedIntegrationRef(context)
         || !/^\d+$/.test(String(context.runId)) || !/^\d+$/.test(String(context.runAttempt))
@@ -962,7 +969,7 @@ export function selectDevelopIntegration(branch,context,repository,call,recovery
 export function validateDevelopIntegration(request,context,repository,call,recovery=false) {
     if (typeof recovery!=='boolean') throw new Error('BLOCKED recovery mode must be boolean.');
     if (recovery && context?.authorityUpdate) throw new Error('BLOCKED CI authority update cannot be combined with recovery.');
-    if (!request || !validBranchName(request.branch) || !/^feature\//.test(request.branch)
+    if (!request || !validIntegrationBranch(request.branch)
         || ![request.sourceSha,request.candidateSha,request.expectedDevelopSha,request.sourceBase].every(value=>/^[a-f0-9]{40}$/.test(value))
         || request.sourceBase!==request.expectedDevelopSha || context?.repository!==repository
         || !/^\d+$/.test(String(request.basicRunId)) || !/^\d+$/.test(String(request.basicRunAttempt))
@@ -1319,7 +1326,7 @@ export function authenticatePriorStatusRun(repository,selected,execution,targetU
 export function cleanupIntegratedBranch(record,context,repository,call,leasedDelete) {
     const branch=record?.source_branch,candidate=record?.candidate_sha;
     if (!record || record.schema_version!==2 || record.repository!==repository
-        || !validBranchName(branch) || !branch.startsWith('feature/')
+        || !validIntegrationBranch(branch)
         || !/^[a-f0-9]{40}$/.test(candidate||'')
         || (record.observed_develop_sha!==undefined && record.observed_develop_sha!==candidate)
         || record.ref_write===false || !record.matrix_status_id
@@ -1504,8 +1511,8 @@ export function publishPreparedCandidate(request,context,call,adapters={}) {
     if (context?.repository!==request?.repository || context.workflowPath!==WORKFLOW_PATH || !trustedWorkflowRef(request.repository,context.workflowRef,context.authorityUpdate,context.featureQualification ? context.ref : '')
         || context.eventName!=='workflow_dispatch' || !trustedIntegrationRef(context)
         || String(request?.runId)!==String(context.runId) || !Number.isSafeInteger(request.artifactId)
-        || !/^sha256:[a-f0-9]{64}$/.test(request.artifactDigest) || !validBranchName(request.branch)
-        || !/^feature\//.test(request.branch) || !/^[a-f0-9]{40}$/.test(request.sourceSha)
+        || !/^sha256:[a-f0-9]{64}$/.test(request.artifactDigest) || !validIntegrationBranch(request.branch)
+        || !/^[a-f0-9]{40}$/.test(request.sourceSha)
         || !/^[a-f0-9]{40}$/.test(request.expectedDevelopSha)) throw new Error('BLOCKED artifact publisher is outside the trusted main workflow context.');
     const {repository,branch,sourceSha}=request;
     const ownRun=call('repos/'+repository+'/actions/runs/'+String(context.runId));
@@ -1659,7 +1666,7 @@ export async function dispatchPreparedBasic(request,context,call,now=()=>perform
     }
 
     const {repository,branch,candidateSha,expectedDevelopSha}=request;
-    if (!validBranchName(branch) || !branch.startsWith('feature/')
+    if (!validIntegrationBranch(branch)
         || context.repository!==repository || context.workflowPath!==WORKFLOW_PATH
         || !trustedWorkflowRef(repository,context.workflowRef,false,context.featureQualification ? context.ref : '')
         || context.eventName!=='workflow_dispatch' || !trustedIntegrationRef(context)
@@ -1777,7 +1784,7 @@ export function dispatchAdvisoryMacos(request,context,call) {
         || context.eventName!=='workflow_dispatch' || !trustedIntegrationRef(context)
         || !trustedWorkflowRef(request.repository,context.workflowRef,false,
             context.featureQualification ? context.ref : '')
-        || !validBranchName(request.branch) || !request.branch.startsWith('feature/')
+        || !validIntegrationBranch(request.branch)
         || ![request.candidateSha,request.expectedDevelopSha,context.headSha]
             .every(value=>/^[a-f0-9]{40}$/.test(value ?? ''))
         || context.authorityUpdate) {
@@ -1924,7 +1931,7 @@ export async function waitForPreparedBasic(
 
     const {repository,branch,candidateSha,expectedDevelopSha,basicRunId}=request;
     if (context.repository!==repository || context.authorityUpdate
-        || !validBranchName(branch) || !branch.startsWith('feature/')
+        || !validIntegrationBranch(branch)
         || ![candidateSha,expectedDevelopSha].every(value=>/^[a-f0-9]{40}$/.test(value))
         || typeof basicRunId!=='string' || !/^\d+$/.test(basicRunId)
         || !Number.isSafeInteger(Number(basicRunId)) || Number(basicRunId)<1) {

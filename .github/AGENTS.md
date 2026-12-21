@@ -55,7 +55,7 @@ export test. Run it only on an explicit owner request.
 ## Current operational sequence
 
 1. Finish source, tests, permanent docs and membership staging. Run the central
-   [authoring preflight and complete local integration audit](../TESTING.md#agent-execution-rule)
+   [authoring preflight and planned local qualification](../TESTING.md#agent-execution-rule)
    before pushing. Resolve missing or failed local coverage on the final candidate.
    Commit and push only the authorized working branch with an exact ref and a
    checked remote-head lease. `candidate-preparation.yml` runs **Basic source

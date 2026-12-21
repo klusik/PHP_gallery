@@ -20,7 +20,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
 import {buildBootstrapCandidate,requireBrokenAuthority,resolveIntegrationBootstrap,verifyBootstrapChain,validateBootstrapSource} from '../.github/scripts/integration-bootstrap.mjs';
-import {integrateDevelop,recoverDevelop,cleanupIntegratedBranch,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validateDevelopIntegration,requireTrustedBasicEvidence,
+import {integrateDevelop,recoverDevelop,cleanupIntegratedBranch,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validIntegrationBranch,validateDevelopIntegration,requireTrustedBasicEvidence,
     requireAuthorityUpdateSource,requireAuthorityUpdateSourcePaths,dispatchPreparedBasic,waitForPreparedBasic,
     requireWinappVersion,dispatchAdvisoryMacos,proveQualificationEquivalence} from '../.github/scripts/develop-integration.mjs';
 import {runAdvisoryMacos476Fixture} from './support/advisory_macos_476_fixture.mjs';
@@ -291,7 +291,7 @@ function bootstrapFixture() {
 const repository='klusik/PHP_gallery';
 const sourceSha='a'.repeat(40),candidateSha='b'.repeat(40),developSha='d'.repeat(40);
 const workflowSha='f'.repeat(40),candidateTree='c'.repeat(40),sourceTree='1'.repeat(40),developTree='0'.repeat(40);
-const branch='feature/185_#source,selected';
+const branch='fix/185_#source,selected';
 const context={repository,workflowPath:'.github/workflows/develop-integration.yml',
     workflowRef:repository+'/.github/workflows/develop-integration.yml@refs/heads/main',eventName:'workflow_dispatch',
     ref:'refs/heads/main',runId:901,runAttempt:2,headSha:workflowSha};
@@ -592,6 +592,35 @@ function fixture(sourceHead=candidateSha) {
 assert.equal(validBranchName(branch),true,'comma and hash are valid Git branch characters');
 for (const invalid of ['feature/a b','feature/a#x\\y','feature/a..b','feature/.hidden','feature/end.lock'])
     assert.equal(validBranchName(invalid),false,'invalid ref '+invalid+' must fail');
+
+for (const prefix of ['feature','fix','bugfix','hotfix','codex'])
+    assert.equal(validIntegrationBranch(prefix+'/audit'),true);
+for (const ref of ['main','develop','release/a','refs/tags/feature/a','fix/','hotfix/a..b'])
+    assert.equal(validIntegrationBranch(ref),false);
+
+{
+    const f=fixture(sourceSha),original=f.call;
+    f.call=(path,...args)=>{
+        const value=original(path,...args);
+        if (path.endsWith('/check-suites/7001')) return {...value,head_branch:'fix/previous'};
+        if (path.includes('/runs/801/attempts/3/jobs')) return {...value,jobs:value.jobs.map(job=>({...job,steps:[
+            {name:'Reject superseded BASIC source evidence',conclusion:'success'},
+            {name:'Publish BASIC source identity without a FULL context',conclusion:'success'},
+        ]}))};
+        return value;
+    };
+    assert.equal(selectDevelopIntegration(branch,context,repository,f.call).sourceSha,sourceSha,
+        'Same-SHA provider association must be reconciled through the selected native publication.');
+    const associatedCall=f.call;
+    f.call=(path,...args)=>{
+        const value=associatedCall(path,...args);
+        return path.includes('/runs/801/attempts/3/jobs')
+            ? {...value,jobs:value.jobs.map(job=>({...job,steps:job.steps.slice(0,1)}))}
+            : value;
+    };
+    assert.throws(()=>selectDevelopIntegration(branch,context,repository,f.call),/lacks exact native evidence/,
+        'An eligible foreign suite alone cannot authenticate a custom BASIC publication.');
+}
 
 {
     const f=fixture(sourceSha);

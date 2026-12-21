@@ -64,7 +64,8 @@ final class LocalAuditProgress
             'qualification_complete' => false,
             'status' => 'RUNNING',
             'source' => array_intersect_key($source, array_flip([
-                'head_sha', 'comparison_base', 'worktree_sha256', 'index_sha256',
+                'head_sha', 'head_tree', 'head_parents', 'comparison_base',
+                'worktree_sha256', 'index_sha256', 'status_sha256',
             ])),
             'environment' => $environment,
             'platform' => PHP_OS_FAMILY . '/' . php_uname('m'),
@@ -90,7 +91,7 @@ final class LocalAuditProgress
     public function start(string $id): void
     {
         $this->state['current_suite'] = $id;
-        $this->store($id, ['status' => 'RUNNING']);
+        $this->store($id, ['status' => 'RUNNING', 'started_at' => (new DateTimeImmutable())->format(DATE_ATOM)]);
     }
 
     /**
@@ -135,8 +136,11 @@ final class LocalAuditProgress
             $this->state['completed_suites']++;
             $this->state['remaining_suites']--;
         }
+        $previous = $id === 'preflight' ? $this->state['preflight'] : $this->state['suites'][$id];
         $outcome = [
             'status' => $status,
+            'started_at' => $previous['started_at'] ?? null,
+            'finished_at' => (new DateTimeImmutable())->format(DATE_ATOM),
             'duration_seconds' => $task['duration_seconds'],
             'counts' => $task['counts'] ?: new \stdClass(),
             'exit_code' => $process['exit_code'] ?? $failure['exit_code'] ?? null,
@@ -153,6 +157,11 @@ final class LocalAuditProgress
         $bytes = json_encode([
             'schema_version' => 1,
             'checkpoint_only' => true,
+            'profile' => $this->state['profile'],
+            'diagnostic_only' => $this->state['diagnostic_only'],
+            'owner' => $id,
+            'started_at' => $outcome['started_at'],
+            'finished_at' => $outcome['finished_at'],
             'source' => $this->state['source'],
             'environment' => $this->state['environment'],
             'platform' => $this->state['platform'],
@@ -259,6 +268,12 @@ function audit_read_local_progress(string $root, string $requested): array
         if ($inactive && $state['status'] === 'RUNNING') {
             $state['status'] = 'INTERRUPTED';
             $state['qualification_complete'] = false;
+            $owner = $state['current_suite'];
+            if ($owner === 'preflight' && $state['preflight']['status'] === 'RUNNING') {
+                $state['preflight']['status'] = 'INTERRUPTED';
+            } elseif (($state['suites'][$owner]['status'] ?? null) === 'RUNNING') {
+                $state['suites'][$owner]['status'] = 'INTERRUPTED';
+            }
         }
         if (str_starts_with(basename(dirname($path)), 'local-')) {
             $fixturePath = dirname($path) . '/fixture-outcome.json';

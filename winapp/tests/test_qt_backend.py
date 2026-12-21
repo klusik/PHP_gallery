@@ -7400,10 +7400,16 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.wait_for(lambda: selected in photos.model.selected)
                     self.assertEqual(photos.model.index_by_id[selected], restored[-1])
                     self.assertEqual(2, load_photos_tree_preferences(path).selected)
+                    # The selection can be published before the catalogue worker
+                    # exits. A tree refresh intentionally refuses a busy loader.
+                    self.wait_for(lambda: not photos._load.busy(), 'Gallery selection loader did not finish.')
                     reads_before_refresh = photo_reads.call_count
                     render_revision = photos._revision
                     photos.refresh_gallery_tree()
-                    self.wait_for(lambda: photos._gallery_title.text() == renamed[1].title)
+                    self.wait_for(
+                        lambda: photos._gallery_title.text() == renamed[1].title,
+                        'Tree refresh did not publish the renamed gallery.',
+                    )
                     self.assertEqual(2, photos._gallery_id)
                     self.assertIn(selected, photos.model.selected)
                     self.assertEqual(reads_before_refresh, photo_reads.call_count)

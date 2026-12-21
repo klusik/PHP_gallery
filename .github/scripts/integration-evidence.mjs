@@ -11,6 +11,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {isDeepStrictEqual} from 'node:util';
+import {validIntegrationBranch} from './integration-branches.mjs';
 import {evidenceMatrixOwners,fullMatrixOwners,requireCurrentWorkflowOwners,requireIntegrationBasicProfile} from './ci-owner-contract.mjs';
 import {readCoverageArtifact,completeCollection} from './artifact-transport.mjs';
 import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,verifyFeatureBasic} from './feature-qualification.mjs';
@@ -56,11 +57,7 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
         throw new Error('BLOCKED exact develop integration artifact or provider identity is missing or inconsistent.');
     }
     const sourceSha=payload.source_sha,sourceBranch=payload.source_branch,developBase=payload.expected_develop_sha;
-    const validFeatureBranch=typeof sourceBranch==='string' && /^feature\//.test(sourceBranch)
-        && !/[\x00-\x20\x7f~^:?*\[\\]/.test(sourceBranch) && !sourceBranch.includes('@{')
-        && !sourceBranch.includes('..') && !sourceBranch.endsWith('/') && !sourceBranch.endsWith('.')
-        && sourceBranch.split('/').every(part=>part.length>0 && !part.startsWith('.') && !part.endsWith('.lock'));
-    if (![1,2].includes(payload.schema_version) || payload.repository!==repository || !validFeatureBranch || !sha(sourceSha)
+    if (![1,2].includes(payload.schema_version) || payload.repository!==repository || !validIntegrationBranch(sourceBranch) || !sha(sourceSha)
         || !sha(developBase) || payload.source_base!==developBase
         || payload.candidate_sha!==identity.candidate_sha || payload.candidate_tree!==identity.candidate_tree
         || payload.workflow_sha!==identity.workflow_sha || payload.workflow_path!==identity.workflow_path
@@ -136,7 +133,7 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
     const run=call(`repos/${repository}/actions/runs/${identity.run_id}/attempts/${identity.run_attempt}`);
     if (run?.id!==Number(identity.run_id) || run.run_attempt!==Number(identity.run_attempt)
         || run.path!==identity.workflow_path || run.event!=='workflow_dispatch'
-        || (featureMode ? !/^(?:main|feature\/.+)$/.test(run.head_branch ?? '') : run.head_branch!==(authorityMode?'develop':'main'))
+        || (featureMode ? (run.head_branch!=='main' && !validIntegrationBranch(run.head_branch)) : run.head_branch!==(authorityMode?'develop':'main'))
         || run.head_sha!==identity.workflow_sha || run.name!=='Integrate into develop'
         || run.status!=='completed' || run.conclusion!=='success') {
         throw new Error('BLOCKED integration workflow attempt is not the successful trusted source run.');
