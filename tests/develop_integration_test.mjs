@@ -1098,6 +1098,9 @@ for (const [label,change] of [
     assert.match(seal,/needs\.full\.result == 'success'/);
     const publisher=workflow.match(/^  publish-candidate:\n([\s\S]*?)(?=^  full:)/m)?.[1] ?? '';
     const finalPublisher=workflow.match(/^  publish-develop:\n([\s\S]*)/m)?.[1] ?? '';
+    const sourceCleanup=finalPublisher.match(/^      - id: cleanup\n([\s\S]*?)(?=^      - name: Retain cleanup)/m)?.[1] ?? '';
+    assert.match(sourceCleanup, /node --input-type=module <<'NODE'\n[\s\S]+?validIntegrationBranch[\s\S]+?^ *NODE\n *\[\[/m,
+        'Cleanup must close the JavaScript input before running the leased shell operations.');
     assert.match(publisher,/checks: read/,'fresh BASIC authentication can read native and custom checks');
     assert.match(publisher,/qualified=await waitForPreparedBasic\(/,'publication must await authenticated BASIC');
     for (const [environment,output] of [['SOURCE_SHA','final_source_sha'],['BASIC_RUN_ID','basic_run_id'],['BASIC_RUN_ATTEMPT','basic_run_attempt']]) {
