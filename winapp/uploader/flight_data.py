@@ -223,6 +223,9 @@ class FlightSample:
     remain distinct from normalized simulator elapsed seconds and rate.
     Optional pressure altitude uses metres at standard pressure; simulator_utc
     retains the simulator calendar and parking_brake is an observed switch.
+    Indicated altitude and selected altitude use metres on the altimeter
+    reference. Selected vertical speed uses metres per second. Optional AP
+    switches describe observed modes and retain unknowns independently.
     Their legacy absence never substitutes host time or geometric altitude.
     """
 
@@ -259,6 +262,13 @@ class FlightSample:
     pressure_altitude_m: float | None = None
     simulator_utc: str | None = None
     parking_brake: bool | None = None
+    indicated_altitude_m: float | None = None
+    ap_altitude_hold: bool | None = None
+    ap_selected_altitude_m: float | None = None
+    ap_vertical_hold: bool | None = None
+    ap_selected_vertical_speed_mps: float | None = None
+    ap_flight_level_change: bool | None = None
+    ap_glideslope_active: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return JSON-compatible sample fields.
@@ -488,6 +498,14 @@ def _sample(row: dict[str, Any]) -> FlightSample | None:
             row.get("autopilot_master")
             if isinstance(row.get("autopilot_master"), bool) else None
         ),
+        indicated_altitude_m=_number(row.get("indicated_altitude_m")),
+        ap_selected_altitude_m=_number(row.get("ap_selected_altitude_m")),
+        ap_selected_vertical_speed_mps=_number(row.get("ap_selected_vertical_speed_mps")),
+        **{
+            key: row.get(key) if isinstance(row.get(key), bool) else None
+            for key in ("ap_altitude_hold", "ap_vertical_hold", "ap_flight_level_change",
+                        "ap_glideslope_active")
+        },
         discontinuity_before=row.get("discontinuity_before") if isinstance(row.get("discontinuity_before"), str) else None,
         pressure_altitude_m=_number(row.get("pressure_altitude_m")),
         simulator_utc=(

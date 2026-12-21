@@ -245,7 +245,7 @@ class OverlayProjection:
     def update(
         self, session_id: str | None, sample: FlightSample | None,
         received_at: float | None, aircraft: str | None,
-        dispatch: DispatchPlan | None, now: float | None = None,
+        dispatch: DispatchPlan | None, now: float | None = None, *, phase: str | None = None,
     ) -> dict[str, JsonValue]:
         """Advance the shared presentation using one canonical recorder observation.
 
@@ -258,6 +258,8 @@ class OverlayProjection:
             dispatch (DispatchPlan | None): Cached plan for this exact session.
             now (float | None): Current host monotonic evaluation time. Defaults
                 to time.monotonic().
+            phase (str | None): Committed phase from the acquisition owner, or None
+                for standalone replay and injected observation sources.
         Returns:
             dict[str, JsonValue]: Version, session and freshness metadata, committed
                 phase, measurements, optional plan, route, contact and summary.
@@ -275,7 +277,7 @@ class OverlayProjection:
             self._dispatch = dispatch
             self._route = _PlannedRoute(dispatch)
             self._matched_at = None
-        self._admit(sample, received_at, now)
+        self._admit(sample, received_at, now, derive_phase=phase is None)
         live = self._frame is not None
         position = self._flight.position if live else None
         track = self._flight.track_deg if live else None
@@ -286,7 +288,7 @@ class OverlayProjection:
         return {
             "version": STATE_VERSION,
             "session_id": self.session_id,
-            "phase": self._phase.phase,
+            "phase": phase if phase is not None else self._phase.phase,
             "freshness": "live" if live else "stale" if self._has_observed else "unavailable",
             "synthetic": False,
             "telemetry": _telemetry(self._frame, position, track),
@@ -332,6 +334,7 @@ class OverlayProjection:
 
     def _admit(
         self, sample: FlightSample | None, received_at: float | None, now: float,
+        *, derive_phase: bool,
     ) -> None:
         """Advance state only with fresh, distinct and connected recorder frames.
 
@@ -339,6 +342,7 @@ class OverlayProjection:
             sample (FlightSample | None): Read-only canonical simulator observation.
             received_at (float | None): Host receive time used to deduplicate samples.
             now (float): Host monotonically advancing evaluation time.
+            derive_phase (bool): Advance the common engine for a standalone source.
         Returns:
             None: The next snapshot reflects the latest valid or unavailable state.
         """
@@ -372,7 +376,8 @@ class OverlayProjection:
         self._frame = sample
         self._has_observed = True
         contact = self._contacts.observe(sample, timestamp)
-        self._phase.update(sample, timestamp, contact=contact)
+        if derive_phase:
+            self._phase.update(sample, timestamp, contact=contact, dispatch=self._dispatch)
         self._flight.observe(sample, timestamp)
 
     def _clock_interruption(
