@@ -105,7 +105,7 @@ process's loaded functions do not establish the child's include contract. Keep
 the parent’s exact success marker synchronized with changed child coverage text.
 
 When a change affects generated distribution bytes, verify deterministic
-preparation before pushing. Keep the output encoding and line endings stable
+preparation before submitting the candidate for integration. Keep encoding and line endings stable
 across LF and CRLF checkouts and compare bytes on equivalent inputs. Use the
 existing generator and its read-only freshness check. The four locale fallbacks
 already pin LF in [.gitattributes](../.gitattributes).
@@ -386,8 +386,8 @@ consumers.
 | Runtime dependency | Exact trusted-base/candidate graph diff, route ownership, resource evidence, and structural changes requiring review. |
 | Catalog/policy | All four JSON key/placeholder sets and comments attached to owning policy sites. |
 
-Run focused checks during implementation. Before pushing a candidate, require the complete
-local integration audit and the authoring preflight. Use your own execution
+Run focused checks during implementation. Before protected integration, run
+authoring and the local profile selected by the central planner. Use your own execution
 environment, including Codex Cloud, containers and isolated database fixtures
 when needed. The preflight uses the feature BASIC merge-base with fetched
 `origin/main` and checks branch changes together with current filesystem edits.

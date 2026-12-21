@@ -2097,7 +2097,7 @@ function render_markdown_report(array $report): string
                 . $source['partially_staged_paths'] . ' staged with additional worktree changes.';
             $lines[] = '- Selected suites: `' . implode('`, `', $report['selected_suites']) . '`';
             if ($source['partially_staged_paths'] > 0) {
-                $lines[] = '- Review staged content and verify the actual commit before pushing.';
+                $lines[] = '- Review staged content and verify the actual commit before protected integration.';
             }
         }
         if (isset($report['report_files']['source_failures'])) {

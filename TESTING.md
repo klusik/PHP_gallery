@@ -1,6 +1,6 @@
 # Testing Guide
 
-Start with the [agent execution rule](#agent-execution-rule) for pre-push
+Start with the [agent execution rule](#agent-execution-rule) for pre-integration
 source feedback, focused tests and fixture setup.
 
 ## WinApp verification priorities
@@ -2946,72 +2946,67 @@ not execute this final cleanup step.
 
 ### Remote work checkpoints
 
-Use a dedicated `codex/wip/<task>-<owner>` branch for an early checkpoint of
-approved work that can be shared in this public repository. Verify that both
-the fetch and push URLs for `origin` identify `klusik/PHP_gallery` on GitHub.
-Start from the freshly fetched `origin/develop` and use the exact branch name
-for both local and remote refs. Validate it with the existing
-`validIntegrationBranch` helper and require the narrower `codex/wip/` prefix.
+Save each meaningful batch on the authorized working branch for the task.
+Refresh and verify `origin/develop` before creating a branch. Reuse an existing
+suitable branch after verifying its history and remote head. The existing
+integration branch validator accepts `feature/`, `fix/`, `bugfix/`, `hotfix/`
+and `codex/`. Continue using the same branch through development and final
+candidate preparation.
 
-Stage explicit paths. Before each checkpoint push, review `git status --short`,
-the staged patch and every outgoing commit's full patch and message, including
-binary changes and files deleted in a later commit. Confirm that credentials,
-private config, ignored workstation files, data and fixtures containing private
-content are absent. Keep repository and provider safeguards enabled. When a
-change cannot be reviewed or shared publicly, keep that change out of the ref.
+Before each working push, verify that both `origin` URLs identify
+`klusik/PHP_gallery` on GitHub. Verify branch authorization, write access and
+the advertised head. Stage explicit paths and review each
+outgoing commit, including its message, binary files and changes later
+removed in the series. Exclude credentials, private configuration, workstation
+artifacts and private fixture data. Preserve repository and provider safeguards.
+Push each shareable batch when ready, even if its application checks are
+pending or failing. BASIC and any scoped push checks provide feedback.
 
-Record the last confirmed remote SHA outside the disposable checkout, or an
-empty expected SHA for a newly allocated ref. Verify the advertised head before
-each push. Stop for a moved or unexpectedly missing ref and reconcile the other
-writer's commits. Confirm the recorded SHA is an ancestor of the outgoing
-commit for subsequent checkpoints. Use an exact ref lease to keep the check
-valid through the write. For example, after those checks, with the validated
-branch in `checkpoint` and the recorded SHA in `expected`:
+Use fast-forward updates to save work. Set `branch` to the authorized name and
+`expected` to the last confirmed remote SHA, or an empty value for a fresh
+branch. Run these checks from the task checkout after reviewing the outgoing
+commits and the exact `origin` URLs:
 
 ```bash
 set -euo pipefail
-test "$(git symbolic-ref --short HEAD)" = "$checkpoint"
+test "$(git symbolic-ref --short HEAD)" = "$branch"
 node --input-type=module -e '
   import {validIntegrationBranch} from "./.github/scripts/integration-branches.mjs";
-  const branch = process.argv[1];
-  if (!validIntegrationBranch(branch) || !branch.startsWith("codex/wip/")) process.exit(1);
-' "$checkpoint"
-ref="refs/heads/$checkpoint"
+  if (!validIntegrationBranch(process.argv[1])) process.exit(1);
+' "$branch"
+ref="refs/heads/$branch"
 advertised=$(git ls-remote origin "$ref" | cut -f1)
 test "$advertised" = "$expected"
 outgoing=$(git rev-parse HEAD)
 if test -n "$expected"; then
     git merge-base --is-ancestor "$expected" "$outgoing"
 fi
-git push --force-with-lease="$ref:$expected" origin "$outgoing:$ref"
+git push origin "$outgoing:$ref"
 test "$(git ls-remote --exit-code origin "$ref" | cut -f1)" = "$outgoing"
-git branch --set-upstream-to="origin/$checkpoint" "$checkpoint"
+git branch --set-upstream-to="origin/$branch" "$branch"
 ```
 
-Verify the advertised SHA against the outgoing commit and record it with the
-branch. After an ambiguous response, inspect that exact remote ref before
-retrying. Recover in a new workspace by fetching the checkpoint and verifying
-the recorded SHA and branch before continuing. Use the same ancestry and lease
-checks for the next update.
+If the remote ref moved, fetch and preserve the other writer's commits before
+retrying. After an ambiguous response, inspect the remote SHA before making
+another write. Recover work by fetching the same branch in a new checkout and
+verifying the fetched SHA against the recorded remote head.
 
-The existing push trigger may run fast BASIC for feedback. A checkpoint stays
-WIP regardless of that result. Keep its ref out of PRs and protected dispatch.
-Create the candidate on the ordinary task branch from the latest verified
-`origin/develop`, then squash or transfer the reviewed changes onto that base.
-Run the authoring and planned local gates for the resulting candidate. Obtain
-independent hosted BASIC and complete hosted FULL under the normal integration
-sequence. Evidence tied to a checkpoint's SHA, branch, base or modified inputs
-requires fresh execution on the candidate. Keep the checkpoint through
-verified publication and check for unique work before any separate cleanup.
+When the work is ready for integration, refresh `origin/develop`, prepare the
+one-commit candidate and verify its generated artifacts. An authorized squash
+of the published working ref uses the exact old-head lease. Review local
+evidence against the final inputs and rerun checks whose inputs or identities
+changed. Submit only the exact candidate with the required local evidence to
+protected integration. Hosted BASIC and FULL authenticate their own exact
+candidate. The protected publisher owns integration and leased source cleanup.
 
 ### Agent execution rule
 
 Read the [root verification and branch rules](AGENTS.md#mandatory-agent-verification-contract)
 and the applicable scoped instructions. Verify the branch and its remote before
 writes. Refresh `origin/main` and `origin/develop` before choosing the branch
-and comparison base. Use a checkout with complete history. Start with focused
-checks while editing, then run the authoring preflight from your repository
-root after each meaningful batch.
+and comparison base. Use a checkout with complete history. During
+implementation, run focused checks as needed. Run the authoring preflight from
+the repository root before protected integration.
 Use the agent's own workspace, including Codex Cloud or containers with
 disposable fixtures. Reproduce ordinary failures with the smallest applicable
 local owner before starting another hosted run. Reserve hosted runs for
@@ -3021,7 +3016,7 @@ exact-candidate qualification and required platform or infrastructure evidence.
 php scripts/audit.php --profile=authoring
 ```
 
-Before a candidate push or protected dispatch, run the central local planner and
+Before protected dispatch, run the central local planner and
 its selected cases on the same source inputs as authoring.
 
 ```bash
@@ -3096,10 +3091,11 @@ unavailable on Windows, so run that coverage on a non-Windows host.
 Use the final candidate and prepare generated artifacts in a disposable
 checkout when needed. Both audit reports record the worktree and index
 fingerprints and block if the source changes during the run. Set up missing
-local prerequisites and resolve failures before pushing a candidate. Record native
-platform-dependent WinApp cases separately. Repeat the gate when the
-candidate changes. Hosted qualification covers its operating systems and
-database combinations independently.
+local prerequisites and resolve failures before protected integration. Record
+native platform-dependent WinApp cases separately. If the candidate changes,
+rerun affected checks and apply the existing evidence contract to any proposed
+reuse. Hosted qualification covers its operating systems and database
+combinations independently.
 [Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
 
 On Linux, use the CPython patch version in `.github/ci-python-version`, PHP
@@ -3245,7 +3241,7 @@ source snapshots blocks the result. The direct command runs in ordinary and
 managed checkouts without versioned hooks. An equivalent `pre-commit` hook would
 need to check an isolated staged snapshot. If the index holds different bytes,
 align the edits before committing or run authoring in a clean checkout of the
-exact commit before pushing a candidate.
+exact commit before protected integration.
 
 #### Runtime and isolated fixtures
 
@@ -5509,9 +5505,9 @@ invariants in their current owners.
 
 ### 2. Script-Level Tests
 
-Historical focused commands below are diagnostic references. Before pushing a candidate,
-use the [local integration audit](#agent-execution-rule) for complete local
-regression. The hosted matrix still qualifies the exact prepared candidate.
+Historical focused commands below are diagnostic references. The
+[agent execution rule](#agent-execution-rule) selects local qualification
+before protected integration. The hosted matrix still qualifies the exact prepared candidate.
 For local diagnostics, the existing full audit command is:
 
 ```bash

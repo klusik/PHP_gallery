@@ -58,13 +58,13 @@ Missing authorization or access is BLOCKED before writes.
 
 Finish source, tests, permanent Markdown and affected TeX sections. Leave
 PDFs, manual version/date metadata and patch notes to release preparation.
-Run `php scripts/audit.php --profile=authoring` after meaningful batches and
-before pushing. Repair the complete set of findings and run the affected
+Run `php scripts/audit.php --profile=authoring` before protected integration.
+Repair the complete set of findings and run the affected
 functional and integration owners on disposable fixtures. Record unavailable
 coverage and check that staged contents match the tested state. See
 [the central testing guide](TESTING.md#agent-execution-rule).
 
-Make atomic commits. Push the exact authorized `feature/*`, `fix/*`, `bugfix/*`,
+Save meaningful batches as atomic commits during development. Push the exact authorized `feature/*`, `fix/*`, `bugfix/*`,
 `hotfix/*` or `codex/*` ref after checking for concurrent changes. Inspect the
 hosted [BASIC results](.github/workflows/candidate-preparation.yml) for that SHA.
 Authorized [develop integration](.github/workflows/develop-integration.yml)

@@ -333,7 +333,7 @@ if ($options['help']) {
       basic    PHP/JavaScript syntax and changed named-declaration documentation only.
       quick    Curated PHP smoke, fast Node/contracts, bootstrap probes and changed-file syntax checks.
       full     Complete source audit, including slow ZIP64, syntax, and available Chromium fixtures.
-      local-integration  Complete local pre-push audit with Qt, Chromium and a disposable database required.
+      local-integration  Complete pre-integration local audit requiring Qt, Chromium and a disposable database.
       release  Full audit plus release consistency, manifest freshness, and Git validation.
       release-preflight  Source checks before hosted preparation, including zero reliable findings.
       release-stage-b    Medium-cost source-only MVC and mutation contracts before release generation.
@@ -4711,7 +4711,7 @@ if ($tracksWorktree) {
         );
         if ($sourceIdentity['partially_staged_paths'] > 0) {
             fwrite(STDOUT, 'Partially staged paths: ' . $sourceIdentity['partially_staged_paths']
-                . '. Review the index and verify the actual commit before pushing.' . "\n");
+                . '. Review the index and verify the actual commit before protected integration.' . "\n");
         }
     }
 }
