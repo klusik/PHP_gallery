@@ -1374,6 +1374,7 @@
         "winapp/uploader/overlay/profile_templates.py",
         "winapp/uploader/overlay/profiles.py",
         "winapp/uploader/overlay/projection.py",
+        "winapp/uploader/overlay/replay.py",
         "winapp/uploader/overlay/runtime.py",
         "winapp/uploader/overlay/scenarios.py",
         "winapp/uploader/overlay/transport.py",

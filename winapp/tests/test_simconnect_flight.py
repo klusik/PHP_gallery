@@ -913,6 +913,39 @@ class SimConnectFlightTests(unittest.TestCase):
         self.assertNotIn("gear", provider.values)
         self.assertNotIn("gear", provider.value_timestamps)
 
+    def test_selected_ap_slots_keep_units_and_expire_independently(self) -> None:
+        """Exercise normalized standard selections and optional channel expiry.
+
+        Returns:
+            None: Uses the active altitude and VS slots and rejects stale slot evidence.
+        """
+        provider, _dll = self.provider(2024)
+        provider.latest_core = (
+            49.0, 14.0, 1000.0, 850.0, 120.0, 0.0,
+            110.0, 130.0, 105.0, 0.0, 0.0, 0.0, 90.0,
+        )
+        provider.values.update({
+            "ap_selected_altitude_slot": 2.0, "ap_selected_altitude_0": 1000.0,
+            "ap_selected_altitude_2": 2000.0, "ap_selected_vs_slot": 1.0,
+            "ap_selected_vs_0": 1200.0, "ap_selected_vs_1": -600.0,
+            "autopilot": 1.0, "ap_vertical_hold": 1.0, "ap_glideslope_active": 0.0,
+        })
+        provider.value_timestamps["ap_selected_vs_slot"] = 100.0
+        with mock.patch.object(flight.time, "monotonic", return_value=100.0):
+            sample = provider._sample_from_core(4.0)
+        self.assertTrue(sample.autopilot_master)
+        self.assertTrue(sample.ap_vertical_hold)
+        self.assertFalse(sample.ap_glideslope_active)
+        self.assertEqual(2000.0, sample.ap_selected_altitude_m)
+        self.assertAlmostEqual(-600.0 * flight.METRES_PER_SECOND_PER_FPM,
+                               sample.ap_selected_vertical_speed_mps)
+        with mock.patch.object(
+            flight.time, "monotonic", return_value=100.1 + flight.OPTIONAL_VALUE_MAX_AGE_SECONDS,
+        ):
+            sample = provider._sample_from_core(5.0)
+        self.assertIsNone(sample.ap_selected_vertical_speed_mps)
+        self.assertEqual(2000.0, sample.ap_selected_altitude_m)
+
     def test_optional_pressure_and_simulator_calendar_remain_independent(self) -> None:
         """Capture standard pressure and simulator UTC without using host UTC.
 

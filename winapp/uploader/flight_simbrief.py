@@ -142,6 +142,7 @@ class DispatchPlan:
     arrival_transition_altitude_ft: str = ""
     cruise_tas_kt: str = ""
     distance_source: str = ""
+    destination_elevation_ft: str = ""
 
     def save(self, directory: Path) -> None:
         """Atomically retain the exact plan attached to a single flight.
@@ -337,6 +338,7 @@ def parse_dispatch(payload: dict[str, JsonValue]) -> DispatchPlan:
         destination_name=text("destination", "name"),
         origin_runway=text("origin", "plan_rwy", "runway"),
         destination_runway=text("destination", "plan_rwy", "runway"),
+        destination_elevation_ft=text("destination", "elevation"),
         alternate=alternate,
         duration_seconds=text("times", "est_time_enroute", "ete"),
         distance_nm=text("general", "route_distance", "air_distance"),

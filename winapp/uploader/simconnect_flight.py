@@ -148,6 +148,21 @@ OPTIONAL_SIMVARS = (
     ("engine_2", b"GENERAL ENG RPM:2", b"rpm"),
     ("engine_3", b"GENERAL ENG RPM:3", b"rpm"),
     ("engine_4", b"GENERAL ENG RPM:4", b"rpm"),
+    ("indicated_altitude", b"INDICATED ALTITUDE", b"meters"),
+    ("ap_altitude_hold", b"AUTOPILOT ALTITUDE LOCK", b"bool"),
+    ("ap_selected_altitude_0", b"AUTOPILOT ALTITUDE LOCK VAR:0", b"meters"),
+    ("ap_vertical_hold", b"AUTOPILOT VERTICAL HOLD", b"bool"),
+    ("ap_selected_vs_0", b"AUTOPILOT VERTICAL HOLD VAR:0", b"feet per minute"),
+    ("ap_flight_level_change", b"AUTOPILOT FLIGHT LEVEL CHANGE", b"bool"),
+    ("ap_glideslope_active", b"AUTOPILOT GLIDESLOPE ACTIVE", b"bool"),
+    ("ap_selected_altitude_slot", b"AUTOPILOT ALTITUDE SLOT INDEX", b"number"),
+    ("ap_selected_vs_slot", b"AUTOPILOT VS SLOT INDEX", b"number"),
+    ("ap_selected_altitude_1", b"AUTOPILOT ALTITUDE LOCK VAR:1", b"meters"),
+    ("ap_selected_altitude_2", b"AUTOPILOT ALTITUDE LOCK VAR:2", b"meters"),
+    ("ap_selected_altitude_3", b"AUTOPILOT ALTITUDE LOCK VAR:3", b"meters"),
+    ("ap_selected_vs_1", b"AUTOPILOT VERTICAL HOLD VAR:1", b"feet per minute"),
+    ("ap_selected_vs_2", b"AUTOPILOT VERTICAL HOLD VAR:2", b"feet per minute"),
+    ("ap_selected_vs_3", b"AUTOPILOT VERTICAL HOLD VAR:3", b"feet per minute"),
 )
 EVENT_SIM_START = 100
 EVENT_SIM_STOP = 101
@@ -946,6 +961,19 @@ class SimConnectFlightClient:
                     or "attached aircraft identity pending"
                 )
 
+    def _active_ap_selection(self, key: str) -> float | None:
+        """Read only the simulator's reported active AP selection slot.
+
+        Args:
+            key (str): Optional SimVar key prefix for selected altitude or selected VS.
+        Returns:
+            float | None: Selected slot value in its requested units, or unknown.
+        """
+        # SDK slots are 1–3, plus default/global slot 0. A missing slot index
+        # cannot establish which selection drives the airplane.
+        slot = self.values.get(f"{key}_slot")
+        return self.values.get(f"{key}_{int(slot)}") if slot in (0, 1, 2, 3) else None
+
     def _sample_from_core(self, elapsed: float) -> FlightSample | None:
         """Normalize the latest full frame and currently available optional data.
 
@@ -1047,6 +1075,7 @@ class SimConnectFlightClient:
                     ).isoformat(timespec="milliseconds")
             except (ValueError, OverflowError):
                 pass
+        selected_vs = self._active_ap_selection("ap_selected_vs")
         return FlightSample(
             session_elapsed_seconds=elapsed,
             recorded_utc=datetime.now(timezone.utc).isoformat(),
@@ -1097,6 +1126,16 @@ class SimConnectFlightClient:
                 bool(round(self.values["autopilot"]))
                 if self.values.get("autopilot") in (0.0, 1.0) else None
             ),
+            indicated_altitude_m=self.values.get("indicated_altitude"),
+            ap_selected_altitude_m=self._active_ap_selection("ap_selected_altitude"),
+            ap_selected_vertical_speed_mps=(
+                selected_vs * METRES_PER_SECOND_PER_FPM if selected_vs is not None else None
+            ),
+            **{
+                key: bool(self.values[key]) if self.values.get(key) in (0.0, 1.0) else None
+                for key in ("ap_altitude_hold", "ap_vertical_hold", "ap_flight_level_change",
+                            "ap_glideslope_active")
+            },
             discontinuity_before=discontinuity,
         )
 

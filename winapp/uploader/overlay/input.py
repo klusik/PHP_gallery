@@ -20,6 +20,8 @@ class OverlayInput:
     Receipt time is monotonic host time. A None sample can accompany a paused
     simulator or a connection gap. A None session ID precedes the first valid
     live observation or follows retirement of the current acquisition owner.
+    Phase carries the acquisition owner's committed phase, including during
+    freshness gaps. An injected observation source may omit it.
     """
 
     session_id: str | None = None
@@ -27,3 +29,4 @@ class OverlayInput:
     received_at: float | None = None
     aircraft: str | None = None
     dispatch: DispatchPlan | None = None
+    phase: str | None = None

@@ -31,7 +31,7 @@ from uploader import launcher, qt_startup
 from uploader.flight_data import FlightSample
 from uploader.flight_recorder import FlightRecorder
 from uploader.flight_simbrief import DispatchPlan
-from uploader.flight_telemetry import FlightTelemetry
+from uploader.flight_telemetry import FlightFrame, FlightTelemetry
 from uploader.mode_coordinator import ModeCoordinatorError
 from uploader.http_transport import normalize_upload_url
 from uploader.models import JsonValue
@@ -410,6 +410,41 @@ class OverlayRuntimeTests(unittest.TestCase):
             self.assertEqual(204, response.status)
         diagnostics = self.runtime.diagnostics()["transport"]
         self.assertEqual(1, diagnostics["renderer"]["phase_hidden"])
+
+    def test_http_commits_phase_from_acquisition_without_previous_projection(self) -> None:
+        """Publish the acquisition result after a flight without any HTTP polling.
+
+        Returns:
+            None: Asserts the first client projection exposes capture and resets it
+                for a new aircraft generation.
+        """
+        telemetry = FlightTelemetry(lambda: "", supported=False)
+        self.addCleanup(telemetry.close, REQUEST_TIMEOUT)
+        telemetry.set_overlay(True)
+        started = time.monotonic() - 13.0
+        for seconds in range(14):
+            sample = replace(
+                self.frame, session_elapsed_seconds=seconds,
+                simulator_elapsed_seconds=seconds, vertical_speed_mps=0,
+            )
+            telemetry._publish(FlightFrame(
+                sample, started + seconds, "Fixture MSFS", None, "Fixture Airframe", None, True,
+            ), connected=seconds == 0)
+        view = telemetry.overlay_input()
+        self.assertEqual("cruise", view.phase)
+        self.runtime.set_source(telemetry.overlay_input)
+        self.runtime.configure(True, self.port)
+        state = self.wait_for_session(view.session_id)
+        self.assertEqual("cruise", state["phase"])
+        self.assertEqual("live", state["freshness"])
+        self.assertIn("phase:unknown:cruise:level_capture",
+                      [code for _stamp, code in telemetry.diagnostics()["events"]])
+        telemetry._publish(FlightFrame(
+            self.frame, time.monotonic(), "Fixture MSFS", None, "New fixture airframe", None, True,
+        ), connected=False)
+        current = telemetry.overlay_input()
+        self.assertNotEqual(view.session_id, current.session_id)
+        self.assertEqual("unknown", self.wait_for_session(current.session_id)["phase"])
 
     def test_recording_backlog_and_disk_failure_leave_the_live_owner_running(self) -> None:
         """Preserve live frames while failed recording admissions are fenced.

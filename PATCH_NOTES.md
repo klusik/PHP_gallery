@@ -1,5 +1,27 @@
 # Patch notes
 
+## Version 1.15.2
+
+This patch included WinApp 2.4.7 with more stable live flight phases in the OBS Overlay.
+
+### Highlights
+
+#### WinApp 2.4.7
+
+- Kept the Overlay layout stable through short altitude corrections and level segments during arrival. Confirmed takeoff and runway contact continued to update the display promptly. [Issue #588](https://github.com/klusik/PHP_gallery/issues/588)
+
+### Technical Details
+
+#### WinApp flight telemetry
+
+- Moved live phase confirmation to the shared telemetry acquisition and published the committed phase through the existing HTTP/SSE projection.
+- Confirmed cruise from measured altitude stability and used available SimBrief and standard autopilot data as supporting evidence. Preserved saved flight measurements and the separate report analysis.
+- Added deterministic offline replay and phase decision diagnostics. Extended regression coverage for noisy altitude capture, alternate cruise levels, approach, and telemetry interruptions.
+
+### User Impact
+
+- OBS users saw fewer phase and layout changes during brief altitude corrections. The Overlay continued to work with or without a SimBrief plan or autopilot, using existing sources and layouts.
+
 ## Version 1.15.1
 
 This patch shipped WinApp 2.4.6 to restore Watcher startup and runtime settings

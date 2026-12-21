@@ -607,7 +607,11 @@ selection and is restored when WinApp restarts.
 Start MSFS 2020 or 2024 on Windows. The enabled overlay attaches while Watcher
 is idle and works without a gallery connection. An optional SimBrief plan
 adds route and ETA information. Load, replace or clear it in **OBS setup**
-without reopening the Browser Source.
+without reopening the Browser Source. The same acquisition commits live phases
+using elapsed motion, altitude capture, flight history and any available plan
+or AP evidence. Short corrections usually retain the current layout. Reports
+continue to derive their timelines and landing metrics from their saved samples.
+See [phase evidence and offline replay](../docs/WINAPP_OVERLAY.md#operational-phase-evidence).
 
 **Test flight** in OBS setup opens a browser preview with simulated data.
 In the Designer, **Preview** follows your working layout, and **Save changes**

@@ -537,7 +537,7 @@ class OverlayRuntime:
                     last_good_summary = None
                 state = projector.update(
                     view.session_id, view.sample, view.received_at,
-                    view.aircraft, view.dispatch,
+                    view.aircraft, view.dispatch, phase=view.phase,
                 )
                 if view.session_id is not None:
                     last_good_summary = projector.summary()

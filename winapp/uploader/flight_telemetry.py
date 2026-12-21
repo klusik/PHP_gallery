@@ -19,6 +19,7 @@ import uuid
 from .flight_data import FlightSample
 from .flight_simbrief import DispatchPlan
 from .overlay.input import OverlayInput
+from .overlay.phase import PhaseTracker
 from .simconnect_flight import SimConnectFlightClient
 from .windows_game_processes import msfs_running
 
@@ -146,6 +147,7 @@ class FlightTelemetry:
         self._session: str | None = None
         self._latest: FlightFrame | None = None
         self._first = 0.0
+        self._phase = PhaseTracker()
         self._last_frame: float | None = None
         self._sequence = 0
         self._connection = 0
@@ -268,11 +270,11 @@ class FlightTelemetry:
         with self._condition:
             frame, first = self._latest, self._first
             session, plan = self._session, self._dispatch
-            aircraft = self._aircraft
+            aircraft, phase = self._aircraft, self._phase.phase
         if frame is None or time.monotonic() - frame.received_at > LIVE_TELEMETRY_MAX_AGE_SECONDS:
-            return OverlayInput(session, dispatch=plan)
+            return OverlayInput(session, dispatch=plan, phase=phase if session is not None else None)
         return OverlayInput(
-            session, frame.sample(frame.received_at - first), frame.received_at, aircraft, plan,
+            session, frame.sample(frame.received_at - first), frame.received_at, aircraft, plan, phase,
         )
 
     def begin_dispatch(self) -> tuple[int, str | None]:
@@ -363,6 +365,12 @@ class FlightTelemetry:
                 "age_seconds": None if age is None else round(age, 3), "peak_writer_frames": self._peak_pending,
                 "plan": "current" if self._dispatch else "staged" if self._staged else "absent",
                 "events": tuple(self._events),
+                "operational_phase": self._phase.phase if self._session is not None else None,
+                "phase_candidate": self._phase.candidate,
+                "phase_reason": self._phase.reason,
+                "phase_confidence": self._phase.confidence if state == "live" else "unknown",
+                "vertical_motion": self._phase.motion if state == "live" else "unknown",
+                "vertical_intent": self._phase.intent if state == "live" else "unknown",
             }
 
     def _demanded(self) -> bool:
@@ -396,6 +404,7 @@ class FlightTelemetry:
         with self._condition:
             if state != "live":
                 self._latest = None
+                self._phase.suspend()
             if state != self._state:
                 self._state = state
                 self._event(state)
@@ -442,6 +451,7 @@ class FlightTelemetry:
             if self._session is None or connected or identity_changed or frame.discontinuity in NEW_FLIGHT_SIGNALS:
                 self._session = uuid.uuid4().hex
                 self._first = frame.received_at
+                self._phase = PhaseTracker()
                 self._dispatch, self._staged = self._staged, None
                 self._aircraft = None
                 self._event("live_session_started")
@@ -451,6 +461,14 @@ class FlightTelemetry:
             self._sequence += 1
             self._set_state("live" if frame.live else "paused")
             self._latest = frame if frame.live else None
+            if frame.live:
+                previous_phase = self._phase.phase
+                phase = self._phase.update(
+                    frame.sample(frame.received_at - self._first), frame.received_at,
+                    dispatch=self._dispatch,
+                )
+                if phase != previous_phase:
+                    self._event(f"phase:{previous_phase}:{phase}:{self._phase.reason}")
             feed = self._feed
             if feed is not None and feed.active and not feed.closed:
                 if len(feed.frames) >= RECORDING_BUFFER_FRAMES:

@@ -176,19 +176,15 @@ offline, refresh its Browser Source once the app is running.
 
 ## Data, layouts and persistence
 
-The projection worker reads the live session independently of any recorder.
-A simulator pause, invalid clock or interrupted connection withdraws live
-readings. Pausing Watcher leaves an enabled overlay active. Sources share the
-committed presentation phase and published revision. The editor and synthetic
-source can be used without native acquisition.
-
-Flight phases combine ground state, airborne height and motion, sustained net
-altitude changes, confirmation windows and a level-capture interval. Genuine
-ground contact is handled on its own evidence. The deterministic turbulence
-cases use 3, 20 and 1,000 fluctuations as inputs. Their Cruise layout remains
-steady. The default motion and fades take 500 ms. Browser transitions update
-only when the effective properties change, starting an interrupted transition
-from its current rendered state.
+The shared flight acquisition feeds the operational phase engine once per
+canonical observation, at the same target 20 Hz used for recording. The
+projection worker reads the latest committed phase independently of Watcher,
+recording, and connected OBS clients. Its publication cadence and HTTP/SSE
+consumers do not determine confirmation timing. A simulator pause, invalid
+clock or interrupted connection withdraws live readings. Pausing Watcher leaves
+an enabled overlay active. The editor and synthetic source have independent
+state. Browser fades take 500 ms and only restart when effective properties
+change.
 
 Preflight emphasizes aircraft and route planning. The shared Taxi layout shows
 ground speed and can display a recent contact during taxi-in. Takeoff presents
@@ -198,6 +194,125 @@ estimates. Approach uses a small instrument cluster through flare. The Landing
 layout starts after confirmed contact and continues through rollout. Parked is
 available in synthetic scenarios, and the real session summary can be shown
 from OBS setup when measured totals are available.
+
+### Operational phase evidence
+
+The engine keeps measured flight data, inferred vertical motion, standard AP
+intent and the committed phase distinct. Native acquisition retains the
+original SI measurements. The level interval uses a 24 m geometric altitude
+range, while the independent six-second drift window averages three
+observations at each end and requires no more than 0.35 m/s net drift for
+capture. Samples in that drift window are spaced at least 0.1 s apart and
+the window requires at least four host seconds. A direction needs a
+signed altitude displacement as well as a sustained observed vertical rate.
+The inherited vertical rate entry thresholds are +1 m/s and −1.5 m/s.
+Ordinary motion needs five host seconds and 9 m of displacement; a
+climb-to-descent reversal outside a low pattern needs 30 m. Directional
+evidence can bridge two seconds of neutral observations. Departure from
+cruise needs 12 seconds and 60 m, with a 35 m exit margin around a recent
+observed reference. These gates prevent corrections and the initial sign
+reversal during capture from appearing as a new layout.
+
+The first unplanned capture from climb takes 40 seconds. An already-level
+airborne join takes 10 seconds after corroborating flight. A later unplanned
+step capture takes 25 seconds. A compatible plan match, or a matching selected
+altitude with level intent after established cruise, can shorten capture to
+15 seconds. The observed cruise reference is the final endpoint average of
+the geometric altitude window. A later confirmed step capture replaces that
+reference. An OFP stays fixed and can be loaded, replaced or removed at any
+point without resetting physical evidence.
+
+The plan band ranges from about ±500 ft beyond 80 NM to about ±50 ft
+within 25 NM of a distinct destination when coordinates are resolved.
+Explicit flight levels, or planned feet above the supplied transition
+altitude, use pressure altitude. Planned feet below transition use indicated
+altitude. With an unknown transition altitude, a numeric plan can support
+capture only when indicated and pressure altitude agree within 50 m.
+Geometric altitude is used for physical trend, and AGL for proximity to
+terrain. Neither is used in place of pressure altitude or indicated altitude.
+Changing a selected altitude alone never commits a phase.
+
+A local approach uses low AGL (450 m) and an observed descent. Above that
+height, descent history, active glideslope, or terminal context can support
+approach up to 1,000 m AGL, with a 1,200 m exit margin. Terminal context uses
+a distinct destination within 25 NM, destination elevation and a rough
+97 m/NM descent geometry capped at 1,800 m above the destination.
+A uniquely named TOD fix within 15 NM can reduce the cruise departure dwell
+to 10 seconds for an AP-supported descent with the same 60 m loss requirement. The engine does not infer a TOD or clearance from
+elapsed schedule time, an ambiguous location, or a plan that starts and ends
+at the same airport. Without plan context, terrain-relative height and
+observed phase history supply the fallback. Level restrictions during descent
+and approach take 120 and 240 seconds respectively to become level cruise.
+A terminal descent uses the longer confirmation. Very long holds, diversions
+or intermediate level-offs may remain ambiguous until new physical evidence
+arrives.
+
+Takeoff requires ground history, movement and corroborated airborne evidence.
+Confirmed contact commits immediately when the shared contact rule fires.
+It retains the existing timestamp and metrics path. A climb away after
+approach or contact can promptly return to Climb using the existing 0.75 s
+and 5 m go-around thresholds. Rebound height gates that decision after contact.
+Taxi remains stable during short stops, and the same public layout serves
+taxi-out and taxi-in. Parked is never inferred from zero speed or the brake.
+
+Host monotonic receipt time governs confirmation, freshness and gap detection
+(2.5 seconds between accepted frames). The short drift calculation uses
+simulator elapsed time when the sample endpoints carry it, with host-time
+fallback for legacy observations. Rate changes, stalled clocks and physical
+discontinuities invalidate provisional evidence. Reconnects, aircraft changes
+and flight loads start a new acquisition generation. Reports keep their
+retrospective phase/event analysis and existing recorded sample ordering.
+
+#### SimConnect and diagnostics
+
+The existing isolated optional definitions supply `INDICATED ALTITUDE` (m),
+`PRESSURE ALTITUDE` (m), `AUTOPILOT MASTER`, `AUTOPILOT ALTITUDE LOCK`,
+`AUTOPILOT ALTITUDE LOCK VAR` (m), `AUTOPILOT VERTICAL HOLD`,
+`AUTOPILOT VERTICAL HOLD VAR` (ft/min converted to m/s),
+`AUTOPILOT FLIGHT LEVEL CHANGE`, and `AUTOPILOT GLIDESLOPE ACTIVE`.
+The selected values use the reported `AUTOPILOT ALTITUDE SLOT INDEX`
+and `AUTOPILOT VS SLOT INDEX` (SDK slots 0–3, with 0 the default). An
+unavailable slot index leaves the selection unknown. The variables are
+documented in the [2020 SDK](https://docs.flightsimulator.com/html/Programming_Tools/SimVars/Aircraft_SimVars/Aircraft_AutopilotAssistant_Variables.htm)
+and [2024 SDK](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/simvars/aircraft-simvars/aircraft-autopilot-and-assistant-variables/).
+AP switches
+use bool. Inactive, expired, missing and contradictory modes are treated
+conservatively. An armed approach or flight-plan final leg alone is insufficient.
+An adapter for a verified vendor FMA should normalize its active mode into the
+same optional intent, retaining the shared physical-evidence requirements.
+
+Support diagnostics expose committed and candidate phase, reason, confidence,
+vertical motion and intent. Transitions occupy the existing bounded
+acquisition event history. OFP, positions and raw samples are excluded.
+
+#### Offline replay and native verification
+
+From the repository root run
+
+```sh
+PYTHONPATH=winapp python -m uploader.overlay.replay PATH_TO_TELEMETRY.jsonl
+```
+
+The input can be a recorder JSON Lines stream or a synthetic trace with
+`{"type":"sample","sample":{...}}` envelopes. Add `received_at` for relative
+host receipt time when available, `session_id` for a new generation,
+`expected_phase` for the label at each annotated sample, or an explicit
+`{"type":"gap"}` row to separate evidence. Supply an existing exported OFP
+with `--ofp PATH`. The output is JSON Lines with candidate and committed
+changes, reason codes, capture delay, observed wrong-phase seconds and false
+transitions against annotations. A recorder trace may contain fewer samples
+than the live acquisition. Replay uses that trace's timing and granularity.
+
+For native MSFS/OBS qualification, start with the Citation X level-off near
+15,000 ft, then test a short manual GA circuit and an airliner descent with
+level restrictions and a missed approach. Run planned and unplanned profiles
+and vary standard AP modes. Record simulator version, aircraft/add-on, WinApp
+build, plan and recording status. Align time-coded OBS labels and phase
+diagnostics at liftoff or touchdown. Use explicitly shared recorder traces
+where available, and identify their cadence separately from live evidence.
+Compare touchdown timestamp, metrics, and layout against the prior build.
+Repeat pause, reconnect and Watcher/recording demand changes with the OBS
+source open.
 
 Each profile stores one base layout with sparse overrides keyed by phase and
 element UUID. A widget uses profile defaults, then ancestor-group style, then
