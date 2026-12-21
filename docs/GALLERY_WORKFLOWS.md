@@ -146,7 +146,7 @@ the seeded fixture to both the workflow tests and
 `cache/test-audit`. Protected qualification uses the hosted candidate and its
 required database owners. [Agent verification](../TESTING.md#agent-execution-rule).
 
-For the mandatory local pre-push gate, pass `--audit-local-integration` to
+When the local planner requires the complete profile, pass `--audit-local-integration` to
 either fixture launcher. It supplies the same disposable application to the
 `local-integration` audit. Provide Chromium, the native WinApp Qt dependencies,
 and the Apache executable, module directory and PHP module through

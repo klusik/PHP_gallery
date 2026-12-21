@@ -62,37 +62,37 @@
     display: none;
 }
 
+/* Keep the search elastic and wrap complete controls at the available width. */
 .admin-page .admin-log-filter-grid {
-    display: grid;
-    grid-template-columns: minmax(32rem, 1.6fr) minmax(14rem, 1fr) 15.5rem auto;
-    gap: .5rem;
+    --admin-log-filter-height: calc(var(--ui-control-height) + .25rem);
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
     align-items: end;
+    gap: .35rem .5rem;
 }
 
-.admin-page .admin-log-filter-main,
-.admin-page .admin-log-filter-footer {
-    display: contents;
+.admin-page .admin-log-filter-grid,
+.admin-page .admin-log-filters-header-actions,
+.admin-page .admin-log-export-toolbar,
+.admin-page .admin-log-bulk-row {
+    font-size: .85rem;
 }
 
 .admin-page .admin-log-filter-scope {
-    grid-column: 1;
-    grid-row: 1;
+    display: contents;
 }
 
 .admin-page .admin-log-search-control {
-    grid-column: 2;
-    grid-row: 1;
+    flex: 1 1 9rem;
 }
 
-.admin-page .admin-log-severity-disclosure {
-    grid-column: 3;
-    grid-row: 1;
-    min-inline-size: 0;
-}
-
-.admin-page .admin-log-filter-actions {
-    grid-column: 4;
-    grid-row: 1;
+.admin-page .admin-log-filter-control label,
+.admin-page .admin-log-filter-actions button,
+.admin-page .admin-log-filters-header-actions a,
+.admin-page .admin-log-export-toolbar button,
+.admin-page .admin-log-bulk-row button {
+    white-space: nowrap;
 }
 
 .admin-page .admin-log-filter-group {
@@ -114,9 +114,27 @@
 }
 
 .admin-page .admin-log-control-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: .5rem;
+    display: contents;
+}
+
+.admin-page .admin-log-severity-disclosure {
+    box-sizing: border-box;
+    background: var(--ui-field-bg);
+    border-color: var(--ui-field-border);
+    border-radius: var(--ui-control-radius);
+}
+
+.admin-page .admin-log-severity-disclosure > summary {
+    box-sizing: border-box;
+    min-height: calc(var(--admin-log-filter-height) - 2px);
+    padding-block: 0;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+.admin-page .admin-log-filter-grid .ui-field__control,
+.admin-page .admin-log-filter-actions .ui-button {
+    min-height: var(--admin-log-filter-height);
 }
 
 .admin-log-severity-trigger-label,
@@ -125,21 +143,20 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: .4rem .65rem;
-}
-
-.admin-log-severity-trigger-label {
-    flex: none;
+    gap: .3rem .6rem;
 }
 
 .admin-log-severity-summary {
-    min-inline-size: 0;
-    overflow-wrap: anywhere;
+    margin: 0 0 .35rem;
 }
 
-.admin-page .admin-log-severity-disclosure[open] {
-    grid-column: 1 / -1;
-    grid-row: 2;
+/* Anchor the options below the form so opening them never moves other controls. */
+.admin-page .admin-log-severity-disclosure > .ui-disclosure__body {
+    position: absolute;
+    z-index: 2;
+    inset: calc(100% + .25rem) 0 auto auto;
+    inline-size: min(28rem, 100%);
+    box-sizing: border-box;
 }
 
 .admin-log-severity-choice {
@@ -174,48 +191,91 @@
     margin: 0;
 }
 
-/* Let the message use remaining width; long event keys and date ranges wrap in their own cells. */
+/* Event and Message share the space left by the compact metadata columns. */
 .admin-page [data-admin-log-results] .admin-log-table {
     table-layout: fixed;
     width: 100%;
-    min-width: 57rem;
+    min-width: 56rem;
     font-size: .8rem;
     line-height: 1.4;
 }
 
 .admin-page [data-admin-log-results] .admin-log-table th,
 .admin-page [data-admin-log-results] .admin-log-table td {
-    padding: .4rem .45rem;
-    vertical-align: top;
+    padding: .1rem .4rem;
+    vertical-align: middle;
     overflow-wrap: anywhere;
 }
 
 .admin-page [data-admin-log-results] .admin-log-table th:nth-child(1) { width: 2rem; }
 .admin-page [data-admin-log-results] .admin-log-table th:nth-child(2) { width: 9rem; }
-.admin-page [data-admin-log-results] .admin-log-table th:nth-child(3) { width: 4rem; }
-.admin-page [data-admin-log-results] .admin-log-table th:nth-child(4) { width: 5.25rem; }
-.admin-page [data-admin-log-results] .admin-log-table th:nth-child(5) { width: 5.5rem; }
-.admin-page [data-admin-log-results] .admin-log-table th:nth-child(6) { width: 13rem; }
-.admin-page [data-admin-log-results] .admin-log-table th:nth-child(8) { width: 4rem; }
-.admin-page [data-admin-log-results] .admin-log-table th:nth-child(9) { width: 6rem; }
+.admin-page [data-admin-log-results] .admin-log-table th:nth-child(3) { width: 4.85rem; }
+.admin-page [data-admin-log-results] .admin-log-table th:nth-child(4) { width: 5.85rem; }
+.admin-page [data-admin-log-results] .admin-log-table th:nth-child(5) { width: 5.2rem; }
+.admin-page [data-admin-log-results] .admin-log-table th:nth-child(6) { width: 26.5%; }
+.admin-page [data-admin-log-results] .admin-log-table th:nth-child(8) { width: 6.25rem; }
+.admin-page [data-admin-log-results] .admin-log-table th:nth-child(9) { width: 4.5rem; }
 
 /* Export scope and status stay adjacent to the native selection controls. */
 .admin-page .admin-log-export-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: .4rem;
-    margin-block-end: .5rem;
+    gap: .3rem;
+    padding: .2rem .35rem;
+    margin-block-end: .35rem;
 }
 
 .admin-log-instance-count {
     font-variant-numeric: tabular-nums;
 }
 
+.admin-page .admin-log-table th {
+    white-space: nowrap;
+}
+
+.admin-page .admin-log-table .log-entry-details {
+    border: 0;
+}
+
+.admin-page .admin-log-table .log-entry-details > summary,
+.admin-page .admin-log-table .admin-log-context > summary {
+    padding: 0 .2rem;
+    gap: .35rem;
+}
+
+.admin-log-message-line {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+}
+
 .admin-log-context {
-    display: inline-block;
-    vertical-align: middle;
-    margin-inline-start: .25rem;
+    flex: none;
+}
+
+.admin-page .admin-log-table .log-entry-details > summary > code,
+.admin-log-message,
+.admin-log-user {
+    display: block;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The full message follows the paired metadata in both detail layouts. */
+.admin-log-detail-message {
+    grid-column: 2 / -1;
+}
+
+.admin-page .admin-log-detail-body > code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-log-table .admin-log-row-actions {
+    flex-wrap: nowrap;
 }
 
 .admin-log-instance-heading {
@@ -260,10 +320,20 @@
     max-inline-size: 100%;
 }
 
-.admin-page [data-admin-log-results] .bulk-row {
-    align-items: end;
-    padding-block-start: .6rem;
-    margin-block-start: .3rem;
+.admin-page .admin-log-bulk-row,
+.admin-page .admin-log-bulk-row .ui-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .35rem .5rem;
+}
+
+.admin-page .admin-log-bulk-row {
+    margin-block-start: .35rem;
+}
+
+.admin-page .admin-log-bulk-row select {
+    inline-size: auto;
 }
 
 .admin-log-copy-dialog {
@@ -310,11 +380,6 @@
 
 .admin-page [data-admin-log-results] .admin-log-table td:nth-child(2) {
     font-variant-numeric: tabular-nums;
-}
-
-.admin-page [data-admin-log-results] .admin-log-table code {
-    white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .admin-page [data-admin-log-results] .admin-log-table .admin-log-context pre,
@@ -515,50 +580,28 @@
     }
 }
 
-@media (max-width: 1350px) {
+@media (max-width: 700px), (pointer: coarse) {
     .admin-page .admin-log-filter-grid {
-        grid-template-columns: minmax(0, 1fr) 15.5rem;
-    }
-
-    .admin-page .admin-log-severity-disclosure {
-        grid-column: 2;
-    }
-
-    .admin-page .admin-log-search-control {
-        grid-column: 1;
-        grid-row: 2;
-    }
-
-    .admin-page .admin-log-filter-actions {
-        grid-column: 2;
-        grid-row: 2;
-    }
-
-    .admin-page .admin-log-severity-disclosure[open] {
-        grid-row: 3;
+        --admin-log-filter-height: var(--ui-touch-height);
     }
 }
 
-@media (max-width: 760px) {
-    .admin-page .admin-log-filter-grid {
-        grid-template-columns: minmax(0, 1fr);
+@media (max-width: 700px) {
+    .admin-page .admin-log-filter-control:not(.admin-log-search-control) {
+        flex: 1 1 calc(50% - .5rem);
     }
 
-    .admin-page .admin-log-control-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+    .admin-page .admin-log-search-control {
+        flex-basis: 8rem;
     }
 
-    .admin-page .admin-log-filter-actions {
-        grid-column: 1;
-        grid-row: 4;
+    .admin-page .admin-log-severity-disclosure > .ui-disclosure__body {
+        inset: calc(100% + .25rem) auto auto 0;
+    }
+
+    .admin-log-filters-header-actions {
         justify-content: flex-start;
     }
-
-    .admin-page .admin-log-severity-disclosure {
-        grid-column: 1;
-        grid-row: 3;
-    }
-
 }
 
 .admin-page .admin-log-archive-policy-form {
@@ -734,7 +777,7 @@
 }
 
 .admin-page .admin-log-archive-files-header > div:first-child {
-    flex: 1 1 12rem;
+    flex: 1 1 9rem;
 }
 
 .admin-page .admin-log-archive-files-header h2 {
@@ -981,7 +1024,7 @@
     }
 
     .admin-page .admin-log-archive-overview .admin-log-archive-metric-maintenance {
-        flex-basis: 100%;
+        flex-basis: 8rem;
         align-items: baseline;
     }
 

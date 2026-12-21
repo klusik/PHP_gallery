@@ -738,6 +738,7 @@ function admin_log_table_row_labels(): array
             'admin.logs.grouped_row_note',
             'Grouped row; showing one representative entry.',
         ),
+        'message' => admin_log_english_t('admin.logs.message', 'Message'),
         'details' => admin_log_english_t('admin.logs.details', 'Details'),
         'context_match' => admin_log_english_t(
             'admin.logs.context_match',
@@ -787,10 +788,14 @@ function admin_log_export_labels(): array
             $fallback,
         );
     }
+    $labels['clipboard_limit'] = admin_log_english_t(
+        'admin.logs.actions.clipboard_limit',
+        'This selection is too large to copy at once. Narrow the selection or use Complete TXT export.',
+    );
     foreach ([
         'busy' => 'Another complete export is active. Try again when it finishes.',
         'recovery' => 'Export storage needs recovery. Existing work was left unchanged.',
-        'capacity' => 'Export storage is at capacity. Download or expire an existing result first.',
+        'capacity' => 'Complete TXT export storage is temporarily full. Expired exports are removed automatically. Try again later.',
     ] as $code => $fallback) {
         $labels['export_queue_' . $code] = admin_log_english_t(
             'admin.logs.export_queue_' . $code,
@@ -3155,7 +3160,7 @@ function cms_admin_log_export_job_failure_response(
     $fallback = match ($code) {
         'busy' => 'Another complete export is active. Try again when it finishes.',
         'recovery' => 'Export storage needs recovery. Existing work was left unchanged.',
-        'capacity' => 'Export storage is at capacity. Download or expire an existing result first.',
+        'capacity' => 'Complete TXT export storage is temporarily full. Expired exports are removed automatically. Try again later.',
         default => 'Unable to queue the complete export. Please try again.',
     };
     $message = admin_log_english_t(
@@ -3350,6 +3355,13 @@ function cms_admin_log_export_selection(): void
             is_string($_POST['time_sort'] ?? null) ? $_POST['time_sort'] : null,
         ),
     ];
+    // Existing browser bundles negotiate both receipt JSON and plain clipboard text.
+    $copy = ($_POST['clipboard'] ?? null) === '1'
+        || ($wantsJson && str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/plain'));
+    if ($copy) {
+        cms_admin_log_send_clipboard_export($filters, $scope === 'filtered' ? null : $selection);
+        return;
+    }
     $selectedGroups = array_filter(
         $selection,
         static fn(array $item): bool => !empty($item['group']),
@@ -3410,6 +3422,43 @@ function cms_admin_log_export_selection(): void
         if (connection_aborted()) {
             break;
         }
+    }
+}
+
+/**
+ * Send a complete clipboard response or a safe error before any log bytes are sent.
+ * @param array{category:string,severities:list<string>,q:string,time_sort:string} $filters Validated export filters.
+ * @param list<array{entry:array<string,int|string|null>,group:bool}>|null $selection Exact selection, or null for all matches.
+ * @return void Returns complete plain text or an authenticated error response.
+ */
+function cms_admin_log_send_clipboard_export(array $filters, ?array $selection): void
+{
+    try {
+        $export = \Gallery\Services\admin_log_prepare_clipboard_export($filters, $selection);
+    } catch (\LengthException) {
+        http_response_code(413);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo '{"code":"clipboard_limit"}';
+        return;
+    } catch (Throwable) {
+        http_response_code(503);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo '{"code":"unavailable"}';
+        return;
+    }
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Length: ' . $export['bytes']);
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    try {
+        fpassthru($export['stream']);
+    } finally {
+        fclose($export['stream']);
     }
 }
 

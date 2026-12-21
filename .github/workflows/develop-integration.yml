@@ -844,7 +844,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "${SOURCE_BRANCH}" =~ ^feature/[A-Za-z0-9._/-]+$ ]]
+          node --input-type=module <<'NODE'
+          import {validIntegrationBranch} from './.github/scripts/integration-branches.mjs';
+          process.exit(validIntegrationBranch(process.env.SOURCE_BRANCH) ? 0 : 1);
+          NODE
           [[ "${CANDIDATE_SHA}" =~ ^[a-f0-9]{40}$ ]]
           state=cleanup_failed
           if gh auth setup-git \

@@ -90,7 +90,7 @@ function audit_source_identity(string $root, ?string $git, string $base): array
  * @param string $root Repository root being audited.
  * @param ?string $git Available Git executable, or null when unavailable.
  * @param string $requestedBase Optional exact source base assertion supplied by the caller.
- * @return array{head_sha:?string,comparison_base:?string,requested_base:string,main_sha:?string,worktree_dirty:?bool,worktree_sha256:?string,index_sha256:?string,status_sha256:?string,staged_paths:int,unstaged_paths:int,untracked_paths:int,partially_staged_paths:int,source_files:int,blocker:?string} Source snapshot and a reason if complete evidence is unavailable.
+ * @return array{head_sha:?string,head_tree:?string,head_parents:list<string>,comparison_base:?string,requested_base:string,main_sha:?string,worktree_dirty:?bool,worktree_sha256:?string,index_sha256:?string,status_sha256:?string,staged_paths:int,unstaged_paths:int,untracked_paths:int,partially_staged_paths:int,source_files:int,blocker:?string} Source snapshot and a reason if complete evidence is unavailable.
  */
 function audit_authoring_source_identity(
     string $root,
@@ -102,6 +102,8 @@ function audit_authoring_source_identity(
         'comparison_base' => null,
         'requested_base' => $requestedBase,
         'main_sha' => null,
+        'head_tree' => null,
+        'head_parents' => [],
         'worktree_dirty' => null,
         'worktree_sha256' => null,
         'index_sha256' => null,
@@ -148,6 +150,13 @@ function audit_authoring_source_identity(
         if (trim($read(['rev-parse', '--is-shallow-repository'], 'inspect checkout history')) !== 'false') {
             throw new \RuntimeException('Feature BASIC comparison requires a complete Git history.');
         }
+        $commitMetadata = trim($read(['show', '-s', '--format=%T %P', $identity['head_sha']], 'resolve tree and parents'));
+        if (preg_match('/^[a-f0-9]{40}(?: [a-f0-9]{40})*$/D', $commitMetadata) !== 1) {
+            throw new \RuntimeException('Git could not provide exact tree and parent identities.');
+        }
+        $parents = explode(' ', $commitMetadata);
+        $identity['head_tree'] = array_shift($parents);
+        $identity['head_parents'] = $parents;
         $base = trim($read(
             ['merge-base', '--all', $identity['head_sha'], $identity['main_sha']],
             'find a common ancestor of HEAD and origin/main',

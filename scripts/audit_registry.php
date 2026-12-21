@@ -114,6 +114,8 @@ $registry = [
             'runtime-performance',
             'php-regression',
         ],
+        // The local planner appends exact registered consumer cases.
+        'local-focused' => ['git-diff-check', 'generated-source-check'],
         'quick' => [
             'php-fast',
             'runtime-performance',

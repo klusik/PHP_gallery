@@ -48,25 +48,33 @@ function candidate_run_generator(string $relativeScript, bool $check): int
 
 $args = array_slice($argv, 1);
 if ($args === ['--help'] || $args === ['-h']) {
-    echo "Usage: php scripts/prepare_candidate.php [--check]\n";
+    echo "Usage: php scripts/prepare_candidate.php [--check|--check-source]\n";
     echo
         "Stage new files before preparing; inventory membership follows the Git index.\n";
     echo
-        "--check performs all canonical freshness checks without writing files.\n";
+        "--check performs all canonical freshness checks without writing files.\n"
+        . "--check-source verifies translation mirrors and runtime module plans before hosted preparation.\n";
     exit(0);
 }
-if ($args !== [] && $args !== ['--check']) {
-    fwrite(STDERR, "Usage: php scripts/prepare_candidate.php [--check]\n");
+if ($args !== [] && $args !== ['--check'] && $args !== ['--check-source']) {
+    fwrite(STDERR, "Usage: php scripts/prepare_candidate.php [--check|--check-source]\n");
     exit(2);
 }
 
-$check = $args === ['--check'];
+$sourceOnly = $args === ['--check-source'];
+$check = $args !== [];
 $steps = [
     'generate_translation_fallbacks.php' => 'Checked-in PHP translation fallbacks',
     'generate_runtime_modules.php' => 'Reviewed runtime module dependencies and routes',
     'generate_production_files.php' => 'Git-index production and source-review inventory',
     'generate_manifest.php' => 'Final complete-byte integrity manifest',
 ];
+
+if ($sourceOnly) {
+    // Leaf edits can change the final manifest's file hashes. The hosted
+    // preparation owner generates and independently checks that exact manifest.
+    unset($steps['generate_production_files.php'], $steps['generate_manifest.php']);
+}
 
 echo
     'Candidate '
@@ -108,6 +116,8 @@ foreach ($steps as $script => $label) {
     }
 }
 echo
-    $check
-        ? "Candidate generated artifacts are current.\n"
-        : "Candidate artifacts prepared. Commit only changed generated files, then qualify the exact commit.\n";
+    match (true) {
+        $sourceOnly => "Candidate translation mirrors and runtime module plans are current.\n",
+        $check => "Candidate generated artifacts are current.\n",
+        default => "Candidate artifacts prepared. Commit only changed generated files, then qualify the exact commit.\n",
+    };

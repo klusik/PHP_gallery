@@ -2227,7 +2227,7 @@ Update-E-Mails können Sie unter Administration > Features oder in den Kontoeins
     'admin.logs.export_job_failed' => 'Der vollständige Export konnte nicht eingeplant werden. Bitte erneut versuchen.',
     'admin.logs.export_queue_busy' => 'Ein anderer vollständiger Export läuft bereits. Versuchen Sie es nach dessen Abschluss erneut.',
     'admin.logs.export_queue_recovery' => 'Der Exportspeicher muss wiederhergestellt werden. Vorhandene Dateien blieben unverändert. Wenden Sie sich an die Administration.',
-    'admin.logs.export_queue_capacity' => 'Der Exportspeicher ist voll. Laden Sie einen alten abgeschlossenen Export herunter oder entfernen Sie ihn vor dem nächsten Versuch.',
+    'admin.logs.export_queue_capacity' => 'Der Speicher für vollständige TXT-Exporte ist vorübergehend voll. Abgelaufene Exporte werden automatisch gelöscht. Versuchen Sie es später erneut.',
     'admin.logs.export_queue_unavailable' => 'Der vollständige Export konnte nicht eingeplant werden. Bitte erneut versuchen.',
     'admin.logs.actions.export_session_expired' => 'Ihre Admin-Sitzung ist abgelaufen. Melden Sie sich erneut an und starten Sie den Export noch einmal.',
     'admin.logs.export_zip_too_large' => 'Die ZIP-Datei überschreitet das Limit für eine Anfrage. Starten Sie einen vollständigen TXT-Export oder laden Sie eine Diagnoseübersicht mit Stichproben herunter.',

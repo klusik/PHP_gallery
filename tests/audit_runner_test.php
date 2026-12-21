@@ -45,6 +45,35 @@ require_once dirname(__DIR__) . '/scripts/audit_local_progress.php';
 require_once dirname(__DIR__) . '/scripts/audit_winapp.php';
 $registry = require dirname(__DIR__) . '/scripts/audit_registry.php';
 
+require_once dirname(__DIR__) . '/scripts/audit_local_plan.php';
+
+$docsPlan = \PhpGallery\Audit\audit_local_plan(['docs/ADMIN_DESIGN.md']);
+audit_test_assert(!$docsPlan['full'] && $docsPlan['owners'] === [], 'Reviewed Admin design documentation has no functional local owner.');
+$leafPlan = \PhpGallery\Audit\audit_local_plan([
+    'public/assets/styles/admin-logs.css',
+    'public/assets/gallery-modules/admin-logs.js',
+]);
+audit_test_assert(!$leafPlan['full']
+    && $leafPlan['owners']['php-regression'] === ['ui_component_ownership_test.php']
+    && $leafPlan['owners']['node-full'] === ['frontend_operational_policy_test.mjs']
+    && count($leafPlan['owners']['browser-map']) === 2,
+    'Admin Logs leaf changes retain all reviewed owners and deduplicate the shared browser fixture.');
+foreach ([
+    'public/assets/styles/ui-table.css',
+    'app/controllers/admin_logs.php',
+    'app/models/admin_logs.php',
+    'app/security.php',
+    'app/bootstrap.php',
+    'winapp/uploader/photos/qt/media.py',
+    'scripts/audit_registry.php',
+    'docs/CI_COVERAGE_REUSE_CONTRACT.md',
+    'unknown.txt',
+] as $unclassified) {
+    $plan = \PhpGallery\Audit\audit_local_plan(['public/assets/styles/admin-logs.css', $unclassified]);
+    audit_test_assert($plan['full'] && $plan['unclassified'] === [$unclassified],
+        'Shared or unclassified input must expand rather than inherit the narrow leaf plan.');
+}
+
 /**
  * Bound polling intervals while waiting for process-tree fixture readiness.
  * Type: integer.
@@ -1817,7 +1846,9 @@ try {
     unset($progress);
     $interrupted = PhpGallery\Audit\audit_read_local_progress($localProgressRoot, $progressPath);
     audit_test_assert(
-        $interrupted['status'] === 'INTERRUPTED' && !$interrupted['qualification_complete'],
+        $interrupted['status'] === 'INTERRUPTED' && !$interrupted['qualification_complete']
+            && $interrupted['suites']['winapp-partitioned']['status'] === 'INTERRUPTED'
+            && isset($interrupted['suites']['winapp-partitioned']['started_at']),
         'A released lease and unfinished checkpoint must never qualify a candidate.',
     );
 
@@ -1841,8 +1872,11 @@ try {
         ]);
         $progress->finish('FAIL', 1);
         $outcome = PhpGallery\Audit\audit_read_local_progress($localProgressRoot, $directory . '/progress.json');
+        $checkpoint = json_decode((string) file_get_contents($directory . '/task-winapp-partitioned.json'), true);
         audit_test_assert(
             $outcome['status'] === $expectedStatus && $outcome['suites']['winapp-partitioned']['exit_code'] === $exitCode
+                && $checkpoint['owner'] === 'winapp-partitioned' && $checkpoint['checkpoint_only'] === true
+                && isset($checkpoint['started_at'], $checkpoint['finished_at'])
                 && $outcome['suites']['winapp-partitioned']['failure']['abnormal_exit'] === ($exitCode < 0)
                 && $outcome['completed_suites'] === 1 && !$outcome['qualification_complete'],
             'Completed assertions must never turn a timeout or crash into qualification.',

@@ -120,5 +120,103 @@ const ADMIN_LOG_EXPORT_JOB_HASH_SLICE_BYTES = 4194304;
  */
 const ADMIN_LOG_EXPORT_JOB_MAX_PHASES_PER_SLICE = 10;
 
+/**
+ * Cap the rows prepared for one interactive clipboard response.
+ * Type: int. Units: rows. Scope: one synchronous clipboard request.
+ * Consumers: admin_log_prepare_clipboard_export().
+ * Rationale: fit routine filtered/group copies in one request, with complete TXT for larger sets.
+ * Value: 10000 rows.
+ */
+const ADMIN_LOG_CLIPBOARD_MAX_ROWS = 10000;
+
+/**
+ * Cap complete clipboard data before the browser materializes and selects it.
+ * Type: int. Units: bytes. Scope: one synchronous clipboard request.
+ * Consumers: admin_log_prepare_clipboard_export().
+ * Rationale: bound the transient stream and browser allocation independently of row count.
+ * Value: 16777216 bytes.
+ */
+const ADMIN_LOG_CLIPBOARD_MAX_BYTES = 16777216;
+
+/**
+ * Bound interactive copy work between keyset reads on shared hosting.
+ * Type: int. Units: seconds. Scope: one synchronous clipboard request.
+ * Consumers: admin_log_prepare_clipboard_export().
+ * Rationale: leave time for the response within ordinary PHP request budgets.
+ * Value: 10 seconds.
+ */
+const ADMIN_LOG_CLIPBOARD_MAX_SECONDS = 10;
+
+/**
+ * Prepare complete TXT in a request-owned stream without admitting a persistent job.
+ * @param array{category:string,severities:list<string>,q:string,time_sort:string} $filters Validated semantic filters.
+ * @param list<array{entry:array<string,int|string|null>,group:bool}>|null $selection Exact selection, or null for all matches.
+ * @return array{stream:resource,bytes:int} Rewound stream that the controller must close.
+ * @throws \LengthException When the selection exceeds an interactive copy budget.
+ * @throws RuntimeException When complete data cannot be prepared.
+ */
+function admin_log_prepare_clipboard_export(array $filters, ?array $selection): array
+{
+    $deadline = microtime(true) + ADMIN_LOG_CLIPBOARD_MAX_SECONDS;
+    $filters = admin_log_export_normalize_filters($filters);
+    $coordinates = admin_log_export_selection_coordinates($selection);
+    $categories = array_keys(admin_log_category_options());
+    $severities = array_keys(admin_log_severity_options());
+    $snapshot = admin_log_export_job_model_snapshot($filters, $categories, $severities, $coordinates);
+    $rowCount = (int) $snapshot['row_count'];
+    if ($rowCount > ADMIN_LOG_CLIPBOARD_MAX_ROWS
+        || (int) ($snapshot['max_row_bytes'] ?? 0) > ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES) {
+        throw new \LengthException('Clipboard export exceeds its interactive limit.');
+    }
+
+    $stream = fopen('php://temp', 'w+b');
+    if ($stream === false) {
+        throw new RuntimeException('Clipboard export stream is unavailable.');
+    }
+    $bytes = 0;
+    $cursor = 0;
+    $writtenRows = 0;
+    try {
+        while ($writtenRows < $rowCount) {
+            if (microtime(true) >= $deadline) {
+                throw new \LengthException('Clipboard export exceeds its interactive limit.');
+            }
+            $rows = admin_log_export_job_model_batch(
+                $filters,
+                (int) $snapshot['high_water_id'],
+                $cursor,
+                ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
+                $categories,
+                $severities,
+                $coordinates,
+                ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES,
+            );
+            if ($rows === [] || $writtenRows + count($rows) > $rowCount) {
+                throw new RuntimeException('Clipboard export selection changed.');
+            }
+            foreach ($rows as $row) {
+                $text = admin_log_export_text($row) . "\n";
+                $length = strlen($text);
+                if ($bytes + $length > ADMIN_LOG_CLIPBOARD_MAX_BYTES) {
+                    throw new \LengthException('Clipboard export exceeds its interactive limit.');
+                }
+                if (@fwrite($stream, $text) !== $length) {
+                    throw new RuntimeException('Clipboard export stream is unavailable.');
+                }
+                $bytes += $length;
+                $cursor = (int) $row['id'];
+                $writtenRows++;
+            }
+        }
+        if (!rewind($stream)) {
+            throw new RuntimeException('Clipboard export stream is unavailable.');
+        }
+    } catch (Throwable $exception) {
+        fclose($stream);
+        throw $exception;
+    }
+    return ['stream' => $stream, 'bytes' => $bytes];
+}
+
 require_once __DIR__ . '/admin_log_export_jobs/storage.php';
 require_once __DIR__ . '/admin_log_export_jobs/worker.php';

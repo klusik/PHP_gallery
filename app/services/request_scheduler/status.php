@@ -201,12 +201,20 @@ function request_scheduler_observe_task(string $id, int $now): array
                 'cache/admin-log-export-job.json',
             );
             $jobId = (string) ($marker['job_id'] ?? '');
-            $row['enabled'] = preg_match('/^[a-f0-9]{32}$/D', $jobId) === 1;
+            $active = preg_match('/^[a-f0-9]{32}$/D', $jobId) === 1;
+            $exportRoot = dirname(__DIR__, 3) . '/data/admin-log-exports';
+            $cleanup = !is_link($exportRoot) && is_dir($exportRoot);
+            $row['enabled'] = $active || $cleanup;
             $row['cadence'] = 0;
-            $row['next_at'] = $row['enabled']
-                ? max(0, (int) ($marker['next_run_at'] ?? $now))
-                : null;
-            $row['state'] = $row['enabled'] ? 'running' : 'idle';
+            if ($active) {
+                $row['next_at'] = max(0, (int) ($marker['next_run_at'] ?? $now));
+            } elseif ($cleanup) {
+                $retention = request_scheduler_read_scalars('cache/admin-log-export-cleanup.json');
+                $row['next_at'] = max(0, (int) ($retention['next_run_at'] ?? $now));
+            } else {
+                $row['next_at'] = null;
+            }
+            $row['state'] = $active ? 'running' : 'idle';
             break;
         case 'site':
             $row['enabled'] = site_maintenance_enabled()

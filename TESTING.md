@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.15.2. Release verification uses the
+This guide applies to PHP Gallery Version 1.15.3. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2961,9 +2961,35 @@ exact-candidate qualification and required platform or infrastructure evidence.
 php scripts/audit.php --profile=authoring
 ```
 
-Before a feature push or protected integration dispatch, verify the complete
-candidate with the local integration audit. In a configured disposable
-database environment, run the existing fixture launcher from the checkout.
+Before feature push or protected dispatch, run the central local planner and
+its selected cases on the same source inputs as authoring.
+
+```bash
+php scripts/audit.php --profile=local-focused
+```
+
+The plan checks an approved integration branch and verifies ancestry against
+the fetched develop ref. It retains both sides of renames and all tracked
+worktree edits. Reviewed documentation and Admin Logs stylesheet/module leaves
+have explicit consumers. Shared, unclear, security-sensitive, WinApp and CI
+inputs still require the complete local integration profile. Preserve the plan
+JSON, authoring report and selected case outcomes. The focused result has no
+authority over hosted BASIC or FULL. Missing selected capabilities or coverage
+block local qualification. The focused run verifies checked-in translation
+mirrors and runtime module plans before selected cases. Hosted preparation and
+exact-candidate preflight own the final generated production inventory and
+manifest. A complete local run can prepare those artifacts in a disposable
+checkout.
+
+An explicitly selected earlier `report.json` can satisfy the reviewed focused
+Node case via `--reuse-local-focused=cache/test-audit/RUN/report.json`. Both
+checkouts must be clean with matching tree, source, index, runtime and fixture
+inputs. The report retains the original SHA and time as historical evidence.
+Unavailable, changed or incomplete evidence runs the selected case again.
+Git, Chromium, PHP and Qt checks retain their current execution requirements.
+Hosted owners never consume this option.
+
+For a complete local run, use the existing fixture launcher.
 
 ```bash
 php scripts/gallery_workflow_run.php --audit-local-integration
@@ -2987,7 +3013,7 @@ database combinations independently.
 
 On Linux, use the CPython patch version in `.github/ci-python-version`, PHP
 CLI 8.5 with a `512M` memory limit, Node 22, and the native Linux job's Xvfb,
-xauth, DejaVu Sans and XCB/graphics packages. Install Chromium with a working
+xauth, DejaVu Sans, Liberation Sans, fontconfig and XCB/graphics packages. Install Chromium with a working
 sandbox and configure Apache's PHP module and a dedicated MySQL or MariaDB
 service as described in the disposable fixture instructions.
 [Linux WinApp job](.github/workflows/winapp-gallery-sections.yml) · [Disposable database setup](docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
@@ -3009,7 +3035,7 @@ reserve across the journey up to the trusted pointer click. The browser may
 use the unused startup reserve to finish publication and gallery navigation.
 The 225-second child limit and native fullscreen checks still apply.
 
-The prerequisite check exercises PHP and Node capabilities, temporary storage,
+The prerequisite check exercises PHP and Node capabilities, GD WebP round-trip and JPEG EXIF parsing, temporary storage,
 the owned database, an Apache PHP request, and the sandboxed Chromium fixture.
 The local and hosted native Linux coordinators share Xvfb at 1280 × 1024 × 24,
 XCB, a proportional font, pinned dependencies and the canonical partition plan.
@@ -3079,7 +3105,16 @@ php scripts/gallery_workflow_run.php --audit-diagnostics \
   cache/test-audit/repair-before/failure-inventory.json node-full
 ```
 
-The same disposable fixture and runtime preflight apply. PHP regressions,
+For a diagnostic batch consisting only of browser, Node or native WinApp
+owners, invoke the central audit directly. It admits the relevant capabilities
+and does not provision disposable DB or Apache. Set the required runtime
+executable for the selected owners. Its output remains diagnostic evidence.
+
+```bash
+php scripts/audit.php --profile=local-integration --diagnostic-inventory=INVENTORY.json
+```
+
+Diagnostic batches with web owners retain the disposable fixture and web preflight. PHP regressions,
 packaging, Node and Chromium use registered child IDs where available. Other
 owners, including partitioned WinApp, run the complete owning suite to retain
 their discovery and isolation contracts. An explicit additional suite always

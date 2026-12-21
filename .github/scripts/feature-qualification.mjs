@@ -9,6 +9,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import {isDeepStrictEqual} from 'node:util';
+import {validIntegrationBranch} from './integration-branches.mjs';
 import {readCoverageArtifact} from './artifact-transport.mjs';
 import {evidenceMatrixOwners,fullMatrixLogicalOwners} from './ci-owner-contract.mjs';
 import {maintenanceRows} from './maintenance-authority.mjs';
@@ -152,7 +153,7 @@ export function verifyFeatureOwners(repository,execution,retained,call) {
     const run=call(`repos/${repository}/actions/runs/${execution.run_id}`);
     // Publication can fail after successful execution; the sealed owner jobs, not aggregate green, qualify execution.
     if (run?.id!==Number(execution.run_id) || run.run_attempt!==Number(execution.run_attempt)
-        || run.path!=='.github/workflows/develop-integration.yml' || !/^(?:main|feature\/.+)$/.test(run.head_branch ?? '')
+        || run.path!=='.github/workflows/develop-integration.yml' || (run.head_branch!=='main' && !validIntegrationBranch(run.head_branch))
         || run.head_sha!==execution.workflow_sha || run.event!=='workflow_dispatch'
         || !['in_progress','completed'].includes(run.status) || ['cancelled','timed_out'].includes(run.conclusion)) {
         throw new Error('BLOCKED feature execution run is foreign, superseded or cancelled.');

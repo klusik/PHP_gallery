@@ -1,5 +1,70 @@
 # Patch notes
 
+## Version 1.15.3
+
+This patch made Admin Logs easier to scan and fixed copying log selections to
+the clipboard. It also improved local qualification and protected integration.
+
+### Highlights
+
+#### Admin Logs
+
+- Compacted the filter toolbar, added a Severity selection count, and aligned
+  the controls on larger screens. On smaller screens the controls reflow and
+  log entries remain available in a card layout.
+  [PR #596](https://github.com/klusik/PHP_gallery/pull/596)
+- Made ordinary desktop rows more compact and kept the full event identifier,
+  message and context available in expanded details.
+  [PR #596](https://github.com/klusik/PHP_gallery/pull/596)
+- Fixed clipboard copying when persistent TXT export storage is full. When
+  clipboard permission is denied, the complete result is available for manual
+  copying. [PR #596](https://github.com/klusik/PHP_gallery/pull/596)
+
+### Technical Details
+
+#### Admin Logs export and retention
+
+- Reused the authorized log selection and text formatter for clipboard and TXT
+  output. Clipboard output streams independently of the persistent export
+  queue. Large requests are bounded and provide explicit feedback.
+  [PR #596](https://github.com/klusik/PHP_gallery/pull/596)
+- Removed expired completed exports through existing maintenance and reclaimed
+  eligible space at export admission. Active and unexpired work retains its
+  existing protection. [PR #596](https://github.com/klusik/PHP_gallery/pull/596)
+
+#### Qualification and integration
+
+- Added local qualification planning for reviewed leaf changes. Shared changes
+  use the full local fixture. Added functional Chromium and PHP media probes,
+  separate owner checkpoints, and limited reuse of a verified content-only
+  Node result. [#476](https://github.com/klusik/PHP_gallery/issues/476)
+  [PR #597](https://github.com/klusik/PHP_gallery/pull/597)
+- Aligned working branch validation across the protected integration path.
+  Bound BASIC results to the successful native run and live source when GitHub
+  associates a custom check with a different suite for the same SHA.
+  [#476](https://github.com/klusik/PHP_gallery/issues/476)
+  [PR #597](https://github.com/klusik/PHP_gallery/pull/597)
+- Fixed the shell command that removes the integrated working branch under its
+  exact Git lease after publication.
+  [PR #598](https://github.com/klusik/PHP_gallery/pull/598)
+
+#### Verification
+
+- Exercised 1,001 Unicode log records at full export quota and checked real
+  clipboard contents, TXT downloads, filtered results, and compact row
+  geometry. [PR #596](https://github.com/klusik/PHP_gallery/pull/596)
+- Made the WinApp gallery refresh scenario wait for its catalogue worker to
+  finish releasing the loader.
+  [PR #597](https://github.com/klusik/PHP_gallery/pull/597)
+
+### User Impact
+
+#### For administrators
+
+- Admins can scan more log entries per screen, use Severity on narrow screens,
+  and copy the requested log selection without managing internal export files.
+  [PR #596](https://github.com/klusik/PHP_gallery/pull/596)
+
 ## Version 1.15.2
 
 This patch included WinApp 2.4.7 with more stable live flight phases in the OBS Overlay.

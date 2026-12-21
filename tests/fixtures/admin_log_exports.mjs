@@ -19,7 +19,7 @@ const labels = {selection_count: '{count} selected', select_first: 'Select a log
     preparing: 'Download requested', export_failed: 'Export failed', export_queue_busy: 'Another export is active.',
     export_queue_recovery: 'Export storage needs recovery.', export_queue_capacity: 'Export storage is full.',
     export_session_expired: 'Admin session ended. Sign in again.',
-    manual_copy: 'Copy manually', copy_logs: 'Copy logs', close: 'Close'};
+    clipboard_limit: 'Narrow the selection or use Complete TXT export.', manual_copy: 'Copy manually', copy_logs: 'Copy logs', close: 'Close'};
 const makeNode = (selectors = []) => {
     const listeners = new Map();
     const attributes = new Map();
@@ -47,6 +47,8 @@ let fetchStatus = 200;
 let fetchRedirected = false;
 let queueReceipt = null;
 let asyncCalls = 0;
+let resolveExportText = null;
+let deferExportText = false;
 let navigatedTo = '';
 let currentChoices = [makeNode(['[data-admin-log-export-choice]'])];
 currentChoices[0].checked = true;
@@ -129,7 +131,9 @@ const context = vm.createContext({document, console, HTMLElement: Object, WeakMa
             redirected: fetchRedirected,
             headers: {get: () => receipt ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8'},
             json: async () => receipt,
-            text: async () => 'Complete Unicode context: Příliš žluťoučký',
+            text: async () => deferExportText
+                ? new Promise(resolve => {resolveExportText = resolve;})
+                : 'Complete Unicode context: Příliš žluťoučký',
         };
     },
     navigator: {clipboard: {writeText: async text => {
@@ -155,6 +159,7 @@ assert.equal(requests[0].options.method, 'POST');
 assert.deepEqual([...requests[0].options.body.entries()], [
     ...formFields,
     ['export_tokens_json', JSON.stringify({'group:fixture-hash': '260:fixture-hash'})],
+    ['clipboard', '1'],
 ],
     'Clipboard POST must preserve CSRF, exact selected group token and active filters.');
 assert.equal(requests[0].options.headers.Accept, 'application/json, text/plain');
@@ -167,6 +172,7 @@ assert.deepEqual([...requests[1].options.body.entries()], [
     ['q', 'Message 260'],
     ['export_tokens_json', JSON.stringify({'group:fixture-hash': '260:fixture-hash'})],
     ['export_scope', 'selected'],
+    ['clipboard', '1'],
     ['log_ids[]', 'group:fixture-hash'],
 ], 'Grouped copy must send only its exact group token, active filters, and CSRF token.');
 
@@ -188,6 +194,11 @@ fetchOk = false;
 fetchStatus = 503;
 await click(copy);
 assert.equal(state.textContent, labels.export_failed, 'An HTTP failure must never be reported as a successful copy.');
+assert.equal(state.dataset.uiState, 'error');
+fetchStatus = 413;
+queueReceipt = {code: 'clipboard_limit'};
+await click(copy);
+assert.equal(state.textContent, labels.clipboard_limit);
 assert.equal(state.dataset.uiState, 'error');
 fetchOk = true;
 fetchStatus = 202;
@@ -221,6 +232,43 @@ assert.equal(await click(download), false, 'The browser must handle native file 
 let preventedSave = false;
 for (const listener of form.listeners.get('submit')) listener({submitter: save, preventDefault: () => {preventedSave = true;}});
 assert.equal(preventedSave, false, 'Scoped downloads must retain their native POST response.');
+// The browser must reserve the write during the original click, before a slow export resolves.
+context.Blob = Blob;
+/** Minimal ClipboardItem adapter that exposes the deferred MIME payload. */
+class FixtureClipboardItem {
+    /**
+     * Retain the deferred clipboard payload for the fixture's write method.
+     * @param {Record<string, Promise<Blob>>} payload Clipboard MIME payload.
+     * @returns {void} Stores the deferred payload.
+     */
+    constructor(payload) {
+        this.payload = payload;
+    }
+}
+context.ClipboardItem = FixtureClipboardItem;
+let pendingWrites = 0;
+context.navigator.clipboard.write = async ([item]) => {
+    pendingWrites++;
+    assert.equal(resolveExportText, null, 'Clipboard.write must run before awaiting the export body.');
+    copiedText = await (await item.payload['text/plain']).text();
+};
+deferExportText = true;
+await click(copy);
+assert.equal(pendingWrites, 1);
+assert.equal(state.textContent, labels.copying);
+assert.ok(resolveExportText);
+resolveExportText('Delayed Unicode export: Příliš žluťoučký');
+await new Promise(setImmediate);
+assert.equal(copiedText, 'Delayed Unicode export: Příliš žluťoučký');
+assert.equal(state.textContent, labels.copied);
+assert.equal(copy.disabled, false);
+deferExportText = false;
+resolveExportText = null;
+fetchRedirected = true;
+await click(copy);
+assert.equal(copiedText, 'Delayed Unicode export: Příliš žluťoučký', 'An expired session cannot overwrite clipboard contents.');
+assert.equal(state.textContent, labels.export_session_expired);
+fetchRedirected = false;
 console.log('Admin log export browser contracts: PASS');
 
 
