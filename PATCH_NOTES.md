@@ -1,5 +1,48 @@
 # Patch notes
 
+## Version 1.15.4
+
+This maintenance release updated the contribution workflow and strengthened
+qualification coverage for Admin Logs, cache ownership, and Qt loading.
+
+### Highlights
+
+#### Working branches and qualification
+
+- Documented how contributors save reviewed batches on ordinary GitHub working
+  branches before application qualification. Protected integration still
+  requires qualification of the final candidate.
+  [#476](https://github.com/klusik/PHP_gallery/issues/476)
+- Improved local test selection with per-path reasons and conservative fallback
+  for shared, generated, or unknown changes. Tightened validation of reusable
+  focused Node results.
+
+### Technical Details
+
+#### Tests
+
+- Extended real-browser Admin Logs checks to verify native TXT downloads,
+  complete clipboard content at the export quota, severity filtering, layout,
+  and selected-record updates.
+  [#460](https://github.com/klusik/PHP_gallery/issues/460)
+- Made the cache ownership regression independent of directory iteration
+  order and added a controlled overlapping load to exercise the Qt read-lane
+  guard.
+
+### User Impact
+
+#### For visitors and administrators
+
+- Public gallery and administrator workflows are unchanged in this patch.
+  The stronger regression checks provide more direct evidence for existing
+  administrative behavior.
+
+#### For maintainers
+
+- Contributors can save work to an authorized branch during implementation and
+  complete application qualification before protected integration.
+  [#476](https://github.com/klusik/PHP_gallery/issues/476)
+
 ## Version 1.15.3
 
 This patch made Admin Logs easier to scan and fixed copying log selections to
