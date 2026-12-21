@@ -351,7 +351,6 @@ function view_render_admin_logs_live(array $viewModel): void
         '<input type="hidden" name="log_page" value="'
             . $currentPage
             . '" data-admin-log-page-input>';
-    echo '<div class="admin-log-filter-main">';
     echo
         '<fieldset class="admin-log-filter-group admin-log-filter-scope"><legend>'
             . e((string) ($labels['filter_scope'] ?? 'Log scope'))
@@ -417,15 +416,13 @@ function view_render_admin_logs_live(array $viewModel): void
     echo
         '<details class="ui-disclosure admin-log-severity-disclosure"><summary class="ui-disclosure__summary"><span class="admin-log-severity-trigger-label">'
             . e((string) ($labels['severity'] ?? 'Severity'))
-            . '<span class="ui-chip ui-chip--metadata admin-log-severity-count" aria-hidden="true"'
+            . '<span class="ui-chip ui-chip--metadata admin-log-severity-count"'
             . ($selectedSeverities === [] ? ' hidden' : '')
             . '>'
             . e((string) count($selectedSeverities))
-            . '</span></span><span class="admin-log-severity-summary" data-admin-log-severity-summary>'
+            . '</span></span></summary><div class="ui-disclosure__body ui-surface ui-surface--elevated"><p class="ui-feedback admin-log-severity-summary" data-ui-state="info" data-admin-log-severity-summary>'
             . e((string) ($viewModel['severity_summary'] ?? ''))
-            . '</span></summary>';
-    echo
-        '<div class="ui-disclosure__body"><fieldset class="admin-log-severity-filter admin-log-filter-group" data-admin-log-severity-filter data-all-text="'
+            . '</p><fieldset class="admin-log-severity-filter admin-log-filter-group" data-admin-log-severity-filter data-all-text="'
             . e(
                 (string) (
                     $labels['severity_filter_all_summary']
@@ -473,8 +470,6 @@ function view_render_admin_logs_live(array $viewModel): void
                 ),
             )
             . '</a></fieldset></div></details>';
-    echo '</div>';
-    echo '<div class="admin-log-filter-footer">';
     echo
         '<div class="ui-field admin-log-filter-control admin-log-search-control"><label class="ui-field__label" for="admin-log-search">'
             . e((string) ($labels['search'] ?? 'Search'))
@@ -487,7 +482,6 @@ function view_render_admin_logs_live(array $viewModel): void
         '<div class="admin-log-filter-actions"><button type="submit" class="ui-button">'
             . e((string) ($labels['apply_filters'] ?? 'Apply filters'))
             . '</button></div>';
-    echo '</div>';
     echo '</form></section>';
 
     echo
@@ -632,7 +626,7 @@ function view_render_admin_logs_live(array $viewModel): void
             ))
             . '">';
     echo
-        '<div class="bulk-row"><div class="ui-field"><label class="ui-field__label" for="admin-log-bulk-status">'
+        '<div class="admin-log-bulk-row"><div class="ui-field"><label class="ui-field__label" for="admin-log-bulk-status">'
             . e((string) ($labels['bulk_set_selected'] ?? 'Bulk set selected'))
             . '</label><select class="ui-field__control" id="admin-log-bulk-status" name="status">';
     foreach ($statusOptions as $value => $label) {
@@ -845,7 +839,7 @@ function view_render_admin_log_table_rows(
                 . '</span></td>';
         echo '<td class="ui-table__cell" role="cell">' . e((string) ($entry['category'] ?? 'other')) . '</td>';
         echo
-            '<td class="ui-table__cell" role="cell"><details class="ui-disclosure log-entry-details"><summary class="ui-disclosure__summary"><code>'
+            '<td class="ui-table__cell" role="cell"><details class="ui-disclosure ui-disclosure--flat log-entry-details"><summary class="ui-disclosure__summary"><code>'
                 . e((string) ($entry['event_key'] ?? ''))
                 . '</code></summary>';
         echo
@@ -917,6 +911,10 @@ function view_render_admin_log_table_rows(
                 . e((string) ($labels['request_id'] ?? 'Request ID'))
                 . '</dt><dd>'
                 . e((string) ($entry['request_id'] ?? ''))
+                . '</dd><dt>'
+                . e((string) ($labels['message'] ?? 'Message'))
+                . '</dt><dd class="admin-log-detail-message">'
+                . e((string) ($entry['message'] ?? ''))
                 . '</dd>';
         echo '</dl>';
         if ($groupCount > 1 && !empty($entry['members_url'])) {
@@ -962,9 +960,22 @@ function view_render_admin_log_table_rows(
         }
         echo '</div></details></td>';
         echo
-            '<td class="ui-table__cell" role="cell"><span class="admin-log-message">'
+            '<td class="ui-table__cell" role="cell"><div class="admin-log-message-line"><span class="admin-log-message">'
                 . e((string) ($entry['message'] ?? ''))
                 . '</span>';
+        if (!empty($entry['context_pretty_json'])) {
+            echo
+                '<details class="ui-disclosure ui-disclosure--popover admin-log-context"><summary class="ui-disclosure__summary" title="'
+                    . e((string) ($labels['details'] ?? 'Details'))
+                    . '" aria-label="'
+                    . e((string) ($labels['details'] ?? 'Details'))
+                    . '">'
+                    . view_render_admin_log_icon('details')
+                    . '</summary><div class="ui-disclosure__body admin-log-detail-body"><pre>'
+                    . e((string) $entry['context_pretty_json'])
+                    . '</pre></div></details>';
+        }
+        echo '</div>';
         if (
             $query !== ''
             && stripos((string) ($entry['context_pretty_json'] ?? ''), $query)
@@ -977,20 +988,10 @@ function view_render_admin_log_table_rows(
                     . e($labels['context_match'] ?? 'Match in details')
                     . '</div>';
         }
-        if (!empty($entry['context_pretty_json'])) {
-            echo
-                '<details class="ui-disclosure admin-log-context"><summary class="ui-disclosure__summary" title="'
-                    . e((string) ($labels['details'] ?? 'Details'))
-                    . '" aria-label="'
-                    . e((string) ($labels['details'] ?? 'Details'))
-                    . '">'
-                    . view_render_admin_log_icon('details')
-                    . '</summary><div class="ui-disclosure__body admin-log-detail-body"><pre>'
-                    . e((string) $entry['context_pretty_json'])
-                    . '</pre></div></details>';
-        }
         echo '</td>';
-        echo '<td class="ui-table__cell" role="cell">' . e((string) ($entry['username'] ?? '')) . '</td>';
+        echo '<td class="ui-table__cell" role="cell"><span class="admin-log-user" title="'
+            . e((string) ($entry['username'] ?? ''))
+            . '">' . e((string) ($entry['username'] ?? '')) . '</span></td>';
         echo
             '<td class="ui-table__cell" role="cell">'
                 . view_render_admin_log_export_actions(

@@ -378,59 +378,109 @@ function setupAdminLogExports() {
             bulkForm.append(input);
         }
     };
+    /**
+     * Request the existing authenticated export and handle accepted background jobs.
+     * @param {HTMLButtonElement} button Copy control for a row or export scope.
+     * @returns {Promise<string|null>} Complete export text, or null after job navigation.
+     */
+    const requestCopyText = async button => {
+        let response;
+        const rowUrl = button.dataset.adminLogCopyUrl;
+        if (button.dataset.adminLogCopyGroup === '1') {
+            const row = button.closest('[data-admin-log-row]');
+            const choice = row?.querySelector('[data-admin-log-export-choice]');
+            if (!choice) throw new Error(labels.export_failed);
+            syncFilters();
+            const body = new FormData(bulkForm);
+            body.delete('log_ids[]');
+            body.delete('export_members[]');
+            body.set('export_scope', 'selected');
+            body.set('clipboard', '1');
+            body.append('log_ids[]', choice.value);
+            response = await fetch(toolbar.dataset.exportUrl, {
+                method: 'POST',
+                body,
+                headers: {'Accept': 'application/json, text/plain'},
+            });
+        } else if (rowUrl) {
+            response = await fetch(rowUrl, {headers: {'Accept': 'application/json, text/plain'}});
+        } else {
+            syncFilters();
+            const body = new FormData(bulkForm);
+            body.set('clipboard', '1');
+            response = await fetch(toolbar.dataset.exportUrl, {method: 'POST', body, headers: {'Accept': 'application/json, text/plain'}});
+        }
+        const contentType = response.headers.get('content-type') || '';
+        if (response.redirected || response.status === 401 || response.status === 403) {
+            throw new Error(labels.export_session_expired || labels.export_failed);
+        }
+        if (response.status === 202 && contentType.startsWith('application/json')) {
+            const receipt = await response.json();
+            const jobUrl = new URL(String(receipt.url || ''), window.location.href);
+            if (receipt.status !== 'queued' || jobUrl.origin !== window.location.origin) {
+                throw new Error(labels.export_failed);
+            }
+            setStatus(labels.preparing);
+            window.location.assign(jobUrl.href);
+            return null;
+        }
+        if (!response.ok && contentType.startsWith('application/json')) {
+            const receipt = await response.json();
+            const busy = labels.export_queue_busy || labels.export_failed;
+            const recovery = labels.export_queue_recovery || labels.export_failed;
+            const capacity = labels.export_queue_capacity || labels.export_failed;
+            const clipboard_limit = labels.clipboard_limit || labels.export_failed;
+            throw new Error({busy, recovery, capacity, clipboard_limit}[receipt.code] || labels.export_failed);
+        }
+        if (!response.ok || !contentType.startsWith('text/plain')) {
+            throw new Error('Log export failed.');
+        }
+        return response.text();
+    };
+
+    /**
+     * Start a Clipboard API write during the click and supply the export when it arrives.
+     * @param {Promise<string|null>} text Export text or a queued job result.
+     * @returns {Promise<boolean>} Whether the browser confirmed a clipboard write.
+     */
+    const writePendingCopy = async text => {
+        if (typeof ClipboardItem !== 'function' || typeof navigator.clipboard?.write !== 'function') {
+            return false;
+        }
+        // Some browsers require activation at write(), even when the export takes several seconds.
+        const content = text.then(value => {
+            if (value === null) throw new Error('Export queued');
+            return new Blob([value], {type: 'text/plain'});
+        });
+        // The browser may reject permissions before consuming the deferred payload.
+        content.catch(() => {});
+        try {
+            await navigator.clipboard.write([new ClipboardItem({'text/plain': content})]);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
+    /**
+     * Copy an authenticated export and expose the existing fallback if permission is denied.
+     * @param {HTMLButtonElement} button Clicked copy control.
+     * @returns {Promise<void>} Settles when feedback or the manual dialog is available.
+     */
     const exportLogs = async button => {
         if (!button || button.disabled) return;
         button.disabled = true;
         button.setAttribute('aria-busy', 'true');
         setStatus(labels.copying);
         try {
-            let response;
-            const rowUrl = button.dataset.adminLogCopyUrl;
-            if (button.dataset.adminLogCopyGroup === '1') {
-                const row = button.closest('[data-admin-log-row]');
-                const choice = row?.querySelector('[data-admin-log-export-choice]');
-                if (!choice) throw new Error(labels.export_failed);
-                syncFilters();
-                const body = new FormData(bulkForm);
-                body.delete('log_ids[]');
-                body.set('export_scope', 'selected');
-                body.append('log_ids[]', choice.value);
-                response = await fetch(toolbar.dataset.exportUrl, {
-                    method: 'POST',
-                    body,
-                    headers: {'Accept': 'application/json, text/plain'},
-                });
-            } else if (rowUrl) {
-                response = await fetch(rowUrl, {headers: {'Accept': 'application/json, text/plain'}});
-            } else {
-                syncFilters();
-                response = await fetch(toolbar.dataset.exportUrl, {method: 'POST', body: new FormData(bulkForm), headers: {'Accept': 'application/json, text/plain'}});
-            }
-            const contentType = response.headers.get('content-type') || '';
-            if (response.redirected || response.status === 401 || response.status === 403) {
-                throw new Error(labels.export_session_expired || labels.export_failed);
-            }
-            if (response.status === 202 && contentType.startsWith('application/json')) {
-                const receipt = await response.json();
-                const jobUrl = new URL(String(receipt.url || ''), window.location.href);
-                if (receipt.status !== 'queued' || jobUrl.origin !== window.location.origin) {
-                    throw new Error(labels.export_failed);
-                }
-                setStatus(labels.preparing);
-                window.location.assign(jobUrl.href);
+            const pendingText = requestCopyText(button);
+            const pendingWrite = writePendingCopy(pendingText);
+            const text = await pendingText;
+            if (text === null) return;
+            if (await pendingWrite) {
+                setStatus(labels.copied, 'success');
                 return;
             }
-            if (!response.ok && contentType.startsWith('application/json')) {
-                const receipt = await response.json();
-                const busy = labels.export_queue_busy || labels.export_failed;
-                const recovery = labels.export_queue_recovery || labels.export_failed;
-                const capacity = labels.export_queue_capacity || labels.export_failed;
-                throw new Error({busy, recovery, capacity}[receipt.code] || labels.export_failed);
-            }
-            if (!response.ok || !contentType.startsWith('text/plain')) {
-                throw new Error('Log export failed.');
-            }
-            const text = await response.text();
             try {
                 const previousFocus = document.activeElement;
                 const transfer = document.createElement('textarea');
@@ -492,6 +542,7 @@ function setupAdminLogExports() {
             const safeMessages = [
                 labels.export_failed,
                 labels.export_session_expired,
+                labels.clipboard_limit,
                 labels.export_queue_busy,
                 labels.export_queue_recovery,
                 labels.export_queue_capacity,
