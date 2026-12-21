@@ -10,6 +10,7 @@
  * Standalone Chromium fixture mechanism; no interactive browser runtime or dependency framework.
  */
 import {readFile, realpath} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
@@ -33,8 +34,11 @@ try {
     const workflowBrowserTimeoutMs = 280000;
     // Chromium launchers may exit before their actual browser process on Windows.
     // The owned DevTools session closes the real browser and its cache-holding children.
-    const {result: marker, timeoutDetail} = await runHeadlessBrowserFixture(executable, `${url}/__workflow_${token}`,
+    const {download: expectedDownload} = JSON.parse(await readFile(path.join(actual, 'browser-log-records.json'), 'utf8'));
+    const {result: marker, timeoutDetail, download} = await runHeadlessBrowserFixture(executable, `${url}/__workflow_${token}`,
         'workflow-browser-profile-', {timeoutMs: workflowBrowserTimeoutMs,
+            clipboardAccess: true,
+            downloadName: 'php-gallery-logs-filtered.txt',
             timeoutExpression: 'JSON.stringify({stage:window.__galleryWorkflowStage||"missing",readyState:document.readyState})',
             readResult: async () => {
             try { result = JSON.parse(await readFile(path.join(actual, 'browser-result.json'), 'utf8')); }
@@ -48,6 +52,22 @@ try {
         throw new Error('Browser result timeout' + (safeTimeoutDetail ? ' ' + safeTimeoutDetail : ''));
     }
     if (!result || !/^[a-zA-Z0-9 ._-]{1,100}$/.test(result.stage || '')) throw new Error('Invalid workflow result identity');
+    if (result.ok) {
+        const ids = [...download.matchAll(/^ID: (\d+)\r?$/gm)].map(match => match[1]);
+        const messages = [...download.matchAll(/^Message: ([^\r\n]*)\r?$/gm)].map(match => match[1]);
+        const {records, digest} = expectedDownload;
+        if (ids.length !== records.length || messages.length !== records.length
+            || !records.every(([id, message], index) => ids[index] === id && messages[index] === message)) {
+            throw new Error('Admin Logs native TXT download exact records mismatch');
+        }
+        if (createHash('sha256').update(download, 'utf8').digest('hex') !== digest) {
+            throw new Error('Admin Logs native TXT download complete payload mismatch');
+        }
+        if (!Number.isSafeInteger(result.adminLogsElapsedMs) || result.adminLogsElapsedMs <= 0) {
+            throw new Error('Admin Logs Chromium stage timing is missing');
+        }
+        console.log('PASS gallery workflow Admin Logs Chromium interaction ' + result.adminLogsElapsedMs + ' ms');
+    }
     console.log(`${result.ok ? 'PASS' : 'FAIL'} gallery workflow ${result.stage}`);
     if (!result.ok) {
         // Only the fixture's bounded allowlisted record is printed. Its HTTP

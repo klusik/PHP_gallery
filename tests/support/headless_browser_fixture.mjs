@@ -235,7 +235,9 @@ export async function readOwnedBrowserValue(send, expression, targetId, origin) 
  * @param {string} profilePrefix Unique disposable profile prefix under cache.
  * @param {{readResult?:function():Promise<string>,diagnosticState?:function():Record<string,unknown>,onRuntimeException?:function(string):void,identity?:string,startupTimeoutMs?:number,interactionTimeoutMs?:number,timeoutExpression?:string,timeoutMs?:number,viewport?:{width:number,height:number},safeAreaInsets?:{top:number,right:number,bottom:number,left:number},touchEmulation?:boolean,interact?:function({evaluate:function(string):Promise<BrowserJsonValue|undefined>,readPage:function(string):Promise<BrowserJsonValue|undefined>,captureScreenshot:function({fullPage?:boolean}=):Promise<string>,mouse:function('mouseMoved'|'mousePressed'|'mouseReleased',number,number,number,number=,BrowserMouseInputOptions=):Promise<void>,wheel:function(number,number,number,number):Promise<void>,key:function('keyDown'|'keyUp',string,number=):Promise<void>,touch?:function('touchStart'|'touchMove'|'touchEnd'|'touchCancel',number,number,number,number=):Promise<void>,setViewport:function(BrowserViewport):Promise<void>,setMediaFeatures:function(Array<{name:string,value:string}>):Promise<void>,setVisualViewportScale:function(number):Promise<void>}):Promise<void>}} options Optional owned result reader, sanitized owner identity and phase state, runtime-exception observer, startup, interaction and result deadlines, bounded timeout-diagnostic expression, explicit CSS-pixel viewport, CSS safe-area override, optional touch emulation, and native input interaction. When supplied, safeAreaInsets must give integer CSS-pixel values from 0 through 3840 for every side; the experimental override is applied before navigation and unsupported Chromium builds fail clearly. touchEmulation enables one emulated contact before navigation. Interaction callbacks start after the owned loopback document reaches its interactive state. The evaluator returns a JSON-compatible protocol value or undefined when DevTools omits one. readPage performs a passive read that tolerates only the existing exact owned-navigation transient. captureScreenshot returns base64 PNG bytes for the current full document by default; passing fullPage:false captures only the visible viewport, without navigating or starting another browser. Mouse, wheel and touch helpers dispatch native DevTools input using viewport CSS pixels. The mouse helper accepts optional inputOptions: button defaults to left for press/release and is ignored for movement; modifiers are an optional non-negative DevTools keyboard-modifier bit mask. setViewport updates the emulated CSS viewport and optional screen orientation without claiming a physical device; setMediaFeatures emulates explicit CSS media features for accessibility assertions. setVisualViewportScale emulates page scale for the visual viewport, not browser UI zoom.
  * @param {string} [options.timeoutExpression] Bounded page expression evaluated once after the result deadline to return optional diagnostics capped at 500 characters.
- * @return {Promise<{result:string, exitCode:number|null, timeoutDetail:string}>} Fixture marker, owned process exit code and optional bounded timeout diagnostic.
+ * @param {boolean} [options.clipboardAccess] Grant native clipboard access to this fixture origin in the disposable browser.
+ * @param {string} [options.downloadName] Expected safe basename of one native download confined to the disposable browser profile.
+ * @return {Promise<{result:string, exitCode:number|null, timeoutDetail:string, download?:string}>} Fixture marker, owned process exit code, optional bounded timeout diagnostic and requested downloaded UTF-8 bytes.
  */
 export async function runHeadlessBrowserFixture(executable, url, profilePrefix, options = {}) {
     if (typeof WebSocket !== 'function') throw new Error('[dependency] Native WebSocket support (Node 22+) is required for browser fixtures');
@@ -258,9 +260,13 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
     if (options.touchEmulation !== undefined && typeof options.touchEmulation !== 'boolean') {
         throw new Error('Owned Chromium touchEmulation must be a boolean');
     }
+    if (options.downloadName !== undefined && !/^[a-z0-9][a-z0-9.-]*\.txt$/.test(options.downloadName)) {
+        throw new Error('Owned Chromium downloadName must be a simple TXT basename');
+    }
     const cacheRoot = path.join(root, 'cache');
     const profile = await mkdtemp(path.join(cacheRoot, profilePrefix));
     const resolvedProfile = path.resolve(profile);
+    const downloadsDirectory = path.join(resolvedProfile, 'downloads');
     let browser;
     let debuggingSocket;
     let browserExit;
@@ -295,7 +301,13 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         return checkpointChain;
     };
     const recordStage = async (stage, outcome = 'observed') => {
-        stageEvidence.push({stage, outcome, elapsed_ms: Math.round(performance.now() - phaseStartedAt)});
+        const evidence = {stage, outcome, elapsed_ms: Math.round(performance.now() - phaseStartedAt)};
+        // Keep the latest heartbeat without evicting startup evidence during long journeys.
+        if (stage === 'result-waiting' && stageEvidence.at(-1)?.stage === stage) {
+            stageEvidence[stageEvidence.length - 1] = evidence;
+        } else {
+            stageEvidence.push(evidence);
+        }
         if (stageEvidence.length > 32) stageEvidence.shift();
         console.log('BROWSER PHASE ' + stage);
         await writeCheckpoint(stage, outcome).catch(() => {});
@@ -443,6 +455,16 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         }
         // Keep native focus and :focus-visible behavior available in this owned headless page.
         await command('Emulation.setFocusEmulationEnabled', {enabled: true}, sessionId);
+        if (options.clipboardAccess === true) {
+            await command('Browser.grantPermissions', {
+                origin: fixtureUrl.origin,
+                permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'],
+            });
+        }
+        if (options.downloadName !== undefined) {
+            await mkdir(downloadsDirectory);
+            await command('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: downloadsDirectory});
+        }
         // One explicit navigation avoids command-line startup stalls and never
         // reloads an already-running authenticated workflow.
         const navigation = await command('Page.navigate', {url}, sessionId);
@@ -695,7 +717,10 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         const exitCode = browser.exitCode;
         await recordStage('browser-exited');
         if (cleanupFailure) throw cleanupFailure;
-        return {result: fixtureResult, exitCode, timeoutDetail};
+        const download = options.downloadName !== undefined && /^BROWSER PASS\b/.test(fixtureResult)
+            ? await readFile(path.join(downloadsDirectory, options.downloadName), 'utf8')
+            : undefined;
+        return {result: fixtureResult, exitCode, timeoutDetail, download};
     } catch (caughtError) {
         let error = caughtError;
         if (error?.browserFailureCategory === 'teardown' && /^BROWSER FAIL\b/.test(fixtureResult)) {

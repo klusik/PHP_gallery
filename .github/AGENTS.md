@@ -54,12 +54,14 @@ export test. Run it only on an explicit owner request.
 
 ## Current operational sequence
 
-1. Finish source, tests, permanent docs and membership staging. Run the central
-   [authoring preflight and planned local qualification](../TESTING.md#agent-execution-rule)
-   before pushing. Resolve missing or failed local coverage on the final candidate.
-   Commit and push only the authorized working branch with an exact ref and a
-   checked remote-head lease. `candidate-preparation.yml` runs **Basic source
-   checks** with `--changed` on ordinary feature pushes.
+1. Save meaningful batches on the authorized working branch under the
+   [working push procedure](../TESTING.md#remote-work-checkpoints). Ordinary
+   pushes receive BASIC feedback for their exact SHA and may also match a scoped
+   CI trigger such as the website preview. Protected integration is dispatched
+   separately. Finalize source, tests, permanent docs and membership staging,
+   then complete the [authoring and planned local gates](../TESTING.md#agent-execution-rule)
+   for the candidate submitted to that integration. Resolve missing or failed
+   local coverage before submitting it.
 2. In **Integrate into develop**, select the intended main or feature workflow
    ref in GitHub and its source branch. The owner-selected feature workflow
    executes its changed tests/CI; it needs no preliminary main installation.

@@ -3465,8 +3465,9 @@ in the `flight/` domain owners.
 
 ## Verification
 
-From the repository root, run the central authoring preflight after meaningful
-edits and before pushing the current source.
+From the repository root, run the central authoring preflight before
+protected integration. Save work during development as described in the
+[working push procedure](../TESTING.md#remote-work-checkpoints).
 
 ```bat
 php scripts/audit.php --profile=authoring

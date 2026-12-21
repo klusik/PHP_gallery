@@ -333,7 +333,7 @@ if ($options['help']) {
       basic    PHP/JavaScript syntax and changed named-declaration documentation only.
       quick    Curated PHP smoke, fast Node/contracts, bootstrap probes and changed-file syntax checks.
       full     Complete source audit, including slow ZIP64, syntax, and available Chromium fixtures.
-      local-integration  Complete local pre-push audit with Qt, Chromium and a disposable database required.
+      local-integration  Complete pre-integration local audit requiring Qt, Chromium and a disposable database.
       release  Full audit plus release consistency, manifest freshness, and Git validation.
       release-preflight  Source checks before hosted preparation, including zero reliable findings.
       release-stage-b    Medium-cost source-only MVC and mutation contracts before release generation.
@@ -667,16 +667,22 @@ if ($isLocalFocusedProfile) {
         if ($ancestry['exit_code'] !== 0 || $ancestry['timed_out']) {
             throw new RuntimeException('Bring the working branch onto the verified develop base before qualifying it.');
         }
-        // --no-renames retains both the deleted source and new destination.
-        $delta = run_process([$git, 'diff', '--name-only', '-z', '--no-renames', $base, '--'], $root);
+        // --no-renames retains both paths and exposes their membership changes.
+        $delta = run_process([
+            $git, 'diff', '--name-status', '-z', '--no-renames',
+            '--no-ext-diff', '--ignore-submodules=none', $base, '--',
+        ], $root);
         if ($delta['exit_code'] !== 0 || $delta['timed_out']) {
             throw new RuntimeException('Cannot determine the complete local qualification delta.');
         }
-        $paths = $delta['stdout'] === '' ? [] : explode("\0", rtrim($delta['stdout'], "\0"));
-        $plan = PhpGallery\Audit\audit_local_plan($paths);
+        $changes = PhpGallery\Audit\parse_git_name_status_z($delta['stdout']);
+        if ($changes === null) {
+            throw new RuntimeException('Cannot classify an incomplete local qualification delta.');
+        }
+        $plan = PhpGallery\Audit\audit_local_plan($changes);
         $plan['develop'] = $base;
         $plan['branch'] = trim($branch['stdout']);
-        $plan['paths'] = $paths;
+        $plan['paths'] = array_column($changes, 'path');
         fwrite(STDOUT, json_encode($plan, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
         if ($persistReports) {
             file_put_contents($runDirectory . '/local-plan.json',
@@ -4705,7 +4711,7 @@ if ($tracksWorktree) {
         );
         if ($sourceIdentity['partially_staged_paths'] > 0) {
             fwrite(STDOUT, 'Partially staged paths: ' . $sourceIdentity['partially_staged_paths']
-                . '. Review the index and verify the actual commit before pushing.' . "\n");
+                . '. Review the index and verify the actual commit before protected integration.' . "\n");
         }
     }
 }

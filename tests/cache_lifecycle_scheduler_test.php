@@ -127,8 +127,6 @@ namespace {
                 'run_directory' => 'cache/test-audit/20261001-000000-123',
             ],
         ];
-        // Sort this producer after the large workspace queue so the initial
-        // bounded early-cleanup opportunity cannot consume the race candidate.
         mkdir($root . '/cache/website-ci-overlap/child', 0775, true);
         file_put_contents($root
             . '/cache/website-ci-overlap/child/latest.json', json_encode(
@@ -146,10 +144,13 @@ namespace {
             'Fresh manual scan was silently approved.',
         );
         $GLOBALS['cache_lifecycle_test_now'] += 3601;
+        // Let the scheduler replace the expired manual identity and take its first
+        // inventory slice. Continue inventory explicitly so the ownership change
+        // below happens after queueing and before any cleanup, in any directory order.
         $result = \Gallery\Services\cache_lifecycle_scheduled_run(
             1,
             'cli_cron',
-            2,
+            1,
         );
         scheduler_assert(
             !\Gallery\Services\cache_lifecycle_inventory_slice($manualId)['ok'],

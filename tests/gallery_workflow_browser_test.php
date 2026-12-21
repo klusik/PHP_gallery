@@ -17,6 +17,39 @@ require_once __DIR__ . '/support/gallery_workflow_safety.php';
 use function GalleryWorkflow\check;
 use function GalleryWorkflow\fixtureDatabase;
 use function GalleryWorkflow\validateFixture;
+use function Gallery\Services\admin_log_export_text;
+use function Gallery\Services\admin_log_export_job_ensure_root;
+use function Gallery\Services\admin_log_export_job_storage_usage;
+use const Gallery\Services\ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES;
+
+/**
+ * Type: int. Units: records. Scope: one short browser clipboard regression.
+ * Consumers: Admin Logs browser fixture seeding and exact payload validation.
+ * Rationale: exercise the filtered copy path across its historical 1000-record export boundary.
+ */
+const BROWSER_LOG_COPY_ROWS = 1001;
+
+/**
+ * Prepare expected transport records from the independently seeded database rows.
+ *
+ * @param PDO $pdo Private migrated fixture database connection.
+ * @param string $eventKey Exact event key owned by one export scenario.
+ * @return array{records:list<array{string,string}>,digest:string} Ordered IDs and Unicode messages, plus the digest of the complete canonical TXT stream.
+ */
+function workflow_admin_log_export_expectation(PDO $pdo, string $eventKey): array
+{
+    $select = $pdo->prepare(
+        'SELECT * FROM admin_logs WHERE event_key = ? ORDER BY created_at ASC, id ASC',
+    );
+    $select->execute([$eventKey]);
+    $records = [];
+    $digest = hash_init('sha256');
+    foreach ($select as $row) {
+        $records[] = [(string) $row['id'], (string) $row['message']];
+        hash_update($digest, admin_log_export_text($row) . "\n");
+    }
+    return ['records' => $records, 'digest' => hash_final($digest)];
+}
 
 $browser = (string) getenv('GALLERY_WORKFLOW_BROWSER');
 if (
@@ -83,7 +116,69 @@ try {
         ], JSON_THROW_ON_ERROR),
     ]);
     $smartId = (int) $pdo->lastInsertId();
+    $logEventKey = 'browser-log-' . $token;
+    $severitySettingKey = 'admin_logs_severity_filter_json';
+    $savedSeveritySetting = $pdo->prepare(
+        'SELECT setting_value FROM app_settings WHERE setting_key = ?',
+    );
+    $savedSeveritySetting->execute([$severitySettingKey]);
+    $previousSeveritySetting = $savedSeveritySetting->fetchColumn();
+    $logFixturePath = $directory . '/browser-log-records.json';
+    require_once $directory . '/app/services/translations.php';
+    require_once $directory . '/app/services/logs.php';
+    require_once $directory . '/app/services/admin_log_export_jobs.php';
+    $exportRoot = admin_log_export_job_ensure_root();
+    $quotaDirectory = $exportRoot . '/' . $token . '00000000';
+    $quotaPath = $quotaDirectory . '/artifact.txt';
+    $ownsQuotaDirectory = false;
     try {
+        $insertLog = $pdo->prepare(
+            'INSERT INTO admin_logs '
+                . '(level, category, severity, event_key, message, request_id, context_json, created_at, status) '
+                . "VALUES (?, 'admin', ?, ?, ?, ?, ?, NOW(), 'todo')",
+        );
+        $pdo->beginTransaction();
+        foreach (['info', 'warning', 'error'] as $severity) {
+            $message = 'Příliš žluťoučký ' . $severity;
+            $insertLog->execute([
+                $severity,
+                $severity,
+                $logEventKey . '-sample',
+                $message,
+                'id' . $token,
+                null,
+            ]);
+        }
+        // The copy records are independent of the sample whose status changes in the bulk action.
+        for ($index = 0; $index < BROWSER_LOG_COPY_ROWS; $index++) {
+            $message = 'Příliš žluťoučký záznam ' . $index;
+            $insertLog->execute([
+                'info', 'info', $logEventKey . '-copy', $message, 'id' . $token,
+                '{"source":"browser","detail":"Příliš žluťoučký"}',
+            ]);
+        }
+        $pdo->commit();
+        $clipboard = workflow_admin_log_export_expectation($pdo, $logEventKey . '-copy');
+        $download = workflow_admin_log_export_expectation($pdo, $logEventKey . '-sample');
+        check(count($clipboard['records']) === BROWSER_LOG_COPY_ROWS
+            && count($download['records']) === 3, 'Admin Logs fixture has every intended record.');
+        check(file_put_contents($logFixturePath, json_encode([
+            'clipboard' => $clipboard,
+            'download' => $download,
+        ], JSON_THROW_ON_ERROR)) !== false, 'Admin Logs expected records were not written.');
+        // A sparse file fills the logical persistent quota without a large write.
+        check(mkdir($quotaDirectory, 0700), 'Admin Logs quota fixture directory unavailable.');
+        $ownsQuotaDirectory = true;
+        $quota = fopen($quotaPath, 'x');
+        check(is_resource($quota), 'Admin Logs quota artifact unavailable.');
+        try {
+            check(ftruncate($quota, ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES),
+                'Admin Logs could not fill its fixture quota.');
+        } finally {
+            fclose($quota);
+        }
+        check(admin_log_export_job_storage_usage() === ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES,
+            'Admin Logs must observe the full persistent export quota.');
         $process = proc_open(
             [
                 (string) (getenv('GALLERY_WORKFLOW_NODE') ?: 'node'),
@@ -105,8 +200,47 @@ try {
         check(is_resource($process), 'Browser runner unavailable.');
         fclose($pipes[0]);
         $browserStatus = proc_close($process);
+        if ($browserStatus === 0) {
+            $logStatus = $pdo->prepare(
+                'SELECT severity, status FROM admin_logs WHERE event_key = ? ORDER BY id',
+            );
+            $logStatus->execute([$logEventKey . '-sample']);
+            check(
+                $logStatus->fetchAll(PDO::FETCH_KEY_PAIR) === [
+                    'info' => 'todo', 'warning' => 'done', 'error' => 'todo',
+                ],
+                'Admin Logs bulk update must persist only the selected warning row.',
+            );
+            $exportDirectories = glob($exportRoot . '/*', GLOB_ONLYDIR);
+            check($exportDirectories === [$quotaDirectory],
+                'Admin Logs clipboard export must not create persistent export jobs.');
+        }
     } finally {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         $pdo->prepare('DELETE FROM smart_galleries WHERE id = ?')->execute([$smartId]);
+        $pdo->prepare('DELETE FROM admin_logs WHERE event_key IN (?, ?)')
+            ->execute([$logEventKey . '-copy', $logEventKey . '-sample']);
+        if (is_file($logFixturePath)) {
+            unlink($logFixturePath);
+        }
+        if ($ownsQuotaDirectory) {
+            if (is_file($quotaPath)) {
+                unlink($quotaPath);
+            }
+            rmdir($quotaDirectory);
+        }
+        if ($previousSeveritySetting === false) {
+            $pdo->prepare('DELETE FROM app_settings WHERE setting_key = ?')
+                ->execute([$severitySettingKey]);
+        } else {
+            $pdo->prepare(
+                'INSERT INTO app_settings (setting_key, setting_value, updated_at) '
+                    . 'VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE '
+                    . 'setting_value = VALUES(setting_value), updated_at = NOW()',
+            )->execute([$severitySettingKey, $previousSeveritySetting]);
+        }
     }
     if ($browserStatus !== 0) {
         // The Node runner emits only safe categorized fixture records; preserve

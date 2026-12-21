@@ -499,6 +499,15 @@ if ($path === '/__workflow_' . $token) {
                 JSON_HEX_TAG,
             )
             . '</script>';
+    $logFixturePath = __DIR__ . '/browser-log-records.json';
+    if (is_file($logFixturePath)) {
+        echo '<script id="admin-log-records" type="application/json">'
+            . json_encode(
+                json_decode((string) file_get_contents($logFixturePath), true, 512, JSON_THROW_ON_ERROR),
+                JSON_HEX_TAG | JSON_THROW_ON_ERROR,
+            )
+            . '</script>';
+    }
     echo
         '<iframe id="application" title="Disposable gallery" style="width:1280px;height:900px"></iframe>';
     echo '<script src="/__workflow_' . $token . '.js"></script></body></html>';

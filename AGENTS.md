@@ -86,9 +86,9 @@ reset, delete, ref update or merge). Integration, squash, release, tags and
 publication require separate explicit authorization. Use approved maintainer
 workflows for protected writes. Preserve all protections.
 
-Check remote heads before writes. Use non-forced updates and exact refs
-(`git push origin HEAD:refs/heads/feature/example`). Integrate concurrent bot
-commits before fixes and preserve others' work. For authorized squash, use an
+Check remote heads before writes. Use fast-forward updates and exact refs
+(`git push origin HEAD:refs/heads/feature/example`) for ordinary working pushes.
+Integrate concurrent bot commits before fixes and preserve others' work. For authorized squash, use an
 exact old-head lease and the [checkpoint](.github/AGENTS.md#squash-checkpoint-after-preparation).
 Avoid routine ref pruning.
 
@@ -136,8 +136,11 @@ Avoid new MVC baseline debt.
 
 ## Mandatory Agent Verification Contract
 
-Run `authoring` and `local-focused` against the same source inputs before
-feature pushes and protected dispatch. Use the complete disposable
+Save reviewed batches directly on the authorized working branch using the
+[working push procedure](TESTING.md#remote-work-checkpoints). Work in progress
+may be committed and pushed before application qualification. Run `authoring`
+and `local-focused` against the same final source inputs before protected
+dispatch. Use the complete disposable
 `local-integration` profile when the central planner reports shared or
 unclassified paths, and for changes to qualification authority. Treat
 missing or failed selected coverage as blocking. Keep the plan and audit

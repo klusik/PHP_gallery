@@ -7338,6 +7338,7 @@ class QtBackendTests(_NativeQtAppFixture):
         Returns:
             None: Verifies the disconnected card, actual ratio labels and
                 stable tree, focused photo and range anchor after navigation.
+                An ordinary tree refresh leaves an in-flight photo read intact.
                 A tree-only rename keeps the authorized renderer and selection.
                 Only the exact linked capture paints the heading and collapsed parents.
         """
@@ -7354,12 +7355,35 @@ class QtBackendTests(_NativeQtAppFixture):
                 1: (PhotoRow(1, 'Root photo', LinkedPhoto(1, 'Root photo')),),
                 2: tuple(PhotoRow(index, str(index), LinkedPhoto(index, str(index))) for index in range(2, 17)),
             }
+            root_read_entered = Event()
+            release_root_read = Event()
+
+            def read_photos(
+                _session: LinkingSession, gallery: int, cancelled: Event,
+            ) -> tuple[PhotoRow, ...]:
+                """Hold the root catalogue read until the overlapping refresh is exercised.
+
+                Args:
+                    _session (LinkingSession): Linked authority captured by the worker.
+                    gallery (int): Selected physical gallery ID.
+                    cancelled (Event): Cancellation fence for this worker generation.
+                Returns:
+                    tuple[PhotoRow, ...]: Exact catalogue rows for the selected gallery.
+                Raises:
+                    AssertionError: The fixture timed out or the refresh cancelled the read.
+                """
+                if gallery == 1:
+                    root_read_entered.set()
+                    self.assertTrue(release_root_read.wait(SCENE_WAIT_MS / 1000))
+                    self.assertFalse(cancelled.is_set())
+                return rows[gallery]
+
             window = QtWindow(profile, '1.7.1', '', 500, False)
             photos = window.photos
             renamed = (galleries[0], LinkedGallery(2, 1, 'Renamed child'))
             with (mock.patch('uploader.photos.qt.media.read_gallery_photos',
-                             side_effect=lambda _session, gallery, _cancel: rows[gallery]) as photo_reads,
-                  mock.patch('uploader.photos.qt.media.read_gallery_tree', return_value=renamed),
+                             side_effect=read_photos) as photo_reads,
+                  mock.patch('uploader.photos.qt.media.read_gallery_tree', return_value=renamed) as tree_reads,
                   mock.patch('uploader.photos.qt.media.stream_thumbnails')):
                 try:
                     window.show()
@@ -7394,6 +7418,13 @@ class QtBackendTests(_NativeQtAppFixture):
                     restored = []
                     photos.restoreScroll.connect(lambda _first, focus: restored.append(focus))
                     tree.setCurrentItem(parent)
+                    self.wait_for(root_read_entered.is_set, 'Root catalogue read did not enter.')
+                    photos.refresh_gallery_tree()
+                    self.assertEqual(gettext('A gallery request is already in progress.'), photos.status.text())
+                    self.assertEqual(1, photos._gallery_id)
+                    self.assertEqual('Root', photos._gallery_title.text())
+                    tree_reads.assert_not_called()
+                    release_root_read.set()
                     self.wait_for(lambda: photos.model.rows == rows[1])
                     self.assertEqual(1, load_photos_tree_preferences(path).selected)
                     tree.setCurrentItem(parent.child(0))
@@ -7403,6 +7434,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     # The selection can be published before the catalogue worker
                     # exits. A tree refresh intentionally refuses a busy loader.
                     self.wait_for(lambda: not photos._load.busy(), 'Gallery selection loader did not finish.')
+                    tree_reads.assert_not_called()
                     reads_before_refresh = photo_reads.call_count
                     render_revision = photos._revision
                     photos.refresh_gallery_tree()
@@ -7413,6 +7445,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertEqual(2, photos._gallery_id)
                     self.assertIn(selected, photos.model.selected)
                     self.assertEqual(reads_before_refresh, photo_reads.call_count)
+                    tree_reads.assert_called_once()
                     self.assertEqual(render_revision, photos._revision)
                     parent = tree.topLevelItem(0)
                     parent.setExpanded(False)
@@ -7427,6 +7460,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertFalse(photos._capture_markers)
                     self.assertTrue(photos._capture_heading.isHidden())
                 finally:
+                    release_root_read.set()
                     self.exit_window_and_drain_profile(window)
 
     def test_qt_preload_worker_start_refusal_restores_owner(self) -> None:
