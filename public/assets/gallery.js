@@ -130,7 +130,7 @@ import {
     setupAdminMediaRenamer,
     setupAdminMetadataOrganizer,
     setupAdminTrashActions,
-} from './gallery-modules/admin-operations.js?v=20261220-stage5-adoption-v1';
+} from './gallery-modules/admin-operations.js?v=20261221-log-clipboard';
 
 /**
  * Runs a setup callback after the DOM is ready.

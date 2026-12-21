@@ -107,10 +107,22 @@ function admin_log_export_job_marker_write(
     if (preg_match('/^[a-f0-9]{32}$/D', $jobId) !== 1) {
         throw new RuntimeException('Export job marker is invalid.');
     }
-    $json = json_encode([
+    admin_log_export_job_write_schedule($path, [
         'job_id' => $jobId,
         'next_run_at' => max(0, $nextRunAt),
-    ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    ]);
+}
+
+/**
+ * Publish bounded export scheduling data atomically for passive request observations.
+ * @param string $path Private destination in the application cache.
+ * @param array<string,int|string> $schedule Due time and optional active job identity.
+ * @return void Replaces the marker only after the new data is complete.
+ * @throws RuntimeException When marker storage fails.
+ */
+function admin_log_export_job_write_schedule(string $path, array $schedule): void
+{
+    $json = json_encode($schedule, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     $temporary = tempnam(dirname($path), '.admin-log-export-marker-');
     if ($temporary === false) {
         throw new RuntimeException('Export job marker is unavailable.');
@@ -469,6 +481,56 @@ function admin_log_export_job_clean_scratch(string $jobId): void
 }
 
 /**
+ * Return the expiry of a terminal export checkpoint, using the original completion time.
+ * @param array<string,mixed> $state Durable export checkpoint.
+ * @return ?int First instant at which retention permits removal, or null for resumable work.
+ */
+function admin_log_export_job_expires_at(array $state): ?int
+{
+    $status = (string) ($state['status'] ?? '');
+    if (!in_array($status, ['completed', 'failed', 'cancelled'], true)) {
+        return null;
+    }
+    $updatedAt = (string) ($state['completed_at'] ?? $state['updated_at'] ?? '');
+    $timestamp = $updatedAt !== '' ? strtotime($updatedAt . ' UTC') : false;
+    return $timestamp === false ? null : $timestamp + ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS;
+}
+
+/**
+ * Remove an expired checkpoint only after obtaining the worker lease and rechecking it.
+ * @param string $jobId Validated child of the export root.
+ * @param int $now UTC epoch of the prune pass.
+ * @param bool $unreadable Whether the observed directory had no readable checkpoint.
+ * @return bool Whether the directory was removed.
+ */
+function admin_log_export_job_remove_expired(string $jobId, int $now, bool $unreadable = false): bool
+{
+    $directory = admin_log_export_job_directory($jobId);
+    $lastModified = @filemtime($directory);
+    $lock = admin_log_export_job_lock($jobId);
+    if (!is_resource($lock)) {
+        return false;
+    }
+    try {
+        try {
+            $expiresAt = admin_log_export_job_expires_at(admin_log_export_job_read_state($jobId));
+        } catch (Throwable) {
+            $expiresAt = $unreadable && is_int($lastModified)
+                ? $lastModified + ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS
+                : null;
+        }
+        if ($expiresAt === null || $expiresAt > $now) {
+            return false;
+        }
+        admin_log_export_job_remove_tree($jobId);
+        clearstatcache(true, $directory);
+        return !is_dir($directory);
+    } finally {
+        fclose($lock);
+    }
+}
+
+/**
  * Reclaim expired job directories and report the remaining bounded inventory.
  *
  * @return list<array<string,mixed>> Recent valid job checkpoints in newest-first order.
@@ -477,6 +539,7 @@ function admin_log_export_job_prune(): array
 {
     $root = admin_log_export_job_ensure_root();
     $jobs = [];
+    $now = time();
     foreach (scandir($root) ?: [] as $child) {
         if (preg_match('/^[a-f0-9]{32}$/D', $child) !== 1) {
             continue;
@@ -490,16 +553,14 @@ function admin_log_export_job_prune(): array
         } catch (Throwable) {
             $updated = @filemtime($directory);
             if (is_int($updated)
-                && time() - $updated > ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS) {
-                admin_log_export_job_remove_tree($child);
+                && $now - $updated >= ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS) {
+                admin_log_export_job_remove_expired($child, $now, true);
             }
             continue;
         }
-        $updatedAt = strtotime((string) ($state['updated_at'] ?? ''))
-            ?: (int) (@filemtime($directory) ?: 0);
-        if ($updatedAt > 0
-            && time() - $updatedAt > ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS) {
-            admin_log_export_job_remove_tree($child);
+        $expiresAt = admin_log_export_job_expires_at($state);
+        if ($expiresAt !== null && $expiresAt <= $now
+            && admin_log_export_job_remove_expired($child, $now)) {
             continue;
         }
         $jobs[] = $state;
@@ -547,6 +608,79 @@ function admin_log_export_job_create(
 }
 
 /**
+ * Normalize the semantic filters shared by clipboard and complete TXT exports.
+ * @param array{category?:string,severities?:list<string>,q?:string} $filters Requested export filters.
+ * @return array{category:string,severities:list<string>,q:string} Canonical filter scope.
+ * @throws RuntimeException When the search text exceeds the existing export bound.
+ */
+function admin_log_export_normalize_filters(array $filters): array
+{
+    $query = is_string($filters['q'] ?? null) ? trim($filters['q']) : '';
+    if (strlen($query) > 200) {
+        throw new RuntimeException('The export filter is too long.');
+    }
+    $validSeverities = array_keys(admin_log_severity_options());
+    $severities = array_values(array_intersect(
+        $validSeverities,
+        is_array($filters['severities'] ?? null)
+            ? $filters['severities']
+            : [],
+    ));
+    return [
+        'category' => is_string($filters['category'] ?? null)
+            ? $filters['category']
+            : '',
+        'severities' => $severities,
+        'q' => $query,
+    ];
+}
+
+/**
+ * Reduce validated log selections to the same exact SQL coordinates for copy and TXT.
+ * @param list<array{entry:array<string,int|string|null>,group:bool}>|null $selection Validated row and group selection, or null for all matches.
+ * @return array{row_ids:list<int>,groups:list<array<string,string>>}|null Raw identities and stable group dimensions.
+ * @throws RuntimeException When a non-null selection is incomplete.
+ */
+function admin_log_export_selection_coordinates(?array $selection): ?array
+{
+    if ($selection === null) {
+        return null;
+    }
+    if ($selection === [] || count($selection) > 500) {
+        throw new RuntimeException('The export selection is invalid.');
+    }
+    $rowIds = [];
+    $groups = [];
+    foreach ($selection as $item) {
+        $entry = $item['entry'] ?? null;
+        if (!is_array($entry)) {
+            throw new RuntimeException('The export selection is invalid.');
+        }
+        if (!empty($item['group'])) {
+            $dimensions = [];
+            foreach (admin_log_group_columns() as $column) {
+                $dimensions[$column] = isset($entry[$column])
+                    ? (string) $entry[$column]
+                    : '';
+            }
+            $dimensions['group_hash'] =
+                admin_log_group_hash_for_entry($dimensions);
+            $groups[] = $dimensions;
+        } else {
+            $id = max(0, (int) ($entry['id'] ?? 0));
+            if ($id <= 0) {
+                throw new RuntimeException('The export selection is invalid.');
+            }
+            $rowIds[] = $id;
+        }
+    }
+    return [
+        'row_ids' => array_values(array_unique($rowIds)),
+        'groups' => $groups,
+    ];
+}
+
+/**
  * Validate and persist a new export job while holding the creation lease.
  *
  * @param array{category?:string,severities?:list<string>,q?:string} $filters Validated semantic filters from the authenticated controller.
@@ -568,59 +702,9 @@ function admin_log_export_job_create_locked(
     if (admin_log_export_job_orphan_count() > 0) {
         throw new RuntimeException('Export job storage requires recovery.');
     }
-    $query = is_string($filters['q'] ?? null) ? trim($filters['q']) : '';
-    if (strlen($query) > 200) {
-        throw new RuntimeException('The export filter is too long.');
-    }
+    $normalizedFilters = admin_log_export_normalize_filters($filters);
     $validSeverities = array_keys(admin_log_severity_options());
-    $severities = array_values(array_intersect(
-        $validSeverities,
-        is_array($filters['severities'] ?? null)
-            ? $filters['severities']
-            : [],
-    ));
-    $normalizedFilters = [
-        'category' => is_string($filters['category'] ?? null)
-            ? $filters['category']
-            : '',
-        'severities' => $severities,
-        'q' => $query,
-    ];
-    $normalizedSelection = null;
-    if ($selection !== null) {
-        if ($selection === [] || count($selection) > 500) {
-            throw new RuntimeException('The export selection is invalid.');
-        }
-        $rowIds = [];
-        $groups = [];
-        foreach ($selection as $item) {
-            $entry = $item['entry'] ?? null;
-            if (!is_array($entry)) {
-                throw new RuntimeException('The export selection is invalid.');
-            }
-            if (!empty($item['group'])) {
-                $dimensions = [];
-                foreach (admin_log_group_columns() as $column) {
-                    $dimensions[$column] = isset($entry[$column])
-                        ? (string) $entry[$column]
-                        : '';
-                }
-                $dimensions['group_hash'] =
-                    admin_log_group_hash_for_entry($dimensions);
-                $groups[] = $dimensions;
-            } else {
-                $id = max(0, (int) ($entry['id'] ?? 0));
-                if ($id <= 0) {
-                    throw new RuntimeException('The export selection is invalid.');
-                }
-                $rowIds[] = $id;
-            }
-        }
-        $normalizedSelection = [
-            'row_ids' => array_values(array_unique($rowIds)),
-            'groups' => $groups,
-        ];
-    }
+    $normalizedSelection = admin_log_export_selection_coordinates($selection);
     $jobs = admin_log_export_job_prune();
     foreach ($jobs as $job) {
         if (in_array(
@@ -1003,7 +1087,20 @@ function admin_log_export_jobs_scheduler_status(): array
 function admin_log_export_jobs_maintenance_run(
     ?float $deadline = null,
 ): array {
-    foreach (admin_log_export_job_prune() as $state) {
+    $states = admin_log_export_job_prune();
+    $now = time();
+    $nextCleanup = $now + ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS;
+    foreach ($states as $state) {
+        $expiresAt = admin_log_export_job_expires_at($state);
+        if ($expiresAt !== null && $expiresAt > $now) {
+            $nextCleanup = min($nextCleanup, $expiresAt);
+        }
+    }
+    admin_log_export_job_write_schedule(
+        dirname(admin_log_export_job_marker_path()) . DIRECTORY_SEPARATOR . 'admin-log-export-cleanup.json',
+        ['next_run_at' => $nextCleanup],
+    );
+    foreach ($states as $state) {
         if (!in_array(
             (string) ($state['status'] ?? ''),
             ['queued', 'building', 'verifying', 'assembling', 'hashing', 'publishing', 'retrying'],

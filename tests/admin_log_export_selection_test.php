@@ -253,6 +253,86 @@ namespace {
     $database->exec(
         'CREATE TABLE admin_logs (id INTEGER PRIMARY KEY, user_id INTEGER, created_at TEXT, status TEXT, event_key TEXT, level TEXT, severity TEXT, category TEXT, message TEXT, context_json TEXT, request_id TEXT, route_name TEXT, status_updated_at TEXT)',
     );
+    if (($argv[1] ?? '') === '--full-storage-copy-child') {
+        $insertCopy = $database->prepare(
+            'INSERT INTO admin_logs VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+        );
+        for ($id = 1; $id <= 1001; $id++) {
+            $insertCopy->execute([
+                $id, '2026-10-15 00:00:00', 'todo', 'fixture.alpha', 'info',
+                'info', 'system', 'Copy ' . $id, '{"unicode":"Příliš žluťoučký"}',
+                'request-' . $id, 'admin_logs',
+            ]);
+        }
+        $completed = ['status' => 'completed', 'completed_at' => gmdate('Y-m-d H:i:s')];
+        $fixtureJobs = [];
+        for ($index = 1; $index <= \Gallery\Services\ADMIN_LOG_EXPORT_JOB_MAX_RETAINED_JOBS; $index++) {
+            $jobId = str_pad((string) $index, 32, '0', STR_PAD_LEFT);
+            $directory = \Gallery\Services\admin_log_export_job_directory($jobId);
+            mkdir($directory, 0700);
+            \Gallery\Services\admin_log_export_job_write_state($jobId, $completed + ['id' => $jobId, 'version' => 1]);
+            file_put_contents($directory . '/result.txt', 'Retained export');
+            $fixtureJobs[] = $jobId;
+        }
+        $atCapacity = false;
+        try {
+            \Gallery\Services\admin_log_export_job_create([], 7);
+        } catch (\RuntimeException $exception) {
+            $atCapacity = $exception->getMessage() === 'Export job storage is at capacity.';
+        }
+        assert_log_export($atCapacity, 'The fixture must exhaust the real persistent export quota.');
+        $root = \Gallery\Services\admin_log_export_job_ensure_root();
+        $beforeCopy = scandir($root);
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['HTTP_ACCEPT'] = 'application/json, text/plain';
+        $_POST = [
+            'csrf_token' => 'fixture-csrf', 'export_scope' => 'filtered',
+            'clipboard' => '1', 'category' => 'system', 'severities' => ['info'],
+        ];
+        $representative = \Gallery\Services\admin_log_find(1001);
+        $groupCopy = \Gallery\Services\admin_log_prepare_clipboard_export(
+            ['category' => 'system', 'severities' => ['info'], 'q' => '', 'time_sort' => 'desc'],
+            [['entry' => $representative, 'group' => true]],
+        );
+        try {
+            assert_log_export(
+                log_export_ids((string) stream_get_contents($groupCopy['stream'])) === range(1, 1001),
+                'A group larger than the historical small-copy path must copy every member even at capacity.',
+            );
+        } finally {
+            fclose($groupCopy['stream']);
+        }
+        http_response_code(200);
+        \Gallery\Controllers\cms_admin_log_export();
+        assert_log_export(
+            http_response_code() === 200 && scandir($root) === $beforeCopy,
+            'Clipboard export must not allocate a persistent job or evict retained output.',
+        );
+        foreach ($fixtureJobs as $jobId) {
+            $directory = \Gallery\Services\admin_log_export_job_directory($jobId);
+            assert_log_export(
+                file_get_contents($directory . '/result.txt') === 'Retained export',
+                'Clipboard export must preserve existing completed TXT artifacts.',
+            );
+        }
+        fwrite(STDERR, json_encode([
+            'status' => http_response_code(),
+            'admin_checks' => $GLOBALS['log_export_admin_checks'] ?? 0,
+            'csrf_checks' => $GLOBALS['log_export_csrf_checks'] ?? 0,
+        ]) . "\n");
+        foreach ($fixtureJobs as $jobId) {
+            \Gallery\Services\admin_log_export_job_remove_tree($jobId);
+        }
+        @unlink($root . '/.htaccess');
+        @unlink($root . '/queue.lock');
+        rmdir($root);
+        $cache = $jobRoot . '/cache';
+        if (is_dir($cache)) {
+            rmdir($cache);
+        }
+        rmdir($jobRoot);
+        exit(0);
+    }
     if (($argv[1] ?? '') === '--route-child') {
         $database->exec(
             "INSERT INTO admin_logs VALUES (260, 1, '2026-10-15 00:00:00', 'todo', 'fixture.alpha', 'info', 'info', 'system', 'Message 260', '{\"unicode\":\"Příliš žluťoučký\"}', 'request-260', 'admin_logs', NULL)",
@@ -585,6 +665,27 @@ namespace {
         'UPDATE admin_logs SET message = ? WHERE id = ?',
     );
     $updateMessage->execute([str_repeat('x', 65537), 260]);
+    $fullCopyProcess = proc_open(
+        [PHP_BINARY, __FILE__, '--full-storage-copy-child'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $fullCopyPipes,
+    );
+    if (!is_resource($fullCopyProcess)) {
+        throw new \RuntimeException('Could not start full quota clipboard fixture.');
+    }
+    fclose($fullCopyPipes[0]);
+    $fullCopyText = stream_get_contents($fullCopyPipes[1]);
+    $fullCopyReceipt = json_decode((string) stream_get_contents($fullCopyPipes[2]), true);
+    fclose($fullCopyPipes[1]);
+    fclose($fullCopyPipes[2]);
+    assert_log_export(
+        proc_close($fullCopyProcess) === 0
+            && $fullCopyReceipt === ['status' => 200, 'admin_checks' => 1, 'csrf_checks' => 1]
+            && log_export_ids((string) $fullCopyText) === range(1, 1001)
+            && substr_count((string) $fullCopyText, 'Příliš žluťoučký') === 1001,
+        'Clipboard export must return every authorized filtered log with a full persistent export quota.'
+            . ' Receipt: ' . json_encode($fullCopyReceipt),
+    );
     $oversizedGroupCopy = \Gallery\Services\admin_log_small_group_clipboard_text(
         \Gallery\Services\admin_log_export_selection(['260:' . $hash]),
         ['category' => 'system', 'severities' => ['info'], 'q' => ''],
@@ -680,7 +781,7 @@ namespace {
         ]);
     }
     $_SERVER['REQUEST_METHOD'] = 'POST';
-    $_SERVER['HTTP_ACCEPT'] = 'application/json, text/plain';
+    $_SERVER['HTTP_ACCEPT'] = 'application/json';
     $_POST = [
         'csrf_token' => 'fixture-csrf',
         'export_scope' => 'filtered',
@@ -697,7 +798,7 @@ namespace {
             && is_array($queuedReceipt)
             && ($queuedReceipt['status'] ?? '') === 'queued'
             && str_contains((string) ($queuedReceipt['url'] ?? ''), 'export_job='),
-        'Large filtered clipboard requests must receive a JSON progress receipt, not followed HTML.',
+        'Large filtered TXT requests must receive a JSON progress receipt, not followed HTML.',
     );
     parse_str((string) parse_url((string) $queuedReceipt['url'], PHP_URL_QUERY), $queuedQuery);
     $queuedJobId = (string) ($queuedQuery['export_job'] ?? '');
@@ -717,7 +818,7 @@ namespace {
     $reloadedReceipt = json_decode($reloadedResponse, true);
     assert_log_export(
         ($reloadedReceipt['url'] ?? '') === ($queuedReceipt['url'] ?? ''),
-        'Repeated clipboard requests must reuse the same owner/filter job after reload.',
+        'Repeated TXT requests must reuse the same owner/filter job after reload.',
     );
     http_response_code(200);
     $_POST['q'] = 'bulk';
@@ -731,6 +832,51 @@ namespace {
         'A different complete-export scope must receive a bounded busy response.',
     );
     \Gallery\Services\admin_log_export_job_remove_tree($queuedJobId);
+    $_POST = [
+        'csrf_token' => 'fixture-csrf', 'export_scope' => 'filtered',
+        'clipboard' => '1', 'q' => 'copy-limit',
+    ];
+    $bulkInsert->execute([
+        1522, '2026-10-16 00:00:00', 'todo', 'fixture.bulk', 'info', 'info',
+        'system', 'copy-limit', str_repeat('x', \Gallery\Core\ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES),
+        'copy-limit-request', 'admin_logs',
+    ]);
+    http_response_code(200);
+    ob_start();
+    \Gallery\Controllers\cms_admin_log_export();
+    $limitedCopy = (string) ob_get_clean();
+    assert_log_export(
+        http_response_code() === 413 && json_decode($limitedCopy, true) === ['code' => 'clipboard_limit'],
+        'An oversized copy must refuse the complete response without returning truncated log data.',
+    );
+
+    $database->exec('DELETE FROM admin_logs WHERE id = 1522');
+
+    $retentionRoot = \Gallery\Services\admin_log_export_job_ensure_root();
+    $expiredId = str_repeat('d', 32);
+    $retainedId = str_repeat('e', 32);
+    $retentionExpired = gmdate('Y-m-d H:i:s', time() - \Gallery\Services\ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS - 60);
+    foreach ([$expiredId => $retentionExpired, $retainedId => gmdate('Y-m-d H:i:s')] as $jobId => $completedAt) {
+        mkdir($retentionRoot . '/' . $jobId, 0700);
+        \Gallery\Services\admin_log_export_job_write_state($jobId, [
+            'id' => $jobId, 'status' => 'completed', 'completed_at' => $completedAt,
+        ]);
+        file_put_contents($retentionRoot . '/' . $jobId . '/result.txt', 'Retained export');
+    }
+    $heldLease = \Gallery\Services\admin_log_export_job_lock($expiredId);
+    assert_log_export(is_resource($heldLease), 'The expiry test requires a live worker lease.');
+    \Gallery\Services\admin_log_export_job_prune();
+    assert_log_export(is_dir($retentionRoot . '/' . $expiredId), 'An expired job must survive an active worker lease.');
+    fclose($heldLease);
+    $retentionReceipt = \Gallery\Services\admin_log_export_jobs_maintenance_run();
+    assert_log_export(
+        !empty($retentionReceipt['done']) && !is_dir($retentionRoot . '/' . $expiredId)
+            && is_file($retentionRoot . '/' . $retainedId . '/result.txt'),
+        'Scheduled maintenance must remove expired results and preserve unexpired ones.',
+    );
+    $cleanupSchedule = json_decode((string) file_get_contents($jobRoot . '/cache/admin-log-export-cleanup.json'), true);
+    assert_log_export(($cleanupSchedule['next_run_at'] ?? 0) > time(), 'A later cleanup must remain scheduled after the queue is idle.');
+    \Gallery\Services\admin_log_export_job_remove_tree($retainedId);
     $exportRoot = \Gallery\Services\admin_log_export_job_ensure_root();
     $emptyWorkPath = $exportRoot . DIRECTORY_SEPARATOR . str_repeat('a', 32);
     $emptySegmentsPath = $exportRoot . DIRECTORY_SEPARATOR . str_repeat('b', 32);

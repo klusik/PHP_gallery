@@ -137,6 +137,15 @@ Within an existing surface, use the flat disclosure for secondary settings or
 diagnostic groups. Its single divider keeps the shared keyboard and touch
 target in place while the native summary controls the expanded content.
 
+Admin Logs keeps the active severity count visible and exposes individual values
+on demand. Event details retain the full event key and message when the table
+shortens either value. Copying uses the authenticated TXT selection and
+formatter with a request-owned stream. Copies that exceed an interactive limit
+return a size message without placing partial text on the clipboard. Complete
+TXT exports retain their resumable queue. Scheduled maintenance and queue
+admission reclaim expired results according to the existing 24-hour retention
+policy and preserve unexpired results and leased work.
+
 Maintenance & archives uses a single metric strip, a compact retention summary
 with an editor on demand, and a short discovery indicator in the archive list
 header. The list uses the working width and starts high enough to show as many
