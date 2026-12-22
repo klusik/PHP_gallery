@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.15.4}
-\newcommand{\manualdate}{21 December 2026}
+\newcommand{\version}{1.15.5}
+\newcommand{\manualdate}{22 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -8357,18 +8357,20 @@ checkpoint sampling, contention, failed writes or~interruption can~leave gaps.
 If~clipboard access is~unavailable, a~dialog selects the~chosen text
 for~manual copying. TXT downloads also work without JavaScript.
 
-For~large histories, the~complete TXT export uses a~resumable job from~the
-existing Admin Logs route. Choose \ui{Selected}, \ui{This page} or~\ui{All
-filtered}; selected scope accepts rows and~groups, while page and~filtered
-scopes follow the~current page or~filters. Only one job runs at~a~time; a~selected-scope job accepts up~to 500 selected
-rows or~groups, and~up~to three private job records are~retained. The~Admin
-Logs screen reports its progress and~status. Status is~visible only
-to~the~authenticated administrator who started the~job, and~the~TXT file can~be
-downloaded only by~that owner after the~captured dataset and~artifact integrity
-have been verified. A~changed dataset fails the~job instead of publishing a
-mismatched file. Private job files are~retained for~24~hours and~then cleaned up. Large CSV/JSON
-ZIP exports remain a~single-request operation, so~use the~resumable TXT route
-for~very large histories.
+Choose \ui{Selected}, \ui{This page} or \ui{All filtered} for a complete TXT
+export. Selected scope accepts up to 500 rows or groups. If a selection exceeds
+the clipboard limits, start a complete export from the copy feedback.
+The \ui{Export jobs} panel processes the selection in batches sized according
+to measured server performance. It shows progress and offers Pause, Resume,
+Cancel, Download and Delete where applicable. When you revisit Admin Logs, the
+job resumes from its saved progress. The scheduler can also advance it.
+Only the owner can download a verified result or delete it. One export runs at
+a time and admission reserves one of the two retained-result slots. Results
+expire after 24 hours. An inactive job fails after 24 hours without a saved
+checkpoint. Delete a previous export to free its slot and storage.
+\ui{Export all logs ZIP} downloads smaller histories immediately. For larger
+histories, download the manifest and all numbered ZIP parts after verification.
+Each contains corresponding \filepath{logs.csv} and \filepath{logs.json}.
 
 Everyday administrative work creates a~useful history: uploads, gallery changes,
 security decisions, maintenance results, warnings, and~other operational events

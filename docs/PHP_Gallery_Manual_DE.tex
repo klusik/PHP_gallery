@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.15.4}
-\newcommand{\manualdate}{21.~Dezember~2026}
+\newcommand{\version}{1.15.5}
+\newcommand{\manualdate}{22.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -9288,20 +9288,22 @@ Sperrkonflikte, Schreibfehler und Unterbrechungen können Lücken hinterlassen.
 Ohne Zwischenablage markiert ein Dialog den gewählten Text zum manuellen
 Kopieren. TXT-Downloads funktionieren auch ohne JavaScript.
 
-Für große Verläufe verwendet der vollständige TXT-Export einen fortsetzbaren
-Auftrag über die bestehende Admin-Protokollroute. Wählen Sie \ui{Ausgewählte},
-\ui{Diese Seite} oder \ui{Alle gefilterten}; der Bereich Ausgewählte nimmt
-Einträge und Gruppen an, die Seiten- und Filterbereiche folgen der aktuellen
-Seite beziehungsweise den Filtern. Es läuft jeweils nur ein Auftrag; eine
-Auswahl umfasst höchstens 500 Einträge oder Gruppen, und bis zu drei private
-Auftragsdateien bleiben erhalten. Die Admin-Protokollansicht zeigt Fortschritt
-und Status. Den Status kann nur der
-angemeldete Administrator sehen, der den Auftrag gestartet hat; die TXT-Datei
-kann erst nach Prüfung des erfassten Datensatzes und der Dateiintegrität von
-diesem Eigentümer heruntergeladen werden. Ein geänderter Datensatz lässt den
-Auftrag fehlschlagen, statt eine nicht passende Datei bereitzustellen. Private Auftragsdateien bleiben 24 Stunden erhalten
-und werden danach bereinigt. Große CSV/JSON-ZIP-Exporte bleiben einzelne
-Anfragen; verwenden Sie für sehr große Verläufe den fortsetzbaren TXT-Export.
+Wählen Sie für einen vollständigen TXT-Export \ui{Ausgewählte},
+\ui{Diese Seite} oder \ui{Alle gefilterten}. Eine Auswahl umfasst bis zu 500
+Einträge oder Gruppen. Bei Überschreitung der Zwischenablagegrenze lässt sich
+der vollständige Export direkt aus der Meldung starten.
+\ui{Exportaufträge} verarbeitet die Auswahl in Schritten, deren Größe von der
+gemessenen Serverleistung abhängt. Die Ansicht zeigt den Fortschritt und erlaubt
+je nach Status das Pausieren, Fortsetzen, Abbrechen, Herunterladen oder Löschen.
+Beim erneuten Öffnen wird am gespeicherten Stand fortgesetzt. Auch der
+Zeitplaner kann den Export weiterführen. Nur der Eigentümer kann das geprüfte
+Ergebnis herunterladen oder löschen. Es läuft jeweils ein Auftrag, der einen
+der zwei Plätze für aufbewahrte Ergebnisse reserviert. Ergebnisse laufen nach
+24 Stunden ab. Ein Auftrag ohne gespeicherten Fortschritt schlägt nach 24
+Stunden fehl. Löschen Sie einen älteren Export, um Platz freizugeben.
+Kleine Gesamt-ZIP-Exporte stehen sofort bereit. Laden Sie bei größeren Exporten
+nach der Prüfung das Manifest und alle nummerierten ZIP-Teile herunter. Jeder
+Teil enthält die zugehörigen Dateien \filepath{logs.csv} und \filepath{logs.json}.
 
 Alltägliche Verwaltungsarbeit erzeugt einen nützlichen Verlauf: Uploads,
 Galerieänderungen, Sicherheitsentscheidungen, Wartungsergebnisse, Warnungen und

@@ -20,17 +20,39 @@ use function Gallery\Models\admin_log_export_job_model_batch;
 use function Gallery\Models\admin_log_export_job_model_snapshot;
 
 /**
+ * Initial delay before a failed export slice can resume.
+ * Type: int. Units: seconds. Scope: one job's worker retry sequence.
+ * Consumers: admin_log_export_job_retry().
+ * Rationale: give transient infrastructure failures time to clear.
+ */
+const ADMIN_LOG_EXPORT_JOB_RETRY_BASE_SECONDS = 15;
+
+/**
+ * Upper bound for randomness added to worker retry delays.
+ * Type: int. Units: seconds. Scope: each job retry.
+ * Consumers: admin_log_export_job_retry().
+ * Rationale: spread concurrent retries across scheduler opportunities.
+ */
+const ADMIN_LOG_EXPORT_JOB_RETRY_JITTER_SECONDS = 5;
+
+/**
  * Process one bounded, recoverable slice of a specific export job.
  *
  * @param string $jobId Runner-generated job identifier.
- * @param float|null $deadline Optional monotonic deadline from the scheduler.
+ * @param float|null $deadline Optional scheduler deadline in microtime(true) units.
+ * @param ?int $batchHint Optional client pressure signal, which only lowers the server target.
  * @return array{ok:bool,busy?:bool,done?:bool,has_more?:bool,job_id:string,rows_written:int,reason?:string} Progress receipt with no raw exception detail.
  */
 function admin_log_export_job_process_one(
     string $jobId,
     ?float $deadline = null,
+    ?int $batchHint = null,
 ): array {
-    $lock = admin_log_export_job_lock($jobId);
+    try {
+        $lock = admin_log_export_job_lock($jobId);
+    } catch (Throwable) {
+        return ['ok' => false, 'job_id' => $jobId, 'rows_written' => 0, 'reason' => 'storage_unavailable'];
+    }
     if (!is_resource($lock)) {
         return ['ok' => true, 'busy' => true, 'job_id' => $jobId, 'rows_written' => 0];
     }
@@ -51,6 +73,9 @@ function admin_log_export_job_process_one(
             $state = admin_log_export_job_read_state($jobId);
             $status = (string) ($state['status'] ?? '');
             if (in_array($status, ['completed', 'failed', 'cancelled'], true)) {
+                if ($status === 'completed') {
+                    admin_log_export_job_remove_segments(admin_log_export_job_directory($jobId));
+                }
                 $latest = $state;
                 break;
             }
@@ -70,6 +95,7 @@ function admin_log_export_job_process_one(
                     $jobId,
                     $state,
                     $effectiveDeadline,
+                    $batchHint,
                 ),
                 'verifying' => admin_log_export_job_verify_slice(
                     $jobId,
@@ -91,6 +117,7 @@ function admin_log_export_job_process_one(
                     $jobId,
                     $state,
                     'invalid_state',
+        'inactive_timeout',
                 ),
             };
             $latest = admin_log_export_job_read_state($jobId);
@@ -125,6 +152,15 @@ function admin_log_export_job_process_one(
     } catch (Throwable $exception) {
         try {
             $state = admin_log_export_job_read_state($jobId);
+            if (in_array(($state['status'] ?? ''), ['completed', 'failed', 'cancelled'], true)) {
+                return [
+                    'ok' => ($state['status'] ?? '') !== 'failed',
+                    'done' => true,
+                    'job_id' => $jobId,
+                    'rows_written' => (int) ($state['written_rows'] ?? 0),
+                    'reason' => (string) ($state['error_code'] ?? ''),
+                ];
+            }
             $code = $exception->getMessage() === 'Export job storage is unavailable.'
                 ? 'storage_unavailable'
                 : 'worker_error';
@@ -160,7 +196,16 @@ function admin_log_export_job_retry(
     string $code,
 ): void {
     $attempts = max(0, (int) ($state['retry_attempts'] ?? 0)) + 1;
-    $delay = min(900, 15 * (2 ** min(6, $attempts - 1)));
+    if ($attempts > 6) {
+        admin_log_export_job_fail($jobId, $state, $code);
+        return;
+    }
+    $delay = ADMIN_LOG_EXPORT_JOB_RETRY_BASE_SECONDS * (2 ** ($attempts - 1))
+        + random_int(0, ADMIN_LOG_EXPORT_JOB_RETRY_JITTER_SECONDS);
+    $state['next_batch_rows'] = max(
+        ADMIN_LOG_EXPORT_JOB_MIN_ROWS,
+        intdiv((int) ($state['next_batch_rows'] ?? ADMIN_LOG_EXPORT_JOB_INITIAL_ROWS), 2),
+    );
     $resume = (string) ($state['status'] ?? 'building');
     if ($resume === 'retrying') {
         $resume = (string) ($state['resume_status'] ?? 'building');
@@ -221,13 +266,21 @@ function admin_log_export_job_fail(
  * @param string $jobId Runner-generated job identifier.
  * @param array<string,mixed> $state Current private checkpoint.
  * @param float $deadline Monotonic end of this bounded slice.
+ * @param ?int $batchHint Optional client upper bound after a temporary failure.
  * @return array{ok:bool,done?:bool,reason?:string} One source-batch result.
  */
 function admin_log_export_job_build_slice(
     string $jobId,
     array $state,
     float $deadline,
+    ?int $batchHint = null,
 ): array {
+    $started = hrtime(true);
+    $batchRows = max(ADMIN_LOG_EXPORT_JOB_MIN_ROWS, min(
+        ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
+        (int) ($state['next_batch_rows'] ?? ADMIN_LOG_EXPORT_JOB_INITIAL_ROWS),
+        $batchHint ?? ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
+    ));
     $filters = (array) ($state['filters'] ?? []);
     $snapshot = (array) ($state['snapshot'] ?? []);
     $highWater = max(0, (int) ($snapshot['high_water_id'] ?? 0));
@@ -236,7 +289,7 @@ function admin_log_export_job_build_slice(
         $filters,
         $highWater,
         $cursor,
-        ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
+        $batchRows,
         array_keys(admin_log_category_options()),
         array_keys(admin_log_severity_options()),
         is_array($state['selection'] ?? null)
@@ -259,6 +312,9 @@ function admin_log_export_job_build_slice(
         return ['ok' => true];
     }
 
+    $zip = ($state['format'] ?? 'txt') === 'zip';
+    $partRows = [];
+    $partBytes = 0;
     $segmentText = '';
     $manifestRows = [];
     $lastId = $cursor;
@@ -277,13 +333,22 @@ function admin_log_export_job_build_slice(
         if ($writtenRows + count($manifestRows) >= (int) ($snapshot['row_count'] ?? 0)) {
             return admin_log_export_job_fail($jobId, $state, 'dataset_changed');
         }
-        $entryText = admin_log_export_text($row) . "\n";
-        $nextLength = strlen($entryText);
-        if ($outputBytes + strlen($segmentText) + $nextLength
-            > ADMIN_LOG_EXPORT_JOB_MAX_ARTIFACT_BYTES) {
-            return admin_log_export_job_fail($jobId, $state, 'artifact_limit');
+        if ($zip) {
+            // Reserve room for CSV quoting and the JSON envelope before closing the ZIP.
+            $encoded = json_encode(admin_log_export_normalize_entry($row), JSON_THROW_ON_ERROR);
+            $partBytes += 3 * strlen($encoded);
+            if ($partBytes > ADMIN_LOG_EXPORT_JOB_ZIP_PART_TARGET_BYTES && $partRows !== []) {
+                break;
+            }
+            $partRows[] = $row;
+        } else {
+            $entryText = admin_log_export_text($row) . "\n";
+            if ($outputBytes + strlen($segmentText) + strlen($entryText)
+                > ADMIN_LOG_EXPORT_JOB_MAX_ARTIFACT_BYTES) {
+                return admin_log_export_job_fail($jobId, $state, 'artifact_limit');
+            }
+            $segmentText .= $entryText;
         }
-        $segmentText .= $entryText;
         $manifestRows[] = [
             'id' => max(0, (int) ($row['id'] ?? 0)),
             'fingerprint' => admin_log_export_job_row_fingerprint($row),
@@ -305,6 +370,18 @@ function admin_log_export_job_build_slice(
         return admin_log_export_job_fail($jobId, $state, 'storage_budget');
     }
     $baseName = sprintf('segment-%08d', $segmentNumber);
+    $directory = dirname($segmentsDirectory);
+    if (is_link($segmentsDirectory) || !is_dir($segmentsDirectory)) {
+        return admin_log_export_job_fail($jobId, $state, 'storage_unavailable');
+    }
+    $outputDirectory = $zip ? $directory : $segmentsDirectory;
+    $outputName = $zip ? sprintf('part-%08d.zip', $segmentNumber) : $baseName . '.txt';
+    if ($zip) {
+        $segmentText = admin_log_export_job_build_zip_part($directory, $partRows);
+    }
+    if ($outputBytes + strlen($segmentText) > ADMIN_LOG_EXPORT_JOB_MAX_ARTIFACT_BYTES) {
+        return admin_log_export_job_fail($jobId, $state, 'artifact_limit');
+    }
     $manifest = [
         'first_id' => (int) $manifestRows[0]['id'],
         'last_id' => $lastId,
@@ -328,8 +405,8 @@ function admin_log_export_job_build_slice(
         return admin_log_export_job_fail($jobId, $state, 'storage_limit');
     }
     admin_log_export_job_write_atomic(
-        $segmentsDirectory,
-        $baseName . '.txt',
+        $outputDirectory,
+        $outputName,
         $segmentText,
     );
     admin_log_export_job_write_atomic(
@@ -338,7 +415,7 @@ function admin_log_export_job_build_slice(
         $manifestJson,
     );
     $state['segments'][] = [
-        'text_file' => $baseName . '.txt',
+        'text_file' => $outputName,
         'manifest_file' => $baseName . '.json',
         'first_id' => (int) $manifestRows[0]['id'],
         'last_id' => $lastId,
@@ -354,10 +431,100 @@ function admin_log_export_job_build_slice(
         0,
         (int) ($state['manifest_bytes'] ?? 0),
     ) + strlen($manifestJson);
+    $elapsed = (hrtime(true) - $started) / 1e9;
+    $timing = admin_log_export_job_next_batch(
+        $batchRows,
+        count($manifestRows),
+        $elapsed,
+        (float) ($state['rows_per_second'] ?? 0),
+        microtime(true) >= $deadline,
+    );
+    $state['next_batch_rows'] = $timing['rows'];
+    $state['rows_per_second'] = $timing['rate'];
+    $state['last_batch_seconds'] = round($elapsed, 3);
+    $state['retry_attempts'] = 0;
+    $state['error_code'] = '';
     $state['status'] = 'building';
     $state['next_run_at'] = time();
     admin_log_export_job_write_state($jobId, $state);
     return ['ok' => true];
+}
+
+/**
+ * Size the next durable construction segment from measured server throughput.
+ *
+ * @param int $currentRows Previous server-clamped request size.
+ * @param int $writtenRows Rows committed by this segment.
+ * @param float $elapsedSeconds Measured elapsed server time.
+ * @param float $previousRate Previous weighted rows per second, or zero initially.
+ * @param bool $hitDeadline Whether this segment exhausted the shared processing budget.
+ * @return array{rows:int,rate:float} Bounded recommendation and weighted rows per second.
+ */
+function admin_log_export_job_next_batch(
+    int $currentRows,
+    int $writtenRows,
+    float $elapsedSeconds,
+    float $previousRate,
+    bool $hitDeadline,
+): array {
+    $sample = $writtenRows / max(0.001, $elapsedSeconds);
+    // Keep most of the previous measurement to dampen consecutive latency spikes.
+    $rate = $previousRate > 0 ? 0.75 * $previousRate + 0.25 * $sample : $sample;
+    $target = $hitDeadline
+        ? min($sample * ADMIN_LOG_EXPORT_JOB_TARGET_SECONDS, $currentRows / 2)
+        : $rate * ADMIN_LOG_EXPORT_JOB_TARGET_SECONDS;
+    return [
+        'rows' => max(ADMIN_LOG_EXPORT_JOB_MIN_ROWS, min(
+            ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
+            (int) floor($currentRows * 1.5),
+            (int) floor($target),
+        )),
+        'rate' => round($rate, 2),
+    ];
+}
+
+/**
+ * Finalize one bounded independently readable CSV and JSON ZIP.
+ *
+ * @param string $directory Private job workspace for the temporary ZIP.
+ * @param list<array<string,mixed>> $rows A single bounded page of source records.
+ * @return string Complete bytes for atomic publication as a numbered part.
+ */
+function admin_log_export_job_build_zip_part(string $directory, array $rows): string
+{
+    $payload = admin_log_export_payload($rows);
+    $csv = admin_log_export_csv($payload);
+    $json = json_encode(
+        $payload,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+    );
+    if (strlen($csv) + strlen($json) > ADMIN_LOG_EXPORT_JOB_ZIP_PART_TARGET_BYTES) {
+        throw new RuntimeException('ZIP export part exceeds its byte budget.');
+    }
+    $path = tempnam($directory, '.zip-');
+    if (!is_string($path)) {
+        throw new RuntimeException('Export job storage is unavailable.');
+    }
+    $archive = new \ZipArchive();
+    try {
+        if (dirname($path) !== $directory
+            || $archive->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true
+            || !$archive->addFromString('logs.csv', $csv)
+            || !$archive->addFromString('logs.json', $json)
+            || !$archive->setCompressionName('logs.csv', \ZipArchive::CM_STORE)
+            || !$archive->setCompressionName('logs.json', \ZipArchive::CM_STORE)
+            || !$archive->close()) {
+            throw new RuntimeException('Export job storage is unavailable.');
+        }
+        $bytes = file_get_contents($path);
+        if (!is_string($bytes) || $bytes === '') {
+            throw new RuntimeException('Export job storage is unavailable.');
+        }
+        return $bytes;
+    } finally {
+        unset($archive);
+        @unlink($path);
+    }
 }
 
 /**
@@ -408,7 +575,7 @@ function admin_log_export_job_verify_slice(
             admin_log_export_job_write_state($jobId, $state);
             return ['ok' => true];
         }
-        $state['status'] = 'assembling';
+        $state['status'] = ($state['format'] ?? 'txt') === 'zip' ? 'publishing' : 'assembling';
         $state['assembled_segment'] = 0;
         $state['assembled_bytes'] = 0;
         $state['next_run_at'] = time();
@@ -420,15 +587,20 @@ function admin_log_export_job_verify_slice(
     $directory = admin_log_export_job_directory($jobId)
         . DIRECTORY_SEPARATOR
         . 'segments';
-    $manifestPath = $directory
-        . DIRECTORY_SEPARATOR
-        . (string) ($segment['manifest_file'] ?? '');
-    $manifestJson = @file_get_contents($manifestPath);
+    if (($state['format'] ?? 'txt') === 'zip' && $round === 2) {
+        $path = dirname($directory) . DIRECTORY_SEPARATOR . sprintf('part-%08d.zip', $segmentIndex + 1);
+        if (is_link($path) || !is_file($path) || filesize($path) !== (int) ($segment['bytes'] ?? -1)
+            || !hash_equals((string) ($segment['text_sha256'] ?? ''), (string) hash_file('sha256', $path))) {
+            return admin_log_export_job_fail($jobId, $state, 'integrity_failed');
+        }
+    }
+    $manifestPath = $directory . DIRECTORY_SEPARATOR . sprintf('segment-%08d.json', $segmentIndex + 1);
+    $byteLimit = ADMIN_LOG_EXPORT_JOB_STATE_BYTES;
+    $manifestJson = !is_link($manifestPath) && is_file($manifestPath)
+        ? @file_get_contents($manifestPath, false, null, 0, $byteLimit)
+        : false;
     if (!is_string($manifestJson)
-        || !hash_equals(
-            (string) ($segment['manifest_sha256'] ?? ''),
-            hash('sha256', $manifestJson),
-        )) {
+        || !hash_equals((string) ($segment['manifest_sha256'] ?? ''), hash('sha256', $manifestJson))) {
         return admin_log_export_job_fail($jobId, $state, 'integrity_failed');
     }
     $manifest = json_decode($manifestJson, true);
@@ -436,14 +608,17 @@ function admin_log_export_job_verify_slice(
         ? $manifest['rows']
         : [];
     $expectedCount = max(0, (int) ($segment['row_count'] ?? 0));
-    if (count($expectedRows) !== $expectedCount || $expectedCount === 0) {
+    $offset = max(0, (int) ($state['verification_row_offset'] ?? 0));
+    if (count($expectedRows) !== $expectedCount
+        || $expectedCount > ADMIN_LOG_EXPORT_JOB_BATCH_ROWS || $expectedCount <= $offset) {
         return admin_log_export_job_fail($jobId, $state, 'integrity_failed');
     }
+    $limit = $expectedCount - $offset;
     $actualRows = admin_log_export_job_model_batch(
         (array) ($state['filters'] ?? []),
         max(0, (int) ($state['snapshot']['high_water_id'] ?? 0)),
         $cursor,
-        $expectedCount,
+        $limit,
         array_keys(admin_log_category_options()),
         array_keys(admin_log_severity_options()),
         is_array($state['selection'] ?? null)
@@ -451,11 +626,12 @@ function admin_log_export_job_verify_slice(
             : null,
         ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES,
     );
-    if (count($actualRows) !== $expectedCount) {
+    if (count($actualRows) !== $limit) {
         return admin_log_export_job_fail($jobId, $state, 'dataset_changed');
     }
+    $verified = 0;
     foreach ($actualRows as $index => $actual) {
-        $expected = $expectedRows[$index] ?? null;
+        $expected = $expectedRows[$offset + $index] ?? null;
         if (!is_array($expected)
             || (int) ($expected['id'] ?? 0) !== (int) ($actual['id'] ?? 0)
             || !hash_equals(
@@ -464,19 +640,21 @@ function admin_log_export_job_verify_slice(
             )) {
             return admin_log_export_job_fail($jobId, $state, 'dataset_changed');
         }
+        $cursor = (int) $actual['id'];
+        $verified++;
+        if (microtime(true) >= $deadline) {
+            break;
+        }
     }
-    $last = end($actualRows);
-    $state['verification_cursor_id'] = is_array($last)
-        ? max(0, (int) ($last['id'] ?? 0))
-        : $cursor;
-    $state['verification_segment'] = $segmentIndex + 1;
-    $state['verified_rows'] = max(
-        0,
-        (int) ($state['verified_rows'] ?? 0),
-    ) + count($actualRows);
+    $nextOffset = $offset + $verified;
+    $state['verification_cursor_id'] = $cursor;
+    $state['verification_segment'] = $segmentIndex + (int) ($nextOffset === $expectedCount);
+    $state['verification_row_offset'] = $nextOffset === $expectedCount ? 0 : $nextOffset;
+    $state['verified_rows'] = max(0, (int) ($state['verified_rows'] ?? 0)) + $verified;
+    $state['retry_attempts'] = 0;
+    $state['error_code'] = '';
     $state['next_run_at'] = time();
     admin_log_export_job_write_state($jobId, $state);
-    unset($deadline);
     return ['ok' => true];
 }
 
@@ -523,12 +701,15 @@ function admin_log_export_job_assemble_slice(
         $segmentsDirectory = $directory . DIRECTORY_SEPARATOR . 'segments';
         while ($index < count($segments) && $processed < 2) {
             $segment = $segments[$index];
-            $textPath = $segmentsDirectory
-                . DIRECTORY_SEPARATOR
-                . (string) ($segment['text_file'] ?? '');
-            $text = @file_get_contents($textPath);
+            $textPath = $segmentsDirectory . DIRECTORY_SEPARATOR . sprintf('segment-%08d.txt', $index + 1);
+            $segmentBytes = (int) ($segment['bytes'] ?? -1);
+            $text = !is_link($textPath) && is_file($textPath) && $segmentBytes > 0
+                && $segmentBytes <= ADMIN_LOG_EXPORT_JOB_MAX_ARTIFACT_BYTES
+                && filesize($textPath) === $segmentBytes
+                ? @file_get_contents($textPath, false, null, 0, $segmentBytes)
+                : false;
             if (!is_string($text)
-                || strlen($text) !== (int) ($segment['bytes'] ?? -1)
+                || strlen($text) !== $segmentBytes
                 || !hash_equals(
                     (string) ($segment['text_sha256'] ?? ''),
                     hash('sha256', $text),
@@ -696,6 +877,9 @@ function admin_log_export_job_publish(
     array $state,
 ): array {
     $directory = admin_log_export_job_directory($jobId);
+    if (($state['format'] ?? 'txt') === 'zip') {
+        return admin_log_export_job_publish_zip_index($jobId, $directory, $state);
+    }
     $partial = $directory . DIRECTORY_SEPARATOR . 'result.txt.part';
     $final = $directory . DIRECTORY_SEPARATOR . 'result.txt';
     if (!is_file($final)) {
@@ -725,5 +909,45 @@ function admin_log_export_job_publish(
     $state['next_run_at'] = 0;
     admin_log_export_job_write_state($jobId, $state);
     admin_log_export_job_marker_clear($jobId);
+    admin_log_export_job_remove_segments($directory);
+    return ['ok' => true, 'done' => true];
+}
+
+/**
+ * Make verified ZIP parts downloadable through one durable manifest receipt.
+ *
+ * @param string $jobId Runner-generated identifier.
+ * @param string $directory Validated private job directory.
+ * @param array<string,mixed> $state Verified job checkpoint.
+ * @return array{ok:true,done:true} Publication receipt.
+ */
+function admin_log_export_job_publish_zip_index(string $jobId, string $directory, array $state): array
+{
+    $parts = [];
+    foreach ((array) ($state['segments'] ?? []) as $index => $segment) {
+        $parts[] = [
+            'number' => $index + 1,
+            'filename' => sprintf('part-%08d.zip', $index + 1),
+            'first_id' => $segment['first_id'],
+            'last_id' => $segment['last_id'],
+            'row_count' => $segment['row_count'],
+            'size_bytes' => $segment['bytes'],
+            'sha256' => $segment['text_sha256'],
+        ];
+    }
+    $json = json_encode([
+        'schema' => 'php-gallery-admin-log-zip-parts-v1',
+        'row_count' => $state['written_rows'],
+        'parts' => $parts,
+    ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
+    admin_log_export_job_write_atomic($directory, 'result.json', $json);
+    $state['artifact_digest'] = hash('sha256', $json);
+    $state['zip_index_bytes'] = strlen($json);
+    $state['status'] = 'completed';
+    $state['completed_at'] = gmdate('Y-m-d H:i:s');
+    $state['next_run_at'] = 0;
+    admin_log_export_job_write_state($jobId, $state);
+    admin_log_export_job_marker_clear($jobId);
+    admin_log_export_job_remove_segments($directory);
     return ['ok' => true, 'done' => true];
 }

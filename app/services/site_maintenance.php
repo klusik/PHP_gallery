@@ -167,6 +167,15 @@ const SITE_MAINTENANCE_WEB_REPAIR_MAX_PIXELS = 36000000;
 const SITE_MAINTENANCE_DAY_SECONDS = 86400;
 
 /**
+ * Set the minimum spacing between successful thumbnail progress summaries.
+ * Type: int. Units: seconds. Scope: one maintenance cycle.
+ * Consumers: thumbnail cycle progress summaries.
+ * Rationale: summarize sustained work without logging every successful slice.
+ * Value: 900 seconds.
+ */
+const SITE_MAINTENANCE_SUMMARY_INTERVAL_SECONDS = 900;
+
+/**
  * Select the default daily scheduled maintenance window duration.
  * Type: integer. Units: minutes per UTC day.
  * Scope: site-maintenance scheduling window setting.
@@ -2706,30 +2715,40 @@ function site_maintenance_process_thumbnail_step(
         $step,
         (int) ($state['cursor_image_id'] ?? 0),
     );
+    $now = time();
+    $previousSummary = (int) ($state['last_progress_summary_at'] ?? 0);
+    $startedAt = strtotime((string) ($state['started_at'] ?? '') . ' UTC');
+    $progressDue = (int) ($step['images_seen'] ?? 0) > 0
+        && $now - max($previousSummary, $startedAt ?: $now) >= SITE_MAINTENANCE_SUMMARY_INTERVAL_SECONDS;
+    if ($progressDue) {
+        $state['last_progress_summary_at'] = $now;
+    }
     site_maintenance_save_state($state);
 
-    if ((int) ($step['images_seen'] ?? 0) > 0) {
+    if ($progressDue) {
         site_maintenance_log_event(
             'info',
-            'site_maintenance.slice_progress',
-            'Site maintenance checked one thumbnail slice.',
+            'site_maintenance.progress_summary',
+            'Site maintenance checkpointed thumbnail progress.',
             [
                 'cycle_date' => (string) ($state['cycle_date'] ?? ''),
-                'phase' => 'thumbnails',
-                'cursor_image_id' => (int) ($state['cursor_image_id'] ?? 0),
-                'step' => site_maintenance_step_summary(
-                    $step,
-                    (int) ($state['cursor_image_id'] ?? 0),
-                ),
-                'image_ids' => $stepImageIds,
-                'duration_seconds' => (float) (
-                    $step['duration_seconds'] ?? 0.0
-                ),
-                'thumbnail_metadata_snapshot' => function_exists(
-                    'Gallery\\Services\\thumbnail_metadata_storage_snapshot',
-                )
-                    ? thumbnail_metadata_storage_snapshot()
-                    : [],
+                'images_checked' => (int) ($totals['images_seen'] ?? 0),
+                'images_processed' => (int) ($totals['images_processed'] ?? 0),
+                'thumbnails_created' => (int) ($totals['thumbs_created'] ?? 0),
+                'invalid_thumbnails_removed' => (int) ($totals['invalid_geometry_deleted'] ?? 0),
+                'duration_seconds' => $now - ($startedAt ?: $now),
+            ],
+        );
+    }
+
+    if ((int) ($step['failed'] ?? 0) > 0) {
+        site_maintenance_log_event(
+            'warning',
+            'site_maintenance.thumbnail_slice_failed',
+            'Site maintenance encountered thumbnail failures.',
+            [
+                'cycle_date' => (string) ($state['cycle_date'] ?? ''),
+                'step' => $state['last_step_summary'],
             ],
         );
     }

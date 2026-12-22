@@ -2672,6 +2672,7 @@
         "tests/admin_log_archive_retention_test.php",
         "tests/admin_log_archive_scheduler_database_test.php",
         "tests/admin_log_export_job_load_test.php",
+        "tests/admin_log_export_jobs_browser_test.mjs",
         "tests/admin_log_export_selection_test.php",
         "tests/admin_log_incident_test.php",
         "tests/admin_log_scaling_test.php",

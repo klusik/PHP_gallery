@@ -222,5 +222,14 @@ namespace {
         'Authenticated Admin diagnostics must surface distinct most-recent success and failure outcomes.',
     );
 
+    site_maintenance_diagnostics_assert(
+        str_contains($serviceSource, 'SITE_MAINTENANCE_SUMMARY_INTERVAL_SECONDS')
+            && str_contains($serviceSource, "'last_progress_summary_at'")
+            && str_contains($serviceSource, "'site_maintenance.progress_summary'")
+            && str_contains($serviceSource, "'site_maintenance.thumbnail_slice_failed'")
+            && !str_contains($serviceSource, "'site_maintenance.slice_progress'"),
+        'Routine thumbnail summaries must use the persisted interval while preserving failure events.',
+    );
+
     echo "site_maintenance_diagnostics_contract_test: ok\n";
 }

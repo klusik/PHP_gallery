@@ -23,6 +23,10 @@ config.php.lock
 /data/admin-log-exports/*/.state-*
 /data/admin-log-exports/*/result.txt
 /data/admin-log-exports/*/result.txt.part
+/data/admin-log-exports/*/result.json
+/data/admin-log-exports/*/part-[0-9]*.zip
+/data/admin-log-exports/*/.zip-*
+/data/admin-log-exports/*/.segment-*
 /data/admin-log-exports/*/segments/segment-[0-9]*.json
 /data/admin-log-exports/*/segments/segment-[0-9]*.txt
 /data/admin-log-exports/*/segments/.segment-*

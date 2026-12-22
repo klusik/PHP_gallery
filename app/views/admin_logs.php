@@ -283,46 +283,88 @@ function view_render_admin_logs_live(array $viewModel): void
     }
 
     $exportJobs = array_values((array) ($viewModel['export_jobs'] ?? []));
+    $exportUrl = (string) ($viewModel['export_job_download_url'] ?? '');
     if ($exportJobs !== []) {
-        echo '<section class="ui-surface admin-log-export-jobs"><h2>'
-            . e((string) ($labels['complete_exports'] ?? 'Complete TXT exports'))
-            . '</h2><ul>';
+        $storage = (array) ($viewModel['export_storage'] ?? []);
+        $storageLabel = $storage === [] ? '' : strtr(
+            (string) ($labels['job_storage'] ?? '{retained}/{limit} retained · {active} active · {used}/{quota} MiB'),
+            [
+                '{retained}' => (string) $storage['retained'],
+                '{limit}' => (string) $storage['max_retained'],
+                '{active}' => (string) $storage['active'],
+                '{used}' => number_format($storage['bytes'] / 1048576, 1),
+                '{quota}' => number_format($storage['max_bytes'] / 1048576),
+            ],
+        );
+        echo '<details class="ui-surface admin-log-export-jobs" open><summary>'
+            . e((string) ($labels['job_title'] ?? 'Export jobs'))
+            . ' <span class="muted" data-export-job-storage>' . e($storageLabel) . '</span></summary>';
         foreach ($exportJobs as $job) {
-            if (!is_array($job)) {
-                continue;
-            }
             $jobId = (string) ($job['id'] ?? '');
-            $jobStatus = (string) ($job['status'] ?? 'unknown');
-            $progress = max(0, (int) ($job['written_rows'] ?? 0));
-            $expected = max(0, (int) ($job['expected_rows'] ?? 0));
-            echo '<li><strong>' . e(ucfirst($jobStatus)) . '</strong> — '
-                . e((string) $progress) . ' / ' . e((string) $expected)
-                . ' records';
-            if (!empty($job['download_ready'])
-                && preg_match('/^[a-f0-9]{32}$/D', $jobId) === 1) {
-                echo ' <a href="'
-                    . e((string) ($viewModel['export_job_download_url'] ?? ''))
-                    . (str_contains((string) ($viewModel['export_job_download_url'] ?? ''), '?') ? '&' : '?')
-                    . 'job_id=' . rawurlencode($jobId) . '">'
-                    . e((string) ($labels['download_complete'] ?? 'Download complete TXT'))
-                    . '</a>';
-            } elseif (($job['error_code'] ?? '') !== '') {
-                echo ' <span class="muted">'
-                    . e((string) ($job['error_code'] ?? '')) . '</span>';
+            $status = (string) ($job['status'] ?? '');
+            $active = !in_array($status, ['completed', 'failed', 'cancelled'], true);
+            $zip = ($job['format'] ?? 'txt') === 'zip';
+            $scopeLabel = match ($job['scope'] ?? '') {
+                'selected' => $labels['selected'] ?? 'Selected',
+                'page' => $labels['this_page'] ?? 'This page',
+                'all' => $labels['job_all'] ?? 'All logs',
+                default => $labels['all_filtered'] ?? 'All filtered',
+            };
+            $downloadUrl = $exportUrl
+                . (str_contains($exportUrl, '?') ? '&' : '?') . 'job_id=' . rawurlencode($jobId);
+            echo '<form method="post" class="admin-log-export-job" data-export-job action="'
+                . e($exportUrl) . '" data-active="' . ($active ? '1' : '0')
+                . '" data-labels="' . e(json_encode($labels, JSON_INVALID_UTF8_SUBSTITUTE) ?: '{}')
+                . '">' . $csrfHtml
+                . '<input type="hidden" name="process_export_job" value="' . e($jobId) . '">'
+                . '<span>' . e((string) ($job['created_at'] ?? '')) . '</span>'
+                . '<span>' . ($zip ? 'ZIP' : 'TXT') . '</span>'
+                . '<span>' . e((string) $scopeLabel) . '</span>'
+                . '<span data-export-job-size>' . e(number_format((int) ($job['output_bytes'] ?? 0) / 1048576, 1))
+                . ' MiB</span><span data-export-job-expires>'
+                . e(!empty($job['expires_at']) ? gmdate('Y-m-d H:i:s', (int) $job['expires_at']) : '')
+                . '</span><span data-export-job-phase>'
+                . e((string) ($labels['job_' . $status] ?? $status)) . '</span>'
+                . '<span data-export-job-count>' . e((string) ($job['written_rows'] ?? 0))
+                . ' / ' . e((string) ($job['expected_rows'] ?? 0)) . '</span>'
+                . '<progress data-export-job-progress aria-label="' . e((string) ($labels['job_title'] ?? 'Export jobs'))
+                . '" max="100" value="' . e((string) ($job['progress_percent'] ?? 0)) . '"></progress>'
+                . '<span data-export-job-estimate></span>'
+                . '<span data-export-job-error role="status">' . e((string) ($job['error_code'] ?? '')) . '</span>'
+                . '<button type="button" class="ui-button ui-button--quiet" data-export-job-toggle hidden>'
+                . e((string) ($labels['job_pause'] ?? 'Pause')) . '</button>'
+                . '<a class="ui-button ui-button--secondary" data-export-job-download href="' . e($downloadUrl) . '"'
+                . (empty($job['download_ready']) ? ' hidden' : '') . '>'
+                . e((string) ($zip ? ($labels['job_manifest'] ?? 'Download manifest') : ($labels['job_download'] ?? 'Download')))
+                . '</a><details data-export-job-parts' . (empty($job['parts']) ? ' hidden' : '') . '><summary>'
+                . e((string) ($labels['job_parts'] ?? 'ZIP parts')) . '</summary><div>';
+            for ($part = 1; $part <= (int) ($job['parts'] ?? 0); $part++) {
+                echo '<a href="' . e($downloadUrl . '&part=' . $part) . '">' . e((string) $part) . '</a> ';
             }
-            echo '</li>';
+            echo '</div></details>'
+                . '<button type="submit" class="ui-button ui-button--quiet" name="export_job_action" value="cancel"'
+                . ($active ? '' : ' hidden') . '>'
+                . e((string) ($labels['job_cancel'] ?? 'Cancel')) . '</button>'
+                . '<button type="submit" class="ui-button ui-button--quiet" name="export_job_action" value="delete"'
+                . ($active ? ' hidden' : '') . '>'
+                . e((string) ($labels['job_delete'] ?? 'Delete')) . '</button></form>';
         }
-        echo '</ul></section>';
+        if (array_intersect(['completed', 'failed'], array_column($exportJobs, 'status')) !== []) {
+            echo '<form method="post" action="' . e($exportUrl) . '">' . $csrfHtml
+                . '<button type="submit" class="ui-button ui-button--quiet" name="export_job_action" value="clear">'
+                . e((string) ($labels['job_clear'] ?? 'Clear completed exports')) . '</button></form>';
+        }
+        echo '</details>';
     }
 
     echo
         '<section class="ui-surface admin-log-filters-panel"><div class="admin-log-filters-header"><h2>'
             . e((string) ($labels['filters'] ?? 'Filters'))
-            . '</h2><div class="admin-log-filters-header-actions"><a class="ui-button ui-button--secondary" href="'
-            . e((string) ($urls['export_all_zip'] ?? ''))
-            . '">'
+            . '</h2><div class="admin-log-filters-header-actions"><form method="post" action="'
+            . e($exportUrl) . '">' . $csrfHtml
+            . '<button type="submit" name="export_all_zip" value="1" class="ui-button ui-button--secondary">'
             . e((string) ($labels['export_all_zip'] ?? 'Export all logs ZIP'))
-            . '</a><a class="ui-button ui-button--secondary" href="'
+            . '</button></form><a class="ui-button ui-button--secondary" href="'
             . e((string) ($urls['export_diagnostic'] ?? ''))
             . '">'
             . e((string) ($labels['export_diagnostic'] ?? 'Download diagnostic summary'))
@@ -542,6 +584,12 @@ function view_render_admin_logs_live(array $viewModel): void
             . '">'
             . e((string) ($labels['complete_export'] ?? 'Queue complete TXT export'))
             . '</button>';
+    if (in_array('completed', array_column($exportJobs, 'status'), true)) {
+        echo '<label class="admin-log-export-replacement"><input type="checkbox" '
+            . 'name="replace_oldest_export" value="1" form="admin-log-bulk-form"> '
+            . e((string) ($labels['job_replace'] ?? 'Replace my oldest completed export if full'))
+            . '</label>';
+    }
     echo
         '<button type="submit" name="diagnostic" value="selection" form="admin-log-bulk-form" formaction="'
             . e((string) ($urls['export_text'] ?? ''))
@@ -558,6 +606,9 @@ function view_render_admin_logs_live(array $viewModel): void
         'category' => $category,
         'q' => $query,
         'time_sort' => $timeSort,
+        'grouped' => $grouped ? '1' : '0',
+        'per_page' => (string) $pageSize,
+        'log_page' => (string) ($viewModel['current_page'] ?? 1),
     ] as $name => $value) {
         echo
             '<input type="hidden" name="'

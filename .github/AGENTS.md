@@ -59,12 +59,11 @@ export test. Run it only on an explicit owner request.
    pushes receive BASIC feedback for their exact SHA and may also match a scoped
    CI trigger such as the website preview. Protected integration is dispatched
    separately. Finalize source, tests, permanent docs and membership staging,
-   then complete the [authoring and planned local gates](../TESTING.md#agent-execution-rule)
-   for the candidate submitted to that integration. Resolve missing or failed
-   local coverage before submitting it.
-2. In **Integrate into develop**, select the intended main or feature workflow
-   ref in GitHub and its source branch. The owner-selected feature workflow
-   executes its changed tests/CI; it needs no preliminary main installation.
+   then use [targeted workspace checks](../TESTING.md#agent-execution-rule)
+   to diagnose ordinary implementation failures before protected dispatch.'"
+2. In **Integrate into develop**, select the authorized feature workflow ref
+   and its source branch. This executes the approved workflow revision with the
+   hosted profile gates even when main still holds an earlier release revision.
    Select one S directly above observed develop P. The prepared-BASIC dispatcher
    adopts only the newest authorized run for that exact branch/SHA, including
    queued or active work; a terminal failure blocks. After an ambiguous dispatch
@@ -79,7 +78,10 @@ export test. Run it only on an explicit owner request.
    prepared
    tree above P, then dispatches and authenticates fresh BASIC before FULL.
    Read-only
-   candidate preflight refuses stale generated state. Bot commits do not
+   candidate preflight refuses stale generated state. The read-only inherited
+   BASIC job runs canonical authoring and disposable local-integration on final
+   A before FULL. Both profiles must pass and retain their exact-source reports.
+   No duplicate complete agent-workspace audit is required. Bot commits do not
    recursively trigger qualification; the caller invokes the reusable matrix.
 4. Apply the manual squash checkpoint below when automatic mode is disabled or
    unavailable in the installed workflow and preparation publishes a child.

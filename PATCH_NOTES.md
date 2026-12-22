@@ -1,5 +1,36 @@
 # Patch notes
 
+## Version 1.15.5
+
+This release added resumable Admin Logs exports, reduced routine maintenance log volume, and moved complete integration qualification onto GitHub Actions.
+
+### Highlights
+
+#### Admin Logs exports
+
+- Added a compact Export Jobs panel with progress, pause and resume, cancellation, downloads, and removal. Administrators could continue interrupted TXT exports and free capacity by removing retained results. [#604](https://github.com/klusik/PHP_gallery/issues/604)
+- Kept a bounded download path for small CSV and JSON ZIP exports. Larger exports produced an index and individually downloadable ZIP parts. Clipboard limits offered TXT export for the same selection. [#604](https://github.com/klusik/PHP_gallery/issues/604)
+
+#### Integration qualification
+
+- Made GitHub Actions the default runtime for canonical authoring and complete integration profiles. Both profiles retained reports for the exact prepared commit and gated the existing FULL matrix. This introduced the interim qualification procedure pending the broader CI architecture work. [#476](https://github.com/klusik/PHP_gallery/issues/476) [#606](https://github.com/klusik/PHP_gallery/issues/606)
+
+### Technical Details
+
+#### Backend
+
+- Made the existing export worker adapt batch sizes to measured work and checkpoint progress across requests. The browser advanced active jobs and the scheduler could continue when the tab closed. The worker verified output before exposing downloads. [#604](https://github.com/klusik/PHP_gallery/issues/604)
+- Added separate export-result and storage-byte quotas with owner-scoped cleanup. Thumbnail maintenance emitted periodic and end-of-cycle summaries, while telemetry retained failure warnings and meaningful completion events. [#604](https://github.com/klusik/PHP_gallery/issues/604)
+
+#### Tests and documentation
+
+- Added bounded regression coverage for export selection, job lifecycle, ZIP parts, and the browser panel. Kept the 200,000-record capacity workload available by explicit opt-in. Updated Admin Logs guidance in all four manual editions. [#604](https://github.com/klusik/PHP_gallery/issues/604)
+
+### User Impact
+
+- Administrators gained progress and recovery controls for large log exports, plus a direct way to reclaim storage from completed exports. [#604](https://github.com/klusik/PHP_gallery/issues/604)
+- Maintainers gained complete Actions qualification reports without having to duplicate the full audit in their working environment. [#476](https://github.com/klusik/PHP_gallery/issues/476)
+
 ## Version 1.15.4
 
 This maintenance release updated the contribution workflow and strengthened

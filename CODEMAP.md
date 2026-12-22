@@ -722,7 +722,7 @@ so mock seams stay beside the behavior under test.
 | Aggregate operational incidents and coordinate live recovery probes | `app/services/log_incidents.php`, private fixed slots under `cache/.admin-log-incidents/` |
 | Display logs | `app/controllers/admin_logs.php` |
 | Update log status | `app/controllers/admin_logs.php`, handler `cms_admin_log_update` |
-| Export logs | `app/controllers/admin_logs.php` serves diagnostic TXT and bounded ZIP. `app/services/admin_log_export_jobs.php` and `app/models/admin_log_export_jobs.php` own resumable complete TXT jobs. |
+| Export logs | `app/controllers/admin_logs.php` serves the export job API, diagnostic TXT and small ZIP. `app/services/admin_log_export_jobs.php` and `app/models/admin_log_export_jobs.php` own resumable TXT and segmented CSV/JSON ZIP jobs. The Admin Logs browser module drives the same worker used by scheduled maintenance. |
 | Archive and reconcile older live logs | `app/services/admin_log_archives.php`, `app/services/admin_log_archive_scheduler.php`, and the service and model `admin_log_archive_jobs.php` own the maintenance lease, segmented checkpoints, verification, and exact row cleanup. |
 | Recover orphan files and expire completed archives | `app/services/admin_log_archive_orphans.php`, `app/services/admin_log_archive_retention.php`, and `app/services/admin_log_archive_segment_retention.php` own bounded scans, retention policy, and deletion receipts. |
 | Admin archive policy, progress, and protected downloads | `app/controllers/admin_logs.php`, `app/views/admin_log_archive_policy.php`, and `app/views/admin_logs.php`. See [Admin log archive recovery](docs/ADMIN_LOG_ARCHIVE_RECOVERY.md). |

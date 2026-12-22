@@ -788,16 +788,51 @@ function admin_log_export_labels(): array
             $fallback,
         );
     }
-    $labels['clipboard_limit'] = admin_log_english_t(
+    foreach ([
+        'title' => 'Export jobs',
+        'pause' => 'Pause',
+        'resume' => 'Resume',
+        'download' => 'Download',
+        'cancel' => 'Cancel',
+        'delete' => 'Delete',
+        'clear' => 'Clear completed exports',
+        'replace' => 'Replace my oldest completed export if full',
+        'start_complete' => 'Start complete TXT export',
+        'manifest' => 'Download manifest',
+        'parts' => 'ZIP parts',
+        'storage' => '{retained}/{limit} retained · {active} active · {used}/{quota} MiB',
+        'estimating' => 'Estimating',
+        'estimate' => '{rate} records/s · about {seconds} s left',
+        'all' => 'All logs',
+        'start_zip' => 'Start the resumable ZIP export from Admin Logs.',
+        'queued' => 'Preparing',
+        'building' => 'Exporting',
+        'verifying' => 'Verifying',
+        'assembling' => 'Assembling',
+        'hashing' => 'Finalizing',
+        'publishing' => 'Finalizing',
+        'retrying' => 'Waiting to retry',
+        'completed' => 'Completed',
+        'failed' => 'Failed',
+        'cancelled' => 'Cancelled',
+    ] as $key => $fallback) {
+        $labels['job_' . $key] = t(
+            'admin.logs.export_jobs.' . $key,
+            $fallback,
+        );
+    }
+    $labels['clipboard_limit'] = t(
         'admin.logs.actions.clipboard_limit',
         'This selection is too large to copy at once. Narrow the selection or use Complete TXT export.',
     );
     foreach ([
         'busy' => 'Another complete export is active. Try again when it finishes.',
         'recovery' => 'Export storage needs recovery. Existing work was left unchanged.',
-        'capacity' => 'Complete TXT export storage is temporarily full. Expired exports are removed automatically. Try again later.',
+        'job_limit' => 'The export job limit was reached. Delete a previous export and try again.',
+        'byte_limit' => 'The export storage quota was reached. Delete a previous export and try again.',
+        'artifact_limit' => 'A log record exceeds the export size limit.',
     ] as $code => $fallback) {
-        $labels['export_queue_' . $code] = admin_log_english_t(
+        $labels['export_queue_' . $code] = t(
             'admin.logs.export_queue_' . $code,
             $fallback,
         );
@@ -2071,7 +2106,16 @@ function cms_admin_logs(): void
         'export_jobs' => \Gallery\Services\admin_log_export_job_list(
             (int) (\Gallery\Core\current_user()['id'] ?? 0),
         ),
-        'export_job_download_url' => url_for('admin_log_export'),
+        'export_storage' => \Gallery\Services\admin_log_export_job_storage_status(),
+        'export_job_download_url' => url_for('admin_log_export', [
+            'category' => $category,
+            'q' => $query,
+            'severities' => $selectedSeverities,
+            'time_sort' => $timeSort,
+            'grouped' => $grouped ? '1' : '0',
+            'per_page' => $pageSize,
+            'log_page' => $currentPage,
+        ]),
         'pagination_html' => $paginationHtml,
         'rows_html' => render_admin_log_table_rows($logs, $query, $filters),
         'export_tokens' => array_column(
@@ -2795,6 +2839,18 @@ function cms_admin_log_export(): void
 {
     require_admin();
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        if (isset($_POST['export_all_zip'])) {
+            cms_admin_logs_export_zip();
+            return;
+        }
+        if (isset($_POST['export_job_action'])) {
+            cms_admin_log_export_job_mutation();
+            return;
+        }
+        if (isset($_POST['process_export_job'])) {
+            cms_admin_log_export_job_process();
+            return;
+        }
         if (is_string($_POST['diagnostic'] ?? null)
             && $_POST['diagnostic'] === 'selection') {
             cms_admin_log_diagnostic_selection_export();
@@ -2808,9 +2864,18 @@ function cms_admin_log_export(): void
         cms_admin_log_export_selection();
         return;
     }
+    if (isset($_GET['job_status']) || isset($_GET['export_storage'])) {
+        cms_admin_log_export_job_read_response();
+        return;
+    }
     if (is_string($_GET['job_id'] ?? null)
         && preg_match('/^[a-f0-9]{32}$/D', $_GET['job_id']) === 1) {
-        cms_admin_log_export_job_download($_GET['job_id']);
+        $part = $_GET['part'] ?? '0';
+        if (!is_string($part) || preg_match('/^[0-9]{1,4}$/D', $part) !== 1) {
+            cms_not_found();
+            return;
+        }
+        cms_admin_log_export_job_download($_GET['job_id'], (int) $part);
         return;
     }
     if (is_string($_GET['diagnostic'] ?? null)
@@ -3111,6 +3176,29 @@ function cms_admin_log_export_wants_json(): bool
 }
 
 /**
+ * Retain the current Admin Logs browse coordinates on form fallback.
+ *
+ * @param ?string $jobId Optional accepted export to highlight.
+ * @return string Installation-local route assembled by the existing URL owner.
+ */
+function cms_admin_log_export_return_url(?string $jobId = null): string
+{
+    $params = $jobId === null ? [] : ['export_job' => $jobId];
+    foreach (['category', 'q', 'time_sort', 'grouped', 'per_page', 'log_page'] as $name) {
+        $raw = $_POST[$name] ?? $_GET[$name] ?? null;
+        if (is_string($raw)) {
+            $params[$name] = $raw;
+        }
+    }
+    $severities = $_POST['severities'] ?? $_GET['severities'] ?? null;
+    if (is_array($severities)) {
+        $params['severities'] = admin_log_normalize_severity_filter($severities);
+        $params['severity_filter_submitted'] = '1';
+    }
+    return url_for('admin_logs', $params);
+}
+
+/**
  * Send a safe accepted-job response for browser clipboard requests or native forms.
  *
  * @param array<string,mixed> $job Safe owner-scoped export job status.
@@ -3119,13 +3207,11 @@ function cms_admin_log_export_wants_json(): bool
  */
 function cms_admin_log_export_job_accepted(array $job, bool $json): void
 {
-    flash_message('success', admin_log_english_t(
+    flash_message('success', t(
         'admin.logs.export_job_started',
         'Complete export queued. This page will show its progress and download when ready.',
     ));
-    $jobUrl = url_for('admin_logs', [
-        'export_job' => (string) ($job['id'] ?? ''),
-    ]);
+    $jobUrl = cms_admin_log_export_return_url((string) ($job['id'] ?? ''));
     if (!$json) {
         redirect_to($jobUrl);
         return;
@@ -3135,6 +3221,7 @@ function cms_admin_log_export_job_accepted(array $job, bool $json): void
     header('Cache-Control: no-store');
     echo json_encode([
         'status' => 'queued',
+        'id' => (string) ($job['id'] ?? ''),
         'url' => $jobUrl,
     ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 }
@@ -3153,17 +3240,22 @@ function cms_admin_log_export_job_failure_response(
     $code = match ($exception->getMessage()) {
         'Another complete log export is active.' => 'busy',
         'Another export job is being created.' => 'busy',
+        'An export result is in use.' => 'busy',
         'Export job storage requires recovery.' => 'recovery',
-        'Export job storage is at capacity.' => 'capacity',
+        'Export job count limit reached.' => 'job_limit',
+        'Export job byte limit reached.' => 'byte_limit',
+        'An export row exceeds the complete job limit.' => 'artifact_limit',
         default => 'unavailable',
     };
     $fallback = match ($code) {
         'busy' => 'Another complete export is active. Try again when it finishes.',
         'recovery' => 'Export storage needs recovery. Existing work was left unchanged.',
-        'capacity' => 'Complete TXT export storage is temporarily full. Expired exports are removed automatically. Try again later.',
+        'job_limit' => 'The export job limit was reached. Delete a previous export and try again.',
+        'byte_limit' => 'The export storage quota was reached. Delete a previous export and try again.',
+        'artifact_limit' => 'A log record exceeds the export size limit.',
         default => 'Unable to queue the complete export. Please try again.',
     };
-    $message = admin_log_english_t(
+    $message = t(
         'admin.logs.export_queue_' . $code,
         $fallback,
     );
@@ -3177,8 +3269,8 @@ function cms_admin_log_export_job_failure_response(
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         return;
     }
-    header('Content-Type: text/plain; charset=utf-8');
-    echo $message;
+    flash_message('admin_notice', $message);
+    redirect_to(cms_admin_log_export_return_url());
 }
 
 /**
@@ -3241,6 +3333,9 @@ function cms_admin_log_complete_export_selection(): void
             $filters,
             (int) (\Gallery\Core\current_user()['id'] ?? 0),
             $selection,
+            'txt',
+            ($_POST['replace_oldest_export'] ?? '') === '1',
+            $scope,
         );
         cms_admin_log_export_job_accepted($job, $wantsJson);
     } catch (Throwable $exception) {
@@ -3249,20 +3344,147 @@ function cms_admin_log_complete_export_selection(): void
 }
 
 /**
- * Stream only a completed, owner-authorized and digest-verified job artifact.
- * @param string $jobId Validated runner-generated identifier.
- * @return void Sends the complete TXT attachment or a generic unavailable response.
+ * Return only public owner status or aggregate installation storage.
+ *
+ * @return void Sends the authenticated, non-cacheable JSON read response.
  */
-function cms_admin_log_export_job_download(string $jobId): void
+function cms_admin_log_export_job_read_response(): void
 {
-    try {
-        $descriptor = \Gallery\Services\admin_log_export_job_download_descriptor(
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (isset($_GET['job_status'])) {
+        $jobId = is_string($_GET['job_status']) ? $_GET['job_status'] : '';
+        $data = \Gallery\Services\admin_log_export_job_status(
             $jobId,
             (int) (\Gallery\Core\current_user()['id'] ?? 0),
         );
-        if (!is_array($descriptor)) {
+        if ($data === null) {
+            http_response_code(404);
+            $data = ['code' => 'job_unavailable'];
+        }
+    } else {
+        $data = \Gallery\Services\admin_log_export_job_storage_status();
+        if ($data === null) {
+            http_response_code(503);
+            $data = ['code' => 'unavailable'];
+        }
+    }
+    echo json_encode($data, JSON_THROW_ON_ERROR);
+}
+
+/**
+ * Route cancellation and deletion through the export lifecycle owner.
+ *
+ * @return void Returns a safe JSON outcome or redirects a native form submission.
+ */
+function cms_admin_log_export_job_mutation(): void
+{
+    verify_csrf();
+    $jobId = is_string($_POST['process_export_job'] ?? null)
+        ? $_POST['process_export_job']
+        : '';
+    $action = is_string($_POST['export_job_action'] ?? null)
+        ? $_POST['export_job_action']
+        : '';
+    $actorId = (int) (\Gallery\Core\current_user()['id'] ?? 0);
+    $code = $action === 'clear'
+        ? \Gallery\Services\admin_log_export_job_clear_results($actorId)
+        : \Gallery\Services\admin_log_export_job_mutate($jobId, $actorId, $action);
+    if (!cms_admin_log_export_wants_json()) {
+        if ($code !== 'ok') {
+            flash_message('admin_notice', t(
+                'admin.logs.export_job_failed',
+                'The export could not be updated. Please try again.',
+            ));
+        }
+        redirect_to(cms_admin_log_export_return_url());
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    http_response_code(match ($code) {
+        'ok' => 200,
+        'job_unavailable' => 404,
+        'busy', 'invalid_state' => 409,
+        default => 503,
+    });
+    echo json_encode([
+        'code' => $code,
+        'storage' => $code === 'ok' ? \Gallery\Services\admin_log_export_job_storage_status() : null,
+    ], JSON_THROW_ON_ERROR);
+}
+
+/**
+ * Advance a single owner-authorized export using the scheduler's worker lease.
+ *
+ * @return void Sends the latest public status as a JSON response.
+ */
+function cms_admin_log_export_job_process(): void
+{
+    verify_csrf();
+    $jobId = is_string($_POST['process_export_job'] ?? null)
+        ? $_POST['process_export_job']
+        : '';
+    $actorId = (int) (\Gallery\Core\current_user()['id'] ?? 0);
+    $job = \Gallery\Services\admin_log_export_job_status($jobId, $actorId);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if ($job === null) {
+        http_response_code(404);
+        echo '{"code":"job_unavailable"}';
+        return;
+    }
+    if (!in_array($job['status'], ['completed', 'failed', 'cancelled'], true)) {
+        // Release the session before a bounded batch so other Admin tabs remain usable.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        $started = hrtime(true);
+        $hint = filter_var($_POST['batch_rows'] ?? null, FILTER_VALIDATE_INT);
+        $result = \Gallery\Services\admin_log_export_job_process_one(
+            $jobId,
+            null,
+            is_int($hint) ? $hint : null,
+        );
+        $job = \Gallery\Services\admin_log_export_job_status($jobId, $actorId);
+        if ($job === null) {
+            http_response_code(404);
+            echo '{"code":"job_unavailable"}';
+            return;
+        }
+        $job['busy'] = !empty($result['busy']);
+        $job['server_processing_ms'] = (int) round((hrtime(true) - $started) / 1e6);
+    }
+    echo json_encode($job, JSON_THROW_ON_ERROR);
+}
+
+/**
+ * Stream only a completed, owner-authorized and digest-verified job artifact.
+ * @param string $jobId Validated runner-generated identifier.
+ * @param int $part Verified ZIP part number, or zero for TXT and ZIP manifests.
+ * @return void Sends the authenticated attachment or an unavailable response.
+ */
+function cms_admin_log_export_job_download(string $jobId, int $part = 0): void
+{
+    $lock = null;
+    $handle = null;
+    try {
+        $actorId = (int) (\Gallery\Core\current_user()['id'] ?? 0);
+        $job = \Gallery\Services\admin_log_export_job_status($jobId, $actorId);
+        if (empty($job['download_ready'])) {
             cms_not_found();
             return;
+        }
+        $lock = \Gallery\Services\admin_log_export_job_lock($jobId);
+        if (!is_resource($lock)) {
+            throw new RuntimeException('Export artifact is busy.');
+        }
+        $descriptor = \Gallery\Services\admin_log_export_job_download_descriptor(
+            $jobId,
+            $actorId,
+            $part,
+        );
+        if (!is_array($descriptor)) {
+            throw new RuntimeException('Export artifact is unavailable.');
         }
         $handle = @fopen((string) $descriptor['path'], 'rb');
         if (!is_resource($handle)) {
@@ -3271,18 +3493,26 @@ function cms_admin_log_export_job_download(string $jobId): void
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
-        header('Content-Type: text/plain; charset=utf-8');
-        header('Content-Disposition: attachment; filename="php-gallery-logs-complete.txt"');
+        header('Content-Type: ' . ($descriptor['content_type'] ?? 'text/plain; charset=utf-8'));
+        $filename = isset($descriptor['content_type']) ? $descriptor['filename'] : 'php-gallery-logs-complete.txt';
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
         header('Content-Length: ' . (int) $descriptor['size']);
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
         fpassthru($handle);
-        fclose($handle);
     } catch (Throwable) {
-        http_response_code(503);
-        header('Content-Type: text/plain; charset=utf-8');
-        header('Cache-Control: no-store');
-        echo 'The complete log export is not ready or is unavailable.';
+        flash_message('admin_notice', t(
+            'admin.logs.export_failed_plain',
+            'Unable to export admin logs.',
+        ));
+        redirect_to(cms_admin_log_export_return_url($jobId));
+    } finally {
+        if (is_resource($handle)) {
+            fclose($handle);
+        }
+        if (is_resource($lock)) {
+            fclose($lock);
+        }
     }
 }
 
@@ -3333,15 +3563,19 @@ function cms_admin_log_export_selection(): void
             }
             $selection = admin_log_export_selection($tokens);
         }
-    } catch (RuntimeException $exception) {
-        http_response_code(422);
-        header('Content-Type: text/plain; charset=utf-8');
+    } catch (RuntimeException) {
         header('Cache-Control: no-store');
-        echo admin_log_english_t(
+        if ($wantsJson) {
+            http_response_code(422);
+            header('Content-Type: application/json; charset=utf-8');
+            echo '{"code":"invalid_selection"}';
+            return;
+        }
+        flash_message('admin_notice', t(
             'admin.logs.actions.export_failed',
             'Unable to export logs. Please try again.',
-        );
-        return;
+        ));
+        redirect_to(cms_admin_log_export_return_url());
     }
     $filters = [
         'category' => is_string($_POST['category'] ?? null)
@@ -3392,6 +3626,7 @@ function cms_admin_log_export_selection(): void
                 $filters,
                 (int) (\Gallery\Core\current_user()['id'] ?? 0),
                 $jobSelection,
+                scope: $scope,
             );
             cms_admin_log_export_job_accepted($job, $wantsJson);
             return;
@@ -3469,21 +3704,24 @@ function cms_admin_log_send_clipboard_export(array $filters, ?array $selection):
 function cms_admin_logs_export_zip(): void
 {
     require_admin();
-    if (admin_log_count() > 1000) {
-        http_response_code(413);
-        header('Content-Type: text/plain; charset=utf-8');
-        header('Cache-Control: no-store');
-        echo admin_log_english_t(
-            'admin.logs.export_zip_too_large',
-            'The full ZIP is too large for a single request. Use a complete TXT export job or a sampled diagnostic summary.',
-        );
-        return;
+    $isPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+    if ($isPost) {
+        verify_csrf();
     }
     $filePath = '';
     try {
+        $snapshot = \Gallery\Services\admin_log_export_small_zip_snapshot();
+        if ($snapshot === null) {
+            cms_admin_log_queue_zip_export($isPost);
+            return;
+        }
         // $filePath stores only the finished ZIP; CSV and JSON rows are streamed through temporary files.
         $filePath = admin_log_export_temp_path();
-        admin_log_create_export_zip_streamed($filePath);
+        admin_log_create_export_zip_streamed(
+            $filePath,
+            \Gallery\Services\ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
+            $snapshot,
+        );
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
@@ -3502,6 +3740,9 @@ function cms_admin_logs_export_zip(): void
         readfile((string) $download['path']);
         \Gallery\Services\admin_log_export_release((string) $download['path']);
         return;
+    } catch (\LengthException) {
+        \Gallery\Services\admin_log_export_release($filePath);
+        cms_admin_log_queue_zip_export($isPost);
     } catch (Throwable $exception) {
         \Gallery\Services\admin_log_export_release($filePath);
         admin_log_event(
@@ -3519,12 +3760,35 @@ function cms_admin_logs_export_zip(): void
         if (ob_get_level() > 0) {
             ob_end_clean();
         }
-        http_response_code(500);
-        header('Content-Type: text/plain; charset=utf-8');
-        header('X-Content-Type-Options: nosniff');
-        echo admin_log_english_t(
-            'admin.logs.export_failed_plain',
-            'Unable to export admin logs.',
+        flash_message('admin_notice', t('admin.logs.export_failed_plain', 'Unable to export admin logs.'));
+        redirect_to(cms_admin_log_export_return_url());
+    }
+}
+
+/**
+ * Start a verified multipart ZIP after authenticated route admission.
+ *
+ * @param bool $isPost Whether the caller has submitted the authenticated CSRF-checked form.
+ * @return void Returns a safe job receipt or redirects to the Admin Logs form.
+ */
+function cms_admin_log_queue_zip_export(bool $isPost): void
+{
+    if (!$isPost) {
+        flash_message('admin_notice', t(
+            'admin.logs.export_jobs.start_zip',
+            'Start the resumable ZIP export from Admin Logs.',
+        ));
+        redirect_to(cms_admin_log_export_return_url());
+    }
+    try {
+        $job = \Gallery\Services\admin_log_export_job_create(
+            [],
+            (int) (\Gallery\Core\current_user()['id'] ?? 0),
+            null,
+            'zip',
         );
+        cms_admin_log_export_job_accepted($job, cms_admin_log_export_wants_json());
+    } catch (Throwable $exception) {
+        cms_admin_log_export_job_failure_response($exception, cms_admin_log_export_wants_json());
     }
 }

@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.15.4}
-\newcommand{\manualdate}{21.~prosince~2026}
+\newcommand{\version}{1.15.5}
+\newcommand{\manualdate}{22.~prosince~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -8354,19 +8354,20 @@ konflikty zámků, chyby zápisu a~přerušení mohou zanechat mezery. Není-li
 dostupná schránka, dialog označí vybraný text pro ruční kopírování. Stahování
 TXT funguje i~bez JavaScriptu.
 
-Pro rozsáhlou historii používá úplný export TXT obnovitelnou úlohu v~existující
-administrátorské trase protokolů. Zvolte \ui{Označené}, \ui{Tato stránka} nebo
-\ui{Vše dle filtrů}; rozsah označených přijímá záznamy i~skupiny, rozsah
-stránky a~filtrů se řídí aktuální stránkou, respektive filtry. Současně běží
-nejvýše jedna úloha; výběr přijímá nejvýše 500 položek nebo skupin a~uchovávají
-se nejvýše tři soukromé soubory úloh. Obrazovka protokolů administrace zobrazuje její postup
-a~stav. Stav vidí pouze přihlášený správce, který úlohu zahájil; TXT lze
-stáhnout pouze po ověření zachycené datové sady a~integrity souboru a~pouze
-tímto vlastníkem. Změněná datová sada úlohu ukončí chybou místo publikování
-neodpovídajícího souboru.
-Soukromé soubory úlohy se uchovávají 24~hodin a~poté se uklidí. Velké exporty
-CSV/JSON-ZIP zůstávají jednorázovým požadavkem; pro velmi rozsáhlou historii
-použijte obnovitelný export TXT.
+Pro úplný export TXT zvolte \ui{Vybrané}, \ui{Tato stránka} nebo
+\ui{Všechny filtrované}. Výběr může obsahovat až 500 záznamů nebo skupin.
+Při překročení limitu schránky lze spustit úplný export z hlášení o kopírování.
+Panel \ui{Úlohy exportu} zpracovává výběr v dávkách podle měřeného výkonu
+serveru. Ukazuje průběh a podle stavu umožňuje úlohu pozastavit, obnovit nebo
+zrušit a výsledek stáhnout či odstranit. Po návratu do administračních logů
+export pokračuje od uloženého bodu. Může jej posouvat také plánovač.
+Ověřený výsledek může stáhnout nebo odstranit pouze jeho vlastník. Současně
+běží jedna úloha, která má rezervované jedno ze dvou míst pro výsledky.
+Výsledky expirují za 24 hodin. Úloha bez uloženého postupu po 24 hodinách
+selže. Odstraněním staršího exportu uvolníte místo i úložnou kvótu.
+Malý export všech logů ZIP se stáhne okamžitě. U rozsáhlého exportu stáhněte
+po ověření manifest a všechny očíslované části ZIP. Každá obsahuje
+odpovídající soubory \filepath{logs.csv} a \filepath{logs.json}.
 
 Každodenní správa vytváří užitečnou historii: nahrávání, změny galerií,
 bezpečnostní rozhodnutí, výsledky údržby, upozornění a~další provozní události

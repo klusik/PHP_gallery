@@ -10,13 +10,13 @@ unchanged for inherited evidence readers. Failure or incomplete coverage in
 either command fails the hosted BASIC job. `scripts/audit.php` and its registries
 remain the sole test orchestrator. BASIC does not replace complete integration.
 
-Run the [authoring preflight and planned local qualification](../TESTING.md#agent-execution-rule)
-in the agent workspace before submitting a candidate to protected integration.
 Use the [working push procedure](../TESTING.md#remote-work-checkpoints) to save
-reviewed batches on the same working branch during development. Record both
-local reports for the tested candidate. Protected publication requires the
-authenticated hosted qualification below
-for the exact prepared SHA.
+reviewed batches and run targeted workspace checks where useful. Protected
+integration runs the canonical [authoring and local-integration profiles](../TESTING.md#agent-execution-rule)
+on its standard read-only Actions runner for the exact prepared SHA before FULL.
+It retains the complete profile reports in `develop-integration-hosted-qualification`.
+Neither the profiles nor the hosted BASIC/FULL evidence are optional.
+This interim procedure uses the existing registries pending #606.
 
 Focused local qualification uses reviewed leaf consumers and checks generated state before functional work. Shared or unknown inputs use the complete local profile. Neither report replaces hosted evidence. The native Linux diagnostic and the local WinApp owner share
 the Xvfb, font, dependency and process-isolation preflight. The ordinary hosted

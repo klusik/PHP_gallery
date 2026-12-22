@@ -477,6 +477,7 @@ $registry = [
         // Type: integer. Units: seconds. Scope: one isolated Chromium workspace fixture.
         // Consumers: central browser suite. Rationale: 90 seconds covers the
         // delayed request, two poll phases, interaction assertions and teardown.
+        'admin_log_export_jobs_browser_test.mjs' => ['browser' => true, 'timeout' => 90],
         'admin_log_archive_refresh_browser_test.mjs' => ['browser' => true, 'timeout' => 90],
         // Bound two responsive feature journeys with isolated PHP snapshots.
         // Type: int. Units: seconds. Scope: one browser owner invocation.

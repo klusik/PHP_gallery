@@ -138,13 +138,14 @@ Avoid new MVC baseline debt.
 
 Save reviewed batches directly on the authorized working branch using the
 [working push procedure](TESTING.md#remote-work-checkpoints). Work in progress
-may be committed and pushed before application qualification. Run `authoring`
-and `local-focused` against the same final source inputs before protected
-dispatch. Use the complete disposable
-`local-integration` profile when the central planner reports shared or
-unclassified paths, and for changes to qualification authority. Treat
-missing or failed selected coverage as blocking. Keep the plan and audit
-reports with their source fingerprints. The [compact failure inventory](TESTING.md#failure-inventory-and-repair-batches)
+may be committed and pushed before application qualification. Run quick targeted
+checks in the agent workspace when useful. The owner-authorized protected
+integration runs the canonical `authoring` and complete disposable
+`local-integration` profiles on a standard read-only GitHub Actions runner
+against the exact prepared SHA. This is the default complete qualification
+path. Preserve both reports and their source fingerprints. Missing or failed
+coverage blocks FULL and publication. A second complete audit in Codex is
+unnecessary when the hosted profiles pass. The [compact failure inventory](TESTING.md#failure-inventory-and-repair-batches)
 and restrained diagnostic batches identify the smallest useful recovery.
 
 Protected policy review uses the [immutable equivalence check](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence)

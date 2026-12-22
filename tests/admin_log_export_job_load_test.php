@@ -66,13 +66,6 @@ const ADMIN_LOG_EXPORT_LOAD_SLICE_BOUND_SECONDS = 3.0;
 const ADMIN_LOG_EXPORT_LOAD_ARTIFACT_LIMIT_BYTES = 134217728;
 
 /**
- * Type: int. Units: files per segment. Scope: one worker-created segment.
- * Consumers: segment and manifest inventory budget.
- * Rationale: each segment has one text payload and one manifest.
- */
-const ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT = 2;
-
-/**
  * Type: int. Units: files. Scope: one completed export job directory.
  * Consumers: state, lease, assembled artifact and checkpoint overhead bound.
  * Rationale: eight files reserve bounded fixed metadata around segments.
@@ -390,21 +383,10 @@ function admin_log_export_load_run_routine(PDO $pdo): void
             $jobDirectory . DIRECTORY_SEPARATOR . 'segments'
                 . DIRECTORY_SEPARATOR . '*',
         ) ?: [];
-        $segmentCount = intdiv(
-            count($segmentFiles),
-            ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT,
-        );
         admin_log_export_load_check(
-            count($segmentFiles) % ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT === 0
-                && count($segmentFiles)
-                    <= ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS
-                        * ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT
-                && $segmentCount >= (int) ceil(
-                    ADMIN_LOG_EXPORT_ROUTINE_ROWS
-                        / ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
-                )
-                && $segmentCount <= ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS,
-            'Routine segment inventory must honor per-segment row and global count limits.',
+            $segmentFiles === []
+                && !is_dir($jobDirectory . DIRECTORY_SEPARATOR . 'segments'),
+            'Completed TXT must release all working segments.',
         );
 
         // Mutation follows the same persisted build boundary and must refuse publication.
@@ -671,12 +653,17 @@ try {
 
     $sliceCount = 1;
     $sliceDurations = [$firstSliceSeconds];
+    $peakStorageBytes = \Gallery\Services\admin_log_export_job_storage_usage();
+    $batchSizes = [(int) ($afterInterruption['next_batch_rows'] ?? 0)];
     $terminal = $firstSlice;
     while (($terminal['done'] ?? false) !== true) {
         $sliceStarted = microtime(true);
         $terminal = \Gallery\Services\admin_log_export_job_process_one($jobId);
         $elapsed = microtime(true) - $sliceStarted;
         $sliceDurations[] = $elapsed;
+        $peakStorageBytes = max($peakStorageBytes, \Gallery\Services\admin_log_export_job_storage_usage());
+        $sample = \Gallery\Services\admin_log_export_job_status($jobId, 910001);
+        $batchSizes[] = (int) ($sample['next_batch_rows'] ?? 0);
         $sliceCount++;
         admin_log_export_load_check(
             $elapsed < ADMIN_LOG_EXPORT_LOAD_REQUEST_BUDGET_SECONDS,
@@ -759,26 +746,17 @@ try {
         && $artifactBytes < ADMIN_LOG_EXPORT_LOAD_ARTIFACT_LIMIT_BYTES,
         'The fixture artifact must remain within the declared 128 MiB cap.',
     );
+    $completedState = \Gallery\Services\admin_log_export_job_read_state($jobId);
+    $segments = $completedState['segments'];
     admin_log_export_load_check(
-        count($segmentFiles) <= ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS
-            * ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT,
-        'Segment and manifest files exceeded the predictable bounded inventory.',
+        count($segments) <= ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS
+            && max(array_column($segments, 'row_count')) <= ADMIN_LOG_EXPORT_JOB_BATCH_ROWS
+            && array_sum(array_column($segments, 'row_count')) === ADMIN_LOG_EXPORT_LOAD_ROWS,
+        'Durable segment receipts must account for every selected row within the segment ceiling.',
     );
     admin_log_export_load_check(
-        intdiv(count($segmentFiles), ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT)
-            <= ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS
-            && intdiv(count($segmentFiles), ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT)
-                >= (int) ceil(
-                    ADMIN_LOG_EXPORT_LOAD_ROWS
-                        / ADMIN_LOG_EXPORT_JOB_BATCH_ROWS,
-                ),
-        'The export must respect its maximum rows per segment.',
-    );
-    admin_log_export_load_check(
-        $jobFiles <= ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS
-            * ADMIN_LOG_EXPORT_LOAD_FILES_PER_SEGMENT
-            + ADMIN_LOG_EXPORT_LOAD_JOB_FILE_OVERHEAD,
-        'The export job file inventory exceeded its safe segment-based bound.',
+        $segmentFiles === [] && $jobFiles <= ADMIN_LOG_EXPORT_LOAD_JOB_FILE_OVERHEAD,
+        'Completed export must release segments and keep only bounded result metadata.',
     );
 
     $mutationMarker = 'export-mutation-' . bin2hex(random_bytes(12));
@@ -865,10 +843,19 @@ try {
         0,
         $sqlAfter['Com_delete'] - $sqlBefore['Com_delete'],
     );
+    sort($sliceDurations, SORT_NUMERIC);
+    $medianSeconds = $sliceDurations[(int) floor(($sliceCount - 1) / 2)];
+    $p95Seconds = $sliceDurations[(int) ceil(0.95 * $sliceCount) - 1];
     echo 'PASS admin log export load historical_rows=' . ADMIN_LOG_EXPORT_LOAD_ROWS
         . ' selected_rows=' . ADMIN_LOG_EXPORT_LOAD_ROWS
         . ' group_rows=' . ADMIN_LOG_EXPORT_LOAD_GROUP_ROWS
         . ' slices=' . $sliceCount
+        . ' median_slice_seconds=' . number_format($medianSeconds, 3)
+        . ' p95_slice_seconds=' . number_format($p95Seconds, 3)
+        . ' peak_php_bytes=' . memory_get_peak_usage(true)
+        . ' peak_checkpoint_storage_bytes=' . $peakStorageBytes
+        . ' min_next_batch_rows=' . min($batchSizes)
+        . ' max_next_batch_rows=' . max($batchSizes)
         . ' max_slice_seconds=' . number_format(max($sliceDurations), 3)
         . ' total_seconds=' . number_format($totalSeconds, 3)
         . ' session_selects=' . max(0, $sqlAfter['Com_select'] - $sqlBefore['Com_select'])

@@ -27,15 +27,19 @@ function audit_local_plan(array $changes): array
             'reason' => 'Admin Logs uses the shared component cascade and has separate navigation and archive browser consumers.',
             'owners' => [
                 'php-regression' => ['ui_component_ownership_test.php'],
-                'browser-map' => ['admin_navigation_browser_test.mjs', 'admin_log_archive_refresh_browser_test.mjs'],
+                'browser-map' => ['admin_navigation_browser_test.mjs', 'admin_log_archive_refresh_browser_test.mjs', 'admin_log_export_jobs_browser_test.mjs'],
             ],
         ],
         'public/assets/gallery-modules/admin-logs.js' => [
             'reason' => 'The frontend policy case consumes the module and its export fixtures, and the archive browser case executes its polling UI.',
             'owners' => [
                 'node-full' => ['frontend_operational_policy_test.mjs'],
-                'browser-map' => ['admin_log_archive_refresh_browser_test.mjs'],
+                'browser-map' => ['admin_log_archive_refresh_browser_test.mjs', 'admin_log_export_jobs_browser_test.mjs'],
             ],
+        ],
+        'tests/admin_log_export_jobs_browser_test.mjs' => [
+            'reason' => 'The browser registry executes this standalone export job coordinator case.',
+            'owners' => ['browser-map' => ['admin_log_export_jobs_browser_test.mjs']],
         ],
         'tests/admin_log_archive_refresh_browser_test.mjs' => [
             'reason' => 'The browser registry executes this standalone journey as one case and no other cases import it.',
