@@ -453,7 +453,7 @@ function maintenance_center_task_runtime_modules(
     if ($taskKey === 'media.deep_verify') {
         return ['domain-admin-thumbnails'];
     }
-    if ($taskKey === 'logs.retention') {
+    if (in_array($taskKey, ['logs.retention', 'logs.export'], true)) {
         return ['archive-maintenance-work'];
     }
     if (in_array(

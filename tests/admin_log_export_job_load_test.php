@@ -215,6 +215,72 @@ function admin_log_export_load_remove_tree(string $root): void
 }
 
 /**
+ * Run one isolated Maintenance Center operation and collect its actual receipt.
+ *
+ * @param string $operation Fixture operation and request phase.
+ * @param int $jobId Persisted Maintenance Center job ID, or zero before start.
+ * @param int $actorId Administrator identity at the service boundary.
+ * @return array{result:array<string,mixed>,loads:list<string>,export_loaded:bool}
+ *     Result and observed dependency loads from a fresh PHP process.
+ */
+function admin_log_export_load_maintenance_step(
+    string $operation,
+    int $jobId = 0,
+    int $actorId = ADMIN_LOG_EXPORT_LOAD_OWNER_ID,
+): array {
+    $stdout = tmpfile();
+    $stderr = tmpfile();
+    admin_log_export_load_check(
+        is_resource($stdout) && is_resource($stderr),
+        'Could not allocate Maintenance Center child output.',
+    );
+    try {
+        $process = proc_open(
+            [
+                PHP_BINARY, __DIR__ . '/support/maintenance_center_export_step.php',
+                $operation, (string) $actorId, (string) $jobId,
+            ],
+            [0 => ['pipe', 'r'], 1 => $stdout, 2 => $stderr],
+            $pipes,
+        );
+        admin_log_export_load_check(is_resource($process), 'Could not start the selective PHP child.');
+        fclose($pipes[0]);
+        $exit = proc_close($process);
+        rewind($stdout);
+        rewind($stderr);
+        $output = stream_get_contents($stdout);
+        $errors = stream_get_contents($stderr);
+        admin_log_export_load_check(
+            $exit === 0 && $errors === '',
+            'Selective Maintenance Center ' . $operation . ' failed with exit status ' . $exit
+                . ' (private child output suppressed).',
+        );
+        return json_decode($output, true, 512, JSON_THROW_ON_ERROR);
+    } finally {
+        fclose($stdout);
+        fclose($stderr);
+    }
+}
+
+/**
+ * Verify export estimates for an idle or active private scheduler marker.
+ *
+ * @param array<string,mixed> $analysis Real export task result.
+ * @param bool $active Whether a queued resumable job exists.
+ * @return void Returns after exact availability and work estimates match.
+ */
+function admin_log_export_load_check_analysis(array $analysis, bool $active): void
+{
+    admin_log_export_load_check(
+        $analysis['available'] === true && $analysis['has_work'] === $active
+            && $analysis['affected_rows'] === (int) $active
+            && $analysis['work_units'] === (int) $active,
+        'Export analysis must report the exact idle or active estimate: '
+            . json_encode($analysis, JSON_THROW_ON_ERROR),
+    );
+}
+
+/**
  * Exercise the real resumable export path against a compact disposable dataset.
  * @param PDO $pdo The application connection to the verified workflow database.
  * @return void Returns after exact artifact, ownership, cursor and mutation checks.
@@ -255,6 +321,15 @@ function admin_log_export_load_run_routine(PDO $pdo): void
             count($expectedIds) === ADMIN_LOG_EXPORT_ROUTINE_ROWS,
             'Routine source rows must be committed exactly once.',
         );
+        $maintenanceStarted = microtime(true);
+        $idle = admin_log_export_load_maintenance_step('idle');
+        admin_log_export_load_check_analysis($idle['result'], false);
+        admin_log_export_load_check(
+            $idle['loads'] === ['archive-maintenance-work'] && $idle['export_loaded'],
+            'Idle analysis must load exactly the reviewed export owner.',
+        );
+        $maintenanceSeconds = microtime(true) - $maintenanceStarted;
+
         $lastId = max($expectedIds);
         $job = \Gallery\Services\admin_log_export_job_create(
             ['category' => 'security', 'severities' => ['warning'], 'q' => $marker],
@@ -292,6 +367,60 @@ function admin_log_export_load_run_routine(PDO $pdo): void
             'Foreign administrators must not observe or download routine work.',
         );
 
+        $maintenanceStarted = microtime(true);
+        $jobDirectory = \Gallery\Services\admin_log_export_job_directory($jobId);
+        $statePath = $jobDirectory . '/state.json';
+        $markerPath = \Gallery\Services\admin_log_export_job_marker_path();
+        $queuedState = file_get_contents($statePath);
+        $queuedMarker = file_get_contents($markerPath);
+        $queuedFiles = scandir($jobDirectory);
+        admin_log_export_load_check(
+            is_string($queuedState) && is_string($queuedMarker),
+            'Active analysis requires a real queued state and scheduler marker.',
+        );
+        $start = admin_log_export_load_maintenance_step('start')['result'];
+        $maintenanceJobId = $start['id'];
+        $order = $start['state']['analysis_order'];
+        $analysis = $start;
+        $previousKey = null;
+        foreach ($order as $key) {
+            $step = admin_log_export_load_maintenance_step('analysis', $maintenanceJobId);
+            $analysis = $step['result'];
+            admin_log_export_load_check(
+                array_key_exists($key, $analysis['state']['analysis_results']),
+                'Analysis must persist the result for its next task: ' . $key,
+            );
+            if ($key === 'logs.export') {
+                admin_log_export_load_check(
+                    $previousKey === 'logs.retention'
+                        && $step['loads'] === ['archive-maintenance-work']
+                        && $step['export_loaded'],
+                    'Export analysis must load its own worker after the separate retention step.',
+                );
+                admin_log_export_load_check_analysis(
+                    $analysis['state']['analysis_results'][$key],
+                    true,
+                );
+            }
+            $previousKey = $key;
+        }
+        clearstatcache();
+        admin_log_export_load_check(
+            $analysis['status'] === 'ready'
+                && !in_array('analysis.logs_export', array_column($analysis['warnings'], 'code'), true)
+                && file_get_contents($statePath) === $queuedState
+                && file_get_contents($markerPath) === $queuedMarker
+                && scandir($jobDirectory) === $queuedFiles,
+            'Complete analysis must preserve queued job bytes, output files and scheduler marker.',
+        );
+        $status = admin_log_export_load_maintenance_step('status', $maintenanceJobId);
+        admin_log_export_load_check(
+            $status['result']['status'] === 'ready'
+                && !$status['export_loaded'] && $status['loads'] === [],
+            'Passive status reads must leave the export worker unloaded.',
+        );
+        $maintenanceSeconds += microtime(true) - $maintenanceStarted;
+
         // A near-immediate caller deadline leaves durable keyset progress to resume.
         $sliceStarted = microtime(true);
         $first = \Gallery\Services\admin_log_export_job_process_one(
@@ -323,26 +452,79 @@ function admin_log_export_load_run_routine(PDO $pdo): void
             'A concurrent high-water control must have a larger ID.',
         );
 
-        $terminal = $first;
-        $opportunities = 0;
-        while (($terminal['done'] ?? false) !== true
-            && $opportunities < ADMIN_LOG_EXPORT_LOAD_MUTATION_ATTEMPTS
-        ) {
-            $sliceStarted = microtime(true);
-            $terminal = \Gallery\Services\admin_log_export_job_process_one($jobId);
-            $elapsed = microtime(true) - $sliceStarted;
-            $opportunities++;
-            admin_log_export_load_check(
-                ($terminal['ok'] ?? false) === true
-                    && $elapsed <= ADMIN_LOG_EXPORT_LOAD_SLICE_BOUND_SECONDS
-                    && $elapsed < ADMIN_LOG_EXPORT_LOAD_REQUEST_BUDGET_SECONDS,
-                'Each resumed routine opportunity must succeed within request bounds.',
-            );
+        $maintenanceStarted = microtime(true);
+        $admitted = admin_log_export_load_maintenance_step('admit', $maintenanceJobId);
+        admin_log_export_load_check(
+            $admitted['result']['status'] === 'running'
+                && in_array('logs.export', $admitted['result']['selected_tasks'], true),
+            'Only the reviewed export plan should admit the central execution job.',
+        );
+        $progress = $admitted['result'];
+        foreach ($progress['selected_tasks'] as $key) {
+            if ($key === 'logs.export') {
+                break;
+            }
+            $progress = admin_log_export_load_maintenance_step('execute', $maintenanceJobId)['result'];
         }
         admin_log_export_load_check(
-            ($terminal['done'] ?? false) === true,
-            'Routine export must finish through bounded resumable opportunities.',
+            ($progress['selected_tasks'][$progress['task_index']] ?? null) === 'logs.export',
+            'Execution must reach the independently loaded export step after preflight.',
         );
+        $checkpoint = file_get_contents($statePath);
+        $foreign = admin_log_export_load_maintenance_step(
+            'foreign-execution',
+            $maintenanceJobId,
+            ADMIN_LOG_EXPORT_LOAD_FOREIGN_OWNER_ID,
+        );
+        admin_log_export_load_check(
+            $foreign['result']['refused'] && $foreign['loads'] === [] && !$foreign['export_loaded']
+                && file_get_contents($statePath) === $checkpoint,
+            'A foreign actor must be refused before loading the export worker or touching its checkpoint.',
+        );
+        $lease = \Gallery\Services\admin_log_export_job_lock($jobId);
+        admin_log_export_load_check(is_resource($lease), 'Could not acquire the export fixture worker lease.');
+        try {
+            $busy = admin_log_export_load_maintenance_step('execute', $maintenanceJobId);
+            admin_log_export_load_check(
+                $busy['loads'] === ['archive-maintenance-work'] && $busy['export_loaded']
+                    && $busy['result']['status'] === 'running'
+                    && $busy['result']['task_index'] === $progress['task_index']
+                    && $busy['result']['state']['execution']['task_states']['logs.export']['slices'] === 1
+                    && file_get_contents($statePath) === $checkpoint,
+                'A busy export step must preserve the checkpoint and remain runnable.',
+            );
+        } finally {
+            fclose($lease);
+        }
+        $opportunities = 0;
+        $advancedExport = false;
+        while ($progress['status'] === 'running'
+            && $opportunities < ADMIN_LOG_EXPORT_LOAD_MUTATION_ATTEMPTS
+        ) {
+            $key = $progress['selected_tasks'][$progress['task_index']] ?? null;
+            $sliceStarted = microtime(true);
+            $step = admin_log_export_load_maintenance_step('execute', $maintenanceJobId);
+            $progress = $step['result'];
+            $opportunities++;
+            if ($key === 'logs.export') {
+                $advancedExport = true;
+                admin_log_export_load_check(
+                    $step['loads'] === ['archive-maintenance-work'] && $step['export_loaded']
+                        && microtime(true) - $sliceStarted <= ADMIN_LOG_EXPORT_LOAD_SLICE_BOUND_SECONDS,
+                    'Each independent export worker opportunity must use the reviewed module within request bounds.',
+                );
+            }
+        }
+        clearstatcache();
+        admin_log_export_load_check(
+            $progress['status'] === 'completed' && $advancedExport
+                && !is_file($markerPath)
+                && !empty($progress['state']['execution']['task_states']['logs.export']['done'])
+                && ($progress['state']['execution']['metrics']['rows_written'] ?? 0) > 0,
+            'Maintenance Center must record resumed work and completion with no queued export remaining: '
+                . json_encode($progress['errors'], JSON_THROW_ON_ERROR),
+        );
+        $maintenanceSeconds += microtime(true) - $maintenanceStarted;
         $status = \Gallery\Services\admin_log_export_job_status(
             $jobId,
             ADMIN_LOG_EXPORT_LOAD_OWNER_ID,
@@ -388,6 +570,34 @@ function admin_log_export_load_run_routine(PDO $pdo): void
                 && !is_dir($jobDirectory . DIRECTORY_SEPARATOR . 'segments'),
             'Completed TXT must release all working segments.',
         );
+
+        $maintenanceStarted = microtime(true);
+        $blocked = admin_log_export_load_maintenance_step('start')['result'];
+        $blockedJobId = $blocked['id'];
+        $blockedState = $blocked['state'];
+        $blockedState['analysis_index'] = array_search('logs.export', $order, true);
+        \Gallery\Models\maintenance_center_model_update_job(
+            $blockedJobId,
+            ADMIN_LOG_EXPORT_LOAD_OWNER_ID,
+            ['state_json' => \Gallery\Services\maintenance_center_json_encode($blockedState)],
+        );
+        $blockedRoot = ADMIN_LOG_EXPORT_JOB_TEST_ROOT . '/blocked-marker';
+        admin_log_export_load_check(
+            mkdir($blockedRoot, 0700) && file_put_contents($blockedRoot . '/cache', 'fixture') !== false,
+            'Could not create an isolated unreadable scheduler location.',
+        );
+        $failure = admin_log_export_load_maintenance_step('blocked-analysis', $blockedJobId);
+        $failedAnalysis = $failure['result']['state']['analysis_results']['logs.export'];
+        admin_log_export_load_check(
+            $failure['export_loaded'] && $failedAnalysis['reason'] === 'analysis_failed'
+                && $failedAnalysis['available'] === false && $failedAnalysis['has_work'] === false
+                && $failure['result']['status'] === 'analyzing'
+                && in_array('analysis.logs_export', array_column($failure['result']['warnings'], 'code'), true),
+            'A genuine scheduler storage failure must warn and disable only the optional export task.',
+        );
+        $maintenanceSeconds += microtime(true) - $maintenanceStarted;
+        echo 'PASS selective Maintenance Center export '
+            . ' elapsed_seconds=' . number_format($maintenanceSeconds, 3, '.', '') . "\n";
 
         // Mutation follows the same persisted build boundary and must refuse publication.
         $pdo->beginTransaction();
@@ -463,6 +673,8 @@ function admin_log_export_load_run_routine(PDO $pdo): void
             . ' resumed_opportunities=' . $opportunities
             . ' artifact_bytes=' . $artifactBytes . "\n";
     } finally {
+        $cleanup = $pdo->prepare('DELETE FROM maintenance_jobs WHERE actor_id = ? AND id IN (?, ?)');
+        $cleanup->execute([ADMIN_LOG_EXPORT_LOAD_OWNER_ID, $maintenanceJobId ?? 0, $blockedJobId ?? 0]);
         $cleanup = $pdo->prepare('DELETE FROM admin_logs WHERE event_key IN (?, ?, ?)');
         $cleanup->execute([$eventKey, $decoyEventKey, $mutationEventKey]);
     }

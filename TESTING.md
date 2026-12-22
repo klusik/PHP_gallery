@@ -5041,6 +5041,14 @@ accept continuation lines within their existing paragraph.
 
 ## Maintenance Center Regression and Manual Verification
 
+The routine database export fixture also runs each Maintenance Center step
+in a fresh selective PHP process. It covers passive loading, a full read-only
+analysis with retention followed by export, idle and active scheduler estimates,
+an optional-task storage error, and authorized execution through lease contention,
+checkpoint continuation and exact artifact completion. The fixture prints the
+elapsed time of these Maintenance Center operations and reuses the bounded
+export dataset and disposable database.
+
 `tests/maintenance_center_test.php` is the focused no-database contract for the
 central Maintenance Center. The central PHP regression suite executes it
 automatically. It covers registry keys/dependencies, deterministic pipeline

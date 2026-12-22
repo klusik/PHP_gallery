@@ -1,6 +1,6 @@
 {
     "version": "1.15.6",
-    "generated_at": "2026-12-22T09:38:16+00:00",
+    "generated_at": "2026-12-22T11:21:59+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -263,7 +263,7 @@
         "app/models/viewer_tokens.php": "sha256:4ff816c58b35c7c0961b5e6b5a43d7b89bef67f41c25f89a8817260b4369b009",
         "app/models/votes.php": "sha256:bc624baed3d20a6f54ba749f449a7d2e06b660a47e51a675dbb1a2e3a44f1c14",
         "app/policy_constants.php": "sha256:b8374c5878fb1ef8e78d19977aafb99e43871d4c9ad6174588fb05237fed24ad",
-        "app/production-files.json": "sha256:184b65e88ba948018aea41947c5d0360e0736d5271ab98126be989752a53766e",
+        "app/production-files.json": "sha256:ce6da7015937d52d3461a2397081a21969f15adc3a464f529c59dd0e4fa73484",
         "app/release_file_policy.php": "sha256:2b1172a281482bf9a20b53bd829ecfe2804f1de1cfd2d240cfab0bbc67604eb0",
         "app/request_data.php": "sha256:2adbeafcdca483d5e2aeba4f8b8463a2940ff214e8f04c77ac1ced687f078de7",
         "app/runtime/Kernel.php": "sha256:346e119e66b56095e6a52514387ad1ace5c2b42a04caafd12b70aa1532f8d5ea",
@@ -506,7 +506,7 @@
         "app/services/link_favicons.php": "sha256:401bb6ef485a3ad8fffcb788f6f4d175b94132b4ad5ae991b8edcd841a866c93",
         "app/services/log_incidents.php": "sha256:00f203f6bf68f6fc4ae159e5e6e0149f62f9cb1ab7f863155d54247a674a96ed",
         "app/services/logs.php": "sha256:2054ab5ce47c3f38875089e6d5fe9fd31de68cb54d24eb9100c54931dacd70ac",
-        "app/services/maintenance_center.php": "sha256:940fdcb991b99c81cba1df570e97c1356872e37dab5a18ccf8d9b3fe4011dce2",
+        "app/services/maintenance_center.php": "sha256:8e180d106304111cac7861f5b517191adb5fc0eafd360d0f51bd1b0e4ef26715",
         "app/services/maintenance_center/analysis.php": "sha256:9f35b07c8863af53316867b799a5b839a110e9a8c74af02b794053bb0af5e68a",
         "app/services/maintenance_center/execution.php": "sha256:769b49c030882409a14fcb1a99c0929b9eba5f105d081cb20b10c0cf5e1da37d",
         "app/services/maintenance_center/registry.php": "sha256:1779b40fed3ad2d4a757d64d1e2d47e50da31c0eb12283ad9eedba3fc17a8cc7",
