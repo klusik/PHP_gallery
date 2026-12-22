@@ -283,46 +283,28 @@ silently inserting a filesystem lock into `gallery_edit_writer_begin()` or
   already-started protected work can still run. Release and error paths need
   independent verification, including when database unlock fails.
 
-Activation additionally requires a complete inventory of every direct model,
-route, worker, scheduled job, updater, CLI and migration entry; consistent
-cross-process and cross-host lock-file identity on the actual filesystem; and
-a deployment transition that drains all older PHP, CLI and background workers
-before any new marker-based write. Unrelated shell, FTP and older-runtime
-writers do not participate in `flock`; explicitly exclude or coordinate them.
-Restored database and filesystem backups also need independent coherence
-assessment. Lock-order tests must cover nested owners, competing upload and
-create paths, lost database connections while filesystem work is in progress,
-exceptional release, and both upload variants' complete side effects. No
-runtime integration or marker-removal authority follows from this plan.
+Before activation, extend the inert-fence inventory to every live or direct
+caller, including model, route, CLI, cron, updater, migration, compensation and
+recovery. Complete and review a cycle-free graph, pair nested handles and
+recheck authority after acquisition. Failed acquisition or lost DB ownership
+must stop new mutation while retained handles still protect started work.
 
-Before considering activation, complete these separate steps:
+Check logical and resolved marker/sidecar paths plus move/copy/Trash subtrees
+at the authoritative operation. Refuse uncertain observations without
+truncating work or excluding previously supported unmarked symlinks. Prove one
+persistent lock inode across actual cooperating processes/hosts and never
+replace or unlink it while usable. A shared database does not prove a shared
+filesystem; independently writable databases sharing storage need the same
+fence. NFS/SMB, failover, power loss, external shell/FTP writers and coherent
+restore need separate evidence. Drain existing PHP, CLI and background workers
+and exclude older unfenced storage writers before changing protocol.
 
-1. Extend the source and behavioral inventory to route, worker, cron, migration,
-   CLI, compensation and recovery callers, including direct model locks. Keep
-   the filesystem fence inert during this work.
-2. Establish one lock-order graph for operation claims, the retained filesystem
-   lease, the global database lease and per-gallery/pair locks. Account for the
-   existing upload order and pair reentrant nested calls. Acquire the filesystem
-   lease before relevant database gallery leases and retain it from before the
-   first effect through the last sidecar, cleanup or reconciliation. Recheck
-   authority after acquisition. A failed acquisition or lost database connection
-   must not authorize further mutation.
-3. Integrate marker checks for logical paths and resolved sidecar targets, plus
-   move/copy/Trash subtrees, without silently excluding previously supported
-   unmarked symbolic links or truncating work. Refuse uncertain observations;
-   check again at authoritative import or mutation, not only a cached preview.
-4. Prove that all cooperating processes and hosts use the same persistent lock
-   inode on a filesystem with supported interprocess and, where applicable,
-   interhost lock semantics. Never unlink or replace it while it may be in use.
-   A shared database does not prove a shared filesystem; independently writable
-   databases sharing storage need the same fence. NFS/SMB, failover, power
-   loss and external writers need separate evidence. Drain old PHP workers,
-   cron and CLI jobs and prevent old code from writing that storage before
-   enabling a marker-based protocol.
-5. Exercise busy, reentrant, crash, connection-loss, partial-write, recovery,
-   live/Trash, symlink and multi-host cases through central test owners. Report
-   exact hosted results and platform gaps. Keep visibility disabled until the
-   complete protocol has independent security review and qualification.
+Use central busy, reentrant, competing upload/create, complete upload side
+effects, crash/connection-loss, exceptional release, partial-write, recovery,
+live/Trash, symlink and multi-host coverage. Retain exact hosted evidence and
+platform gaps. Keep the filesystem-fence readiness and marker-based
+activation gated until independently reviewed and qualified; this plan grants
+no runtime integration or marker-removal authority.
 
 The fence is a server implementation detail. Preserve legacy `pgu_`
 authorization and the upload response contract for old and new clients. An old
@@ -438,6 +420,17 @@ paths, foreign cover/copy images, recursive branch selection, changed/empty
 rename plans and durable migration-job progress. No application bootstrap,
 database or target filesystem is used by that unit fixture.
 
+For scheduled publication, use the registered `gallery_publication_test.php`,
+`gallery_publication_local_time_test.mjs` and serial MySQL HTTP workflow.
+Verify inclusive UTC boundaries, before-deadline omission, the first admitted
+GET/HEAD rendering the new listed card, deadline consumption and preservation
+of password/token/NSFW/parent state. Verify gate bodies as well as status:
+NSFW age confirmation and password prompt can both return 200 without protected
+content, while pre-deadline private access returns 404. Use disposable fixtures.
+Manually check desktop/mobile injected form, keyboard/touch date input,
+in-place reschedule/cancel and a real anonymous visit at the deadline. Preserve
+the no-JavaScript UTC input and unchanged later autumn occurrence.
+
 PHP regression discovery owns these tests. The MySQL test reports SKIP without
 the fixture or BLOCKED when integration is required. The parent owns audit
 timeouts, browser completion evidence and final verification. Test existence
@@ -446,10 +439,7 @@ manual
 filesystem acceptance. Ad hoc SQL executed outside application-owned model and
 writer boundaries is explicitly outside this concurrency contract.
 
-Integration evidence on 2026-09-20: the disposable full audit passed all 234
-PHP regressions, including the actual MySQL partial-install recovery with the
-column present and migration ledger row absent. It also passed 22 Node, 36
-WinApp,
-five Chromium integration checks, complete PHP/JavaScript syntax, strict MVC,
-changed-declaration documentation and changed-policy contracts with no failures,
-skips or blockers. The 708-file managed manifest was regenerated and verified.
+[Original disposable integration evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/GALLERY_EDIT_CONCURRENCY.md#verification)
+retains the 2026-09-20 suite and manifest counts, qualification details and
+actual MySQL partial-install recovery result. Use the existing fixture on each
+candidate subject to its verification contract.

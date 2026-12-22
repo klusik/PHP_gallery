@@ -17,69 +17,29 @@ semantic exceptions. [Source contracts](../TESTING.md#whole-tree-source-contract
 
 ## Declaration contracts
 
-Readability is advisory: prefer around 80 display columns, reconsider natural
-breaks at 81-100, and actively seek a readable split above 100. Format lengthy
-arguments, arrays, objects and multi-item lists with one entry per indented
-line.
-Group boolean terms by meaning. Separate logical steps and neighboring named
-declarations with language-appropriate blank lines, keeping docs/decorators
-attached. Preserve semantics, types, comments and necessary longer literals.
-Use focused changes and review the source in a GitHub split diff; editor
-soft-wrap
-does not improve the stored diff. The [readability guide](CODE_READABILITY.md)
-contains actual-source before/after examples, exceptions and the optional
-report.
-These recommendations never weaken or add to mandatory source gates.
-They also cover TeX and Markdown source prose: wrap at existing spaces while
-preserving paragraph boundaries, TeX `~` bindings, commands, literal blocks and
-Markdown block/list structure. See the scoped documentation rules for
-exceptions.
+Apply the [root declaration rules](../AGENTS.md#declaration-documentation-and-types)
+with the existing scanner scope. Document optional, defaulted, nullable,
+variadic and added parameters. Variables and properties share the docstring
+exemption. PHP constructors and destructors document a void result even though
+PHP forbids a native return declaration. Keep docblocks out of call arguments.
 
-PHPDoc/JSDoc goes immediately above the named declaration. Python's docstring is
-the first statement inside the declaration. Start with a factual purpose
-sentence
-before annotation tags. Every explicit parameter needs its actual name, type and
-description, including optional/defaulted, nullable, variadic and added
-parameters.
-Document the actual return variants and their meaning, including `void`/`None`.
-Class-like declarations need a purpose summary. Native PHP/Python signature
-types
-are independent of the docstring; PHP constructors/destructors cannot declare a
-native return type, but still document their void result.
+Every anonymous class, including empty classes, test fixtures and classes in
+JavaScript object literals, needs an immediately attached factual purpose
+summary. Reuse an existing fixture type when it already provides the behavior.
 
-Anonymous functions, closures, arrows and variable/member-bound callbacks need
-no declaration docstring. Variables and properties have the same exemption.
-Named functions or classes nested inside callbacks remain checked. Do not create
-a named helper solely to satisfy documentation or put a docblock in call
-arguments.
+Use the [advisory readability guidance](CODE_READABILITY.md#rules-measurement-and-exceptions)
+and [documentation scope](AGENTS.md#tex-and-markdown-source-readability-advisory)
+for source prose.
 
 ### Authoring steps learned from CI findings
 
-Always add explicit native parameter types to PHP callback signatures,
-including arrow callbacks used in `array_map()`. Apply the anonymous-callback
-exemption to the declaration docstring requirement only.
+When extending a health registry or label map, complete the enclosing
+declaration's return description and structured input documentation in the same edit.
 
-Always attach a factual purpose docblock immediately to each class-like
-declaration, including anonymous classes inside JavaScript object literals or
-test fixtures. Reuse an existing suitable fixture type when it already provides
-the required behavior; document every newly introduced class, including an
-empty anonymous class.
-
-Always complete the entire declaration contract when changing a function body.
-Describe structured `array` parameters with actual collection elements/row
-fields, document every added/defaulted parameter, and state every actual return
-variant including `void`. Review these together with the behavior edit.
-When extending a health registry or label map, complete the enclosing function's
-return description and structured input documentation in the same edit.
-
-Always search production imports, re-export modules and every regression
-assertion for the old cache-busting module URL. Update the complete import
-chain.
-Covered Admin consumers use `scripts/admin_import_contracts.php` to validate
-actual targets, full shared URL identity and stale payload/importer invalidation
-against the immutable base; do not add a historical revision string assertion
-where this relational owner applies. Keep unrelated exact security/route checks
-strict. Always
+Apply the [revisioned import contract](../public/assets/AGENTS.md#imports-request-lifecycle-and-presentation).
+Search production imports, re-exports and regression assertions for the old
+URL. The covered Admin checker validates targets, full shared URL identity and
+stale payload/importer invalidation against the immutable base. Always
 represent presentation choices as explicit value/label entries. Reserve literal
 `'page' => 'target'` entries for registered routes because the route-reference
 check validates those entries as route targets.
@@ -92,10 +52,8 @@ SQL condition `kind <> 'history'`, while changing values remain bound
 parameters.
 Review this at the declaration edit so hosted syntax feedback reaches the
 intended query rather than stopping at a PHP parse error.
-Use `bindValue(..., PDO::PARAM_INT)` for numeric/boolean placeholders compared
-with SQL literals. Passing an integer through `execute(array)` can bind it as
-a string; SQLite distinguishes that placeholder from the numeric literal where
-MySQL/MariaDB may coerce it. Keep the real driver fixture's strict expectation.
+Follow the [typed SQL placeholder contract](../DATABASE.md#migration-authoring-guidelines)
+and retain the real driver fixture.
 
 For an independent PHP process fixture, list and require the minimal Core and
 service dependencies inside the child bootstrap. A passive cache-status reader
@@ -134,23 +92,13 @@ chmod.
 Retain the shared base lease across archive creation, publication and HTTP
 output.
 
-Pass a named interval constant to each new timer or sleep, including fixtures.
-Document runtime constants
-with explicit `Type:`, `Units:`, `Scope:`, `Consumers:` and `Rationale:` lines
-so both changed-source and whole-tree checks recognize the contract.
-
 Assert short-opportunity caps and durable progress across bounded continuations;
 cover admission exhausting the deadline without requiring a first-attempt slice.
 
 Hold a follow-up passive read while asserting a mutation response in a browser
 fixture; then release it separately to verify refresh without racing snapshots.
 
-For live filters, invalidate active requests at the input event rather than
-waiting for the debounce. Capture each request URL once, suppress superseded
-responses before and after JSON parsing, and derive visible history from the
-committed response. Extend the existing asynchronous fixture with an older
-response arriving during debounce and an older body completing after a newer
-empty result.
+Apply the [live filter lifecycle and fixture contract](ADMIN_DESIGN.md#live-filter-request-lifecycle).
 
 For browser harness controls such as `/__viewport`, use the captured native
 `fetch` directly. Keep those controls outside the mock that validates
@@ -261,12 +209,22 @@ def selected_count(count: int, *, include_pending: bool = False) -> int:
     return count + int(include_pending)
 ```
 
-Use typed Google-style `Args:` and `Returns:` consistently in repository Python
-sources. The scanner retains tag-style support for compatibility; keep legacy
-input fixtures and parser behavior intact. Named nested functions and async
-methods follow the same rule; ordinary bound receivers are excluded from
-explicit
-parameter entries, while static methods document their explicit parameters.
+Use the root Python docs contract and keep tag-style input fixtures and parser
+behavior intact. Omit empty `Args:` sections and omit ordinary bound `self`
+and `cls` receivers from the entries. Preserve the heading when any explicit
+parameters remain, including for static methods. Document `None` results under
+`Returns:`. Match native element types for variadic arguments and retain SDK
+argument order. Keep continuation prose free of parameter-like `name:`
+fragments so scanners can distinguish it from parameter entries.
+
+### Python source written through APIs or escaped strings
+
+Before publishing Python written through an API or escaped string, inspect the
+returned source blob at every changed declaration boundary. Preserve physical
+newlines as source lines and retain literal escapes only inside Python strings.
+
+### Native shell and Windows batch declarations
+
 Named Bash/PowerShell functions and Windows batch `call :name` subroutines use
 meaningful immediately preceding native comments; argument/result typing and
 execution semantics remain manual. The batch scanner fingerprints standalone
@@ -281,22 +239,17 @@ callable-docstring requirements.
 
 ## Numeric and runtime policy contracts
 
-Constants do not need *declaration* docstrings. Independently, name added or
-materially changed numeric policy choices in runtime code, tools and tests:
-timeouts, sleep/retry intervals, size/count/depth bounds and defaults. Use a
-purpose
-sentence and meaningful `Type:`, `Units:`, `Scope:`, `Consumers:` and
-`Rationale:`
-fields; `@var`/`@type` can express the type. Never invent a rationale. Determine
-it
-from the protected behavior or make the design decision explicit before coding.
-The file header cannot document an individual bound. State the actual value,
-policy owner and reason at the constant. For named YAML configuration fields use
-attached native comments; comment-free JSON needs the equivalent permanent
-configuration reference. Explain structural literals (delimiter lengths,
-indexing,
-wire-format versions) and fixture boundary values locally; they are not tunable
-operational policies.
+Constants are exempt from declaration docstrings. Apply the [root numeric policy
+rule](../AGENTS.md#native-attribution-and-numeric-policy) at each individual
+bound, independent of the file header. For named YAML numeric settings use
+attached native comments. For comment-free JSON use the equivalent permanent
+configuration reference. Explain structural literals locally, including
+delimiter lengths, indexing, wire-format versions and fixture boundary values.
+Keep structural arithmetic free of invented tuning knobs.
+
+PHP parameter defaults for bounded numeric runtime policy must reference named
+constants. Explain policy at the owning constant and keep the callable
+signature and PHPDoc focused on the callable contract.
 
 Tooling, fixtures and advisory heuristics retain their existing scanner scope.
 An exemption from the changed-runtime gate does not exempt whole-tree inventory
@@ -337,14 +290,10 @@ const EXAMPLE_PREVIEW_SOURCE_LIMIT = 24 * 1024 * 1024;
 
 ## New-file attribution
 
-Use the file's native leading comment format. Include the actual path, module
-purpose, responsibilities and the established project attribution. This header
-does not replace declaration or policy comments. Copy it only after correcting
-the path and describing the actual module. Keep `declare(strict_types=1);` in
-new
-PHP files. JavaScript/CSS use block comments; Python/YAML/shell use hash
-comments;
-TeX uses percent comments and SVG uses XML comments.
+Apply the [root attribution rule](../AGENTS.md#native-attribution-and-numeric-policy)
+before adding or copying files. The header complements declaration and policy
+comments. JavaScript and CSS use block comments, Python, YAML and shell use
+hash comments, TeX uses percent comments and SVG uses XML comments.
 
 <!-- checked-example: php-header -->
 ```php
@@ -386,15 +335,14 @@ consumers.
 | Runtime dependency | Exact trusted-base/candidate graph diff, route ownership, resource evidence, and structural changes requiring review. |
 | Catalog/policy | All four JSON key/placeholder sets and comments attached to owning policy sites. |
 
-Run focused checks during implementation. Before protected integration, run
-authoring and the local profile selected by the central planner. Use your own execution
-environment, including Codex Cloud, containers and isolated database fixtures
-when needed. The preflight uses the feature BASIC merge-base with fetched
-`origin/main` and checks branch changes together with current filesystem edits.
-Review staged content and verify a clean checkout of the intended commit if its
-bytes differ from the checked state. Use the whole-tree inventories and focused
-functional owners to verify affected callers outside the diff.
-[Agent execution rule](../TESTING.md#agent-execution-rule).
+Run quick focused checks during implementation. The
+[agent execution contract](../TESTING.md#agent-execution-rule) owns profile
+selection and complete hosted qualification. Use local authoring or isolated
+fixtures for concrete diagnosis. The local preflight compares branch and
+worktree edits against the feature BASIC merge-base with fetched `origin/main`.
+Review staged content and check the intended commit when its bytes differ from
+the checked worktree. Review affected callers outside the diff through the
+existing whole-tree inventories and focused functional owners.
 
 Read the compact result and `source-failures.md`, then linked evidence for
 findings or coverage gaps. Repair the whole batch and rerun affected checks
@@ -420,6 +368,27 @@ economical models for suitable implementation work when available and honor
 the maintainer's explicit model configuration. Each worker reports its checks.
 The coordinator owns integration review, safety, exact-candidate qualification
 and the complete handoff.
+
+## Technical communication
+
+Apply the [root communication contract](../AGENTS.md#interactive-communication-and-progress)
+to instructions, technical Markdown, GitHub issues, PR descriptions and
+comments, agent prompts, progress updates, handoffs, and CI diagnostics and
+qualification reports. Use the same principle in README and PATCH_NOTES
+without changing their size exemptions, and adapt it to the audience of manuals.
+
+- Use headings to organize decisions and short imperatives for requirements.
+  Prefer compact tables for comparisons and classifications, and checklists
+  for acceptance criteria where they aid review.
+- Use prose for decisions, risks and exceptions that need explanation. Link
+  immutable evidence and original history. Put binding GitHub requirements in
+  the issue or PR body when practical instead of distributing them across comments.
+- Consolidate repetition and improve structure before splitting an oversized
+  document. Preserve technical meaning, authorization, safety, exceptions and
+  evidence. Keep source comments, docstrings and the existing authoring rules.
+- Use natural readable text and choose the format for the information.
+  Avoid minification, forced tables, word counts and paragraph limits.
+  Shaping prose requires no scanner, lint rule or CI gate.
 
 ## GitHub issue traceability
 
@@ -447,17 +416,3 @@ Use the GitHub job and attempt records to measure repeated owner executions.
 Keep queue time, wall time and total runner time distinct. Compare equivalent
 coverage and environments. Leave token savings and long-term effects unknown
 until they are directly measurable.
-
-- The #121 source preflight failed in 19.36 seconds with 17 changed-declaration
-  findings, 12 runtime policy findings and three overlapping inventory categories.
-  [Preparation job](https://github.com/klusik/PHP_gallery/actions/runs/37803233962/job/113400642434).
-- The first #523 FULL attempt reported an MVC failure with zero reliable inventory
-  findings, alongside other regression failures owned by separate jobs.
-  [Source-contracts job](https://github.com/klusik/PHP_gallery/actions/runs/49419885830/job/152119362763).
-- The first #524 MySQL owner failed after the database and HTTP fixture started.
-  Its retained browser progress artifact records `endpoint_file valid-but-unreachable`
-  when the Chromium startup deadline expired. The next FULL on the same candidate
-  passed and repeated successful owners tracked by #476.
-  [Failed owner](https://github.com/klusik/PHP_gallery/actions/runs/49447779578/job/152214760692) ·
-  [Verified browser report](https://github.com/klusik/PHP_gallery/issues/460#issuecomment-7722457032) ·
-  [Repeat run](https://github.com/klusik/PHP_gallery/actions/runs/49449148480).

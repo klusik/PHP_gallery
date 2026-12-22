@@ -11,230 +11,32 @@ path.
 
 ## Existing owners and boundaries
 
-Issue #127 builds on the Theme CSS editor already present on
-`feature/css_visual_editor`. Its integration points are:
+| Owner | Current contract |
+| --- | --- |
+| `app/views/admin_theme.php`, `app/controllers/admin_theme_custom_css.php`, `admin_theme_actions.php` | Existing textarea, saved revision, Save/Reload/Clear, dirty state, sample viewer and CSRF-protected explicit CSS override transport. |
+| `theme-customization.js` and `theme-form.js` | Existing dirty tracking, guard and save transport. Revise the import asset when behavior changes. Bind basic CSS before guarded dynamic import; one promise per editor. |
+| `app/services/custom_css.php` | Validate manual CSS (256 KiB UTF-8), compare SHA-256 revision, serialize and replace atomically in final `public/assets/custom-overrides.css`. Keep preset/upload CSS separate. |
+| `app/controllers/theme_assets.php`, `app/services/theme.php` | Emit effective width/header/hero/background after built-in and upload CSS. Normalize width via `theme_page_width_mode()` and `theme_page_width_custom_value()`. |
+| `app/controllers/shared_layout.php` and `app/views/layout.php` | Controller prepares ordered stylesheet URLs, exact same-origin preview context and rendered background attributes; view renders without inferring context or appending security fields. Use canonical `Gallery\Core\asset_url()` before cache/preview markers, including repository-root and `public/` deployments. Retain `.site-header`, `.site-main`, `.site-footer`, `.theme-background-shell`. |
+| `app/services/gallery_backgrounds.php` | Own gallery `background_source`, Theme gallery fallback and separate global Theme image. `upload` = gallery cover asset, `existing` = cover photo, `collage` = gallery-derived collage. `theme_background_source` specifies gallery fallback only. |
+| `app/helpers_request.php`, `app/bootstrap/request.php`, `app/services/public_visual_preview.php`, `app/bootstrap/dispatch.php` | Retain `admin_anonymous_preview_active()`, `anonymous_preview_url()` and the existing `view_as=anonymous` policy. Validate optional context inheritance before dispatch rechecks authenticated route/method. Author route inputs in `scripts/runtime_module_roots.php` and reviewed dynamic targets in `scripts/runtime_dynamic_dependencies.php` where needed; never hand edit `app/runtime/modules.php`. |
 
-- `app/views/admin_theme.php` renders the existing CSS textarea, saved revision,
-  explicit Save/Reload/Clear actions, dirty state, and isolated sample preview.
-- `public/assets/gallery-modules/theme-customization.js` owns the existing
-  editor's client-side dirty tracking, navigation guard, and save transport.
-  `theme-form.js` imports this module with an asset revision that must change
-  when its behavior changes.
-- `app/controllers/admin_theme_custom_css.php` prepares the editor view model;
-  `app/controllers/admin_theme_actions.php` verifies CSRF and owns the explicit
-  CSS override form transport.
-- `app/services/custom_css.php` owns CSS validation, the 256 KiB UTF-8 limit,
-  SHA-256 revision checks, serialized writes, atomic replacement, and the final
-  `public/assets/custom-overrides.css` layer. Preset/upload CSS remains
-  separate.
-- `app/controllers/shared_layout.php` prepares ordered public stylesheet URLs
-  from the current route and visual-preview audience. Its controller-owned model
-  marks app-owned stylesheets and installed CSS layers with the same-origin
-  preview context and prepares the background source context from the current
-  gallery and effective public asset resolution; `app/views/layout.php` only
-  renders those prepared URLs and typed background attributes into the public
-  document shell. Public pages use `.site-header`, `.site-main`, `.site-footer`,
-  and `.theme-background-shell`. Preview stylesheet paths start with the
-  canonical `Gallery\Core\asset_url()` result before cache and preview markers
-  are added, preserving the same asset path for repository-root and `public/`
-  document-root deployments.
-- `app/services/gallery_backgrounds.php` owns the distinction between the
-  gallery's optional `background_source`, the Theme's gallery fallback mode,
-  and the global uploaded Theme image. A resolved `upload` mode uses a gallery
-  cover asset; `existing` uses a gallery cover photo; `collage` uses a
-  gallery-derived collage. `theme_background_source` is the gallery fallback
-  mode, not the global Theme image's upload identity. The scriptless preview
-  reads only controller-prepared `data-theme-background-visual-editor-target`,
-  `data-theme-background-visible-owner`, `data-theme-background-visible-mode`,
-  and `data-theme-background-visible-url` values (`theme|none`,
-  `theme_image|theme_gallery_fallback|gallery_override|none`, and
-  `theme_image|upload|existing|collage|none`). The URL is the canonical
-  same-origin asset chosen by the existing public resolver and is empty when no
-  visible asset exists; it contains no filesystem path or private storage
-  identity. A canonical public route may contain its gallery ID. The resolver
-  classifies only the actual authorized/rendered URL, so anonymous simulation
-  does not expose a hidden gallery asset's source.
-- `app/bootstrap/request.php` may inherit context for an otherwise unmarked
-  dependent-resource GET/HEAD only when its `Referer` has the exact request
-  origin and remains inside the current application mount.
-  `app/services/public_visual_preview.php` validates the context and
-  `app/bootstrap/dispatch.php` still authenticates and allowlists each resolved
-  route. The iframe uses `referrerpolicy="same-origin"`, so the full preview URL
-  is not sent to cross-origin resources.
-- `app/services/custom_css.php` owns installed-stylesheet inspection. It refuses
-  a top-level `@import` before the browser can fetch its target and fails closed
-  when a stylesheet cannot be inspected safely or the installed
-  `public/assets/custom.css` exceeds the preview-only 8 MiB bound. Dispatch
-  renders the typed refusal marker after preview authorization; the parent maps
-  `import` and `inspection` to localized messages without exposing filesystem
-  paths or errors. This is separate from the saved override editor's 256 KiB
-  UTF-8 input limit.
-- `app/controllers/theme_assets.php` emits the effective page-width, header,
-  hero, and background CSS after built-in and uploaded custom styles. Width
-  settings are normalized by `theme_page_width_mode()` and
-  `theme_page_width_custom_value()` in `app/services/theme.php`.
-- `app/helpers_request.php` owns `admin_anonymous_preview_active()` and
-  `anonymous_preview_url()`. The existing anonymous mode is the
-  `view_as=anonymous`
-  query on an authenticated administrator's public request. Public controllers
-  use this policy for visibility and to suppress administrator-only controls.
-- `app/bootstrap/dispatch.php` is the canonical route and preflight boundary.
-  Any new preview route or request mode must be authenticated, read-only, and
-  included in the authored route dependency plan in
-  `scripts/runtime_module_roots.php` (and any required reviewed dynamic targets
-  in `scripts/runtime_dynamic_dependencies.php`); generated
-  `app/runtime/modules.php` is not edited by hand.
+**Entry and authorization.** Core `public_visual_preview_home_url()` prepares `preview_url` for actual public Home, using `request_mount_url()` from current front-controller mount rather than configured origin. Preserve clean/query routing and strict marker validation. In marked previews, `base_url()` and clean gallery/image route owners use actual origin-relative mount; ordinary URLs and crawler canonical settings keep their policy. Home/Gallery navigation retains `preview=visual`; Anonymous alone adds `view_as=anonymous`. SEO keeps exact markers and private no-store before redirects, retaining the fixed fallback notice only with both markers.
 
-For an authorized Home or Gallery preview, dispatch loads the single
-`visual-preview-document` root, which contains both the CSS inspection and
-background-context declarations. It inspects the installed stylesheet and
-saved override first; a refusal ends the request before the shared layout calls
-the background-context resolver. On success, the route prepares its shared
-header and resolves the rendered background context. The deferred shared-layout
-edge keeps gallery-background resolver dependencies out of ordinary media,
-thumbnail, and Admin telemetry routes that reuse the layout.
+- Allow authenticated Admin GET/HEAD only on `home`, `gallery`, `theme_css`, `theme_background_asset`, `theme_branding_asset`, `favicon_asset`, `gallery_cover_asset`, `gallery_branding_asset`, `media`, `public_media`, `thumb` and `public_thumb`. Other methods with valid Admin preview return 405 and `Allow: GET, HEAD`; unauthenticated, malformed-marker and unlisted requests fail closed. Refuse benchmark contexts, original Theme background and the OFP attachment download variant. Suppress persistent repair/generation and visitor telemetry. An essential asset requiring a write needs explicit bounded transient rendering or safe refusal.
+- Use real authorized public controller output/cascade. HUD stays in parent Admin with separate styling/state. The same-origin inspectable iframe is scriptless; never combine `allow-scripts` and `allow-same-origin`. Frame does not submit/activate/open/navigate/run scripts. Parent navigates only to separately validated same-origin public GET destinations from server-rendered anchors, rechecks redirects, and refuses external links, forms, downloads, login/Admin/mutation routes and arbitrary user URLs.
+- Set `referrerpolicy="same-origin"`. Bootstrap inherits preview/audience only for unmarked dependent GET/HEAD with exactly one valid marker, exact origin and application mount, without credentials or fragment. Reject cross-origin/out-of-mount, malformed, duplicate or state-changing context. This changes neither route admission nor authorization under dispatch. Preview and dependent private responses use private no-store.
+- Render anonymous visibility and media authorization on every request under the existing visitor policy. Session authorizes the workspace only. Suppress separate Viewer-personalized favorites/collection data absent for a fresh anonymous visitor. Never render private data and hide it in the client. A gated/private gallery needs the existing visitor grant.
+- On anonymous denial redirect only the preview to nearest accessible structural ancestor, or Home when none or the chain is cyclic/incomplete. Keep markers and fixed `visual_notice=anonymous_fallback`; Home preserves it only with both markers. HUD shows localized generic notice and drops it on further navigation. Do not render denied gallery. Preserve the existing locked card without description/links/cover for listed password-gated children, omit private children and leave ordinary visitor gates/404 unchanged.
 
-Denied preview requests still render the standard not-found page through the
-shared layout. That controller must use the same canonical preview decision as
-dispatch before preparing editor metadata or calling the deferred background
-resolver; the presence of a raw `preview` query value is not authorization.
-The shared layout prepares background-editor metadata only for active, allowed
-Home and Gallery documents. An allowed media or thumbnail route that later
-renders
-an authorization 404 retains the normal private no-store error layout without
-resolving the document-only background service.
-The denial remains HTTP 404 with private no-store headers and does not disclose
-the visual editor's background ownership attributes. The real HTTP fixture
-asserts this boundary for a fresh visitor.
+**Inspection, shared layout and metadata.** Load `visual-preview-document` only for authorized Home/Gallery. Independently inspect installed stylesheet and saved override before layout background resolution. The client also checks the draft before launch. Refuse top-level `@import`, unsafe objects/links, non-regular or unreadable files and installed `public/assets/custom.css` over the preview-only 8 MiB limit. Return authenticated HTTP 409 with localized generic `import` or `inspection`, without paths/errors. Manual CSS retains its separate 256 KiB and no-JS path.
 
-The preview must use real public controller output and the same stylesheet
-cascade as the site. The Admin HUD belongs to the parent Admin document, outside
-the user-styled public document. Keep the preview isolated from Admin styles and
-state. A script-disabled same-origin iframe may be inspected by the parent; do
-not combine `allow-scripts` and `allow-same-origin` in its sandbox. The frame
-must
-not submit forms, activate links, open popups, navigate the top-level page, or
-run public scripts. The parent performs navigation by loading a separately
-validated same-origin public GET destination.
+- Only canonical allowed Home/Gallery decisions prepare `data-theme-background-visual-editor-target`, `data-theme-background-visible-owner`, `data-theme-background-visible-mode`, `data-theme-background-visible-url`. Allowed values respectively are `theme|none`, `theme_image|theme_gallery_fallback|gallery_override|none`, and `theme_image|upload|existing|collage|none`; the URL comes from the actual authorized same-origin rendered asset or is empty. A public route may contain its gallery ID, never a private storage identity/path.
+- Keep the deferred background resolver out of ordinary media/thumbnail/Admin telemetry layout. Dispatch refusal and later authorization 404s load normal not-found layout with private no-store and no editor context; neither raw `preview` nor a prior allowed asset route activates the resolver. Real unauthenticated HTTP fixture preserves this disclosure boundary.
 
-The preview document and its dependent private responses must use
-`Cache-Control: private, no-store`. Anonymous simulation keeps the administrator
-session for authorization of the workspace while applying the existing public
-anonymous visibility rules. Check visibility and media authorization on every
-request; do not implement anonymity by hiding already-rendered private data with
-CSS or JavaScript. A private or gated gallery remains unavailable unless the
-existing visitor grant permits it.
+**Editor startup and fallback.** Render launcher disabled with translated accessible `preview_not_initialized`, regardless of missing, blocked or still-loading JS. Keep standard Manual CSS/Theme submissions, native File and Keep/Remove synchronously bound through import failure. `theme-visual-editor-support.js` owns shared draft/review helpers; preserve historical exports from `theme-visual-editor.js`. An unavailable workspace/dependency must not block dirty state, Clear/Undo or other controls. Preserve startup File/operation and AJAX restoration of observed launcher availability.
 
-When an authenticated visual-preview request selects the Anonymous audience and
-the resolved gallery is not permitted by the ordinary visitor policy, the
-gallery controller redirects only that preview to the nearest structural
-ancestor accepted by the same visitor policy, or to Home when none is
-accessible. The redirect retains the visual-preview and anonymous-audience
-markers and carries only the fixed `visual_notice=anonymous_fallback` token. The
-Home canonical query guard preserves that token only when both markers match.
-The HUD replaces it with a localized generic notice and removes the token from
-subsequent navigation. The denied gallery document is not rendered. An otherwise
-listed password-gated child may remain in its accessible parent's normal listing
-as a locked card without its description, description links or cover imagery;
-private children are omitted by the
-existing listing policy. A cyclic or incomplete parent chain fails closed to
-Home. Ordinary visitor requests keep their existing password gate or not-found
-behavior.
-
-The launcher is server-rendered visibly disabled with an accessible translated
-explanation, including when JavaScript never runs. Manual CSS and ordinary
-Theme forms retain their native submission paths. The basic CSS form binds
-synchronously before a guarded dynamic import loads the optional workspace;
-one promise per editor prevents duplicate initialization. Shared synchronous
-background draft helpers live in `theme-visual-editor-support.js`, with their
-historical exports retained by `theme-visual-editor.js`. An unavailable
-workspace
-or transitive draft/resize/import module does not prevent Manual CSS
-dirty-state,
-Clear/Undo or the other Theme controls from binding. Native File selection and
-Keep/Remove staging remain synchronous during loading or import failure; the
-shared review-message helper avoids a second draft pipeline. Startup preserves
-the selected File and operation. AJAX completion restores the observed visual
-availability state instead of enabling a rejected launcher.
-
-Successful strict URL validation and completed setup enable the launcher.
-Observed failures keep it visible and disabled with bounded EN/CS/DE/SV text:
-`preview_url_invalid`, `preview_origin_mismatch`, `preview_marker_missing`,
-`preview_module_unavailable`, or `preview_initialization_failed`. The initial
-`preview_not_initialized` state makes no claim about whether JavaScript is
-disabled, blocked or still loading. Reasons contain no raw URL, exception,
-configuration or filesystem data. Existing post-launch refusal messages still
-cover unsafe stylesheet inspection, `@import` and rejected redirected
-destinations.
-
-The agreed document entry contract is a controller-prepared, subdirectory-safe
-`preview_url` generated by Core `public_visual_preview_home_url()`. Core
-`request_mount_url()` uses the current front controller's mount and never the
-configured hostname, scheme or port. The Home builder preserves supported clean
-versus query routing, then uses the existing strict marker validator. Inside an
-exactly marked visual request, `base_url()` likewise keeps application-owned
-navigation and asset paths root-relative on the current origin. Clean gallery
-and image route owners also use the actual mount in marked preview; ordinary
-URLs
-and crawler-facing canonical configuration retain their existing behavior. It
-targets the real
-public home route and carries `preview=visual`. Public home/gallery navigation
-within the frame retains that marker; signed-in simulation omits
-`view_as=anonymous`, while anonymous simulation adds the existing
-`view_as=anonymous` marker. Early SEO canonicalization keeps the preview and
-audience markers and emits private no-store headers before any redirect. It
-preserves the fixed fallback notice only when those exact markers accompany it;
-the
-dispatcher still enforces the allowlisted route, Admin identity, and GET/HEAD
-method. It permits only Admin-authenticated
-GET/HEAD requests for the preview document and the audited public-render asset
-routes. The route set must cover the actual emitted `theme_css`, public Theme
-background/branding/favicon, gallery cover/branding, thumbnail, and media URLs.
-Denied preview requests use the ordinary public not-found response after the
-dispatcher loads its not-found module; an untrusted visitor receives no preview
-document or editor metadata.
-Reject the administrator-only original Theme background variant. Parent-side
-navigation accepts only same-origin public destinations represented by
-server-rendered anchors, and validates the route again after any redirect. It
-never follows form actions, external links, file downloads, login routes, Admin
-routes, or mutation endpoints. User text is never treated as a destination URL.
-
-The workspace iframe uses `referrerpolicy="same-origin"`: a full preview
-referrer is available only to same-origin dependent resource requests, while
-cross-origin requests do not receive the preview URL as a referrer. Bootstrap
-may inherit `preview=visual` and the anonymous audience marker from that
-referrer only for GET/HEAD requests with exactly one valid marker, the exact
-request origin and application mount, and no credentials or fragment. It rejects
-cross-origin, out-of-mount, malformed, duplicated, or state-changing contexts.
-This narrowly carries preview policy to dependent stylesheet/resource requests
-that do not have the marker in their controller-prepared URL; it does not
-authorize a new route, which is checked again by dispatch. The shared-layout
-controller builds these resource URLs; the layout view does not infer preview
-context or append security parameters.
-
-Visual preview refuses stylesheets containing a top-level `@import` before the
-browser can load the imported resource. The client checks the current CSS draft
-before opening the workspace, and the server independently checks the installed
-stylesheet and saved override before rendering a marked home/gallery document.
-Its bounded inspection fails closed for unsafe links, non-regular/unreadable
-files, and an installed `public/assets/custom.css` larger than 8 MiB. The
-server returns HTTP 409 with the generic `import` or `inspection` marker and a
-localized explanation; it does not expose filesystem paths or errors. The 8 MiB
-bound applies only to preview inspection. It is separate from the saved CSS
-override's 256 KiB UTF-8 input limit; Manual CSS remains available.
-
-GET is not automatically read-only in this application. Public thumbnail
-requests can repair/generate files and metadata, served media can record
-telemetry, and benchmark query parameters can update benchmark logs. Visual
-preview requests must not inherit benchmark query parameters or add Admin
-preview traffic to visitor analytics. Before the preview route is accepted as
-read-only, audit its source and resource requests and suppress persistent repair
-or logging effects while retaining normal visibility checks. The anonymous
-render must also suppress a separate viewer-account principal's personalized
-favorites/collection data if it would not be available to a fresh anonymous
-visitor. If a required page asset cannot be served without an unapproved write,
-fail that asset safely or design an explicitly bounded transient rendering path;
-do not silently classify a persistent repair as a read.
+Enable only after strict URL validation and complete setup. On failure keep visible disabled with bounded EN/CS/DE/SV `preview_url_invalid`, `preview_origin_mismatch`, `preview_marker_missing`, `preview_module_unavailable` or `preview_initialization_failed`, without raw URLs, exceptions, config or paths. Retain post-launch refusals for unsafe stylesheets, imports and navigation redirects.
 
 ## Session model and editing contract
 
@@ -424,22 +226,41 @@ reports whether a recovery copy remains and asks the administrator to check
 server permissions. Existing direct POST/redirect and CSS-only saves remain
 supported.
 
-## Stage gates and required evidence
+<a id="stage-gates-and-required-evidence"></a>
 
-Stages are implemented as separate reviewable batches on the authorized feature
-branch. A later edit invalidates earlier CI qualification. Do not close issue
-#127 until every stage and final acceptance item is complete.
+## Visual editor acceptance and evidence
 
-| Stage | Scope | Exit evidence |
-| --- | --- | --- |
-| 0. Architecture and contracts | Confirm #125 baseline, public routes and selectors, CSS save/dirty behavior, Theme width/background owners, state model, route isolation, and test ownership. | This document reflects the actual branch contracts; unresolved audience, attachment, read-only asset, and failure semantics are settled before dependent implementation. |
-| 1. Real preview and HUD | Launch from the existing editor; render the genuine homepage and current unsaved CSS; add parent-owned Home/Back, title, audience, viewport, exit, and draft controls. | Authenticated signed-in and anonymous views render the actual site; anonymous access and private media remain gated; when an anonymous audience cannot access the current gallery, preview redirects to the nearest accessible ancestor or Home with a generic notice while preserving the draft; ordinary visitor gates remain unchanged; HUD stays available while scrolling and resizing; no mutation occurs. |
-| 2. Inspection and navigation | Hover/click selection, small anchored Style/Follow tooltip, ancestor selection, stable selector/match count, background hit testing, and public route history. | A linked gallery card can be deliberately followed inside the frame; unlinked items have no Follow action; Back/Home preserve draft state; accidental actions and mutations are blocked. |
-| 3. Styling and CSS round trip | Context profiles, effective property controls, CSS conflict reporting, per-property reset, the immutable managed-block model, Apply/Cancel, and initial Undo/Redo. | Hero alpha/radius and standard/WebKit backdrop filters, card presentation, links/buttons, and heading/paragraph text decoration produce stable reusable CSS; model regression covers exact bytes, safe values, round trips, scopes, and history; Apply never saves; Cancel restores exact pre-entry bytes. The real Admin/PHP browser journey then applies the reviewed CSS, saves through the existing form, reloads an unmarked public homepage at the same viewport, and compares computed main width, image opacity, manual CSS, and the normally delivered Theme image while requiring no editor-only draft style. |
-| 4. Resize handles | Profile-approved pointer handles, layout constraints, bounded values, drag cancel, and one history operation per completed drag. | Hero supports vertical resize only; inline text and constrained axes have no misleading handles; eligible cards/media resize without breaking their layout. |
-| 5. Width and backgrounds | HUD width modes and full-page reflow; server-reported background owner/mode; explicit global Theme Keep/Replace/Remove draft operations; disabled gallery-specific mutation; safe save/rollback integration. | Width mode and the last custom pixel value are visual-history state while the workspace is open; preset changes retain that custom value, Undo/Redo restore both, Reset visual session restores the entry CSS and controls, and Reset page width reveals the underlying Theme/CSS draft value. An unsaved managed width takes precedence over saved Theme Appearance width in the preview. Explicitly saving the CSS publishes that rule to public pages too; neither the draft nor saved CSS changes the Theme setting. Width edits serialize to CSS on Apply. Background operations remain pending until explicit Save; Remove changes only the global Theme image and preserves fallback/gallery sources; failed save preserves the live CSS and image. |
-| 6. Lifecycle and resilience | Reset session, Restore saved CSS, Clear draft, exit choices, focus restoration, accessibility, malformed CSS, conflicts, and recovery. | Every action preserves pre-existing unsaved work; concurrent saves, selector misses, attachment failures, and navigation changes cannot silently drop edits or publish. |
-| 7. Localization and qualification | Regression tests, browser matrix, translations, all four maintained TeX manuals, and hosted exact-candidate qualification. | Final tested candidate has complete required CI results and honest manual/browser gaps; no later edit is presented as qualified. |
+Review the applicable checks on the authorized feature branch. Qualify the
+new exact candidate after an edit.
+
+- **Boundary:** Reconcile #125, route/selector and Theme owners, draft saving,
+  audiences, attachments and read-only resources before dependent changes.
+- **Preview/inspection:** Launch genuine signed-in and anonymous previews
+  from the existing editor with unsaved CSS. Keep Home/Back, audience, viewport,
+  title, draft and Exit controls available during scroll/resize. On anonymous
+  denial route to nearest accessible ancestor or Home with generic notice and
+  draft intact. Preserve ordinary visitor/private-media gates. Support
+  hover/click, anchored Style/Follow, deliberate link navigation, ancestor,
+  stable selector/count and background picking without accidental mutation.
+- **Style/resize:** Preserve conflict reports, context profiles, safe property
+  reset, exact-byte Cancel, non-saving Apply and immutable Undo/Redo. Cover hero
+  alpha/radius and standard/WebKit backdrop filters, cards, links/buttons and
+  headings/paragraphs. Use profile-approved bounded handles, no handles for
+  ineligible axes/inline text, vertical-only hero and one operation per
+  completed drag. After explicit save, compare the ordinary homepage's
+  computed width, opacity, manual CSS and authorized image at the same viewport.
+- **Width/background:** Keep width mode and last custom pixels in history.
+  Reset session restores entry CSS and controls. Reset page width reveals the
+  underlying draft value. Apply serializes CSS precedence without changing the
+  Theme setting. Keep/Replace/Remove affects only the global image and only
+  on explicit Save. Preserve fallback/gallery sources and live CSS/image on
+  failed save.
+- **Resilience/exit:** Prove reset, restore, clear, exit choice and focus behavior.
+  Concurrent saves, selector misses, attachment failures, malformed CSS and
+  navigation cannot discard pre-existing unsaved work or publish silently.
+- **Qualification:** Keep real browser/app and model regressions, localization,
+  all four TeX editions where affected, exact hosted CI and explicit remaining
+  device/manual gaps.
 
 Within one workspace, the last Custom pixel value is independent of the selected
 preset and travels with grouped Undo/Redo history. The preset and custom
@@ -510,10 +331,34 @@ controls. Tests distinguish public, unpublished, gated and private galleries and
 confirm that anonymous preview does not inherit administrator access to private
 media.
 
-The final manual matrix covers Chrome and Edge desktop, Safari desktop with
-trackpad gestures, mobile Safari touch, and Chrome touch. Record only observed
-browser/device coverage. In particular, automated Chromium coverage does not
-prove Safari trackpad or mobile touch behavior.
+Run the real database-backed preview HTTP workflow in every required database
+job and the serial background workflow separately from the synthetic editor
+fixture. Use a disposable install with public and private or gated galleries,
+representative photos and an Admin account. For installed failures, distinguish
+absent server-rendered subtab, disabled launch and iframe refusal. Inspect
+sanitized reason categories, asset status/MIME/redirects, deployed bytes,
+OPcache and proxy/session handling.
+
+- Check Default/Wide/Custom/Full across header, main and footer. Match slider
+  and number at 1024–2048 px, including enabled 1120/1440 px choices. Match the
+  clamped iframe `.site-main` readout. Verify the last custom width and mode
+  round-trip through Undo/Redo, Reset Width and Reset Session at their separate
+  scopes. Compare saved CSS at identical preview and ordinary Home viewports.
+- Exercise both 0–100% background axes and cover/contain. Mixed units begin
+  blank, incomplete pairs do not edit and a complete pair groups in history.
+  An effective Manual CSS `!important` mismatch warns only while it persists.
+  A gallery target without a global image hides fit/position and conflict.
+  Verify stale 409, invalid image 422 and rollback/uncertain rollback 503 keep
+  draft and File. Save Remove keeps gallery sources and covers. Compare actual
+  authorized Theme bytes, width, opacity, manual CSS and base styles in an
+  ordinary homepage without draft markers.
+- Drag with mouse and touch at 390 px. Verify aspect/bounds, one undo per
+  commit and restoration on Escape, pointer cancel, selection replacement,
+  iframe navigation and teardown. Check the same `pointerId` crosses the drag
+  shield and pointer events recover. Enter/Space selects without activation,
+  and only Follow navigates. Record observed desktop Chromium, Edge where
+  available, Firefox, desktop Safari with trackpad, mobile Safari touch and
+  Chrome touch. Keep unobserved device, high-DPI and pointer cases open.
 
 ## Documentation and localization ownership
 

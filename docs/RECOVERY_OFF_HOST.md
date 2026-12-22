@@ -1,10 +1,9 @@
 # Coordinated off-host recovery procedure
 
-The required outcome is a measured restore of a representative installation into
-isolation, including access protection and application behavior. File copies,
-matching hashes and synthetic fixture PASS alone do not meet it. Adding this
-procedure or the [recovery CLI](RECOVERY_ASSURANCE.md) does not demonstrate
-actual production recovery.
+Measure a real representative off-host restore into isolation, including
+access protection and application behavior. File/hash comparisons and
+[synthetic CLI PASS](RECOVERY_ASSURANCE.md#synthetic-drill-tests-and-limitations)
+cover only their recorded scope.
 
 ## Inventory the existing process first
 
@@ -82,20 +81,18 @@ Use a fresh VM/container or separate machine/database without production mounts,
 aliases or credentials. Keep original encrypted media and receipts intact and
 read-only where practical.
 
-Enforce network egress denial at host/network level. Block outbound SMTP,
-HTTP/API/OAuth callbacks and production database destinations. Remove restored
-cron/systemd/Task Scheduler entries, workers and web-cron triggers. Disable
-request-triggered maintenance, mail and integrations through existing supported
-controls. Use an isolated local mail sink if needed. Bind HTTP to a private test
-interface with restricted access and a disposable hostname without public DNS or
-production cookies. Barriers must exist before loading restored PHP.
+Before starting restored PHP, deny host/network egress to SMTP,
+HTTP/API/OAuth and production databases. Remove restored schedulers and workers
+including web-cron, and disable request maintenance, mail and integrations
+through supported controls. A local mail sink is optional. Bind HTTP to a
+restricted private interface and disposable hostname with no public DNS or
+production cookies. Apply these barriers to every worker.
 
-Retrieve with established provider tooling and restore only into the fresh
-target. An authorized operator securely supplies isolated configuration without
-printing it; this CLI never opens it. Replace/disable production database,
-SMTP/API/OAuth/WebDAV destinations and credentials. Disable external upload
-clients and give tests disposable local storage. Ensure PHP, image workers and
-other processes share isolation; the CLI marker cannot enforce it.
+Restore only with existing provider tooling into the fresh target. Supply
+isolated configuration privately. Replace or disable production credentials
+and DB/SMTP/API/OAuth/WebDAV destinations. Disable external upload clients and
+use disposable local storage. [The marker is an attestation](RECOVERY_ASSURANCE.md#isolated-validation);
+network and process isolation must already be in force.
 
 Restore the database and original application version before upgrades. Restore
 originals, persistent data, assets and web-server protections from the same set.
@@ -110,19 +107,15 @@ actually needs schema work, use its existing migration runner only after
 isolation, recording pre/post state and reassessing the baseline. Validation
 itself does not migrate anything.
 
-Exercise anonymous browsing, protected-page and media denial, administrator
-login/logout, catalog counts/hashes, gallery relationships, migration readiness
-and representative Trash restoration. Include configured NSFW/share/access
-behavior. Verify assets, derivative regeneration and a synthetic upload. Use a
-second disposable copy for mutations, or restore its test changes before final
-baseline comparison.
-
-Record elapsed recovery time from retrieval/preparation through all checks,
-backup age, agreed targets, pass/fail/pending observations and sanitized
-evidence receipts. Unavailable checks remain pending. A responsible operator
-reviews automatic comparisons alongside private browser/database evidence before
-accepting the drill. Repeat on an owner-agreed schedule and after significant
-hosting, storage, backup or schema changes.
+Follow the [operator evidence matrix](RECOVERY_ASSURANCE.md#isolated-validation).
+Include configured NSFW/share/access, actual browser/DB checks and restoration
+of representative Trash metadata, access and assets. Use a second disposable
+copy for mutations or undo them before the final baseline. Measure from
+retrieval/preparation through checks. Retain backup age, agreed targets,
+pass/fail/pending and sanitized receipts. Leave unavailable checks pending.
+The responsible operator validates automatic comparisons against private
+browser/DB evidence. Repeat on the owner-agreed schedule and after material
+hosting, storage, backup or schema change.
 
 ## Update rollback decision
 

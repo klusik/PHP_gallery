@@ -139,43 +139,20 @@ in discovery and must be rejected by the canonical mutation service.
 
 ## Synthetic evidence
 
-`tests/gallery_picker_search_test.php` executes the real new model SQL, service,
-HTTP controller and renderer against private `sqlite::memory:` fixtures. It
-never loads the application bootstrap, config or live database. The baseline
-renderer is frozen in `tests/support/gallery_picker_legacy_view.php`; the former
-row mapping is reconstructed with the same fixture rows. This compares actual
-old/new picker markup, not complete application pages.
+`tests/gallery_picker_search_test.php` exercises the real model SQL, service,
+controller and renderer with private in-memory SQLite, not application
+bootstrap/config or the live database. Compare against
+`tests/support/gallery_picker_legacy_view.php` with identical inputs.
+[Exact 20 September 2026 markup, memory and elapsed samples](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/GALLERY_PICKER.md#synthetic-evidence)
+retain the patched/unpatched fixture method. SQLite keyset EXPLAIN bounds
+returned rows, not examined rows or wall time. Infix misses can still examine
+the remaining catalog. Preserve separate production MySQL/MariaDB and
+assistive-technology evidence.
 
-Measured on 2026-09-20 with PHP 8.3.30; deterministic duplicate titles and deep
-paths are included. Element counts come from PHP DOM parsing, including its
-document wrappers. One render was timed for each sample, so the elapsed times
-below are diagnostic samples, not stable latency estimates.
-
-| Galleries | Old HTML | New HTML | Old/new result buttons | Old/new element nodes | Old/new peak extra PHP bytes |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 59,226 B | 15,368 B | 100 / 31 | 310 / 107 | 134,968 / 66,488 |
-| 1,000 | 594,192 B | 15,374 B | 1,000 / 31 | 3,010 / 107 | 1,325,496 / 66,456 |
-| 10,000 | 6,035,598 B | 15,380 B | 10,000 / 31 | 30,010 / 107 | 13,745,296 / 66,456 |
-
-The recorded development sample took 0.630/0.254 ms, 5.325/0.363 ms and
-53.373/0.294 ms for old/new rendering respectively. Measurements include
-querying, row preparation and HTML serialization; fixture creation and DOM
-parsing are excluded from timing/memory. Peak allocation uses
-`memory_reset_peak_usage()` when available, otherwise reports null.
-
-EXPLAIN QUERY PLAN on the actual generated search SQL reports
-`SEARCH galleries USING INTEGER PRIMARY KEY (rowid>?)` in SQLite. This is a
-returned-row/application-memory bound, **not a database examined-row or
-wall-clock
-bound**. An infix miss may examine the remaining catalog. No production
-MySQL/MariaDB query plan, live database latency, browser painting/input-filter
-timing or assistive-technology behavior was measured.
-
-The new `tests/gallery_picker_browser_test.mjs` executes the actual browser
-module with a deterministic Node DOM/event seam. It covers debounce, ignored
-aborts, stale ownership, off-page commitment, root, large exact IDs, IME,
-pagination replacement, modified keys, Escape and replaced-fragment disposal.
-It is not a real-browser rendering test.
+`tests/gallery_picker_browser_test.mjs` uses production module code with Node
+DOM/event seams: debounce, abort and stale ownership, off-page commitment,
+root/large IDs, IME, replacement, modified keys, Escape and disposal.
+Real browser rendering belongs to the [Chromium fixture](#current-browser-evidence-and-audit-registration).
 
 ## Form integration
 
@@ -189,10 +166,8 @@ field names:
 | Bulk move to a new gallery | `admin_galleries_edit_views.php` prepares `render_gallery_parent_picker($galleryId, 0, 'new_gallery_parent_id')` | `admin_gallery_edit_components.php` renders `parent_picker_html` |
 | Bulk move to an existing gallery | Existing renderer uses `destination_gallery_id` and excludes the source gallery | The same prepared bounded picker fragment remains in place |
 
-The P3 and replay owners implemented the edit/create form mappings; their source
-was inspected without editing those owned files. New-gallery upload uses the
-same discovery render helper. Unrelated existing-gallery upload, discovery and
-WebDAV selects remain legacy catalog selectors, outside this parent/move slice.
+New-gallery upload shares the discovery render helper. Existing-gallery
+upload, discovery and WebDAV retain their separate legacy selectors.
 
 `admin-gallery-title-completion.js` resolves
 `input[type="hidden"][name="parent_id"]:enabled, select[name="parent_id"]:enabled`
@@ -200,16 +175,10 @@ both when reading a title's parent scope and handling delegated parent changes.
 The browser-owned `admin-side-panel.js` serializer likewise accepts an enabled
 hidden `new_gallery_parent_id` and retains its canonical mutation envelope.
 
-The endpoint/loader and English/Czech translation registrations were completed
-by
-the parent. The browser entrypoint uses these current imports:
-
-- `searchable-gallery-picker.js?v=20260920-bounded-gallery-picker-v2`
-- `admin-gallery-title-completion.js?v=20260920-gallery-title-completion-parent-picker-v3`
-
-The picker imports
-`gallery-picker-policy.js?v=20260920-picker-policy-v1`. Changed browser modules
-must continue to receive cache-busting import updates.
+Keep loader and translations registered. Follow the [revisioned import
+contract](../public/assets/AGENTS.md#imports-request-lifecycle-and-presentation)
+through picker policy, title completion and entrypoint. [Original P3 import
+revisions](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/GALLERY_PICKER.md#form-integration).
 
 ## Current browser evidence and audit registration
 
@@ -217,7 +186,6 @@ must continue to receive cache-busting import updates.
 PHP parent and bulk controls using the disposable SQLite fixture, then runs the
 current picker, policy and title-completion modules in a private Chromium
 profile.
-It passed on 2026-09-20 using the installed Microsoft Edge executable.
 
 Its real DOM assertions cover bounded initial result nodes, enabled hidden-field
 selection, exclusion of a disabled duplicate, enabled legacy-select fallback,
@@ -260,10 +228,8 @@ now imports `admin-interaction-policy.js`; this fixture's allowlisted server
 serves that dependency. The parent central run owns verification of this newer
 asset graph; the earlier recorded Chromium pass is not relabeled as a rerun.
 
-Only the three picker development fixtures were run by this agent during this
-follow-up. The parent owns the central audit and manifest. The reported missing
-Project headers were corrected in the two original fixture entrypoints and
-`tests/support/gallery_picker_legacy_view.php`.
+[Original focused fixture and declaration record](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/GALLERY_PICKER.md#current-browser-evidence-and-audit-registration)
+has no central qualification claim.
 
 Remaining acceptance limits are a real authenticated create/edit/save and move
 journey after all agents' integration, JavaScript-disabled directory lookup plus

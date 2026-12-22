@@ -32,12 +32,9 @@ belong to preload; their presence in the same snapshot does not place them
 inside the card-model span. Compare the actual phase boundaries before
 attributing repeated work.
 
-The temporary `thumbnail_schema_readiness` span measured only about seven
-milliseconds across 482 metadata-capability aggregations. It was removed after
-rejecting that cache proposal: the extra call edge pulled the optional profiler
-into unrelated metadata/setup/maintenance closures. Readiness keeps its original
-direct inspection and the historical diagnostic evidence remains in issue #404.
-Card spans stay with their existing controller/profiler owner.
+Keep readiness on direct inspection. The optional profiler belongs to
+the Smart controller/render path; do not extend it into metadata/setup/
+maintenance closures. [Original profiler recommendation and scope evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/smart-profiling.md).
 
 The card children `smart_gallery_card_voting_policy`,
 `smart_gallery_card_gps_policy`, `smart_gallery_card_lightbox_attributes` and
@@ -60,7 +57,3 @@ zero does not mean the entire request performed no SQL or filesystem work.
 The central Test-run SQL observer supplies complete statement observations in
 its own defined execution window. Logical completion, response detach, last
 shutdown callback and actual worker release remain separate boundaries.
-
-No TeX manual impact for this component addition: existing Test-run controls,
-download procedure and authorization are unchanged. The shared developer
-comparison workflow is documented separately in all four manual sources.

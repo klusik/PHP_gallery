@@ -12,7 +12,7 @@ License: MIT License (see LICENSE file in repository)
 
 # Gallery-scoped API-key reference
 
-Complete reference for the original gallery-key protocol. Authentication does not expose automatic browsing. All examples contain synthetic identities; use only galleries and keys that you are authorized to operate.
+Original gallery-key protocol for independent clients. Examples use synthetic identities. Operate only authorized galleries and keys.
 
 ## Contents
 
@@ -47,37 +47,26 @@ Complete reference for the original gallery-key protocol. Authentication does no
 
 ## Scope and support boundary
 
-This reference describes the existing gallery-scoped `pgu_` HTTP API. It is
-intended for independently written clients, not only the Windows uploader. The
-reviewed baseline is PHP Gallery `1.0.4`, commit
-`150160d3771f97f5b96dab86e98ac6fe5365ccb4`. This identifies the source checked
-for this edition; it is not runtime version negotiation or a promise that every
-older installation has every optional action.
+Older installations may lack optional actions. This key contract provides no
+runtime negotiation.
 
-Only explicit operations authorized by a gallery key belong here. Automatic
+The gallery-scoped `pgu_` key authorizes only explicit operations. Automatic
 browsing, server-wide gallery discovery/listing/search, filesystem discovery,
-Watcher traversal, browser-approved linking and the resource API from issue #345
-are not part of this public contract. WebDAV is a separate protocol with
-separate credentials. An inventory request compares caller-supplied file
-candidates; it is not an endpoint for browsing all galleries. Internal
-post-upload registration is server implementation, not an exposed scan command.
+Watcher traversal, browser-approved linking and #345's resource API are out of
+scope. WebDAV uses separate credentials. Inventory compares supplied file
+candidates. Internal post-upload registration exposes no scan command.
 
-The key fixes the upload target. It is not necessarily upload-only: when gallery
-migration is enabled, that same key can export the authorized gallery and its
-descendants, and a destination key can import a new child tree. Do not hand it
-to an untrusted party as a write-only credential. Choosing
-`include_subgalleries=0` limits one export request, not the authority of the key
-itself. No new permissions, endpoints or server behavior are introduced by this
-documentation.
+The key fixes the upload target and may also authorize
+[migration](#migration-contract). Treat it as sensitive export authority,
+including when narrowing one request with `include_subgalleries=0`.
 
 <a id="operation-index"></a>
 
 ## Operation index
 
-The first nine actions below share index.php?page=upload_automation_upload.
-Migration uses the eight individually named routes. Every call requires the
-appropriate gallery key; specialized actions add their own gates. The document
-covers 17 operations. Identifiers and code remain identical in all languages.
+The first nine actions share `index.php?page=upload_automation_upload`.
+The eight migration routes are separate. Every call needs the appropriate key
+and any operation-specific gates. All languages share identifiers and code.
 
 | Action or route | HTTP method and request encoding |
 | --- | --- |
@@ -137,11 +126,9 @@ changes of host or scheme. Do not reuse browser cookies or expose the key in
 public JavaScript. Cross-origin browser CORS/preflight support is not promised
 by this contract.
 
-All code below uses synthetic URLs and shell variables. Set `API_URL` to the
-copied endpoint and supply `PG_API_KEY` securely in the process environment; no
-real key belongs in the examples. A curl transport exit code is not sufficient:
-inspect the appended HTTP status and the JSON `ok` field. Do not use redirect
-following or disable certificate verification.
+Set `API_URL` to the copied endpoint. Supply `PG_API_KEY` securely in the
+process environment. Check the appended HTTP status and JSON `ok` regardless
+of curl's exit code.
 
 ```bash
 API_URL='https://gallery.example/photos/index.php?page=upload_automation_upload'
@@ -363,13 +350,11 @@ not authorize a new key automatically.
 
 ## Specialized AI worker contract
 
-The following four actions reuse the upload endpoint and gallery key, but are
-specialized worker operations, not generic photo browsing. The installation must
-enable upload_api and ai_image_metadata and have the AI queue/metadata schema.
-The worker must hold the current job_id plus the secret claim_token as well as
-the gallery key. Claims are scoped to that gallery; worker_id is diagnostic, not
-authentication. Do not log claim tokens. No automatic browser, filesystem
-crawler or perpetual polling loop is part of these examples.
+These four worker actions require the upload endpoint, gallery key, enabled
+`upload_api` and `ai_image_metadata`, and the AI queue/metadata schema. Claimed
+work requires the current `job_id` and secret `claim_token`, scoped to the key's
+gallery. `worker_id` identifies diagnostics only. Never log claim tokens. These
+examples omit automatic browsing, filesystem crawling and perpetual polling.
 
 Common AI responses: 403 if AI metadata is disabled; 409 if its schema is
 missing; 503 if storage cannot be verified; 400 for an unknown ai_ action; 422
@@ -1294,14 +1279,10 @@ curl --silent --show-error --proto '=https' --max-time 120 \
 
 ## Implementation map and maintenance
 
-The public contract above is intentionally separate from internal function
-documentation. The following source owners support verification of types, gates
-and error behavior. Preserve comments/docstrings and review Markdown plus all
-four manual editions when changing these wire contracts. A branch-only
-implementation is not automatically a supported released API. Do not add
-automatic browsing, server-wide listing or browser-approved APIs merely because
-their routes exist. docs/API.MD is the English reference; the corresponding
-manual chapters contain the same technical content in the edition language.
+Verify wire types, gates and errors at these source owners. Preserve comments
+and docstrings. Review this English reference and all four equivalent manual
+chapters when wire contracts change. Route presence or branch implementation
+alone confers no released support. Keep the public [scope](#scope).
 
 ```text
 app/bootstrap.php

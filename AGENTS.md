@@ -2,183 +2,186 @@
 
 ## Interactive communication and progress
 
-Use Czech for all user-facing communication in Web Gallery, WinApp, docs,
-analysis, testing and CI, including progress, explanations, findings, problems
-and final summaries. Follow project language rules for code, comments, docstrings,
-commits, GitHub issues, PRs and docs. Preserve existing source file languages.
+- Use Czech for user-facing communication. Preserve project languages for
+  source, comments, docstrings, commits, issues, PRs and docs.
+- Report active work and waits every 2–5 minutes in 1–4 sentences. Start with
+  actual `HH:MM:SS UTC`, adding the date across midnight or for clarity.
+  Give progress, evidence, current work, blockers and next steps. Separate
+  local checks, hosted qualification and integration.
+- Report percentages only with measured denominators. Flag unexpected errors
+  promptly, keep atomic work intact and resume reporting when possible.
+  Work autonomously. Never start polls, agents, commands, costly work or
+  automation solely to report.
+- Keep docs, issue/PR bodies and comments, agent prompts, CI reports and
+  handoffs concise, structured and precise. Prefer headings, actionable bullets,
+  tables and checklists where useful. Keep issue/PR bodies self-contained.
+  Formatting is flexible and advisory. [Communication guide](docs/AGENT_AUTHORING.md#technical-communication).
 
-Report in one to four sentences every 2–5 minutes during active work, setup,
-builds, tests and CI waits. Start with actual `HH:MM:SS UTC` from the working
-environment. Add the UTC date across midnight or for clarity. Give completed
-work, verified results, current work, blockers and next steps. Distinguish
-implementation, local verification, remote qualification and integration. Use
-percentages only with a measured denominator. Keep atomic work intact and resume
-reporting when possible. Report unexpected errors and material blockers promptly.
-Proceed autonomously within scope. Create no polls, agents, commands, costly work
-or automation solely to report.
+### Instruction and Markdown density
+
+- Maximize density across Markdown, including exempt README/PATCH_NOTES.
+  Use direct technical statements and precise identifiers. Remove redundancy
+  before splitting. Keep rationale only where it matters, with canonical owners.
+- Write AGENTS.md as normative contracts: short imperative bullets and minimal
+  thematic headings. Preserve scope, conditions, exceptions and strength.
+- Preserve exact examples, legal and mechanically consumed content, evidence,
+  and usable procedures. Avoid minification, fragmentation and semantic loss.
+- Document the current system only in all Markdown, including README. Exempt
+  files named PATCH_NOTES.md at any path. Omit development chronology, completed
+  phases, historical behavior, past test results and obsolete designs. Update
+  canonical contracts in place. Preserve active compatibility, migration,
+  recovery and acceptance requirements. Keep history in Git, issues, PRs and
+  qualification records.
 
 ## User Experience First (Binding Product Rule)
 
-Apply **user need → desired UX → interaction design → architecture → implementation**
-in proposals, implementation and review for web, Admin, Qt-only WinApp and future
-apps. Define intent, mental model, invariants and UX evidence per the [design
-contract](docs/PRODUCT_DESIGN_PRINCIPLES.md). Recover safe work automatically and
-preserve authorization and data. Follow the [density contract](docs/ADMIN_DESIGN.md#admin-information-density)
-on every Admin screen. Prioritize the primary mobile task, with compact functional
-icons, contextual actions and progressive disclosure. Compare changed layouts at
-matched viewports before handoff.
+- Apply **user need → desired UX → interaction design → architecture → implementation**
+  in proposals, implementation and review for web, Admin, WinApp and future apps.
+- Define intent, mental model, invariants and UX evidence per the [design contract](docs/PRODUCT_DESIGN_PRINCIPLES.md).
+- Recover safe work automatically. Preserve authorization and data. Prioritize
+  mobile tasks with compact functional icons, contextual actions and progressive
+  disclosure. Compare changed layouts at matched viewports.
 
 ## WinApp Qt-only (Binding)
 
-Qt/PySide6 is the sole desktop GUI. Never implement, maintain or reintroduce
-Tk/Tcl (including tkinter, ttk, selectors, fallbacks and adapters). Remove any
-discovered remnants in the same change, even outside original scope. Port needed
-behavior/tests to Qt or shared owners. Preserve data, upgrade compatibility,
-historical evidence and negative checks. Update callers, tooling, tests and docs.
-Follow the [Qt-only policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+- Use Qt/PySide6 exclusively. Never implement, maintain or reintroduce
+  Tkinter, Tcl/Tk, ttk or their selectors, fallbacks and adapters.
+- Apply [Qt remediation](winapp/AGENTS.md#qt-only-desktop-runtime-binding) to
+  affected code and callers.
 
 ## Authoring Contract (Read Before Editing)
 
-Read scoped AGENTS and verify branch, scope, owners, implementations, callers,
-tests and docs before editing. User rules prevail. Render affected [UI](docs/ADMIN_DESIGN.md)
-at desktop and narrow widths.
-
-Before adding UI, check the [Component Catalog](docs/UI_COMPONENT_CATALOG.md) and
-`view_ui_component_registry()`. Use an applicable canonical variant. Extend its
-owner first when a variant is missing. Review production renders independently,
-keep ownership checks passing and record consumers and changes in the catalog.
-
-Ship declarations with their docstrings, types, policy comments, headers and
-permanent docs. [Review the change and its consumers](docs/AGENT_AUTHORING.md).
+- Find scoped AGENTS for actual edited paths, even from root. Read only the
+  applicable sections once. Verify branch, scope, owners, implementation,
+  callers, tests and docs. User rules prevail.
+- Ship declarations with docstrings, types, policy comments, headers and
+  permanent docs.
 
 ## Required area instructions
 
-| Affected area | Required instructions/reference |
-| --- | --- |
-| PHP/MVC/runtime/capabilities/Admin | [app](app/AGENTS.md), [architecture](ARCHITECTURE.md) |
-| Schema/access/auth/mutation readiness | [policy](docs/AGENT_SCHEMA_POLICY.md), [database](DATABASE.md) |
-| Browser/assets/thumbnails/lightbox/OFP | [assets](public/assets/AGENTS.md) |
-| All public/Admin UI, panels, popups and controls | [design contract](docs/ADMIN_DESIGN.md) |
-| Fixtures/children/browser harnesses | [test rules](tests/AGENTS.md), relevant [testing](TESTING.md) section |
-| CLI/audit/scanners/inventory/packaging | [tools](scripts/AGENTS.md) |
-| CI/evidence/preparation/integration | [CI rules](.github/AGENTS.md), [contract](docs/CI_COVERAGE_REUSE_CONTRACT.md) |
-| Windows companion/installer | [WinApp rules](winapp/AGENTS.md), [readme](winapp/README.md) |
-| Docs anywhere/manuals/notes | [docs rules](docs/AGENTS.md) |
-| Declaration/header/policy | [examples](docs/AGENT_AUTHORING.md) |
-| Compatibility | [lifecycle contract](docs/COMPATIBILITY_LIFECYCLE.md) |
-| Releases | [RELEASE.md](RELEASE.md), [lifecycle](docs/RELEASE_LIFECYCLE.md), [docs rules](docs/AGENTS.md) |
+Use [task routing](CODEMAP.md#task-routing) for owners, contracts and checks.
+Apply the [web UI rules](public/assets/AGENTS.md#web-ui-contract) to all visible
+web changes, including PHP-only markup.
 
-[CI history](docs/AGENT_CI_HISTORY.md) grants no permission or install proof.
+- [app](app/AGENTS.md) — PHP, schema, security, Admin, updates.
+- [assets](public/assets/AGENTS.md) — browser, UI, media.
+- [tests](tests/AGENTS.md) — fixtures and harnesses.
+- [scripts](scripts/AGENTS.md) — CLI, audit, generators, packaging.
+- [CI](.github/AGENTS.md) — workflows, protected integration or release.
+- [WinApp](winapp/AGENTS.md) — companion or installer.
+- [docs](docs/AGENTS.md) — documentation, manuals, patch notes.
 
 ## Branch authorization and repository safety
 
-Run all Git commands outside the sandbox.
-
-Verify local and remote HEAD, repository, scope and write access. Implementation
-authorizes feature creation from verified `origin/develop`, checkout, commits,
-exact feature push and BASIC. Reuse an explicitly selected suitable branch. Use
-`feature/` for new work. Allowed prefixes: `feature/`, `fix/`, `bugfix/`, `hotfix/`,
-`codex/`. Ask only about missing access or genuinely unclear scope. Missing
-identity/access blocks CI qualification.
-
-**Never directly mutate `develop`/`main`** by Git or API (push, force-push, FF,
-reset, delete, ref update or merge). Integration, squash, release, tags and
-publication require separate explicit authorization. Use approved maintainer
-workflows for protected writes. Preserve all protections.
-
-Check remote heads before writes. Use fast-forward updates and exact refs
-(`git push origin HEAD:refs/heads/feature/example`) for ordinary working pushes.
-Integrate concurrent bot commits before fixes and preserve others' work. For authorized squash, use an
-exact old-head lease and the [checkpoint](.github/AGENTS.md#squash-checkpoint-after-preparation).
-Avoid routine ref pruning.
-
-Create features with `git switch --no-track --create feature/name origin/develop`.
-First push with `git push --set-upstream origin HEAD:refs/heads/feature/name`.
-Check `git branch -vv` and commit equality after creation/push and before handoff.
-Track the same-named origin ref.
-
-Keep credentials, config.php, caches, uploads and deploy archives out of Git.
-Use config.example.php and existing access services. Ignore local settings,
-paths and notes in `.claude/`, `.codex/`, `.agent/`, `.agent-local/` and new
-state folders. Exclude local state from packages. Track `.agents/` and `.github/`.
-Revalidate saved paths before retrying missing tools.
+- Run Git commands outside the sandbox. Verify repo, scope, local/remote HEAD
+  and write access. Implementation authorizes working-branch creation,
+  checkout, commit, exact feature push and BASIC. Reuse an explicitly selected
+  suitable branch. Minimize interruptions. Ask for unclear scope or missing
+  access and obtain required approvals. Missing identity/access blocks CI.
+- Never directly mutate `develop` or `main` by Git or API, including push,
+  force-push, fast-forward, reset, deletion, ref update or merge. Require
+  separate explicit authorization for integration, squash, release, tags and
+  publication. Develop integration grants no release authority. Use approved
+  protected workflows.
+- Verify heads before writes. Preserve concurrent work and integrate bot
+  changes before fixes. Use fast-forward feature pushes and exact leases for
+  authorized rewrites. Follow [branch and push procedure](TESTING.md#remote-work-checkpoints)
+  and the [squash checkpoint](.github/AGENTS.md#squash-checkpoint-after-preparation).
+- Keep credentials, `config.php`, uploads, caches, deploy archives and local
+  agent state out of Git. Use `config.example.php`, existing access services and
+  [local state policy](docs/PRODUCTION_FILES.md#local-development-state).
+  Revalidate saved paths before retrying missing tools.
 
 ## Code and declaration essentials
 
-Use PHP 8.1+, four spaces and `declare(strict_types=1);` in new PHP files.
-Keep public JS/CSS framework-free and builds free of Composer and Node. Across
-the admitted Python tree, regardless of Git history, never use
-`from __future__ import annotations`. Imports, including conditional imports,
-belong at module scope.
+- Use PHP 8.1+, four spaces and `declare(strict_types=1);` in new PHP files.
+- Keep public JS/CSS framework-free and builds free of Composer and Node.
+- Never use `from __future__ import annotations` or import inside functions
+  across the admitted Python tree, regardless of Git history. Keep conditional
+  imports at module scope. Require native typing and preserve docstrings.
+- Keep [readability](docs/CODE_READABILITY.md) advisory, never a CI gate.
+- Apply `Controller -> Service -> Model` to new or materially refactored work.
+  Models own SQL/PDO/persistence/mapping. Services own policy, orchestration
+  and filesystems. Controllers own HTTP/auth/CSRF/responses/view models.
+  Views present prepared data. Pass semantic inputs.
+- Extend existing owners. Never duplicate helpers or implementations.
+  Maintain zero MVC baseline debt and zero reliable whole-tree findings and
+  MVC signatures. Fix at source. Preserve fail-closed checks and frozen
+  evidence. Add no MVC exceptions or bypasses.
+- Retire supported fallbacks only with proof of safe retirement and maintainer
+  approval. Verify versions and usage. Record [retirement evidence](docs/COMPATIBILITY_LIFECYCLE.md#retiring-a-record).
 
-**Readability is advisory, never a CI gate.** Follow the
-[layout and focused-diff guidance](docs/CODE_READABILITY.md).
+### Declaration documentation and types
 
-Apply `Controller -> Service -> Model` to new or materially refactored work.
-Models own SQL/PDO/persistence/mapping, services policy/orchestration/filesystems,
-controllers HTTP/auth/CSRF/responses/view models, and views presentation. Reuse
-owners, pass semantic inputs and keep SQL in models and policy out of views.
-Avoid new MVC baseline debt.
+- Apply the [declaration contract](docs/AGENT_AUTHORING.md#declaration-contracts)
+  to added or changed declarations, including body-only edits, named nested
+  functions and classes. Start with factual purpose before tags.
+- Attach PHPDoc/JSDoc immediately above the declaration. Make the Python
+  docstring its first statement. Preserve existing docstrings and comments.
+- Match actual parameter names, types and descriptions and every return
+  variant and its meaning, including `void`, `None` and `null`.
+- Exempt anonymous functions, closures, arrows and anonymous callbacks only
+  from declaration docstrings. Keep native typing. Explicitly type PHP
+  callback parameters, including anonymous and arrow callbacks in `array_map()`.
+- Never add a named helper solely for documentation checks.
+- Use typed Google-style `Args:` and `Returns:` in Python. Retain
+  [legacy parser compatibility](docs/AGENT_AUTHORING.md#python-native-annotations-and-typed-google-style-docstring).
+- Document collection elements, record fields and structures. Do not use bare
+  `Array`/`Object`, `mixed`, `any` or wildcards for known structures. Retain
+  [existing exceptions](docs/AGENT_AUTHORING.md#javascript-summary-concrete-fields-and-nullable-return).
 
-- Add [native attribution](docs/AGENT_AUTHORING.md#new-file-attribution) to new
-  sources and correct copied paths.
-- Apply [declaration contracts](docs/AGENT_AUTHORING.md#declaration-contracts)
-  to new or changed declarations, including anonymous classes and nested named
-  declarations. Natively type PHP callback parameters and preserve comments.
-- Name and document [numeric policies](docs/AGENT_AUTHORING.md#numeric-and-runtime-policy-contracts)
-  at their owners. Explain structural literals locally.
-- Keep zero reliable whole-tree findings and MVC signatures. Fix at source.
-  Preserve fail-closed checks and frozen evidence.
-- Document changed fallbacks' reason, protected behavior/environment, owner and
-  retirement proof or permanent-support rationale. Record high-impact regression
-  and usage evidence (or unknown) in lifecycle docs. Retain support until safe
-  retirement. Verify versions and usage.
+### Native attribution and numeric policy
+
+- Add [project headers](docs/AGENT_AUTHORING.md#new-file-attribution) to new
+  files in checked scope: Project, Repository, File, Module Type, Purpose,
+  Responsibilities, Author and License. Correct copied paths and describe
+  actual responsibilities. Use native leading comments for PHP, JS, CSS,
+  Python, YAML, shell, TeX, SVG and other admitted formats.
+- Name new or materially changed operational values at their owning sites in
+  code, tools and tests, including timeouts, retry/sleep intervals,
+  size/count/depth bounds and runtime defaults. Use named intervals for every
+  new timer or sleep, including fixtures.
+- Document value, purpose, Type, Units, Scope, Consumers and Rationale at the
+  owner. Accept `@var`/`@type`. Derive rationale from protected behavior or
+  explicit design decisions. Never invent it. [Numeric policy](docs/AGENT_AUTHORING.md#numeric-and-runtime-policy-contracts).
 
 ## Mandatory Agent Verification Contract
 
-Save reviewed batches directly on the authorized working branch using the
-[working push procedure](TESTING.md#remote-work-checkpoints). Work in progress
-may be committed and pushed before application qualification. Run quick targeted
-checks in the agent workspace when useful. The owner-authorized protected
-integration runs the canonical `authoring` and complete disposable
-`local-integration` profiles on a standard read-only GitHub Actions runner
-against the exact prepared SHA. This is the default complete qualification
-path. Preserve both reports and their source fingerprints. Missing or failed
-coverage blocks FULL and publication. A second complete audit in Codex is
-unnecessary when the hosted profiles pass. The [compact failure inventory](TESTING.md#failure-inventory-and-repair-batches)
-and restrained diagnostic batches identify the smallest useful recovery.
-
-Protected policy review uses the [immutable equivalence check](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence)
-where it can prove the qualification contract is unchanged. Record the exact
-owner review for changes outside that proof.
-
-Hosted preparation owns generated metadata. Require exact-SHA BASIC and FULL per
-the [protected workflow](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md)
-and [release lifecycle](docs/RELEASE_LIFECYCLE.md).
+- Push meaningful reviewed checkpoints on authorized working branches before
+  complete qualification where appropriate. Use quick targeted local checks
+  and reproduce concrete failures.
+- Use approved read-only hosted complete qualification (currently authoring
+  and disposable local integration). Require exact prepared SHA BASIC and
+  FULL, authenticated reports and source fingerprints. Missing or failed
+  coverage blocks qualification. Do not repeat a complete workspace audit
+  after authoritative hosted qualification passes.
+- Follow the [installed contract](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
+  and [equivalence proof](docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence).
+  Record exact owner review where equivalence is unproven. Historical evidence
+  grants no current protected write authority. Preserve guarantees through
+  approved [#606 changes](https://github.com/klusik/PHP_gallery/issues/606).
 
 ### Systemic regression resolution
 
-For shared implementation, lifecycle, fixture, dependency, cleanup or
-infrastructure failures, reproduce locally, identify the cause and review all
-affected owners and equivalent call sites. Correct the shared cause and test
-all affected cases before qualifying the final candidate at the scope selected
-by the central planner. Preserve assertions and failure reporting. Increase timeouts only
-with evidence the current limit is incorrect.
+- Reproduce shared implementation, lifecycle, fixture, dependency, cleanup or
+  infrastructure failures locally. Repair equivalent owners and call sites.
+  Check affected cases before requalification via the central planner.
+- Preserve assertions and reporting. Increase timeouts only with evidence the
+  limit is wrong. Never substitute more time for fixing the cause.
 
 ## Regression and capacity workload policy
 
-Classify workloads and delegated children per the [central registry](tests/AGENTS.md#workload-class-and-fixture-admission).
-Routine qualification runs bounded regressions. Standalone capacity profiles
-require explicit owner request. Identify the workload and explain material impact.
-[Admin log capacity](.github/AGENTS.md#owner-requested-admin-log-capacity).
+- Classify workloads and delegated children with the [central registry](tests/AGENTS.md#workload-class-and-fixture-admission).
+  Run bounded routine regressions. Require explicit owner request for
+  capacity/stress work under [existing admission](.github/AGENTS.md#owner-requested-admin-log-capacity).
+  Identify the workload and explain material impact.
 
 ## Before-commit and handoff checklist
 
-- Review the whole diff including tools and fixtures. Stage additions/deletions.
-- Update permanent docs and affected TeX editions. For internal changes, explain
-  `No TeX manual impact`. Follow the [docs rules](docs/AGENTS.md).
-- Make focused imperative commits. Report behavior, schema/filesystem impact,
-  [persisted metadata](app/AGENTS.md), exact-SHA checks and gaps. Update issues.
-  Use English on GitHub and in technical docs. [Traceability](docs/AGENT_AUTHORING.md#github-issue-traceability).
-
-Keep root at 6-10 kB. Keep lessons topical and measure prevention.
+- Review the full diff, tools and fixtures. Stage additions/deletions.
+- Update contracts and affected [manuals](docs/AGENTS.md) or record
+  `No TeX manual impact` with a reason.
+- Use focused imperative commits. Report behavior, schema, files, persisted
+  metadata, exact-SHA checks and gaps. Update affected issues with evidence.
+  Use English for technical Markdown and GitHub. [Traceability](docs/AGENT_AUTHORING.md#github-issue-traceability).
+- Keep root at 6–10 kB. Keep lessons topical and measure prevention.

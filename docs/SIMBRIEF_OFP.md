@@ -94,13 +94,10 @@ redirect converts it to the documented `fl=FL350` representation; a bare
 See the
 [official Dispatch Redirect Guide](https://forum.navigraph.com/t/dispatch-redirect-guide/5299).
 
-Provider check on 2026-10-08: an unsigned browser opened the official redirect
-with synthetic `LKPR`, `ESSA`, `date=03JUN26` and UTC `07:20` inputs and reached
-the SimBrief sign-in screen. This confirms the login gate, **not acceptance or
-preservation of the historical date**. Complete that check in an authenticated
-session: inspect the prefilled date before Generate, record any rejection or
-normalization, and retain the source gallery's historical date unchanged. No
-plan was generated during this check.
+For external date acceptance, inspect the prefilled departure date in an
+authenticated SimBrief session before Generate. Record any rejection or
+normalization and keep the gallery's historical date unchanged. Reaching the
+sign-in page does not establish provider acceptance.
 
 ## Storage
 
@@ -130,9 +127,11 @@ document ID and applies the gallery's normal visitor authorization. PDF.js is
 loaded from the local vendor assets, renders one page at a time into PNG, and
 feeds each completed page through the existing bounded, resumable ZIP upload
 flow. The existing uploader reports progress, acknowledges batches, resumes
-incomplete work, and supports cancellation. Administrators can select 96, 150,
-200, or 300 DPI; new conversions default to 150 DPI. There is no page-count cap,
-although the renderer retains a per-page canvas safety limit.
+incomplete work, and supports cancellation. Use the same [Gallery PDF DPI
+and canvas policy](GALLERY_PDF.md#general-gallery-pdf-documents) for both the
+saved OFP and ordinary documents. The shared picker/validator supports 96,
+150, 200, 300, 600, 1200 and 2400 DPI, default 150. There is no page-count
+cap. Browser canvas allocation and upload bounds still apply.
 
 Choose either a reserved private child or append after the source gallery's last
 ordinary photo. The private child remains inaccessible until an administrator
@@ -143,12 +142,8 @@ gallery, document ID and digest, DPI, expected page count, and upload
 acknowledgments. Conversion state is stored in the source gallery's denied
 `.gallery-pdf-conversions/` sidecar for both child and append destinations; the
 marker records the target gallery ID rather than living in the child. Existing
-JPG children and their contents are preserved. The former
-`simbrief_action=convert_pdf_pages` browser request now returns HTTP 409 and
-asks
-the administrator to reload and use the browser converter. The server-side
-rasterizer helper remains only for CLI and test compatibility consumers; no
-browser action invokes it.
+JPG children and their contents are preserved. The old browser action follows
+[the legacy conversion compatibility contract](#legacy-server-side-conversion-compatibility).
 
 The existing photo ZIP export and gallery-migration transfer enumerate photos
 and supported gallery assets, not the manual-document sidecar, so they do not
@@ -285,3 +280,15 @@ independent of the current PNG conversion lifecycle.
 - A complete hosted browser/integration test must also exercise a real multipage
   SimBrief PDF, restricted galleries, the zoom UI, and optional Imagick on a
   capable host.
+
+## Public attachment delivery and route admission
+
+Follow [Authorization and PDF serving](#authorization-and-pdf-serving) for
+source-gallery authorization, same-origin mount-aware links, dedicated and
+legacy routes, and opaque no-store 404 behavior. The public gallery controller
+prepares the dedicated link. Keep
+`gallery_ofp_pdf` route classified as public-policy media in dispatcher and
+authored runtime-module roots. `simbrief_ofp_visitor_access_allowed()` remains
+the source-gallery gate. The [real HTTP regression](#regression-and-maintenance)
+stays in the central PHP registry. Update all four permanent TeX manuals for
+future behavior changes.

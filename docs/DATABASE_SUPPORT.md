@@ -1,39 +1,33 @@
 # Database support policy
 
-Reviewed 2026-10-05. This document owns PHP Gallery's database-version status,
-the
-project's direct CI evidence, and the difference between vendor maintenance and
-project qualification. The workflow matrix is in
-[`.github/workflows/gallery-workflows.yml`](../.github/workflows/gallery-workflows.yml).
+Support policy and vendor lifecycle reviewed 2026-10-05. Current required jobs
+are defined by [the gallery workflow](../.github/workflows/gallery-workflows.yml).
+The [original representative matrix](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/DATABASE_SUPPORT.md#status-and-qualification-matrix)
+records MySQL 8.4 and MariaDB 10.11 on PHP 8.3, and MariaDB 11.4 on PHP 8.5.
 
 ## Status and qualification matrix
 
 | Project status | Database series | Required PHP representative | Evidence and guidance |
 | --- | --- | --- | --- |
-| Maintained and directly tested | MySQL 8.4 LTS | PHP 8.3 | Required disposable real-database workflow and database-semantic fixture. |
-| Maintained and directly tested | MariaDB 10.11 LTS | PHP 8.3 | Required disposable real-database workflow and database-semantic fixture; included because 10.11 is a current shared-hosting LTS line. |
-| Maintained and directly tested | MariaDB 11.4 LTS | PHP 8.5 | Required disposable real-database workflow and database-semantic fixture. |
-| Legacy / best effort | MySQL 8.0; MariaDB 10.4 through 10.10 | None | Historical compatibility may remain, but these lines have no required project database workflow and no project regression or security assurance. Upgrade to a maintained, directly tested series. |
-| Unsupported historical versions | MySQL 5.7 and earlier; MariaDB 10.3 and earlier | None | Outside the project's support policy. Do not deploy new installations on these series. |
-| Unqualified | Any database series not listed above | None | Compatibility has not been established by required direct CI. This includes newer vendor-maintained LTS series, MySQL Innovation releases, and future series. A higher version number does not grant qualification. |
+| Maintained, required direct CI | MySQL 8.4 LTS | PHP 8.5 | Disposable real-database workflow, database-semantic fixture and real application Chromium journeys. |
+| Maintained, required direct CI | MariaDB 10.11 LTS | PHP 8.5 | Disposable real-database workflow and database-semantic fixture, representing a shared-hosting LTS line. |
+| Maintained, required direct CI | MariaDB 11.4 LTS | PHP 8.5 | Disposable real-database workflow and database-semantic fixture. |
+| Legacy / best effort | MySQL 8.0; MariaDB 10.4 through 10.10 | None | Historical compatibility may remain. No required database workflow or project regression/security assurance. Upgrade to a maintained, directly tested series. |
+| Unsupported historical versions | MySQL 5.7 and earlier; MariaDB 10.3 and earlier | None | Outside the support policy. Do not deploy new installations on these series. |
+| Unqualified | Other series, including newer vendor-maintained LTS, MySQL Innovation and future releases | None | Qualification requires direct required CI evidence. |
 
-The matrix names exact representative tuples, not every combination of PHP and
-server versions. In particular, PHP 8.1 remains the application's source/runtime
-compatibility floor and is checked by a source-only job; it does not qualify a
-MySQL or MariaDB combination. The separate browser job also has no external
-server. CI status is evidence for the listed representative and workflow at the
-revision tested, not a statement that every provider configuration, server
-patch,
-plugin, SQL mode, or production dataset behaves identically.
+The workflow defines the required representative tuples. A recorded pass on the
+exact tested revision is the evidence for each tuple; configuration alone
+cannot establish one. PHP 8.1 remains a source-only compatibility floor. The
+separate required `browser-map` job has no external server. Do not generalize
+results to other server patches, provider configuration, plugins, SQL modes
+or production datasets. [Release preparation](../RELEASE.md#prepare-the-release)
+starts from already-qualified protected source and does not repeat these tests.
 
-The required jobs use disposable databases, run the central real workflow and
-concurrency coverage with skips forbidden, and never connect to an installation.
-The MySQL 8.4/PHP 8.3 and MariaDB 11.4/PHP 8.5 jobs are retained. MariaDB
-10.11/PHP 8.3 is an additional required row rather than a full cross-product.
-The direct semantic fixture exercises the migration and SQL contracts below on
-both MySQL and MariaDB: InnoDB and `utf8mb4` metadata, vote `CHECK` enforcement,
-JSON validation/extraction, and advisory `GET_LOCK()` behavior. The broader
-real-database workflow's concurrency scenarios exercise transactional row locks.
+Disposable jobs forbid workflow skips and never connect to installations. The
+direct semantic fixture verifies migration-created InnoDB/`utf8mb4`, vote
+`CHECK`, JSON behavior and advisory `GET_LOCK()` on both database families.
+Real-database workflows test transactional row locks separately.
 
 ## Database behavior the application relies on
 

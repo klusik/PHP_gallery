@@ -5,66 +5,42 @@ Author: Rudolf Klusal
 
 ## Request contract
 
-Generated empty-gallery, existing-gallery upload, and create-with-upload forms
-carry an enabled hidden field named operation_key, marked
-data-admin-operation-key.
-It contains 32 random bytes encoded as 64 lowercase hexadecimal characters.
-It identifies an intent; it is not an authentication token.
+Generated empty-create, existing upload and create-with-upload forms carry an
+enabled hidden `operation_key` marked `data-admin-operation-key` (32 random
+bytes as 64 lowercase hex). This is intent identity; ordinary auth and CSRF
+precede claim and replay, on every request. Same actor/key/kind/payload replays
+the exact completed response and IDs. A freshly authenticated session for the
+same Admin may retry with current CSRF; another actor cannot obtain the result.
+New key means deliberate work, with normal suffix selection and no title or
+filename deduplication.
 
-The same authenticated actor, key, operation kind and semantic payload return
-the
-original completed response and stable IDs. A fresh key means an intentional new
-operation: normal suffix selection still allows deliberate duplicates. There is
-no title or filename deduplication.
-
-The admin_new_gallery POST and classic admin_upload modes existing/new require
-keys, including empty create-with-upload requests. The existing
-upload-preferences
-action is outside this contract. Prepared ZIP batches retain their established
-session/batch owner; this ledger does not replace prepared-batch replay.
-
-Missing or malformed keys return HTTP 409 with operation_key_required before
-claiming or changing a target. There is deliberately no unprotected
-compatibility
-path for old POST clients. Reload a generated form and retain its key for that
-intent. Fixtures should use GalleryWorkflow\Http::operationKey() to read actual
-markup, reuse that key for retries, and fetch fresh keys for deliberate new
-work.
-Neither CSRF nor session identifiers substitute for operation keys.
-
-Authentication and CSRF run before claiming or returning replay on every
-request.
-A newly authenticated session for the same administrator can retry the key with
-current CSRF. Another actor cannot obtain that actor's result. Completed replay
-freshly checks the original gallery, its parent context and uploaded image
-ownership. Missing or relocated results cause a refusal, never recreation or
-title-based replacement.
+`admin_new_gallery` POST and classic `admin_upload` existing/new require keys,
+including empty combined create. Upload preferences and prepared ZIP batches
+retain their independent admission/replay owners. Missing/malformed key is
+409 `operation_key_required` before target work, without old-client bypass.
+Read the generated key with `GalleryWorkflow\Http::operationKey()`; preserve
+it for retry and use a freshly rendered key for a new intent. Completed replay
+rechecks gallery, parent and uploaded image ownership. Missing/relocated
+results refuse rather than recreate or substitute by title.
 
 ## Ownership and durable lifecycle
 
-Controllers normalize requests, enforce auth/CSRF, prepare views, map domain
-reasons to HTTP and send results. The admin_operation_keys service owns semantic
-fingerprints, admission, bounded response projection and reconciliation policy.
-Its model exclusively owns ledger SQL and advisory locks. Both controllers
-explicitly require the service; it requires its model, schema inspection and
-central constants. No extra top-level loader registration is required.
+Controllers normalize, enforce auth/CSRF, prepare views and own HTTP reason
+mapping. `admin_operation_keys` service owns semantic fingerprint, admission,
+safe result and reconciliation; only its model uses ledger SQL/advisory locks.
+Controllers require the service, which loads model, inspector and central
+constants without another top-level runtime root.
 
-Migration 202609200003_admin_operation_keys.php creates an InnoDB ledger with
-unique (actor_id, key_hash) identity. Explicit available table, column and
-primary
-index observations are required. In addition to generic named-index existence,
-the model freshly reads the exact PRIMARY definition from the current database:
-exactly actor_id then key_hash, sequence 1/2, NON_UNIQUE zero and SUB_PART null
-for
-both columns. The query reads at most three rows, including one extra-column
-lookahead. Missing, unrelated, reordered, prefixed, nonunique or wider indexes
-lack the required guarantee. Incomplete metadata and query failures are unknown;
-neither native exceptions nor raw definitions reach callers. Both missing and
-unknown guarantees use operation_storage_unavailable before lock acquisition or
-claim insertion. Generic schema-inspection semantics remain unchanged. Requests
-never bootstrap or repair this storage. Concurrent privileged schema changes
-still require ordinary coordinated maintenance; this preflight is not a DDL
-lock.
+Migration `202609200003_admin_operation_keys.php` adds InnoDB uniqueness on
+`(actor_id, key_hash)`. Verify table, required columns and named PRIMARY, then
+freshly read exact database index definition: actor_id followed by key_hash,
+sequence 1/2, NON_UNIQUE 0 and SUB_PART null for both. Read at most three rows
+(including wider-index lookahead). Unrelated, reordered, prefixed, nonunique
+or wider definition is unavailable; incomplete metadata/query failure is
+unknown. Both refuse as `operation_storage_unavailable` before lock/claim.
+Keep generic inspector semantics. Never bootstrap/repair from requests or
+expose native errors/definitions. Privileged concurrent DDL still requires
+normal coordinated maintenance.
 
 One non-waiting connection lock serializes each database/actor/key. Atomic
 insert
@@ -310,36 +286,20 @@ currently requested only by explicit operator inspection.
 
 ## Browser and form integration
 
-Hidden keys work with native POST and new FormData(form). Custom multipart
-reconstruction must retain operation_key, including the create step preceding
-prepared upload. Do not reuse prepared session/batch identifiers as this key.
+[Drawer intent retention](ADMIN_PANEL_LIFECYCLE.md#createupload-intent-retention)
+owns `admin-operation-keys.js`, original form/File retention, first and later
+chunk keys, confirmed rotation, fresh CSRF and prepared-batch boundaries.
+Native POST and `new FormData(form)` carry the key. Preserve it in custom
+multipart reconstruction, including create before prepared upload. Prepared
+ZIP session/batch IDs remain independent.
 
-The integrated browser owner is admin-operation-keys.js, used by the side-panel,
-classic multipart and prepared-create handlers. See the
-[create/upload intent-retention contract](ADMIN_PANEL_LIFECYCLE.md#createupload-intent-retention)
-for exact forwarding, per-chunk keys, confirmed-completion rotation,
-original-form
-ownership and prepared-batch retry behavior. The first classic request uses the
-rendered key; subsequent chunks have distinct retained keys. Prepared ZIP
-requests
-keep their existing batch owner rather than acquiring operation-ledger keys.
-
-Uncertain work retains the original form, operation keys, scalar snapshot and
-File objects behind the inline unresolved-intent guard. It is not copied into
-the ordinary title/description draft map. Network/authentication failures and
-changed input do not silently rotate keys or launch replacement work. Exact
-retry requires the original intent and current CSRF; the key module does not
-provide a login/CSRF-refresh workflow or cross-document recovery.
-
-The browser owner's import/cache contracts have been corrected, according to the
-parent integration checkpoint. The new full browser integration run has not yet
-been executed at this checkpoint; server fixtures and source/cache assertions
-must not be presented as that browser acceptance evidence.
-
-No-JavaScript success replays the original redirect. Failure rendering retains a
-valid submitted key but does not restore full scalar drafts or file-input
-contents. Retry requires the same semantic fields/files. Loading a fresh form
-is not recovery of unknown server work.
+Unknown requests block replacement work and key rotation. Retained exact
+intent is separate from text drafts and does not add login/CSRF refresh or
+cross-document recovery. Native replay restores the original success redirect.
+Failure keeps a valid key, without full text/file recovery. Use the same
+semantic fields/files. A fresh form never resolves a prior unknown operation.
+[Original import and pending browser evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/ADMIN_OPERATION_KEYS.md#browser-and-form-integration)
+records the earlier integration checkpoint.
 
 Create views consume parent_picker_html prepared by the discovery controller
 using render_gallery_parent_picker(prefillParentId). They call no picker service
@@ -386,16 +346,12 @@ a cached named-index observation. Refusals must attempt neither locks nor
 claims.
 This is not a real MySQL malformed-table fixture or concurrent DDL experiment.
 
-All six use ordinary PHP regression discovery. The parent should register
-admin_operation_keys_http_test.php with timeout 180 in php_test_requirements in
-scripts/audit_registry.php. The existing side-panel create PHP fixture supplies
-a key and checks exact replay. Node create-server assertions check claim/replay/
-durable-completion order while preserving the parent's detached-panel guard.
+Ordinary PHP discovery owns all six cases. `scripts/audit_registry.php` already
+registers the HTTP fixture with a 180-second timeout. The side-panel create
+fixture submits a real key and checks exact replay. Node create-server checks
+claim/replay/durable-completion order and detached-panel guard.
 
-The coding agent ran the four isolated tests successfully and exercised CLI
---help without loading configuration. The HTTP entry previously skipped without
-a disposable fixture; the parent subsequently reported quick4 HTTP/crash/replay
-passes before this diagnostic/maintenance/fresh-read follow-up. Those results
-do not qualify the later changes. Real configured CLI dry-run/apply and new
-diagnostics in a browser still require parent integration verification. The
-parent owns central audits, migration application and the final manifest.
+[Original isolated, CLI-help and quick4 evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/ADMIN_OPERATION_KEYS.md#verification-and-parent-registration)
+retains scope, SKIP and outstanding integration at that checkpoint. Evaluate
+current exact-source browser, disposable HTTP and configured CLI dry-run/apply
+separately. Keep central audit, migration and manifest ownership.

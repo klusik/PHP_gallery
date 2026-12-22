@@ -18,52 +18,10 @@ opt-out. The shared Features registry supplies centralized discovery.
 
 ## Source audit
 
-The Settings work audited the requested sources and their effective owners:
-
-- `app/controllers/admin_theme.php`: Theme, public appearance, pagination/grid
-  defaults, hero tags, tag-page presentation, lightbox default, thumbnail
-  renderer, branding, language UI and custom CSS.
-- `app/controllers/admin_dashboard.php`: URL rewrite, public search, EXIF/GPS
-  global default, SEO request guard and developer diagnostics. The requested
-  standalone `admin_exif_gps_settings.php`, `admin_public_search_settings.php`,
-  and `admin_seo_guard_settings.php` do not exist in this tree; their route
-  handlers are in this controller.
-- `app/controllers/admin_uploads.php`: normal upload preferences and
-  browser-assisted upload settings. Rendering is in
-  `app/views/admin_upload_settings.php`.
-- `app/controllers/admin_tags.php`: tag metadata and normalization workflow.
-  Tag-page presentation itself is Theme-owned.
-- `app/controllers/admin_auth.php`: account, password-reset mail settings,
-  Google account linking and per-user OpenAI configuration. The requested
-  `admin_account.php` does not exist in this tree; `cms_admin_account()` is
-  here.
-- `app/controllers/admin_telemetry.php`: privacy/telemetry controls and
-  retention UI, persisted by `app/services/telemetry_settings.php`.
-- `app/controllers/site_maintenance.php`: scheduled maintenance configuration
-  and destructive/runtime actions. The requested
-  `admin_site_maintenance_settings.php` does not exist as a separate file; the
-  route handler is here.
-- `app/services/app_settings.php`: generic `app_settings` storage plus focused
-  site-name, URL-rewrite and diagnostics helpers.
-- `app/services/theme.php`: Theme defaults and normalization.
-- `app/services/pagination.php`: global/home/tag grid normalization and
-  inheritance.
-- `app/services/gallery_description_layout.php`: global/tag/per-gallery
-  card-layout normalization and fallback.
-- `app/services/public_thumbnail_rendering.php`: `responsive` / `progressive`
-  renderer contract with progressive default/fallback and responsive legacy
-  selection.
-- `app/services/gallery_lightbox_mode.php`: `single` / `picture_strip` /
-  `3d_carousel` contract and per-gallery inheritance.
-- `app/views/admin_chrome.php`, `app/views/admin_dashboard.php`,
-  `app/views/admin_dashboard_sections.php`: navigation and specialized settings
-  surfaces.
-- `app/bootstrap.php`: route registration.
-
-`app/services/admin_settings_registry.php` is now the machine-readable ownership
-registry for settings surfaced by the central hub. It records stable IDs,
-canonical keys, ownership, current/default resolvers, validation metadata,
-migration status, sensitivity and specialized routes.
+`app/services/admin_settings_registry.php` owns machine-readable stable IDs,
+keys, current/default resolvers, validation, migration status, sensitivity and
+specialist routes. Keep persistence with the canonical owners below.
+[Original controller audit and unsplit-handler observations](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/ADMIN_SETTINGS_INVENTORY.md#L20-L67).
 
 ## Configuration Audit coverage and actions
 
@@ -184,50 +142,32 @@ does not rewrite `config.php`. Advanced summaries are collapsed; ordinary
 section URLs and POST forms remain the no-JavaScript fallback. Specialist
 ownership and inherited values remain unchanged.
 
-The first specialized destinations in Features use the shared compact surface
-in `public/assets/styles/admin-feature-settings.css`: Public live search
-(Dashboard Maintenance > Content), Lightbox browsing modes (Settings > Media),
-Smart Galleries (list and standalone/side-panel editor), Gallery PDF documents
-(Settings > Uploads), and Gallery music (Music Manager). Shared central Settings
-controls use the same treatment across categories. This is a presentation layer;
-the registry destinations, domain setters and explicit save workflows stay with
-their existing owners. It does not imply that later specialist destinations
-have been migrated.
+Use the shared `public/assets/styles/admin-feature-settings.css` surface for
+Public live search (Dashboard Maintenance > Content), Lightbox browsing modes
+(Settings > Media), Smart Galleries list/editor, Gallery PDF documents
+(Settings > Uploads), Music Manager and central Settings controls. The
+[Admin design reference](ADMIN_DESIGN.md#admin-settings-reference) owns fluid,
+independent one-to-three-column groups, Theme surfaces, separate setting link
+and help, native checkbox semantics, forced colors and accessible dismissals.
+Music catalog selection remains an ordinary checkbox. Existing destinations
+and specialist save ownership continue to apply.
 
-Setting rows use fluid columns, translucent Theme panels, quiet transparent
-actions and native checkbox inputs styled as small switches. The surrounding
-labels provide the mobile tap targets. Music catalog row selections retain
-ordinary selection boxes. Settings question marks open native light-dismiss
-popovers beside their triggers; Escape and outside click close them. Forced-color
-mode retains native checkbox presentation. Browsers without popover support
-receive inline descriptions. Draft counts, errors, scoped Save,
-no-JavaScript forms and dynamically refreshed Settings fragments remain supported.
+Dashboard Maintenance > Content shares one unboxed heading/report toolbar and
+uses its selected subtab instead of repeated introductions. Use the same
+prepared specialized URL for name and trailing action, separately from switch
+and help. Show affected override counts, rewrite compatibility and warnings.
+Keep crawler/logging together, preserve the paired setting and enforce GPS
+schema and public-search capability refusals. Keep gallery override reset and
+path regeneration independent. Factory tooltip values come from
+`admin_settings_content_factory_defaults()` and are independent of stored
+state or the master capability.
 
-Dashboard Maintenance > Content is the approved reference for a denser
-specialist layout. Its reusable authoring rules are specified in
-[the Admin settings design reference](ADMIN_DESIGN.md#admin-settings-reference).
-Its heading and report shortcut share one unboxed toolbar; the selected subtab
-replaces repeated introductions. Public display, gallery metadata and URL safety
-use the same group surfaces as Features: quiet outlines, translucent backing,
-tinted headings with a left accent and subtle row separators. Single preference
-switches precede their setting names, as in Features. A name with a dedicated
-configuration destination is a native link to the same prepared URL as its
-trailing settings arrow. The switch, name link and help trigger remain separate
-interactions. Whole groups flow
-top-to-bottom in one to three columns, independently of neighboring group heights.
-Routine explanations and
-crawler sampling details live behind plain question marks. Affected override
-counts, rewrite compatibility and warnings stay visible. Preference switches save
-immediately through their existing authenticated POST/CSRF routes, without a
-second Save action or navigation. Each tooltip shows its canonical factory value
-from `admin_settings_content_factory_defaults()`, also used by the Settings
-registry; it is independent of the current value and capability master.
-Each form serializes its write, returns canonical mutation metadata and persisted
-booleans, and retains visible saving/saved/refusal feedback. An unverified response
-locks that form for an explicit passive reload, without replay or fake rollback.
-Crawler protection/logging travel together, preserving the peer preference.
-GPS schema and public-search capability refusals remain authoritative. Gallery
-override reset and path regeneration remain separate explicit actions.
+Serialize immediate authenticated POST/CSRF per form, reconcile the canonical
+mutation metadata and stored booleans, keep visible pending/saved/refused
+states, and lock unknown completion until passive reload, without replay or
+presumed rollback. Draft counts, scoped Save, errors and refreshed fragments
+remain supported.
+
 The native help popovers follow their triggers on scroll/resize and close with
 Escape or outside click. Without JavaScript or Popover API support, native
 disclosures retain the complete prose. Without JavaScript, existing Save/POST
@@ -251,22 +191,14 @@ results, Enter opens the active result, Escape closes the result list, and the
 clear control resets the query. Without JavaScript, the normal section tabs,
 stable URLs and complete Settings content remain available.
 
-The registry also contains an exhaustive discovery-only catalog for global
-controls that remain on specialist screens. It indexes individual Theme colors,
-typography, corners, width, GPS-pin presentation, hero-tag behavior, shortcuts,
-card/grid options, branding, backgrounds, favicons, language import/export, and
-custom CSS; every browser-upload bound; telemetry collection and retention
-controls; thumbnail generation and cleanup tools; scheduled-maintenance timing
-and execution; navigation data; logs, updates, integrity, diagnostics, reports,
-feature flags, and database operations; plus account, password-reset mail,
-Google linking, and per-user OpenAI controls. Discovery-only entries appear in
-search but do not create hundreds of duplicate cards in ordinary Settings
-sections. Selecting one opens its canonical owner.
-
-Per-gallery and per-image values are intentionally not global registry entries.
-Their controls depend on the selected gallery or photograph and remain
-searchable only within those contextual editors. Secret values are never copied
-into the registry; only a safe setting name and destination are indexed.
+Discovery-only entries index specialist global controls without rendering
+duplicate ordinary cards. The registered owners cover Theme appearance,
+language, file-backed resources and Custom CSS, upload bounds, telemetry,
+thumbnail/cache/maintenance operations, navigation data, logs, updates,
+integrity, diagnostics, reports, capabilities, Database, account and
+integrations. Search opens each canonical owner. Per-gallery and per-photo
+values stay visible only in their contextual editors. Index only safe names
+and destinations for secret-valued controls.
 
 Photo description overlays are also contextual editor settings. The physical
 gallery editor stores gallery presentation defaults. The photo editor stores
@@ -542,6 +474,17 @@ Maintenance run state, last-result and completion marker settings are runtime
 state, not administrator preferences. They are intentionally omitted from
 central editing.
 
+On a disposable authenticated install, start and resume all eight sections at
+desktop and narrow widths. Test Advanced/Expert, in-step navigation, skip one
+entry and one section, inclusion toggles, change-first review and reveal of
+unchanged groups. Verify drafts survive display changes and write only on
+explicit Apply. Exercise both thumbnail renderers, coupled Trash/Maintenance,
+telemetry refusal, website-address rollback and stale/concurrent changes.
+Cancel/restart discards the draft. Repeat navigation and Apply without
+JavaScript and check keyboard access, labels, validation and secret redaction.
+The registered `admin_setup_wizard_*` contracts and Node wizard fixture do not
+replace authenticated browser review.
+
 ## Account, credentials and advanced resources
 
 | Canonical key / resource | Owner / current Admin location | Type and accepted values | Default and invalid/missing fallback | Side effects / migration | Central | Specialized link | Sensitivity |
@@ -689,3 +632,52 @@ beside descriptions. Migration
 `202610020001_gallery_description_layout_semantics.php` converts established
 global/gallery/tag/Smart/Trash preferences and sidecars while fresh installs
 retain vertical. Setting keys and capability ownership remain unchanged.
+
+## Manual Settings acceptance
+
+Check every direct section, pointer and arrow/Home/End navigation, history and
+refresh, native no-script section links and one horizontally scrollable mobile
+tab strip. Submit each central group independently with same-section
+confirmation. An invalid language or renderer POST shows field and page errors
+and retains other submitted values, including unchecked fields. Direct Theme,
+Tags, Uploads, Telemetry, Account and Dashboard screens must still save without
+visiting Settings. The Gallery tags link preserves
+`appearance_subtab=admin-theme-appearance-subtab-gallery-tags#admin-theme-tab-appearance`.
+Check page source, errors and logs exclude SMTP passwords, maintenance tokens,
+OpenAI keys and upload tokens. Registered browser/HTTP and exact hosted source
+qualification remain independent of manual acceptance.
+
+On the authenticated installation, review available-width Media/cache
+settings, details, contextual help and anchor alignment across reload. Check
+home, gallery, tag and access-prompt pages on desktop and narrow viewports.
+Scroll the header, verify logo/language/Admin click and focus against the
+selected background, save and reload in two tabs, and verify refreshed
+anonymous CSS URLs. The registered Settings resolver fixture executes actual
+PDF DPI current/default resolvers and allowed/rejected values. Static browser
+markup and syntax checks do not prove this runtime coverage.
+
+### Feature capability and viewer-language acceptance
+
+Use the canonical feature registry and existing disposable renderer/HTTP
+fixtures. Verify enabled, disabled and dependency-blocked cases, direct owned
+routes, related navigation, OFF/ON restoring stored data, and a mixed page
+where only the optional mutation refuses. Features overview must avoid eagerly
+probing every optional schema. At 390, 1200, 1700 and 2560px and a 450px
+container, preserve the bounded one/two/three independent group columns, with
+navigation expanded/collapsed. Inspect long labels, field/group distinction,
+touch/name/help/tab order, stable focus and inline immediate saves through
+group reset or a lost committed response. Use passive recovery, not write
+replay. Restore original preferences after disposable acceptance.
+
+Theme > Language and Settings > General share viewer-selector state. Search
+“viewer language selector” and “viewer languages” reaches General and focuses
+the proper control. Copy states the preference is browser-local and independent
+of both global language defaults and other viewers. Test all four defaults,
+saved subsets, Swedish excluded for viewers but retained for Admin/default/pack
+tools, no header or query/cookie override when disabled, empty subset refusal
+with rejected values retained, then re-enable from the other surface.
+General's basic preset/flag save preserves detailed overrides. In Theme test
+Classic/Solid pills/Outline/Soft cards/Minimal, live color (including
+Transparent), range/select/toggle previews without save and independent
+field/preset/all resets without altering viewer availability. Save/reload
+synchronizes both owners. Mutate only disposable fixtures.

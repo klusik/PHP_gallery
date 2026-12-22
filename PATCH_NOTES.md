@@ -1,5 +1,55 @@
 # Patch notes
 
+## Version 1.15.7
+
+Fixed resumable Admin Logs exports in Maintenance Center and consolidated the
+project's technical documentation.
+
+### Highlights
+
+#### Admin Logs exports
+
+- Fixed complete log exports started from Maintenance Center. The optional
+  export task can analyze its state and continue queued exports through the
+  existing archive worker.
+  [#612](https://github.com/klusik/PHP_gallery/issues/612)
+  [PR #613](https://github.com/klusik/PHP_gallery/pull/613)
+
+#### Project documentation
+
+- Reorganized testing, architecture, database and contributor guidance around
+  current behavior and responsible components. Kept historical development
+  records accessible through their original evidence.
+  [#614](https://github.com/klusik/PHP_gallery/issues/614)
+  [PR #615](https://github.com/klusik/PHP_gallery/pull/615)
+
+### Technical Details
+
+#### Backend
+
+- Loaded `archive-maintenance-work` for `logs.export` during both task
+  analysis and execution. Routine status reads and passive routes still
+  defer the worker.
+  [#612](https://github.com/klusik/PHP_gallery/issues/612)
+  [PR #613](https://github.com/klusik/PHP_gallery/pull/613)
+
+#### Tests and documentation
+
+- Extended disposable database coverage for export analysis, continuation,
+  resumed checkpoints, lease refusal and exact download artifact identity.
+  [PR #613](https://github.com/klusik/PHP_gallery/pull/613)
+- Rebuilt `TESTING.md` as a verification entry point. Routed specialized
+  acceptance to its owners and preserved links and release markers.
+  [#614](https://github.com/klusik/PHP_gallery/issues/614)
+  [PR #615](https://github.com/klusik/PHP_gallery/pull/615)
+
+### User Impact
+
+- Administrators can analyze and resume complete log exports from
+  Maintenance Center. Visitors see no behavior change.
+- Contributors can find current qualification and component contracts from the
+  project documentation.
+
 ## Version 1.15.6
 
 Improved Admin Logs exports and reduced unnecessary writes during maintenance

@@ -16,8 +16,7 @@ mean PHP 8.1 receives upstream security fixes. Existing installations are not
 locked out, upgraded, or reconfigured by the support policy.
 
 Active GitHub CI uses PHP 8.1 for the compatibility floor and PHP 8.5 for the
-newest representative, following the maintainer's 2026-10-15 decision in
-[#223](https://github.com/klusik/PHP_gallery/issues/223#issuecomment-6194682975).
+newest representative. [Decision #223](https://github.com/klusik/PHP_gallery/issues/223#issuecomment-6194682975).
 All three database engines retain their coverage on PHP 8.5. Intermediate
 branches are not separate CI matrix entries. Historical reports and qualified
 release records retain the runtime actually used; a CI representative does not
@@ -95,41 +94,21 @@ An expired minimum produces an advisory; it never changes application access.
 
 ## CI coverage and evidence
 
-The existing `.github/workflows/gallery-workflows.yml` keeps central audit
-orchestration and defines five intentional environments plus a dedicated
-required
-Chromium job. Database qualification details and current server lifecycle status
-are owned by [Database support](DATABASE_SUPPORT.md):
+[Central gallery workflow](../.github/workflows/gallery-workflows.yml) owns exact
+runtime jobs. Its current real-database owner uses PHP 8.5 with MySQL 8.4,
+MariaDB 10.11 and MariaDB 11.4. Only the MySQL job adds the actual application
+Chromium journeys. A separate required PHP 8.5/Node 22 Chromium job runs
+`php scripts/audit.php --suite=browser-map` with
+`PHP_GALLERY_BROWSER_REQUIRED=1`. Record the resolved browser version.
+Missing/unstartable Chromium, skipped fixtures or zero browser cases fail.
 
-| Job | PHP | Database | Title normalization | Verification owner |
-| --- | --- | --- | --- | --- |
-| MySQL representative | 8.3 | Disposable MySQL 8.4 LTS | `intl` + `mbstring`: NFKC/lowercase | Required real-database workflow and central audit |
-| Shared-hosting MariaDB representative | 8.3 | Disposable MariaDB 10.11 LTS | `intl` + `mbstring`: NFKC/lowercase | Required real-database workflow and central audit |
-| Newer MariaDB representative | 8.5 | Disposable MariaDB 11.4 LTS | `intl` + `mbstring`: NFKC/lowercase | Required real-database workflow and central audit |
-| Compatibility floor | 8.1 | No external database | `intl` + `mbstring`: NFKC/lowercase | Central full source audit |
-| Optional-extension fallback | 8.5 | No external database | `intl` disabled, `mbstring` present: ASCII only | Central full source audit |
-| Chromium browser fixtures | 8.3 | No external database | Node 22 and installed Chrome/Chromium | Required `browser-map` suite |
-
-The `browser-tests` job discovers Chrome/Chromium and prints its version before
-running `php scripts/audit.php --suite=browser-map` with
-`PHP_GALLERY_BROWSER_REQUIRED=1`. Missing or unstartable browser coverage and
-silently skipped browser fixtures fail the job. The database/runtime jobs
-disable
-browser discovery locally in their job environments, so browser fixtures run
-once
-rather than in each matrix combination.
-
-This is not the Cartesian product of every PHP/database/extension combination.
-In particular PHP 8.4 is not a separate CI job, and the source-only jobs do not
-claim real-database/browser workflow coverage. Each of the three database/PHP
-tuples is an exact project-tested representative; it does not certify other
-combinations or make a newer vendor-maintained database series automatically
-qualified. All three database jobs retain mandatory disposable workflows and
-their no-skip check. CI uses
-`GALLERY_SESSION_REQUIRED=1` so the lightweight session fixture cannot silently
-skip.
-The actual-route follow-up below additionally needs the disposable database job;
-source-only jobs do not claim that coverage.
+Source-only runtime compatibility uses Unicode/intl on PHP 8.1 and ASCII with
+intl disabled on PHP 8.5. Follow [Database support](DATABASE_SUPPORT.md) for
+database-family scope, vendor lifecycle and historical representative evidence.
+Do not infer qualification for untested combinations or separately maintained
+vendor series. The real-database jobs require disposable workflows and no
+skips. `GALLERY_SESSION_REQUIRED=1` makes the lightweight session test
+mandatory; actual-route contention separately needs the disposable database.
 
 The required database semantic fixture covers migration-created InnoDB/`utf8mb4`
 schema, vote `CHECK` behavior, JSON validation/extraction, and advisory
@@ -152,22 +131,12 @@ in every other test. Existing complete title-service contracts remain part of
 the central regression suite. The fallback retains the documented conservative
 ASCII semantics from [Title completion](TITLE_COMPLETION.md).
 
-Local development evidence on 2026-09-20: PHP **8.3.30**, lifecycle boundary
-test
-passed; installed Unicode normalization passed; `php -n` normalization with
-neither optional extension passed. `runtime_support_surfaces_test.php` passed
-five lifecycle cases across both actual rendered surfaces (ten primary renders),
-two escaping cases, shared localized report assertions and MVC/loader/badge
-wiring assertions. It also renders all five states on both surfaces in each of
-the four maintained JSON languages (40 further renders), checks all 14 runtime
-keys and their placeholders, and compares the English/Czech PHP fallbacks.
-It checks expired 8.1, below-policy 8.2, maintained 8.3,
-active 8.4 and unreviewed 8.6 without changing the installed runtime or
-database.
-No hosted matrix case has been executed as part of this change. PHP 8.1/8.5
-hosted results, browser visual review and the parent's central full audit remain
-separate evidence to collect. Workflow configuration alone is not evidence that
-these environments pass.
+[Original runtime support evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/RUNTIME_SUPPORT.md#ci-coverage-and-evidence)
+records local PHP 8.3.30 Unicode and no-extension runs, render counts, tested PHP
+branch states, fallback/locale checks and unexecuted qualification. Keep
+localized surface, escaping, placeholder parity and PHP fallback assertions in
+`runtime_support_surfaces_test.php`. CI configuration alone cannot prove a
+matrix result, browser rendering or central FULL.
 
 ## Session contention measurement
 
@@ -204,71 +173,32 @@ expose pure lock-wait time. The barrier additionally proves whether each reader
 finishes before the holder is released, without imposing a production timing
 SLA.
 
-Measured on 2026-09-20, PHP 8.3.30 on Windows, files handler. Two original
-development
-runs passed, each with three samples per scenario. Across both runs this is
-12 contention comparisons: six retained-lock and six synthetic early-close
-cases, containing 24 measured suggestion responses and 12 holder responses.
-The final run's medians, rounded to three decimals, were:
+[Controlled Windows/PHP 8.3.30 measurements](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/RUNTIME_SUPPORT.md#session-contention-measurement)
+retain original medians, 12 original and 12 barrier-aware comparisons, delayed
+reader timing and the earlier central-audit failure whose cause was not
+identified. This demonstrates controlled files-handler contention, without
+qualifying real login, production uploads/DB, other handlers, logout races or
+close safety for all translation/flash/mutation paths.
 
-| Holder behavior | Reader | HTTP total ms | First byte ms | Session start ms | Completed before holder release |
-| --- | --- | ---: | ---: | ---: | --- |
-| Session retained | Same cookie | 926.246 | 925.867 | 920.663 | No, 0/3 |
-| Session retained | Independent cookie | 5.555 | 5.075 | 0.245 | Yes, 3/3 |
-| Synthetic early close | Same cookie | 5.542 | 5.155 | 0.254 | Yes, 3/3 |
-| Synthetic early close | Independent cookie | 5.229 | 4.794 | 0.248 | Yes, 3/3 |
+Assert actual `session_start_begin` readiness before timing. A retained-lock
+sample delays readiness by 1,150 ms and still requires the full overlap.
+Verify same-cookie blocking, independent and early-close completion, anonymous
+401, expected authenticated response and persisted CSRF/preferences. Logs carry
+safe static assertion descriptions and bounded labels/timing/status/handler
+only. A killed parent can leave owned fixtures. Verify the exact marker and
+worker before manual cleanup.
 
-Both runs also refused the anonymous suggestion with 401 (two denial checks),
-issued two isolated fixture sessions each (four issuances), and validated each
-session's CSRF/preference state afterward (four persisted-state checks).
-Authenticated results contained the expected sample in every comparison.
-All fixture servers, files and sessions were removed after the run. Console
-measurements contain only bounded scenario labels, timings, statuses and handler
-names; they exclude cookie values, owner tokens, credentials, paths, raw HTTP
-bodies and database errors. A killed parent can leave its owned temporary tree;
-verify the exact marker and worker identity before manual cleanup.
+<a id="actual-application-route-follow-up"></a>
 
-This proves contention for the controlled files handler workload. Session
-issuance
-is synthetic, not the real login form or remember-cookie restoration. It does
-not measure a production upload, production database, other session handlers,
-logout races, all translation/flash paths or mutation-lock safety.
-
-The parent's subsequent quick audit reported a held-comparison failure, but the
-original fixture printed only the failing stage. One diagnostic rerun passed;
-that does not identify the historical failing assertion. The fixture now prints
-only its own safe, static assertion descriptions, never arbitrary exceptions.
-It also closes a readiness gap: both readers must acknowledge the real
-`session_start_begin` boundary before the 900 ms observation starts. Starting
-the
-clock merely when cURL handles were queued could confuse slow worker startup
-with lock waiting. A retained-lock sample deliberately delays its reader by
-1,150 ms, longer than the observation window. Connect readiness now uses the
-same five-second budget as worker readiness; holder/transport ceilings cover
-both readiness phases. The observation and completion assertions are not waived.
-
-Two barrier-aware development runs passed: 12 further comparisons, 24 suggestion
-responses, 12 holder responses, four fixture session issuances, two anonymous
-401 checks and four persisted CSRF/preference checks. Both delayed samples
-observed reader readiness before timing the full overlap (1,178.314 and
-1,180.372 ms readiness; 910.812 and 909.928 ms subsequent overlap). Each
-retained
-reader still waited for release; each independent or synthetic early-close
-reader completed before release. Both runs removed their owned workers and
-temporary stores. These are focused reruns, not a central-audit pass or proof
-that every resource-saturated CI host meets the bounded readiness deadline.
-
-### Actual application-route follow-up
+### Actual application-route contention
 
 `tests/session_route_contention_test.php` extends the evidence to the unchanged
 Admin application lifecycle. Its new support files are
 `tests/support/session_contention_application.php`,
 `tests/support/session_contention_application_router.php`, and
 `tests/support/session_contention_database.php`. It reuses the existing workflow
-allocator to create a fresh application clone and migrated MySQL database,
-without
-editing any `gallery_workflow*` support file. Measurements use three separately
-owned workers/listeners, not the allocator's shared HTTP listener. Sessions,
+allocator for a fresh app clone and migrated MySQL database. Use three
+separately owned workers/listeners, independent of the allocator's listener. Sessions,
 configuration changes, translations and credentials exist only in the clone.
 
 Both readers log in through the actual password form with genuine CSRF tokens;
@@ -279,41 +209,20 @@ maintenance, dispatcher, title controller/service/model and response completion.
 The long-work holder remains synthetic and authenticated. Only that holder's
 fixture branch closes early; no application handler is replaced or changed.
 
-Three successful development runs on Windows/PHP 8.3.30 provided 18 comparisons,
-36 measured title responses, 18 holder responses, six genuine password/CSRF
-logins, six invalid-CSRF refusals, three remember-only restorations and three
-logout/revocation checks. All completed with owned workers, clone files and
-disposable database cleanup. The final run's three-sample medians were:
+[Actual route evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/RUNTIME_SUPPORT.md#actual-application-route-follow-up)
+preserves the original 18 comparisons and median table, invalid-CSRF and
+remember/logout counts, child environment isolation failure and exact rerun
+scope. It does not certify the central rerun. Keep the 5-second readiness and
+900 ms overlap.
 
-| Holder behavior | Reader | HTTP total ms | First byte ms | Session start ms | Completed before holder release |
-| --- | --- | ---: | ---: | ---: | --- |
-| Session retained | Same cookie | 1194.733 | 1193.375 | 949.971 | No, 0/3 |
-| Session retained | Independent cookie | 234.342 | 232.938 | 0.395 | Yes, 3/3 |
-| Synthetic early close | Same cookie | 246.859 | 245.367 | 0.290 | Yes, 3/3 |
-| Synthetic early close | Independent cookie | 246.120 | 244.446 | 0.295 | Yes, 3/3 |
-
-The final run compares every session key before dispatch and after `cms_run()`
-returns; shutdown callbacks are outside this snapshot. Normal title JSON and
-picker JSON caused no observed late change;
-only allowlisted key names and an integer count for other changes are reported.
-Removing one translation from the clone's Czech catalog exercises the actual
-picker HTML fallback: it writes `cms_translation_missing` after dispatch, and
-the next request confirms that diagnostic persisted alongside the language and
-CSRF state. Remember-only title access also creates a new persistent PHP session
-through real authentication restoration. Logout invalidates both ordinary access
-and subsequent reuse of the revoked remember cookie. These checks are not a
-proof covering every translation, error, shutdown callback or concurrent logout.
-
-A subsequent central quick run exposed an environment-isolation defect before
-measurement: inherited outer workflow token/path values overwrote the new
-child's identity, so the child's health check correctly refused the request.
-This was reproduced locally using conflicting inherited identity sentinels.
-The fixture now copies only the allocator's explicit child identity/database
-fields over the runner environment, checks them before launch, and asserts this
-precedence on every run. The final successful run above includes that
-regression.
-The five-second readiness deadline and 900 ms observation were not relaxed.
-This focused repair is not a claim that the parent's central rerun has passed.
+Compare every session key around `cms_run()`, excluding shutdown callbacks.
+Normal title/picker JSON had no observed late change. Report only allowed key
+names and a bounded count. On the cloned Czech picker HTML fallback, persist
+`cms_translation_missing` with language/CSRF. Remember-only access establishes
+a new session; logout invalidates ordinary access and revoked remember reuse.
+Only the allocator's explicit child identity/database fields override inherited
+environment; assert that precedence before launch even with conflicting outer
+workflow tokens and paths.
 
 The central runner discovers the test with a 180-second whole-test timeout in
 `php_test_requirements`; no new orchestration path is introduced. It requires
@@ -331,18 +240,12 @@ CI.
 
 ### Session-write review and decision
 
-**Production decision: no session-close change.** This investigation adds the
-disposable measurement fixture and documentation only; production session
-bootstrap, title-completion routing and upload session behavior are unchanged.
-No live host PHP upgrade, host configuration change or production load test was
-performed. The locking evidence combines synthetic slow work with disposable
-readers: synthetic session issuance in the lightweight test, and genuine
-password/CSRF login plus actual application routes in the follow-up. It is not
-an actual upload workload, production concurrency measurement or evidence for
-another session handler.
-Closing a suggestion after it acquires
-its session cannot remove its incoming wait behind an upload that already holds
-the lock. Moving an upload close earlier requires a separate lifecycle review:
+**Preserve production session ownership.** The disposable slow-work fixture
+uses synthetic sessions; the real route fixture uses actual password/CSRF
+login. Their files-handler results cover neither live uploads/hosting nor
+other handlers. Closing a suggestion after it acquires the session cannot
+remove waiting behind an upload. An earlier upload close requires separate
+lifecycle review:
 
 - `app/security.php::current_user()` can call
   `admin_auth_restore_persistent_login_from_request()`, which regenerates the
@@ -364,14 +267,9 @@ the lock. Moving an upload close earlier requires a separate lifecycle review:
   that assumption. The parent's durable-move and retry-safety work is
   independent.
 
-The title JSON success path showed no late write in these cases, but closing it
-after session acquisition cannot remove the incoming wait measured here. A
-benefit
-from reducing its own short lock-holding time has not been established. A
-blanket
-title/picker close is therefore neither necessary for this measured wait nor
-safe
-for the demonstrated HTML fallback.
+Even when title JSON does not write late state, keep the same session owner.
+HTML fallback demonstrably writes diagnostic state, and shortening JSON
+hold time lacks evidence of benefit.
 
 Keep Admin reads out of `cms_route_is_read_only_media_asset()`. A further
 proposal
@@ -411,23 +309,21 @@ and `session_contention_test.php`. The central runner discovers all four;
 `scripts/audit_registry.php` gives the session fixture a 90-second timeout.
 Parent orchestration owns the central audit and manifest refresh.
 
-The additional `runtime_support_constants_test.php` guards the mechanical move
-of the six reviewed definitions into the Core policy owner. It checks exact
+The registered `runtime_support_constants_test.php` guards the six definitions
+in Core policy. It checks exact
 values/types, absence of service-local aliases, dependency-free standalone
 loading and 13 inclusive UTC lifecycle cases. This ownership change does not
 revise the schedule, raise compatibility requirements or reconfigure a host.
-The actual-route follow-up adds `session_route_contention_test.php` and its
-three owned support files, with the 180-second timeout described above. The
-parent retains central verification, source-inventory integration and manifest
-refresh; the fixture does not modify shared workflow support or live storage.
+The registered `session_route_contention_test.php` and its three support files
+retain the 180-second timeout and disposable storage. Use the central registry,
+source inventory and hosted manifest preparation.
 
 ### Translation catalog integration
 
 The runtime service is the single owner of the following English fallback
 strings. All 14 keys are installed in the maintained English, Czech, German and
 Swedish JSON catalogs, with matching English/Czech legacy PHP fallback entries.
-Only runtime keys were added; other parallel agents' catalog entries are
-preserved. The existing `admin.dashboard.badge_action` key supplies the Action
+Preserve unrelated catalog entries. The existing `admin.dashboard.badge_action` key supplies the Action
 label. The regression checks catalog completeness, unique runtime keys,
 placeholder parity, fallback equality and rendering in all four languages.
 

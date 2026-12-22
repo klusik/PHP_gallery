@@ -5,31 +5,15 @@ goal in Help. The result gives them the command's current name, where to find
 it on future visits, and any prerequisite. Only the original command entry
 point performs the action. [Issue #472](https://github.com/klusik/PHP_gallery/issues/472)
 
-WinApp now supports only Qt/PySide6. The original dual-toolkit baseline and
-measurement table are historical; they do not authorize maintenance of Tk
-menus or tests. Follow the [binding Qt-only policy](WINAPP_GUI_BACKENDS.md).
+Use the [binding Qt-only policy](WINAPP_GUI_BACKENDS.md).
 
-## Baseline and menu changes (historical)
+<a id="baseline-and-menu-changes-historical"></a>
 
-The audit used the WinApp 2.0.11 source at `d0c411f97d2440c3e49a4fcc5b9cbe8bbb200a70`.
-The Qt and Tk shells each had **File**, **Edit**, **View**, **Tools** and
-**Help**. Both already provided F1 guidance, diagnostics and About. The
-Qt dependency is pinned to PySide6 Essentials and Shiboken 6.10.3. The
-installed Windows baseline uses CPython 3.14 and supports Tcl/Tk 9. Source
-launches use the Tcl/Tk shipped with their Python. The entry-point refactor
-issue covers ownership in some of the same files. No WinApp pull request was
-open during the audit. This feature keeps the current owners and the launcher
-interface. [Backend strategy](WINAPP_GUI_BACKENDS.md) · [Refactor issue #443](https://github.com/klusik/PHP_gallery/issues/443)
-
-| Before | After | User reason |
-| --- | --- | --- |
-| File held import source choices, local folders and Exit. | File keeps direct import choices and application file actions. | People can continue to open files with the established shortcut. |
-| Edit held text commands and Settings. | Edit keeps the focused editor commands. Settings has its own menu or the native macOS application menu where applicable. | Preferences have one discoverable entry point. |
-| View mixed Photos, Watcher, Import, Activity, AI and Settings. | Photos and Uploads group their task routes. View retains Activity and AI. | Users see job controls next to the work that uses them. |
-| Tools mixed gateway, backend, queue and support actions. | Settings owns connection and interface actions. Uploads owns queue actions. Help owns diagnostics and updates. | Each command sits next to a related task. |
-| Choose gallery lived in Tools and the gallery header. | Photos contains the real chooser and still has the header shortcut. | Browsing and choosing a gallery share a location. |
-| Saved reports opened from Watcher controls. | Flight provides a direct Saved flights route. More report actions offers local PDF creation and opening in the saved-flights window. | A saved flight can be found without starting a recording, and a new PDF is distinct from an existing edition. |
-| Help supplied a general message, diagnostics and About. | Help adds search, context and local guides. | A user can look up an intent and learn the actual location. |
+Current navigation keeps direct File imports and shortcuts, focused Edit
+commands, Settings (native application menu on macOS), Photos and Uploads task
+routes, View Activity and AI, Flight → Saved flights, and Help diagnostics
+and updates. Photos retains both the real chooser and its header shortcut.
+Saved flights keeps local generation distinct from opening an existing PDF.
 
 ## Current command owners
 
@@ -84,28 +68,11 @@ normal command activation and dismissal evidence on the affected backend.
 
 ## Verification
 
-The central WinApp suite discovers the shared search tests and the backend
-interaction fixtures. The focused `command-help` diagnostic runs them on native
-Windows and macOS, including the Qt path guidance on a desktop-owned menu bar.
-BASIC covers source syntax and declaration contracts.
+The central WinApp suite discovers the shared search tests and Qt interaction
+fixtures. Its `winapp-command-help` selection covers native Windows/macOS
+and path guidance on a desktop-owned menu bar. BASIC owns source syntax and
+declarations. See [the qualified test owner](../TESTING.md).
 
-Historical pre-retirement comparison (not current qualification):
-
-| Source window on Linux X11 | Main menu commands | Offline topics | Median search | Search p95 | Query to repaint p95 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Qt 6.10.3 | 31 | 13 | 7.50 ms | 11.98 ms | 14.12 ms |
-| Tk 8.6 | 33 | 13 | 7.47 ms | 12.36 ms | 15.11 ms |
-
-Each measurement covered 1,000 searches across eight queries in a disposable
-source profile, with the live menu inventory read before measuring. The counts
-depend on current command ownership. Search timing measures ranking and cache
-lookup. Repaint timing used 96 separate queries through the native event loops
-on a virtual X11 display. After warm-up and 300 open/close cycles, widget counts
-were stable. Resident process memory increased by 12 KiB in Qt and 4 KiB in Tk
-over those sampled cycles. The Saved flights window added its own real PDF
-menu and showed the prerequisite in both frontends. The Qt run also opened the
-actual Flight menu from an intent search. Evidence for Windows installation,
-macOS native menu tracking, physical mixed-DPI panels, sustained idle resource
-usage and a live simulator remains separate from this source-window exercise.
-The draft pull request records exact-SHA checks and current coverage.
-[Testing guide](../TESTING.md) · [Issue #472](https://github.com/klusik/PHP_gallery/issues/472)
+Record actual Windows installation, macOS native menu tracking, physical
+mixed-DPI panels, sustained idle resource use and simulator results when
+applicable. [Original menu and measurements](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_COMMAND_HELP.md#verification).

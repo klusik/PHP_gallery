@@ -31,8 +31,8 @@ architecture documentation before changing code. In particular:
   scope, consumers and rationale. Use the scanner-checked examples in
   [the authoring reference](docs/AGENT_AUTHORING.md); tag-only comments are
   incomplete.
-- Add schema changes as new timestamp-prefixed migration files. Preserve
-  upgrade compatibility and cover behavior through the central audit where
+- Add schema changes under the [migration authoring contract](DATABASE.md#migration-authoring-guidelines).
+  Preserve upgrade compatibility and cover behavior through the central audit where
   practical.
 - Update permanent Markdown for material changes in the same batch. Synchronize
   all four TeX manual sources when product usage or administration changes.
@@ -82,22 +82,17 @@ requires successful current hosted evidence for every mandatory owner.
 
 The authoritative contract is
 [docs/RELEASE_LIFECYCLE.md](docs/RELEASE_LIFECYCLE.md).
-A release begins from an explicitly selected immutable `develop` SHA and a
-reviewed previous stable `main` tag. Hosted source-only Stage A and Stage B
-precede Copilot/TeX, and the exact prepared candidate is qualified through the
-full CI matrix. Existing protected promotion tooling owns the `release -> main`
-PR and publication; feature agents never push to `develop` or `main`.
-
-A published tag remains pending until the owner performs a genuine FF to exact Q
-or an exact-qualified single-parent equivalent L over parallel develop work.
-Require full three-way tree/patch evidence and preserved development history;
-matching version metadata/notes alone is insufficient. New develop merge commits
-and mandatory develop PRs are incompatible with this model.
-Cleanup uses a separately approved exact-ref lease, not routine branch pruning.
-If `main` advanced, retain the bounded `release-main-recovery` artifact and
-qualify a new reviewed candidate. Missing server-side protections remain
-**BLOCKED**, regardless of fixture test results. Ordinary development never
-rebuilds tracked manual PDFs.
+Schema 4 freezes an authorized, already qualified develop A and verifies the
+previous stable tag. Protected assembly prepares Q, verifies artifacts and
+opens the PR to main. It does not rerun source FULL against the release delta.
+Only real owner review of unchanged Q/P allows protected merge and create-only
+tag. Verify exact M and fast-forward unchanged develop A to M. Parallel develop
+blocks synchronization without authorizing another merge or ref rewrite. Legacy
+exact-Q and equivalent receipts use their original authenticated readers.
+Keep protected controls, immutable assets, no direct agent writes and separate
+publication/retirement authority. Preserve the observed candidate and recovery
+evidence on head drift. Missing server protection blocks even when fixtures
+pass. Ordinary development leaves tracked PDFs to release preparation.
 
 ## Pull requests
 

@@ -56,118 +56,47 @@ submission remains available when JavaScript is unavailable.
 
 ## Lightbox navigation transaction
 
-Active-image content detection is synchronous and bounded inside the guarded
-decoded-image presentation path, before canonical geometry and fade covers
-commit. It neither schedules background analysis nor starts image requests.
-The 64-entry cache is keyed by photo/authorized source URLs/indexed dimensions
-and detector version; quality upgrades reuse normalized bounds only for the
-same aspect (2% rounding tolerance). Resize, zoom and fullscreen never resample.
-The session original-frame override resets zoom and updates both existing HUD
-groups; a fade retains its captured mode until its target is committed.
-Teardown removes injected controls and clears the rectangle cache.
-Detection resolves edges independently: a dim natural side gradient cannot
-discard a proven horizontal matte pair. Matched opposite bands can support
-sustained darker transitions on both edges. One independently qualifying edge
-may corroborate a sharp mean brightness step beside an opposite flat or sparsely
-lit edge. The step must persist from the boundary; it cannot borrow a ramp or
-another unqualified mean step. Unmatched dim edges, uniform dark fades and
-gradual boundaries remain intact. If an axis remains incomplete, a stricter
-black-pixel scan probes a symmetric pair before near-black content can be
-absorbed into a band. Both measured cuts need immediate sustained mean steps;
-one also needs sustained spatial variation. Symmetry never creates an unmeasured
-opposite cut. If the stricter pair fails, a shared cut may retry at the larger
-measured width, within the existing two-pixel tolerance. Both ordinary band
-scans must admit every additional line as opaque black/noise, and immediate
-step/texture proof starts again at that cut. This handles compressed boundary
-mixing without borrowing an inward ramp or widening the sampling budget.
-Unproven boundary pixels remain inside the returned content rectangle.
-Preparation returns target crop/stage metrics without publishing them. Its
-temporary normal-stage measurement is restored in the same task, and incoming
-pixels are first painted with their crop already applied. Navigation retains
-the outgoing DOM geometry until a guarded decoded replacement commits.
-An overlay-level cover avoids outgoing-stage clipping and global image maxima.
-Fullscreen keeps the incoming photo fully opaque beneath the outgoing stage.
-The outgoing opacity fades over the prepared photograph. Its opaque matte
-covers incoming-only areas before the fade, including mixed crop rectangles.
-The map uses a separate pane. Windowed browsing retains complementary opacity
-for its fitted stages and translucent gallery overlay. The same incoming image
-node moves into the canonical zoom surface. Its source, cover style cleanup,
-crop and live opacity commit together. Cancellation releases the retired
-navigation's callbacks. Resize, fullscreen and map changes refit the cover.
+Detect content synchronously on the guarded decoded image before crop/stage/fade
+commit, without new requests or background analysis. Cache 64 entries by photo,
+authorized source URLs, indexed dimensions and detector version. Reuse
+normalized bounds across quality upgrades only at the same aspect (2% rounding
+tolerance). Resize, zoom and fullscreen do not resample. Original-frame mode
+resets zoom and updates both HUD groups. An in-flight fade retains its captured
+mode. Teardown removes injected controls and crop cache.
 
-`public/assets/gallery-modules/lightbox-navigation-lifecycle.js` owns the
-canonical target index, image ID, generation, phase, and signal for one active
-lightbox intent. `lightbox.js` creates one owner per setup and reads its
-`index`, `imageId`, `generation`, and `snapshot()` accessors. The committed
-record separately owns the live node's card and index. Maps, zoom, captions,
-voting and editor controls use that record while a different target is pending.
-Photo-open telemetry is emitted after commit and paint, or after the first
-presentation reveal. Diagnostics can report both requested and displayed
-indices without inferring one from the other.
+Each axis is independent. A dim gradient on one side cannot discard proven matte
+bands on the other axis. Opposite bands require sustained dark transitions.
+One qualifying edge may corroborate an immediate brightness step next to an
+opposite flat or sparsely lit edge. Never borrow a ramp or unproved step. When
+an axis remains incomplete, a stricter symmetric black-pixel scan needs two
+measured cuts with immediate sustained mean steps and sustained spatial
+variation on at least one. On failure it may retry a shared cut at the larger
+width within two pixels, only after both ordinary scans admit the added lines
+as opaque black/noise. Reprove step and texture at the new cut. Never invent
+opposite measurements or exclude unproven content.
 
-`begin(index, imageId)` aborts the prior logical signal, advances the generation,
-and returns a frozen transaction token. Sparse-card navigation begins before the
-shared metadata-window request. `bindImageId(index, generation, imageId)` binds
-the server-provided ID once the card arrives without changing the generation.
-Callbacks retain the established `(index, generation)` projections and ask
-`isCurrent()` before committing the image, reporting request progress or
-changing transition state. `setPhase()` owns the diagnostic phase and
-`settle()` records whether the requested image displayed or failed. Explicit
-zoom and other actions captured on the displayed photo keep their own
-identity guard.
+`lightbox-navigation-lifecycle.js` owns one pending index/ID/generation/phase/
+signal per setup. A separate committed card/index/live node remains the owner
+for map, zoom, captions, votes and editor controls. Telemetry follows committed
+paint or initial presentation reveal. Diagnostics distinguish requested from
+displayed index.
 
-The navigation signal retires logical callbacks and the foreground consumer of a
-shared decode when a newer intent starts or the viewer closes. Other consumers
-can retain the underlying resource work. Shared metadata, map selection and
-explicit zoom keep their own scopes. Close invalidates the generation and
-retains the last selected index. Setup teardown calls terminal `dispose()`.
+| Stage | Contract |
+| --- | --- |
+| Begin and bind | `begin(index, imageId)` aborts the old signal and returns a frozen generation token before any sparse-card metadata fetch. `bindImageId(index, generation, imageId)` binds the returned ID without a new generation. `lightbox.js` reads owner accessors; callbacks keep `(index, generation)` and check `isCurrent()` for image/progress/transition. `setPhase()` records diagnostic phase and `settle()` records displayed/failed outcome. |
+| Decode and select | `prepareLightboxTarget()` owns decoded fullscreen/slideshow inputs. Manual fullscreen prefers a ready authorized original, otherwise a ready exact preview. Isolated cold steps may decode both; present first decoded, with ready original priority. A new original waits through 150 ms coalescing for ready preview or rapid/constrained work. Reuse existing pending/ready work and retry allowance immediately. Use the only authorized source when only one exists. Keep the prior valid photo until replacement. Mobile viewport shell and ordinary windowed steps remain preview-first. |
+| Geometry and commit | Preparation returns crop/stage metrics without publishing; temporary normal-stage measurement is restored in the same task. Incoming first paint uses target crop over unchanged outgoing geometry. An overlay cover avoids stage clipping and global image maxima. Fullscreen keeps incoming opaque; the outgoing stage/matte cover incoming-only areas before fading, including mixed crops. Windowed fitted stages use complementary opacity over the translucent overlay. Map remains separate. Move the same node into canonical zoom surface and commit source, cover cleanup, crop and opacity together. Refit covers on resize/fullscreen/map change. |
+| Same-photo promotion | Recheck authorized URL, displayed photo, source gallery, catalog and generation. Fullscreen may upgrade a retained Smart photo outside refreshed order. Keep zoom/pan/crop/URL/context and one open event/transition; failure retains preview. Catalog revision cancels pending work before reconciling authorized order. Captured zoom and other displayed-photo actions retain their own guard. |
+| Playback | Prepare next original while the current photo is stable; advance only after decode and the interval since original commit or first reveal. A delayed decode keeps prior photo and hides loading visuals while retaining diagnostic/accessible pending state. Movement/tap/keyboard reveal controls; idle hides HUD/cursor but keeps configured captions. A failed next source stops autoplay with recovery message and current photo retained. Next may bypass the target; restarting retries. Consent and soundtrack retain existing owners. |
+| Cancel and close | Retire logical callbacks and the foreground decode consumer. Other owners may retain shared resource work. Metadata, map and explicit zoom keep independent scopes. Close invalidates generation and keeps selected index. Teardown calls terminal `dispose()`. |
 
-Manual fullscreen and slideshow use `prepareLightboxTarget()` to acquire a
-decoded source before the guarded geometry, presentation, and metadata commit.
-Manual fullscreen uses a ready authorized original directly. A ready exact
-preview can commit the requested photo while its original is still preparing.
-For a cold, isolated selection, both authorized representations can prepare
-concurrently. The first decoded result can present, with priority for an
-original that is already ready. A new original waits through the 150 ms
-coalescing window when a preview is ready or when rapid input or constrained
-preloading makes early cancellation likely. Existing ready and pending work,
-including an existing retry allowance, can be acquired immediately. A photo
-with a single authorized source uses that source. The previous valid photo
-remains visible until the chosen representation is ready to present. The
-ordinary mobile viewport shell and other windowed navigation stay preview-first.
-
-The mode preparation can replace a preview with its decoded original inside
-the existing zoom surface. This uses the currently authorized URL and checks
-the displayed photo, source gallery, catalog, and navigation generation.
-Entering fullscreen can upgrade the photo already displayed in ordinary
-lightbox, including a retained Smart Gallery photo outside a refreshed order.
-The same-photo swap preserves the current zoom, pan, crop, URL and photo
-context, with one photo-open event and one navigation transition. A failed
-original leaves the successfully displayed preview available. A gallery catalog
-revision invalidates pending work before reconciling the visible photo with
-the new authorized order.
-
-Automatic playback starts the next original's preparation while the current
-photo is stable. The transition begins after both the stable interval and the
-next original's decode are complete. The interval starts after the original
-commits or the first-photo reveal completes. If preparation runs past the
-interval, the previous photo stays on screen and the loading visuals stay
-hidden. The pending state, accessibility announcements, and diagnostics remain
-available to their owners. Movement, a tap or keyboard navigation can reveal
-the controls. Inactivity hides the HUD and cursor while configured photo
-captions remain visible. If the next source fails, autoplay stops and shows
-the existing recovery message with the retained photo. Next can move beyond
-the failed target. Starting the slideshow again retries it. Consent and
-soundtrack remain under their existing owners.
-
-`lightbox-transition-policy.js` owns the independent session-only fullscreen
-selector and motion policy. The 80 ms default, Off, 500 ms, 1000 ms, and 2000 ms
-options affect only manual fullscreen steps. Automatic timing retains its own
-controls. Reduced motion, Off and rapid navigation use an immediate swap. The
-fullscreen reveal has no blend mode or opacity animation on the incoming photo.
-Presentation launch fades a black cover away from the already opaque first
-photo. HDR source bytes and physical output are separate evidence. See the
-fixture and HDR verification steps in [TESTING.md](../TESTING.md).
+`lightbox-transition-policy.js` owns session-only manual fullscreen motion.
+80 ms defaults, with Off/500/1000/2000 ms; automatic playback timing is independent.
+Reduced motion, Off and rapid navigation use a direct swap. Fullscreen never
+blends or animates incoming image opacity. First presentation reveals an
+opaque photo by fading the black cover away. Use the [HDR fixture and physical
+output protocol](../TESTING.md#web-lightbox-hdr-transition-qualification); HDR
+source bytes alone provide no physical output evidence.
 
 `tests/lightbox_navigation_lifecycle_test.mjs` executes the owner directly. It
 covers target identity, sparse-ID binding, phase settlement, stale completion,
@@ -314,81 +243,99 @@ owners. The deferred loader propagates `data-gallery-asset-revision` through
 the dynamic `lightbox.js` URL. Hosted candidate preparation owns generated
 inventory and manifest updates.
 
-## Source and compression measurements
+<a id="source-and-compression-measurements"></a>
+<a id="operational-measurement-gap"></a>
+<a id="navigation-and-resource-extraction-measured-on-2026-10-06"></a>
 
-Baseline: Git commit `1b823be89095415b3e0991acb9f0a5b3002df024`. The initial
-viewer
-was unmodified relative to this baseline. Measurement uses UTF-8 source with LF
-line endings on both sides, gzip level 9 and Brotli quality 11, compressing each
-asset independently before summing. This removes checkout CRLF differences and
-models separate compressed bodies without claiming actual HTTP transfer sizes.
-Runtime: Node v24.18.1, zlib 1.3.1-e00f703, Brotli 1.2.0. Measured 2026-09-20.
+## Independent performance evidence
 
-| Asset / revision | Lines | Source bytes | gzip bytes | Brotli bytes |
-| --- | ---: | ---: | ---: | ---: |
-| Baseline `lightbox.js` | 7,792 | 352,983 | 67,564 | 53,837 |
-| After `lightbox.js` | 7,709 | 349,249 | 66,919 | 53,370 |
-| New lifecycle module | 174 | 7,313 | 2,108 | 1,751 |
-| After, combined | 7,883 | 356,562 | 69,027 | 55,121 |
-| Combined change | +91 | +3,579 | +1,463 | +1,284 |
+Use `tests/support/lightbox_lifecycle_size.mjs` to compare a pinned baseline
+and candidate per asset. Report fingerprints, source bytes, gzip and Brotli
+separately. Compression estimates and Node time cannot establish HTTP or
+device behavior.
 
-Reproduce from the repository root:
+Before claiming an improvement, compare the same gallery and device with
+anonymous, signed-in and Admin sessions, cold/warm caches and both renderers.
+Separate HTTP transfer, Resource Timing, module parse/evaluation/init and
+image decoding. Repeat open/close, rapid navigation, background/foreground
+and fragment replacement while checking retained listeners and requests.
+Cover zoom/fullscreen, swipe, map, voting, strip/carousel, slideshow, protected
+media and no-JavaScript fallback. Central deterministic tests do not establish
+physical device performance or close manual acceptance.
 
-```text
-node tests/support/lightbox_lifecycle_size.mjs 1b823be89095415b3e0991acb9f0a5b3002df024
-```
+## Browser evidence and fixture observation
 
-The helper prints per-asset SHA-256 fingerprints as well as totals, compression
-versions, and deltas. It reads the baseline directly from Git and the after
-files
-from the working tree. Other imports and assets are excluded from this slice's
-totals; the new module adds one static dependency to the deferred viewer graph.
-The parent file shrank by 83 lines and 3,734 bytes, but the combined compressed
-payload grew. The measured benefit is a separately testable lifecycle owner,
-not a demonstrated startup or navigation speed improvement.
+- Run registered Chromium with production CSS, real route and owned input where required. Keep page-level geometry, painted pixels, and native fullscreen controls distinct from physical monitor output. [The shared fixture](../tests/support/headless_browser_fixture.mjs) discovers only its own profile's `DevToolsActivePort`, verifies loopback `/json/version`, bounds lifetime and reaps exact process trees and profiles. [Lifecycle fault tests](../tests/headless_browser_fixture_lifecycle_test.mjs) cover parent/child refusal and hung close. Browser stderr does not prove endpoint readiness. Keep the static site's 30 s first endpoint and 165 s page/viewport budgets inside the 180 s child. [Earlier startup observations](https://github.com/klusik/PHP_gallery/blob/f9bcbcc8/TESTING.md#owned-browser-fixture-reliability) retain exact timings and unknown cause.
+- After replacement, inspect the current owned image node and verify source/identity before decode or geometry. Await the final load listener when it sets bounds. Register it synchronously when the lazily mounted overlay opens. A navigation counter can precede commit; await the target decode. Emit actual bounds and stable owner evidence on failure.
+- Only a passive read may survive reload: verify same surviving page target and loopback origin under original deadline and terminal outcome. Without a target URL require matching committed frame URL and security origin. Never repeat mutating input, swallow unrelated protocol/application errors or trust empty/malformed URLs.
+- Use [authoring guidance](AGENT_AUTHORING.md#implementation-checks-learned-from-hosted-ci) for holding passive refresh separately from mutation completion and keeping harness controls outside product mocks. Apply [live filter lifecycle](ADMIN_DESIGN.md#live-filter-request-lifecycle) to old responses during debounce and JSON bodies finishing out of order.
 
-## Operational measurement gap
+## Native browser and device acceptance for Lightbox
 
-### Navigation and resource extraction measured on 2026-10-06
+Use hosted [Lightbox browser owner](../tests/lightbox_race_browser_test.mjs) at 1440 × 900 and 390 × 844 plus the registered PHP/Node zoom owners. BASIC cannot substitute. Match real CSS, active image dimensions/identity, thumbnail/crop refusal and override, asynchronous progress and cancellation, cached resource lifetime and no-JS path. The frozen [original case and historical sample index](https://github.com/klusik/PHP_gallery/blob/f9bcbcc8/TESTING.md#public-lightbox-zoom-verification) locates exact corpora and feature reproductions; retain JPEG and lossy WebP cases and use private inputs only in authorized diagnosis.
 
-The campaign baseline is `1ea39b1f4755788e3649c091e1703b7460147e98`.
-The same LF/UTF-8, gzip level 9, and Brotli quality 11 method above now includes
-all four ownership assets. The existing nearby-preview owner was present in the
-baseline; the navigation and resource owners were absent. Runtime versions are
-Node v24.18.1, zlib 1.3.1-e00f703, and Brotli 1.2.0.
+- Exercise crop/aspect/manual and automatic handoff, mixed axes and captions, true native/CSS fullscreen and touch, Smart/physical metadata, 320/390 px and rotating mobile. The screenshot fixture pauses real decode acknowledgment, verifies actual outgoing/incoming geometry outside both photo boxes with equal raster scaling, compares flat 5×5 patches within one 8-bit channel value and keeps per-frame opacity/paint evidence plus failure PNG/geometry/RGB. Preserve same transparent isolated figure and `#050505` backing. Smart source link unchanged does not mutate DOM; update destination/name in place when changed. Isolated styles do not prove authenticated Theme/Safari/GPU/device behavior.
+- Review current Chromium/Edge, Firefox, Safari/WebKit where available and actual iPhone Safari/Chrome and Android Chrome. Exercise 100%/400% bounds, 125/200/400% hit targets, pointer alignment through repeated 120 ms zoom, drag/pinch, independent Command+wheel, Ctrl+physical pinch, Safari GestureEvents, outside-stage activity and cancelled/two-to-one finger handoff. Preserve one-finger swipe only at fitted mode and map/view focus returns. Use public/Admin, password/share and direct/paginated routes; narrow controls keep 44px and never cover keyboard/hit targets.
+- Compare protected deliberate source promotion with actual network throttling. Expect smooth numeric transferred/total progress in every viewport/fullscreen mode and no old loading pill. Keep decoded preview while busy, no adjacent original prefetch, exact stale fences/later reset, safe fallback and no leaked requests/listeners/pointer/decoded cache/history. Use `presentation=1&presentation_music=0` or verify soundtrack off for image-only observation. Separately test navigation/music behavior when enabled.
+- Exercise current/off-page markers, fallback canonical photo-page URL with scripting off, repeated loaded marker without a new target request, held lookup and rapid switch/close. Split map remains mounted for fullscreen photo changes and hides on first exit to normal Lightbox; later Escape closes, restores opener and M remains scoped. Verify header/footer/Theme with real cascade and device/assistive gaps reported. On a parent gallery with no capable photos, two side-panel create/delete cycles must update in place without early-return hidden-cleanup errors. No fixture or CSS-only approval closes installed, Safari physical gestures or broader GPU evidence.
 
-| Asset / revision | Lines | Source bytes | gzip bytes | Brotli bytes |
-| --- | ---: | ---: | ---: | ---: |
-| Baseline viewer and preload owner | 7,781 | 354,865 | 69,656 | 55,493 |
-| Current `lightbox.js` | 7,383 | 339,704 | 66,295 | 52,639 |
-| Current preload owner | 177 | 7,482 | 2,143 | 1,785 |
-| Navigation owner | 280 | 10,323 | 2,729 | 2,321 |
-| Resource owner | 808 | 33,168 | 7,666 | 6,660 |
-| Current combined | 8,648 | 390,677 | 78,833 | 63,405 |
-| Combined change | +867 | +35,812 | +9,177 | +7,912 |
+### Physical HDR evidence
 
-```text
-node tests/support/lightbox_lifecycle_size.mjs 1ea39b1f4755788e3649c091e1703b7460147e98 --owners
-```
+The [HDR corpus](../tests/fixtures/lightbox-hdr/) and registered Chromium browser owner qualify prepared/committed HDR source identity, dimensions, opacity and blend/crop geometry, successful late full source even at preview dimensions, failed original staying on preview, one photo-open event and cancel/close/prepare races. Check cold, warm and zero-speed manual transition as well as slideshow, with held responses and committed caption/source state. Keep opaque incoming node under normal blend, fading outgoing group; use the same prepared image through commitment. Headless results measure source/composition and SDR pixels, not emitted HDR.
 
-The coordinator shrank by 221 lines and 7,679 source bytes. The combined assets
-grew, including typed API documentation and independently testable state owners.
-This is ownership and regression evidence; browser startup, transfer, and
-navigation performance improvements have not been demonstrated.
+On a gain-map-capable display, use the same SDR control and exact full Ultra HDR JPEG in current production Safari/WebKit and Chromium: standalone, during manual fullscreen fade and committed, then automatic presentation. Compare atomic full-source against outgoing-stage fade, including effects of HUD/backdrop without altering incoming node/source, opacity or blend. Record OS, browser/version, display model, HDR/headroom, compositor mode, source/geometry/duration and highlight above SDR white. Keep opaque incoming image without `will-change`. Repeat on SDR. Record **BLOCKED** or **NOT RUN** with exact blocker if missing equipment.
 
-Real-phone browser benchmarking is unavailable for this slice. Representative
-desktop/phone compressed HTTP transfer, parse/evaluation, initialization timing,
-rendering, decoded-memory behavior, and long-session interaction measurements
-have not been collected. Node fixture durations are not browser speed evidence.
-No additional lazy-loading change is justified by these size results alone.
+## Lightbox zoom and media ownership
+Always exercise shared-link query flags through the anonymous request guard.
+For native fullscreen refusal, use the production CSS in a browser and assert
+decoded photographs have a nonzero stage on desktop and narrow viewports.
 
-Before claiming a loading improvement, compare the same gallery and device under
-anonymous, logged-in, and Admin sessions, with cold and warm caches and both
-thumbnail renderers. Record server compression and Resource Timing transfer
-sizes separately from source compression, and browser parse/evaluation/setup
-timing separately from image decoding and network latency. Repeat open/close,
-rapid navigation, background/foreground, and public fragment replacement while
-checking retained listeners and requests. Complete the existing zoom/fullscreen,
-mobile swipe, maps, voting, strip/carousel, slideshow, protected-media, and
-no-JavaScript browser matrix in `TESTING.md`. These operational checks remain
-open even when central deterministic contracts pass.
+The public lightbox zoom is a single-viewer feature. Keep `data-lightbox-stage`,
+`.lightbox-zoom-surface`, and
+`data-lightbox-img` as one coordinated presentation path rather than adding a
+parallel fullscreen viewer or a second
+media authorization route. Scale is bounded to 100-400%. The fitted 100%
+photograph is explicitly centered; the zoom
+surface owns the real enlarged CSS width/height and grows around that center,
+while translation-only transform moves the
+surface for pan. Do not restore compositor `scale()` zoom on the image itself or
+a fixed 100% clipping frame, because both
+regress full-quality repaint and cursor geometry.
+
+Pointer/pinch anchoring must be calculated from canonical fitted image
+dimensions, current scale, and current translation.
+Do not feed an in-flight animated `getBoundingClientRect()` back into the next
+zoom step. Repeated off-center zoom must
+keep the same fractional photograph point under the cursor/midpoint without
+accumulating top-left or bottom-right drift.
+Fullscreen must preserve both X and Y pan range and keep close/HUD controls
+above the transformed media layer for hit
+testing.
+
+At exactly 100%, passive quality selection may choose a larger authorized
+candidate for a large or high-DPI stage. Any
+deliberate zoom above 100% must synchronously assign the already-authorized
+active card `data-full-src` to the live
+`data-lightbox-img` in that same input task. It must not wait for fullscreen,
+resize, a debounce, detached decode,
+`requestAnimationFrame`, or another mode transition. Cancel pending preview
+cross-fades first, keep navigation/quality
+tokens scoped to the current image, restore the protected preview on failure,
+and never prefetch neighboring originals
+merely because the active photo is zoomed.
+
+After changing zoom markup, geometry, quality promotion, fullscreen CSS, or
+event routing, run the seven PHP
+`lightbox_zoom_*` contracts plus `node tests/lightbox_zoom_model_test.mjs`,
+JavaScript syntax checks, and the manual
+browser matrix in [TESTING.md](../TESTING.md). Preserve the scoped gesture split: ordinary
+mouse-wheel and two-finger trackpad scrolling pan a photo only above 100%, while
+Ctrl+wheel (including Chromium trackpad pinch) zooms only the photograph. Safari
+GestureEvents are the fallback for trackpad pinch; Command+wheel stays
+browser-owned. At 100% keep one-finger mobile swipe navigation; above 100% allow
+one-finger pan and two-finger pinch, including swipe-to-pinch and pinch-to-pan
+handoff. Keep the OFP viewer independent: unmodified wheel scrolls only the
+document, Ctrl+wheel/trackpad pinch zooms at the PDF cursor, touch pan/pinch
+works within the document stage, and HUD colors/scale are independent of gallery
+themes. Preserve maps, voting, strip/carousel controls, slideshow reset
+behavior, authorized media access, and the no-JavaScript fallback.

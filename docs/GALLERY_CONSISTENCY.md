@@ -1,21 +1,15 @@
 # Gallery consistency reports and selected repairs
 
-Open **Admin > Maintenance Center > Gallery consistency**. The existing
-Maintenance Center has native **Installation**, **System tools** and **Gallery
-consistency** tabs; the main vertical menu gains no item. System tools
-contains the former Overview maintenance groups, including media renaming and
-thumbnail work. Overview now keeps only Overview and Galleries. Saved
-maintenance query links redirect to the corresponding System tools group. The
-Media and cache shortcut opens the same consistency tab. URLs retain the
-selected tab through reload/history. **Analyze gallery** starts an explicit
-browser-driven report. It does not import, rename, delete or generate media.
-Only its private PHP-session checkpoint is saved. Expected ownership uses
-fixed-size SHA-256 path keys and integer IDs rather than retaining every
-repeated long original/thumbnail path. This is path ownership evidence, not
-content verification; full path bytes are still supplied to guarded filesystem
-owners. Already-running old session jobs retain old keys. The report includes
-private and unpublished physical galleries; administrator authentication and
-CSRF protect every job request.
+Open **Admin > Maintenance Center > Gallery consistency**. The native
+Installation/System tools/Gallery consistency tabs retain URL/history;
+Overview keeps Overview and Galleries. Former maintenance query links and
+Media and cache shortcut open the corresponding current tab/group without a
+new vertical-menu item. Use explicit **Analyze gallery** with Admin/CSRF per
+job request, including for private and unpublished physical galleries.
+Analysis persists only its private PHP-session checkpoint. Fixed-size
+SHA-256 path keys and integer IDs prove expected ownership, not byte content.
+Guarded writers still receive the full path, and old in-flight sessions keep
+their existing keys.
 
 ## Choose the scope before analysis
 
@@ -117,15 +111,12 @@ failure receipt; already completed tasks are not described as rolled back. Priva
 receipts retain exception class, source basename and line for diagnostics,
 without raw exception messages, SQL or absolute paths.
 
-A successful batch removes only its confirmed findings from the active list.
-Empty gallery rows disappear; unselected and manual findings remain. Select the
-next subset or **Repair all available** immediately, using the same report.
-Completion refreshes catalog identities and path proposals from DB only, without
-repeating photograph inspection or a disk scan. The export retains repair
-receipts. Each new batch advances the receipt sequence so an older delayed
-request cannot admit another batch. Existing completed checkpoints adopt this
-remaining-list behavior when opened. Failed/uncertain work stays visible;
-external catalog changes still require a fresh report before further writes.
+Remove only confirmed findings and their now-empty rows. Retain unselected,
+manual and failed/uncertain findings, and permit another subset on the same
+report. Refresh identity/path proposals from DB without photo or physical scan.
+Export preserves receipts. Advance the batch receipt sequence before new work
+to refuse delayed old requests. Older completed checkpoints adopt this
+behavior; external catalog changes require fresh analysis before more writes.
 
 - Gallery repairs derive the primary title from disk, create missing ancestors,
   canonicalize the leaf with the existing sanitizer, synchronize the parent and
@@ -149,15 +140,12 @@ external catalog changes still require a fresh report before further writes.
 - Changed originals are rescanned from disk; their old derivative state is
   invalidated through the existing scanner before regeneration.
 
-The session persists an executing receipt before work starts. A lost response
-requires **Check progress / continue**, which first reads status. An executing
-receipt is uncertain and is never replayed automatically. A new read-only
-report can reconcile an interrupted task once the gallery writer becomes
-available. Closing the browser leaves remaining work paused; session expiry
-requires a new report. Switching tabs likewise leaves remaining browser-driven
-work paused; returning offers passive progress reconciliation. The page needs
-JavaScript for bounded operation. Installation maintenance and consistency
-keep separate jobs.
+Persist an executing receipt before work. A lost response requires passive
+**Check progress / continue** before further action; uncertain work never
+replays automatically. A new read-only report can reconcile interrupted work
+once the gallery writer is available. Close or switch tabs to pause remaining
+work; session expiry requires a new report. JavaScript drives bounded work.
+Keep Installation maintenance jobs separate.
 
 ## Disk-authoritative imports
 
@@ -190,3 +178,11 @@ global missing-thumbnail warning links here so the engine choice is visible
 before creation. Consistency repair always uses browser workers, independently
 of this checkbox. Its result shows confirmed variant counts and the remaining
 findings. Continuing with another subset does not require a new analysis.
+
+Use the registered `tests/thumbnail_missing_browser_routing_test.mjs` to
+verify production delegation, missing-only scope, duplicate submission,
+visible failure and no implicit server fallback. On the authenticated
+installation, check nested tabs, focus and production cascade on desktop and
+narrow screens in both Theme modes. Review the engine choice without starting
+a mutation. Keep the fixture's production module routing distinct from live
+browser and hosting acceptance.

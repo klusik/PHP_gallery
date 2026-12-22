@@ -9,11 +9,8 @@ threshold, never an exact wall-clock execution promise.
 
 ## Task inventory and authoritative owners
 
-The initial hooks were independent updater, log-archive and site-maintenance
-registrations in `app/bootstrap/maintenance.php`. The latter also registered
-attachment counts, telemetry and cache opportunities. Archive and thumbnail
-fallbacks were restricted to Admin visits. The central seam now admits those
-owners from visitor opportunities, with one background task per tick.
+The central scheduler admits one existing background task per tick.
+[Original hook inventory](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/REQUEST_SCHEDULER.md#task-inventory-and-authoritative-owners).
 
 | ID | Owner and persisted evidence | Effective timing and safeguards |
 | --- | --- | --- |
@@ -40,21 +37,21 @@ belong at this same seam rather than adding another bootstrap hook.
 
 ## Admission and recovery
 
-`request_scheduler_register_visit()` is the single bootstrap entry. It applies
-eligible foreground publication, then registers one successful-response
-opportunity from the small `request_scheduler_trigger.php` owner. Only an
-admitted shutdown callback loads the planner and task observations; excluded
-routes and denied responses do not load that closure. The cache owner retains
-its shared foreground-observation lease
-and arrival signal through page rendering; that observation cannot execute a
-cache job. `request_scheduler_tick()` is shared by visitors and optional
-hosting calls. It observes due state, chooses the least recently admitted
-eligible task with stable ID ties, and admits at most one bounded owner.
-When the existing FastCGI/LiteSpeed primitive finishes the response, the same
-request consumes its ticket and executes that owner directly under the worker
-flock. This path needs no loopback socket. Other runtimes use the existing
-private-worker transport; a failed handoff remains retryable and never delays
-rendering with an inline heavy fallback.
+The single bootstrap `request_scheduler_register_visit()` first applies
+eligible foreground publication. `request_scheduler_trigger.php` registers one
+opportunity. Live non-passive GET/HEAD allow Home, Gallery, Smart Gallery, Tags,
+Admin, Admin Logs, Cron Overview and Updates. CLI, fatal responses and status
+outside 200–399 do not admit. Before observation, release the PHP session.
+Only admitted callbacks load the planner/owner observations. Cache foreground
+lease/arrival evidence cannot execute work.
+
+`request_scheduler_tick()` serves visitors and the optional hosting URL.
+Select the least recently admitted eligible task, with stable ID ties, and
+admit one bounded owner. A finished FastCGI/LiteSpeed response can consume the
+ticket directly using the same worker flock. Authenticated Updates shutdown
+can run the due updater only through this direct path, without timing override
+or unrelated work. Other runtimes use the private worker; failed handoff is
+retryable and cannot fall back to heavy inline work.
 
 A nonblocking installation flock and a single 180-second handoff lease live in
 `cache/request-scheduler/`. Tickets are random 256-bit credentials and consumed
@@ -161,15 +158,17 @@ the existing owner is explicitly loaded. The deferred root explicitly owns
 the deferred scheduler entrypoints and their passive observation closure,
 the lightweight Maintenance Center claim observer and latest telemetry run
 reader; passive admission does not depend on an incidental heavy-worker load.
-The source added six PHP files
-(controller, view, small trigger, planner and two owned planner parts). The
-implementation-era review recorded 98 logical modules and 3,653 duplicate
-entries; local recovery recorded 98 and 3,652. These are historical values,
-not current limits. Do not ship source-only hooks with a stale generated plan.
-Hosted preparation still owns
-the complete final inventory/manifest and runtime qualification.
+Use hosted preparation for the complete current inventory, manifest and
+runtime plan.
 
 Hosted source BASIC checks syntax/declaration contracts only. Runtime,
 database, concurrency and browser fixtures belong to authorized hosted FULL
 on the exact prepared SHA. Real WEDOS/shared-hosting and non-rewrite live smoke
 remain separate installation acceptance; this document does not claim them.
+Cover shared hosting without external cron, optional host callbacks,
+subdirectory/non-rewrite routing and a no-JavaScript Play POST. Inspect actual
+row height, keyboard focus, 44 px touch targets and both Theme modes. Review
+`request_scheduler_test.php` and `admin_cron_browser_test.mjs` through the
+central registry. Verify next-poll ordering with a pending JSON response and
+an explicit manual completion, including the hidden/visible cycle. Keep the
+passive request and owned read deadline canceled on Pause, hide and teardown.

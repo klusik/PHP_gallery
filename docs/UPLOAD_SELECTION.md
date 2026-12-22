@@ -35,22 +35,13 @@ public-context refresh.
 
 ## Preview budget
 
-The optional iCloud source uses this same submission/batcher/ACK owner.
-Automatic
-imports stage Apple's public export in OPFS and pull checked images through the
-existing File-stream seam, without filling the picker or an all-images File
-array.
-The explicit manual alternative feeds this picker. Bearer URLs are never
-persisted
-or submitted to Gallery. See
-[the acquisition, ZIP limits and retry contract](ICLOUD_IMPORT.md).
-Manual ZIP selections use the same pull-driven reader and bounded batcher.
-They retain source Files and directory descriptors, not all extracted originals;
-the 64 MiB ceiling applies to each extracted image together with the effective
-server limit. Mixed selections preserve explicit drawer order or standalone
-natural image order. Exact pending ZIP bytes and the source cursor survive retry.
-Source ZIP preview uses archive admission rules. Direct-file previews display
-the applicable logical file limit when fragmented transfer is available.
+The [shared archive stream](ICLOUD_IMPORT.md#zip-and-existing-upload-ownership)
+owns checked one-image pull, per-entry limits and exact pending ZIP/cursor
+recovery for iCloud and manual ZIPs. Automatic sources stay outside the picker;
+manual export feeds it and bearer URLs never persist or reach Gallery. Keep
+mixed drawer order or standalone natural image order. ZIP previews share
+archive admission; direct-file previews show the logical limit when the
+fragmented transport is available.
 
 | Resource | Bound | Effect outside the bound |
 | --- | --- | --- |
@@ -151,13 +142,30 @@ by losing the local page.
 
 ## Delivery boundary
 
-This is the local Admin-drawer milestone. It does not enable pasting into the
-gallery grid, persisted unpublished batches, Commit pictures or Discard server
-drafts. Those transitions require the later security/ingestion milestones and
-the independent review boundary recorded in the parent issue. Synthetic Chromium
-tests do not replace the OS clipboard and Firefox/Safari manual matrix in
-`TESTING.md`.
+Paste belongs to the local Admin drawer. It cannot authorize gallery-grid
+paste, persistent unpublished batches or server draft writes.
 
+Verify one Media management tab, preload beside media tools, legacy Images
+deep links, a mixed image/PDF/music picker and collapsed PDF conversion.
+Desktop and narrow disk Save submit the native gallery settings form. Upload
+and ordering retain their existing owners, the URL and the open drawer.
+
+On a disposable migrated Admin installation, verify prepared and classic
+flows, existing/new gallery variants, actual target, original hashes, worker
+progress and canonical completion without navigation. Try real OS screenshots
+and copied raster data in Windows Chrome/Edge/Firefox and Linux
+Chromium/Chrome/Firefox via Ctrl+V, and macOS Safari/Chrome/Firefox via Cmd+V.
+Cover picker/drop plus repeated paste, distinct native or `clipboard-...` names,
+local previews, per-form focus, replaced fragments, text editor exclusion and
+explicit discard. Add 1/10/100+ queued items and review narrow width, keyboard,
+URL release, warnings and exact retry order. Paste during transfer never alters
+admitted bytes. Retain chooser/POST without JavaScript and use mobile picker
+or share sheet when clipboard data is unavailable. Record unsupported cases
+as unavailable and keep OS clipboard, actual bfcache and process memory
+separate from headless event evidence.
+The registered browser fixture holds the second classic chunk after commit
+and exercises actual Worker/ZIP with repeat paste/reorder. Retrying preserves
+the exact ZIP/session/batch key without duplicating fixture outcomes.
 
 ## Large original transport
 
@@ -165,7 +173,10 @@ The shared browser upload form automatically fragments an individual supported
 original when its request cannot fit the effective safe payload budget. The
 budget comes from the server's PHP upload/request capability with reserved space
 for multipart metadata. Fragment size also follows the configured ZIP target
-and a 16 MiB ceiling. The existing ZIP path carries full images and variants.
+and a 16 MiB ceiling. Prepared image packages retain their original and
+variants as one unit. The 24 MiB default ZIP target is soft: put a single
+oversized package in its own ZIP if it fits the effective PHP upload limit.
+Split multi-image batches at the configured target and item cap.
 The browser sends bounded slices and reports acknowledged original bytes.
 The server verifies the assembled original before registration. PDF validation
 samples up to four KiB at each end for its MIME signature and EOF marker and
@@ -181,3 +192,10 @@ assembled SHA-256 checks and the durable media identity prevent conflicting
 replays or duplicate registration. Admission and the Maintenance Center cache
 task reclaim expired records in bounded passes. A pending transfer can resume in
 the same tab after the browser verifies a reselected file's SHA-256 digest.
+
+Use the registered large-file service and Chromium fixtures for mixed queues,
+exact logical limits and one-byte-over, fragment retry, missing/conflicting
+replay, lost final reply, changed authority, cancel/expiry and concurrent
+finalization. Verify every request fits its safe payload, each final PDF
+registers once, original hashes survive and no staging fragment is public.
+Qualify cross-reload recovery only if implemented and separately exercised.

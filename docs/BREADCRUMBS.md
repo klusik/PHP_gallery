@@ -10,15 +10,11 @@ for the current page. Visual separators belong to CSS. The view preserves the
 provided URL and escapes it when rendering; it does not construct routes or call
 domain services.
 
-The old generic `.breadcrumbs` and `.breadcrumbs a` rules were removed from
-`public/assets/styles/public.css` when the shared stylesheet was introduced.
-`public/assets/styles/public-shared.css` still gives breadcrumbs inside a public
-hero their established zero margin and compact font size. The same hero
-selectors
-remain in the bundled legacy `admin.css` and `admin-layout.css` stylesheets for
-their combined-page compatibility paths; their old `opacity: 0.7` treatment was
-removed so ancestor labels use the full theme foreground color. The public page
-layout does not expose an Admin breadcrumb navigation landmark today.
+Shared breadcrumb appearance belongs to `breadcrumbs.css`.
+`public-shared.css` owns the public hero's zero margin and compact type.
+The bundled `admin.css` and `admin-layout.css` support combined-page hero
+selectors with full Theme foreground color. The public layout has no Admin
+breadcrumb landmark.
 
 ## Style contract
 

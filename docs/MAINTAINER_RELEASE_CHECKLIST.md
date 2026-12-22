@@ -1,27 +1,23 @@
 # Maintainer checklist: feature to published release
 
 Feature agents prepare and push only their working branch. The maintainer
-performs
-the protected integration, release, publication and historical approved cleanup
-below. BASIC alone is not FULL qualification; `plan` authorizes nothing unless
-its summary explicitly says `ELIGIBLE`.
+owns protected integration, release and publication. Use the
+[release lifecycle](RELEASE_LIFECYCLE.md#qualification-boundary) for guards.
+Retirement planning needs explicit `ELIGIBLE` before the separate approval.
 
 ## Integrate the completed feature
 
-- [ ] In **Integrate into develop -> Run workflow**, select main or the intended
-  feature in **Use workflow from**, then its source branch. Changed tests and CI
-  execute from that selected revision; no preliminary main installation is
-  needed.
-- [ ] Require the complete exact-candidate FULL and guarded non-force develop
-  FF.
-  `qualify_only` seals execution without writing develop; `qualified_run` reuses
-  identical candidate/tree/base after a publication failure without another
-  FULL.
-- [ ] For an explicitly requested CI-only installation ahead of a release, base
-  a
-  feature on main and dispatch **Basic source checks** with `install_ci`. Wait
-  for
-  all FULL owners and release audit, then approve its bot-created main PR once.
+- [ ] Choose main or intended feature in **Integrate into develop → Run
+  workflow → Use workflow from**, then its source branch. Changed tests/CI
+  run from the selected revision without prior main installation.
+- [ ] Require exact-candidate BASIC and FULL, then guarded non-force FF.
+  `qualify_only` seals without develop write. `qualified_run` reuses only
+  identical candidate/tree/base after failed publication. See
+  [sealed recovery](CI_COVERAGE_REUSE_CONTRACT.md#seal-execution-before-publication).
+- [ ] For separate CI-only installation, base on main and dispatch **Basic
+  source checks** with `install_ci`. Wait for all FULL owners and release
+  audit and approve the bot-created main PR once.
+
 ## Create the release branch
 
 - [ ] For the main-following release model, review develop's history policy:
@@ -64,36 +60,24 @@ its summary explicitly says `ELIGIBLE`.
 
 ## Review and publish the completed draft
 
-- [ ] Wait for completion to report **DRAFT_READY**. Review the linked draft
-  with
-  the original production ZIP, integrity/version metadata, all four manuals,
-  qualification archive, checksums, notes and both completion receipts.
-- [ ] Verify the installer and `winapp-update.json` pair is present. Automation
-  uses the exact qualification artifact when built, or verifies and preserves
-  the pinned predecessor's pair when shipped WinApp source is unchanged.
-- [ ] Confirm the final **Retire release branch after verified draft and
-  retained
-  evidence** job reports `RETIRED` or `ALREADY_DELETED`. It runs after
-  successful
-  draft/evidence retention and verifies exact Q, M/tag, protected branch
-  ancestry,
-  complete assets and dependencies before a leased deletion. Incomplete develop
-  synchronization reports `SKIPPED` and retains the branch. On cleanup failure,
-  retry only that job; original draft preparation and manual publication remain
-  valid, and immutable-SHA retries handle an already deleted ref.
-- [ ] Review outstanding browser/PDF/manual checks, then click **Publish
-  release**.
-  There is no normal download, ZIP extraction, manual asset attachment or extra
-  upload workflow. Actions artifacts remain available for diagnostics.
-- [ ] On **TAGGED / DRAFT_PENDING**, read the concrete asset/provenance error
-  and
-  rerun the same completion after correcting its prerequisite. It keeps existing
-  identical assets and adds missing files without changing merge/tag. Conflicts
-  fail closed; published releases are never modified automatically.
-  Transient transfers already receive up to three attempts; a lost
-  draft-creation
-  response is reconciled automatically. Keep the release unpublished until
-  **DRAFT_READY** so completion can safely add the remaining files.
+- [ ] Require **DRAFT_READY**. Verify original ZIP, integrity/version metadata,
+  four manuals, qualification archive, checksums, notes and both completion
+  receipts. Verify installer with `winapp-update.json`: exact qualification
+  artifact or verified pinned predecessor pair when shipped WinApp is unchanged.
+- [ ] Confirm **Retire release branch after verified draft and retained
+  evidence** reports `RETIRED`/`ALREADY_DELETED`. [The leased check](RELEASE_LIFECYCLE.md#automatic-ready-draft-branch-retirement)
+  verifies Q, M/tag, protected ancestry, full assets and dependencies.
+  Incomplete develop synchronization skips and retains branch. Cleanup
+  failure retries only that job; prepared draft and publication remain valid.
+  Immutable-SHA retry handles already deleted ref.
+- [ ] Review open browser/PDF/manual checks and click **Publish release**.
+  Actions artifacts are diagnostic; ordinary release needs no manual upload,
+  asset attachment or ZIP extraction.
+- [ ] On **TAGGED / DRAFT_PENDING**, repair the reported asset/provenance
+  prerequisite and rerun same completion. Keep draft unpublished until
+  **DRAFT_READY**. Existing identical assets and merge/tag stay intact;
+  add missing assets, refuse conflicts and leave published releases read-only.
+  Transfers already retry up to three times. Lost draft response reconciles.
 
 ## Verify Pages deployment
 
@@ -129,23 +113,18 @@ it does not change its published-release prerequisite or environment approval.
 | Field | Planning run | Deletion run after `ELIGIBLE` |
 | --- | --- | --- |
 | Use workflow from | `main` | `main` |
-| release_branch | `release/v_0.127.4` | the same exact branch |
+| release_branch | exact retained `release/v_X.Y[.Z]` | the same exact branch |
 | mode | `plan` | `retire` |
 | manual_review | empty | permalink to owner's explicit cleanup acceptance |
 
 - [ ] Run `plan`; require **ELIGIBLE** and its expected SHA. `BLOCKED` or errors
   require fixing the stated prerequisite, not deleting manually as a substitute.
-- [ ] Record owner acceptance, e.g. an English PR comment: "I confirm this
-  release
-  is published with its required original assets, qualified Q is retained on
-  develop, and I approve retirement of release/v_0.127.4."
-- [ ] Paste the permalink in `manual_review`, select `retire` and run. Approve
-  the
-  waiting **release-retirement** environment job. Its server gate requires the
-  sole owner, permits self-review and forbids admin bypass. Fresh validation and
-  an exact SHA lease precede deletion; tags/assets/main/develop remain intact.
-- [ ] After this fix reaches main, repeat for older **release/v_0.127.3** using
-  that exact branch and its own acceptance. Automatic FF no longer needs the
-  removed reconciliation workflow.
+- [ ] Record owner acceptance for this exact branch: confirm published original
+  assets, qualified Q retained on develop and explicit cleanup approval.
+- [ ] Run `retire` with the `manual_review` permalink, then approve the waiting
+  **release-retirement** environment. The sole owner may self-review; admin
+  bypass is disabled. Fresh validation and exact SHA lease precede deletion.
+  Tags, assets and protected refs stay intact. Review each branch separately.
+  [Earlier rollout](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/MAINTAINER_RELEASE_CHECKLIST.md#retire-a-retained-historical-release-branch).
 - [ ] Feature branch deletion is optional after its content reaches develop and
   a completed release. The retirement action handles only release refs.

@@ -15,19 +15,11 @@ authorization remain owned by the route controllers and services.
 | `smart_gallery_lightbox_data`, `smart_gallery_map_data` | These Smart Gallery subroutes accept `source_gallery_id` alongside their identifier and view context. |
 | `gallery_map_data` | Its allowlist does not include `source_gallery_id`. |
 
-The tag page bound is an input-shape and arithmetic bound. It does not grant
-access to a tag or gallery. The public tag controller still resolves the tag,
-filters to galleries that are publicly listable, and uses the existing access
-policy when a gallery is opened. Rejected anonymous query shapes receive the
-guard's not-found response and crawler exclusion headers; the guard does not
-change protected-content decisions.
-
-The `source_gallery_id` audit found generated `data-source-gallery-id`
-attributes and client-side JSON state on gallery cards and lightbox views. It
-did not find that value emitted as a query parameter for a physical `gallery`
-route. The allowlist intentionally confines it to the Smart Gallery routes
-whose controllers consume that filter. This is a source inventory, not proof
-that no external client ever constructs such a URL.
+The bound limits input shape and arithmetic only. Tag controllers still
+resolve and list allowed galleries; gallery opening retains normal access.
+Refused anonymous queries use not-found and crawler exclusion. The source
+audit found `data-source-gallery-id` and browser JSON but no physical-gallery
+query producer for that field. External client behavior remains unknown.
 
 ## Encoding and escaping
 
@@ -48,15 +40,11 @@ that no external client ever constructs such a URL.
   attributes is HTML-escaped by its view. Sitemap URL, image title and caption
   text is escaped for XML through `e()`.
 
-The reviewed public URL builders and templates do not intentionally emit
-`quot`, `amp`, `amp;id`, or `amp;v` as query parameter names. An `amp;` spelling
-can appear in serialized HTML as the entity encoding of an ordinary
-ampersand; that does not make it a request parameter. The incident counters
-contain only bounded reason codes and aggregate counts, not raw query keys or
-values. Therefore the available log evidence cannot distinguish an external
-crawler, a pasted malformed URL, or another producer when a malformed query is
-requested. Keep unknown names rejected until a verified product URL producer
-requires them.
+Current URL owners emit no intentional `quot`, `amp`, `amp;id` or `amp;v`
+query names. A serialized `&amp;` is an HTML entity, not a request name.
+Safe aggregate telemetry cannot identify an external crawler, pasted malformed
+URL or other historical producer. Keep unknown names rejected until verified
+product URLs require them.
 
 ## Expected-refusal telemetry
 

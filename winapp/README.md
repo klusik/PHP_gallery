@@ -516,7 +516,9 @@ Its inline status shows the next retry or the wait for the preceding read.
 The view keeps the current selection and preserves the open Lightbox when its
 photo is still present with the same verified access and content details.
 
-## Windows startup and a single running instance (0.7.0)
+<a id="windows-startup-and-a-single-running-instance-070"></a>
+
+## Windows startup and a single running instance
 
 **Settings > App & integrations > Start with Windows (minimized to tray)** is
 enabled by default. The switch starts a background save immediately, preserving
@@ -1039,21 +1041,18 @@ defines this mass signal. Old volume-only captures use a visibly marked
 0.80 kg/L estimate for mass display; measured values take priority. Raw gallons
 are never overwritten and unavailable fuel stays unavailable.
 
-## Optional SimBrief and route maps (0.6.0)
+<a id="optional-simbrief-and-route-maps-060"></a>
 
-In Qt on Windows, **Load SimBrief** appears in Watcher and above the photos
-in an upload-capable linked gallery when WinApp detects a flight simulator,
-such as MSFS 2020/2024, X-Plane or Prepar3D. During a linked Watcher capture,
-the Photos action appears in the watched gallery. Enter a pilot ID or username
-on first use. WinApp remembers the identity after a successful OFP fetch and
-lets you change it in Flight settings. Loading is explicit. A plan loaded before
-recording is staged for the next session. A plan loaded during recording is saved
-to that session.
+## SimBrief and route maps
 
-In Qt Photos, **Load SimBrief** appears above the photo grid when WinApp
-detects a simulator in an upload-capable linked gallery. During a linked
-capture, the action belongs to the watched gallery. Once the plan loads, its
-airport pair appears next to the button.
+On Windows, **Load SimBrief** appears in Watcher and above the Photos grid of
+an upload-capable linked gallery when WinApp detects a supported simulator
+such as MSFS 2020/2024, X-Plane or Prepar3D. During a linked capture, the
+Photos action belongs to the watched gallery. Enter a pilot ID or username
+on first use. A successful fetch saves the identity for future use and
+shows the airport pair. Change the identity in Flight settings. A plan loaded
+before recording is staged for the next flight; a plan loaded while recording
+is saved with the current flight.
 
 The Flight settings action switches from **Load from SimBrief** to
 **Unload SimBrief**, with the accepted airport pair below. Qt uses the same dark
@@ -1189,8 +1188,8 @@ evidence and do not identify a stand. Simulator dates more than a day from the
 OFP suppress schedule-delay numbers. Missing data, fuel increases, clock breaks,
 multiple legs and unmatched plans are disclosed and never filled with zero.
 Old JSONL/OFP snapshots remain readable with unknown additive fields; new data
-requires a new recording or explicit OFP reload/import. Analysis schema 4 and
-template 11 distinguish new editions while preserving prior PDFs and receipts.
+requires a new recording or explicit OFP reload/import. Analysis schema and template identity distinguish new editions while
+preserving prior PDFs and receipts.
 
 The main SimBrief control identifies a staged plan as belonging to the next
 flight. Saved-flight details separately show whether that flight has an OFP.
@@ -1912,8 +1911,7 @@ the permission. PHP Gallery's operator inspection defaults to read-only; only
 an explicit current review fingerprint can reconcile eligible v2 sidecar
 evidence and retire its marker without changing the database revision. Installed
 GUI acceptance, MariaDB and deployed recovery behavior remain unqualified.
-Candidate `8de8e50a` passed BASIC `42107055888` and WinApp `42107055797`; see
-`docs/APP_LINKING_PHASE_0.md` for evidence and limits.
+[Current visibility and recovery policy](../docs/APP_LINKING_PHASE_0.md#visibility-authorization-and-recovery).
 
 The active gallery listing link permits listed public, non-sensitive photos.
 The same public export policy applies to every ancestor. A supported server

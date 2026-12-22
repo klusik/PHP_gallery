@@ -1,101 +1,17 @@
 # General gallery PDF documents
 
-**Admin → Features → Gallery PDF documents** controls original PDF uploads,
-document tables/viewers/downloads and browser PDF conversion independently of
-music. New installations and upgrades without a preference default ON; explicit
-OFF persists. OFF rejects stale editor forms, historical OFP uploads/conversion
-actions and prepared PDF-page batches before target work. Dedicated and legacy
-delivery links are denied. Existing originals, indexes, conversion markers and
-preferences remain stored. Existing indexed page photographs retain their normal
-photo behavior, and incomplete-child publication guards remain enforced.
-SimBrief descriptions/routes can still refresh with PDF OFF; no PDF is fetched,
-and an old original's manifest reference remains available on re-enable.
-Disabled PDF/music capabilities omit only their own Upload media subsections.
-Images and the shared upload entry remain available; neither disabled type is
-advertised by the picker or admitted by its protected attachment owner.
+**Admin → Features → Gallery PDF documents** owns originals, tables/viewers/downloads and browser conversion independently of music. Fresh installations and upgrades without a value default ON; preserve explicit OFF. OFF rejects stale, OFP and prepared-page actions before target work and denies dedicated/legacy delivery. Retain originals, indexes, markers and preferences, indexed page photos and incomplete-child publication guards. SimBrief metadata/routes may update without fetching PDF or erasing an earlier original's reference. OFF omits only its own Upload media section; mixed entry and admitted types remain available. Neither disabled PDF nor disabled music is advertised in the picker or admitted by its protected attachment owner.
 
-Public gallery cards show compact, right-aligned PDF and music count icons below
-the existing photo-count icon when each count is nonzero, with tight spacing
-between stacked badges. When the photo-count badge is enabled, the opened
-gallery's action bar shows the same nonzero media counts inline immediately to
-its left.
-Each count covers unique files in the gallery and its subgalleries; files with
-the same recorded SHA-256 count once. Counts follow public visibility,
-hidden-state, access and capability rules. They use optional derived snapshots;
-missing, unknown or dirty snapshots omit the badge rather than report zero.
-Public rendering uses existing snapshot data and never reads or hashes originals.
+**Derived public counts.** Right-align nonzero compact PDF/music icons below photo count on cards, tightly stacked. The action bar puts them immediately left of enabled photo count. Deduplicate recorded SHA-256 across the visible gallery/subgalleries; enforce visibility, hidden, access and feature gates. Missing/unknown/dirty snapshot omits the badge; no original reads/hashing at render. [Request scheduler](REQUEST_SCHEDULER.md) owns one-time no-receipt bootstrap after successful Home/Gallery/Smart HTML GET. At most 25 galleries per authenticated configured-origin `site_maintenance_cron` worker; durable cursor retries after lease or busy delay and completes only a full failure-free pass. Keep separate explicit Maintenance Center reconciliation for legacy/out-of-band changes and supported writes' normal projection maintenance.
 
-When no durable completion receipt exists, the first successful public HTML GET
-for home, gallery, or Smart Gallery queues a media-only initial pass after the
-response. It uses the authenticated configured-origin `site_maintenance_cron`
-transport and runs one batch of at most 25 galleries per worker request,
-queueing continuation while work remains. Durable cursor state makes the pass
-resumable; a later public request can recover interrupted or busy work after
-its bounded lease or retry delay. Completion is recorded only after a full pass
-has no failed galleries. This is a one-time bootstrap, not periodic scanning or
-general maintenance. The separate Maintenance Center task remains available for
-explicit reconciliation, including after later manual filesystem edits;
-supported application mutations maintain their projections normally.
+**Editor and public cards.** Upload files accepts mixed photos/PDF/audio. PDF owns table, replacement/deletion, conversion and historic OFP panel independently of shared gallery settings; API keeps automation and legacy Documents and Images URLs route to Upload media with their original subsection. Upload attaches originals; Advanced conversion is unchecked by default. Display one row per authorized PDF with title, original bytes, actual metadata-only page count and text-sized actions. Title/eye share protected viewer; download keeps original filename. Use one exact-version sequential PDF.js queue with no rasterization. Display ellipsis pending and em dash for unknown; one unreadable member makes the combined page count unknown. Keep translucent summary with file count/original bytes/total pages including OFP.
 
-In **Admin → Edit gallery → Upload media**, **Upload files** accepts mixed
-photos, PDFs and audio in one selection. **PDF** owns the attached-document
-table, replacement/deletion, browser PDF-to-PNG conversion and the historical
-SimBrief OFP/dispatch panel. These forms remain independent of the shared
-gallery-settings form. The **API** tab retains upload API/automation tools.
-Legacy Documents and Images links resolve to Upload media with their original
-section. PDF-only uploads attach originals; conversion requires the unchecked
-opt-in under Advanced.
+- Wrap cards beside each other where actual available width permits, then stack and move under description without JS. Left-align when no description. Text/documents span panel inner width below title/actions; right-align table with padding and keep one-line icons. Use ellipsis with full tooltip.
+- Collapsed state shows launcher/count; overlay fits visual viewport and has an independent 12rem scrolling body. Expansion belongs below chosen row in that body. Keep fixed-layout bounded control table so controls cannot widen the description row; use local horizontal scroll on narrow screens. Preserve tags, breadcrumbs, dates and other controls.
+- Dismiss via Escape, close, launcher or outside click. Native details preserves bounded inline list when JS or Popover API is absent. Reduced motion disables animation. Keep forms' original gallery owner, applet open state and list scroll across in-place replacement. Deleting final PDF preserves music disclosure; see [shared applet ownership](GALLERY_MUSIC.md).
 
-The gallery presents documents in a compact table with title, original byte
-size,
-actual PDF page count and text-sized icons. The title and eye icon open the same
-protected viewer; the download icon retains the original filename. PDF.js reads
-page-count metadata sequentially without rasterizing pages. Unknown or
-unreadable
-counts remain an em dash. A translucent summary stays visible with the
-authorized
-file count, total original bytes and combined page count, including the OFP.
-The public and editor surfaces share one exact-version metadata queue; no PDF
-pages are rasterized for these totals. Pending metadata shows an ellipsis; if
-any
-document is unreadable, the complete total stays unknown instead of omitting it.
-PDF and music cards wrap beside each other when the actual gallery width
-permits,
-then below each other and below the description as space shrinks. Resizing a
-window or opening a side panel changes this layout without JavaScript. Without a
-description they stay left-aligned. Clicking a launcher reveals a small overlay;
-the list body has a 12rem maximum height and scrolls independently. Its count
-reflects authorized documents, and the panel fits the visual viewport. Tags,
-breadcrumbs,
-dates and other gallery controls retain their existing placement.
-The text/document row spans the panel's inner width below the title/actions row.
-The document table aligns against its right padding, all action icons remain on
-one line, and long titles use an ellipsis with the complete title in a tooltip.
-The normal collapsed state shows only the launcher and document count. The open
-list has one compact row per PDF; expanded conversion controls remain below the
-selected document inside that scroll area. Very narrow screens allow
-horizontal scrolling within the document area rather than stacking action icons.
-Expanded controls use a fixed-layout table inside a bounded document column, so
-their descriptions and selects cannot increase the column's intrinsic width and
-compress or overlap the gallery description. Escape, the close icon, the
-launcher
-or an outside click dismisses the overlay. Native details retains the bounded
-inline list without JavaScript/Popover API; reduced motion disables animation.
-Forms stay inside their original gallery ownership. In-place card replacement
-retains the open applet and list scroll; deleting the last PDF preserves any
-music applet. See `docs/GALLERY_MUSIC.md` for the shared disclosure owner.
-
-When a child target is missing, changed away from private before completion, or
-its reserved path belongs to unrelated data, the browser offers explicit
-confirmation to start a fresh private result. This creates a separate generation
-with a new conversion identity, folder and session token; prior markers, files,
-receipts and galleries remain intact. Legacy markers without generation metadata
-remain generation zero. Retries select the latest generation for the exact
-source
-and render key. Only recognized child-target failures offer this recovery;
-source,
-storage and unrelated failures never silently restart. Confirmed restart retires
-only obsolete browser-side packages, never previously acknowledged server pages.
+For child-target restart versus exact replay, use the
+[source-owned recovery rules below](#conversion-recovery-and-publication).
 
 Administrators can expand PNG conversion controls, hide/show a document, or
 confirm deletion directly from the table. All enhanced actions update in place.
@@ -134,15 +50,6 @@ photo
 requests do not load document storage. Authenticated conversion controls reuse
 the
 existing Admin uploads owner rather than adding a parallel upload module.
-
-A deleted destination is reported separately from a missing original PDF.
-Submitting Convert again with unchanged inputs recreates an empty abandoned
-child only
-when its gallery row and physical folder are absent, no pages or image IDs were
-acknowledged, no registered images remain, and no successful first-batch receipt
-exists. The old marker is archived beside the denied JSON sidecars and the new
-session receives a fresh token. Conversions with progress are preserved for
-review.
 
 The existing-gallery **Upload photos** chooser and drop queue also accept PDF
 originals. PDFs show a document tile rather than an unsupported-image warning.
@@ -224,22 +131,18 @@ now returns HTTP 409 and asks the administrator to reload and use the browser
 converter. The server-side rasterizer helper remains only for CLI and test
 compatibility consumers; no browser action invokes it.
 
-An unresolved browser conversion retains its original document, DPI and target.
-Replay receipts bind the exact ZIP manifest, ordered page numbers and PNG byte
-hashes. Begin/resume reconciles stored success receipts before requesting more
-pages, so a lost acknowledgment does not cause stored pages to be uploaded
-again.
-A replay with changed grouping or bytes is refused, preserving the target.
-Submitting Convert again with the exact same source and render settings can
-recover an empty orphaned child marker only when its gallery row, physical
-folder, registered pages, image rows, and first-batch receipt are all absent;
-the old marker is archived and a new session token is issued. Any changed
-source or render settings still requires explicit confirmation.
+## Conversion recovery and publication
 
-Bulk and editor visibility changes reject public, unlisted, draft, and
-unpublished transitions for an incomplete or cancelled reserved child. The
-effective visibility policy also treats stale stored visibility as private.
-Append conversions leave the source gallery's visibility unchanged.
+Unresolved work binds the original document, DPI and target. Receipts bind
+exact ZIP manifest, ordered page numbers and PNG hashes. Begin/resume reconciles
+stored success before asking for more pages. Lost acknowledgment never
+authorizes resending stored pages. Changed bytes or batch grouping refuse.
+
+| Recovery | Admission and retention |
+| --- | --- |
+| Same source and settings, truly empty orphan | Distinguish deleted destination from missing source. Convert again can recreate a child only when gallery row, physical folder, acknowledged pages/image IDs, registered rows and successful first-batch receipt are all absent. Archive old marker beside denied sidecars and issue a new token. Retain progress for review. Changed source or render settings still need explicit confirmation. |
+| Recognized child target failure | Missing child, path occupied by unrelated data, or child no longer private before completion permits explicit confirmation of a fresh private result. New identity, folder and session token; old marker/files/receipts/gallery remain. Generationless legacy markers are generation zero. Retry chooses the latest generation for the exact source/render key. Source, storage and other errors never silently restart. Confirmed restart retires only obsolete browser-side packages; acknowledged server pages remain. |
+| Publication | Bulk/editor visibility changes refuse public, unlisted, draft and unpublished transitions for incomplete or cancelled reserved children. Effective visibility also treats stale stored values as private. Append never changes source gallery visibility. |
 
 ## Verification status
 
@@ -247,6 +150,30 @@ The service and browser lifecycle have focused regression fixtures in the
 repository. Hosted candidate qualification is authoritative. Real-device browser
 qualification and deployment-specific authorization checks remain separate
 acceptance steps; documentation or a fixture pass alone does not establish them.
+
+- Verify stable-ID document replacement, exact source bytes/digest, explicit
+  replace/delete confirmation and confirmed-missing versus unknown projection
+  schema. The service fixture measures the 25-gallery automatic-usage batch
+  with isolated adapters. Verify worker and DB behavior separately if needed.
+- Check private reserved child and append conversion through real authorization,
+  sequential PNG uploads, acknowledgments, resume/cancel and the
+  `.gallery-pdf-conversions/` marker carrying the target ID. Incomplete or
+  canceled children refuse publication. A verifiably completed child can be
+  published. Unrelated paths remain ordinary. An exact reserved child with a
+  missing marker or a reserved-shaped child with an unreadable source retains
+  private visibility. The legacy browser `simbrief_action=convert_pdf_pages`
+  path returns 409 and a reload prompt without running the server rasterizer.
+- Export and photo migration exclude these sidecars. Keep the hidden
+  directories in full filesystem backups and verify with the actual backup
+  tool. Keep real-device and deployment evidence separate from hosted CI.
+
+For title changes, the existing `admin_gallery_music_browser_test.mjs`
+uses production PDF markup/CSS and captures `pdf-title-desktop.png` and
+`pdf-title-mobile.png`. Verify pencil prefill, Enter/blur deduplication,
+Escape, lost/refused response and full-row editing at narrow widths. The
+service/HTTP fixtures protect exact bytes/provenance, stale/collision/path
+refusal, index-commit rollback and actual OFP download names. Installed WinApp
+delivery, deployed attachment approval and real flights remain separate.
 
 ## Admin storage accounting
 
@@ -299,6 +226,17 @@ snapshot through the existing refresh workflow. Migration
 `202610190001_gallery_attachment_storage.php` creates the accounting table;
 older job v2 state is retained but not resumed as a v3 import. No media rewrite
 is involved. Missing/unavailable schema fails the report visibly.
+
+### Feature and storage acceptance
+
+Use the rendered Features form on a disposable DB/HTTP fixture. Disable PDF and
+music independently. Check physical and Smart galleries, player/table/pickers,
+conversion, GET/HEAD and stale actions. Compare exact original hashes before
+and after. With both OFF, preserve unrelated rendering. With Lightbox also OFF,
+remove an otherwise empty tab and normalize the old URL. Re-enable both and
+verify that the same originals and Smart playlist return. Manually check large
+libraries, unreadable storage, OFF/ON reload, mounted upload panels and all four
+EN/CS/DE/SV locales.
 
 ### Update all run diagnostics
 

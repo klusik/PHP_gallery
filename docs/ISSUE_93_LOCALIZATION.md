@@ -1,17 +1,13 @@
-# Issue 93: effective language and authored metadata
+# Effective language and authored metadata
 
-Investigation: 2026-10-06. Source:
-https://github.com/klusik/PHP_gallery/issues/93.
+<a id="cause-and-request-contract"></a>
 
-## Cause and request contract
+## Request language ownership
 
-`translation_bootstrap_request()` already resolves the request language, and
-`translation_active_language()` is the authority used by UI `t()` calls. Several
-presentation paths passed raw database rows directly to their views, bypassing
-the authored-content service. Changing the resolver alone would not fix them.
-
-The content service now defaults to the same effective language. Explicit
-language arguments remain supported. Admin session preference precedes the
+`translation_bootstrap_request()` resolves the request. Both UI `t()` and
+authored content use `translation_active_language()` by default. Prepare
+presentation through the authored-content overlay. Explicit language arguments
+remain supported. Admin session preference precedes the
 persisted Admin cookie, with the historical shared cookie as fallback. Public
 requests use permitted query selection, public session override, public cookie,
 then site-wide `public_language`; `lang=default` clears the visitor override.
@@ -21,21 +17,23 @@ Admin and public preferences remain separate. There is no persisted per-account
 language column: personal language persistence is browser-local, not a users-row
 setting. Logging in does not make public requests use the Admin language.
 
-## Presentation audit
+<a id="presentation-audit"></a>
 
-| Surface | Result |
+## Presentation ownership
+
+| Surface | Effective-language contract |
 | --- | --- |
-| Public home physical gallery titles/descriptions | Fixed missing batch overlay after pagination. |
-| Public gallery and physical subgallery titles/descriptions | Existing shared overlay retained. |
-| Image titles/captions, lightbox and lazy metadata | Existing shared overlay and explicit request-language forwarding retained. |
-| Breadcrumbs | Fixed raw ancestor and current-gallery labels. |
-| Page titles, SEO description, Open Graph, JSON-LD | Existing resolved gallery/image fields retained; fixed social-preview photo captions when a configured cover is outside the selected photo page. |
-| Favorite header navigation | Fixed missing overlay after listing policy. |
-| Admin gallery workspace and parent labels | Fixed missing overlay after source tree ordering; compact reads include verified source-language metadata. |
-| Gallery editor heading | Fixed presentation copy; editable source title/description remain canonical. |
+| Public home physical gallery titles/descriptions | Batch overlay after pagination. |
+| Public gallery and physical subgallery titles/descriptions | Shared authored-content overlay. |
+| Image titles/captions, Lightbox and lazy metadata | Shared overlay and explicit request-language forwarding. |
+| Breadcrumbs | Localize ancestor and current-gallery labels. |
+| Page titles, SEO description, Open Graph, JSON-LD | Resolve gallery/image fields and social-preview captions even when the configured cover is outside the selected photo page. |
+| Favorite header navigation | Overlay after listing policy. |
+| Admin gallery workspace and parent labels | Overlay after source tree ordering. Compact reads retain verified source-language metadata. |
+| Gallery editor heading | Localize the displayed heading. Editable title and description retain canonical source text. |
 | Image editor | Source fields and separately labeled translation fields remain canonical by design. |
-| Picture Game | Fixed gallery heading, photo titles/captions and physical source-gallery labels after eligibility selection. |
-| GPS maps / flight map gallery title | Fixed gallery/marker overlays and language-sensitive marker cache identity. |
+| Picture Game | Resolve gallery heading, photo titles/captions and physical source-gallery labels after eligibility selection. |
+| GPS maps / flight map gallery title | Overlay gallery/marker text and bind marker cache identity to language. |
 | Smart Gallery definitions | No localized variant exists for their own authored title/description. Virtual IDs never enter physical translation lookups. Existing translated physical provenance and images remain supported. |
 | Public search / progressive and deferred results | Existing active-language queries and batch overlays retained. |
 

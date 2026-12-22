@@ -1,22 +1,14 @@
 # Schema policy for application changes
 
-Read this reference before changing schema observation, security/authentication,
-ingestion, destructive operations or optional presentation. It preserves the
-behavior formerly specified in root AGENTS; observation belongs to
-`app/services/schema_inspection.php`, policy to the named domain services.
-See [DATABASE.md](../DATABASE.md) and [TESTING.md](../TESTING.md) for permanent
-architecture and regression ownership. Follow the [root verification and branch
-rules](../AGENTS.md#mandatory-agent-verification-contract).
+For schema observation, security/authentication, ingestion, destructive
+operations or optional presentation, start with the
+[scoped authority](../app/AGENTS.md#schema-and-security-boundaries).
+Use the [migration rules](../DATABASE.md#migration-system) and existing tests
+for the exact prepared candidate.
 
 ## Schema Inspection Reliability Guidelines
-Schema capability checks use explicit `available`, `missing`, and `unknown`
-states at every security-sensitive, mutation-sensitive, and optional
-presentation/reporting boundary. `app/services/schema_inspection.php` owns
-observation and request-local caching; feature policy remains in the
-security/access services, `app/services/mutation_schema_policy.php`, or
-`app/services/presentation_schema_policy.php` according to risk. Do not
-reintroduce ambiguous boolean existence checks at a boundary that must
-distinguish confirmed absence from inspection failure.
+The scoped three-state policy applies here. Use risk-specific access services,
+`mutation_schema_policy.php` or `presentation_schema_policy.php`.
 
 NSFW Guard is the first converted security-sensitive caller. Preserve its
 three-state policy: complete schema uses normal protection, confirmed
@@ -38,27 +30,29 @@ objects restricted to validated table/column identifiers. The generic disabled
 state applies only when a feature has a real configuration switch; NSFW Guard
 currently has none.
 
-The security pilot established the result shape and naming, public/Admin
-presentation,
-bounded logging, and the request-local query budget. The completed conversion
-keeps
-those structured result names stable unless a concrete future requirement proves
-a
-deficiency. Policy code should prefer the explicit state predicates over
-repeated
-raw array-key checks. Migration execution is a cache invalidation
-boundary: successful schema DDL, duplicate-DDL replay, migration-ledger
-bootstrap, and successful repair callbacks must clear request-local schema
-inspection results before same-process validation. Data-only statements should
-not invalidate schema capability state.
+The security pilot established stable structured result names, bounded logging
+and the request-local query budget. Prefer explicit state predicates to raw
+array-key checks. Keep result names until a concrete requirement proves a
+deficiency.
+
+### Migration cache invalidation
+
+After successful DDL (`CREATE`, `ALTER`, `DROP`, `RENAME`), duplicate-DDL replay,
+ledger bootstrap or successful repair callbacks, clear request-local schema
+inspection results before same-process validation. Data-only changes leave the
+schema capability cache intact.
+
+### Migration callbacks and upgrade coverage
 
 Migration callbacks must also tolerate an older runtime owner already included
 before updater activation. Replacing its bytes and using `require_once` cannot
 provide newly added functions in that PHP process. Load migration-owned bootstrap
 files with independent symbols and use the explicit PDO; do not couple a callback
 to new runtime adapters or silently swallow undefined-function failures. Cover
-actual callback execution after an old-model/file-swap vector, populated branches,
-replay and SQL-error rollback in hosted integration, alongside fresh installation.
+actual callback execution after preloading an older owner and replacing its
+bytes. Use populated inputs, an undefined-call negative control, explicit PDO
+ownership, replay and SQL rollback in hosted integration. Fresh-install coverage
+is separate.
 
 ## Gallery access and administrator authentication
 
@@ -217,8 +211,5 @@ Optional presentation/reporting callers use
   voting budget, zero-query lazy registry construction, exact capability
   registry, source-boundary audits, and redaction checks.
 
-The schema-inspection reliability roadmap is complete. Permanent behavior
-belongs in this policy reference, scoped `AGENTS.md`, `ARCHITECTURE.md`,
-`CODEMAP.md`, `DATABASE.md`, `README.md`, `TESTING.md`, release notes, and the
-administrator manual. Do not recreate a temporary phased roadmap in release
-packages.
+The schema-inspection rollout is complete. Keep active behavior under this
+policy and the existing [regression owners](../TESTING.md#whole-tree-source-contracts).

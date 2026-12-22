@@ -616,6 +616,13 @@ namespace {
         ) === ['archive-maintenance-work'],
         'Admin log retention must use the dedicated archive worker module.',
     );
+    foreach (['analysis', 'execution'] as $phase) {
+        maintenance_center_test_assert(
+            maintenance_center_task_runtime_modules('logs.export', $phase)
+                === ['archive-maintenance-work'],
+            'Complete Admin log exports must use the dedicated archive worker module in ' . $phase . '.',
+        );
+    }
     maintenance_center_test_assert(
         maintenance_center_task_runtime_modules(
             'database.logical',

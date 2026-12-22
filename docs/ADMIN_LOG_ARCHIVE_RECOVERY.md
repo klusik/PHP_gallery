@@ -55,6 +55,13 @@ recovery on your installation.
 
 ## Maintenance diagnostics workflow
 
+Use the [compact archive layout](ADMIN_DESIGN.md#admin-information-density).
+Keep advanced diagnostics in a collapsed disclosure and keep filters, detailed
+policy and diagnostics on demand on narrow layouts. Preserve authorized access
+to historical and segmented archives independently of cleanup. Distinguish
+confirmed removal receipts from current inventory observations. Keep existing
+server-backed routes, navigation and actions.
+
 Open **Advanced maintenance diagnostics** below the archive list. **Archive
 processing** shows the recorded state, eligible live rows, progress, last
 publication, and next eligible opportunity. Published counts show completed
@@ -87,6 +94,10 @@ The cleanup status aggregates ordinary progress; it does not create one warning
 per removed file.
 
 ## Zero orphaned archive artifacts
+
+Reconcile under the archive lease before allocation. Test hard process loss
+and repeated failures independently of exception cleanup. Publish and verify
+archive segments before deleting their exact represented row identities.
 
 A retry must have one deterministic, durably owned workspace for its archive
 job. Before allocating or writing any retry data, the worker reconciles the

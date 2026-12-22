@@ -46,13 +46,7 @@ Early-return/error pages do not publish a completed component; their private
 request-local observation expires with that request. It is not a whole-request
 counter and must not be compared directly with total SQL counts.
 
-The existing schema inspection fixture exercises known, missing and unknown
-results, disabled collection, cache-hit exclusion, identifier revalidation,
-supported types, private-error exclusion and overflow accounting. No tests or
-database execution were run locally for this implementation. Hosted
-qualification remains required. The component identifies candidates for later
-measurement; it does not demonstrate latency savings or justify eagerly
-loading unrelated capability schemas.
-
-No TeX manual impact: this diagnostic-only component changes no public controls,
-inspection policies, authorization or administrator operating procedure.
+The existing schema inspection fixture covers known, missing and unknown,
+disabled collection, cache-hit exclusion, identifier checks, private errors
+and overflow. Keep it in exact-candidate hosted qualification. A diagnostic
+count gives neither latency savings nor permission to load unrelated schemas.

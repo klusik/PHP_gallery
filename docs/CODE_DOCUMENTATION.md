@@ -17,39 +17,11 @@ release history.
 
 ## File attribution
 
-First-party source uses native comment syntax. Keep the shebang first and
-preserve licenses, useful comments and third-party attribution. The leading
-header identifies Project: PHP Gallery, Repository:
-https://github.com/klusik/PHP_gallery, the exact repository-relative File:,
-Module Type:, a factual Purpose:, concrete Responsibilities:, and
-Author: Rudolf Klusal. Preserve existing Contact:, License: and maintenance
-notes;
-do not manufacture a new license.
+[New-file attribution](AGENT_AUTHORING.md#new-file-attribution) and [the checked example](AGENT_AUTHORING.md#php-added-optional-parameter-and-structured-result) complement these scanner-specific rules. Preserve shebang, licenses, comments, upstream credit and any Contact/License/maintenance notes. The native leading header needs Project: PHP Gallery, Repository: https://github.com/klusik/PHP_gallery, exact repository-relative File, Module Type, Purpose, Responsibilities and Author: Rudolf Klusal.
 
-PHP may put its strict-types declaration before or after that header. Batch
-files
-may keep their leading @echo off. A name inside a string, fixture body or later
-comment is not a source header. YAML and Apache .htaccess use hash comments;
-HTML and first-party SVG use HTML/XML comments (after a required prolog);
-TeX uses percent comments. New Markdown guides use an HTML metadata comment
-before prose, as this guide does. Existing licenses and upstream credits remain
-unchanged. JSON, binaries and generated artifacts receive attribution through
-their owning source/generator and repository metadata; adding comments to JSON
-is invalid.
-
-The shipped telemetry assets have a byte-identity compatibility contract.
-Their shared File field is exactly
-`public/assets/usage.js (canonical); public/assets/telemetry.js (compatibility copy)`.
-Only those two paths accept that identity. Keep their comments and line endings
-identical; this is not a general copied-header exemption.
-
-[inventory.php](../scripts/source_contracts/inventory.php) owns discovery and
-native header parsing. Its report names pruned directories and counts other
-formats. Do not scan live configuration, custom CSS, uploads, caches or agent
-state for documentation metrics. Its exact-path provenance registry identifies
-the four upstream flag SVGs and Bootstrap-derived brands.svg using existing
-README/license evidence; newly added first-party SVGs are still checked. Do not
-relabel vendored sources as first-party or broadly exclude SVG/HTML/YAML/TeX.
+- PHP strict-types may surround the header; batch may keep leading `@echo off`. Ignore strings, fixture bodies and later inline text as header proof. Use native comments: YAML/.htaccess hash, HTML/SVG XML after required prolog, TeX percent, new Markdown leading HTML metadata. JSON, binary and generated attribution belong to source/owner metadata.
+- Preserve exact byte identity of `public/assets/usage.js` and `public/assets/telemetry.js`. Only these paths accept the dual canonical/compatibility File field. Header, bytes and line endings match.
+- [Inventory](../scripts/source_contracts/inventory.php) owns discovery/headers, reports pruned and other formats, excludes private/install state and identifies the four legacy flag icons plus `brands.svg` from retained license/README. Do not follow private config/custom CSS/uploads/cache/agent data. First-party SVG/HTML/YAML/TeX are still subject to the gate.
 
 ## Declarations and data shapes
 
@@ -164,79 +136,14 @@ constants; that does not justify duplicating application policy.
 
 ## Enforcement and integration
 
-[source_header_author_test.php](../tests/source_header_author_test.php) enforces
-all seven standard native header fields: project, repository, exact file
-identity,
-module type, purpose, responsibilities and exact author. Each field needs its
-own content. The whole-tree zero gate rejects reliable attribution findings.
-The new guides' Markdown metadata is checked by the disposable-fixture suite.
-[function_documentation_test.php](../tests/function_documentation_test.php)
-remains
-the historical named PHP/JS presence gate, now sharing discovery and PHP
-parsing.
-Its JS check no longer borrows a docblock across intervening code.
+| Gate or tool | Exact boundary |
+| --- | --- |
+| Header and historical presence | `tests/source_header_author_test.php` requires all seven independent native fields in the zero gate. Disposable fixture checks Markdown metadata. `tests/function_documentation_test.php` reuses discovery/parsing without borrowing a JS block across intervening code. |
+| Source and policy inventory | `scripts/check_source_documentation.php` inventories broader declarations/shapes; `scripts/check_policy_constants.php` inventories definitions, lexical consumers and named assignments/timers/CSS/script candidates. Both accept `--json`, `--strict`, `--root=PATH` and repeated `--path=RELATIVE`. 0 means inventory produced by default, 1 for any strict finding, 2 invalid option/path or unreadable source. The [central owner](../TESTING.md#whole-tree-source-contracts) requires integer-zero for reliable scoped findings and distinguishes advisory or incomplete evidence. Disposable inventory/changed-source/zero-policy tests run in PHP regression. |
+| MVC ownership | [Scoped MVC](../app/AGENTS.md#strict-mvc-requirement) and `scripts/check_mvc_boundaries.php` guard exact core/security SQL/PDO, state-map discovery/OAuth/duplicate-detector/Viewer anti-automation, nullable report-job checkpoints and their split parts. No extension into unreviewed siblings. Security facade setup-lock mutation belongs to auth_accounts. Mobile WebDAV retains request-stream reads and uses service-owned filesystem changes; its controller/parts refuse direct filesystem mutation. |
+| Changed declaration | `php scripts/check_source_documentation.php --changed --json`: PASS 0/FAIL 1/BLOCKED 2, HEAD/change/discovery/move/doc-regression counts, value-free path/line/identity/rule and safe coverage/blocked details. No index/checkout/base/commit/live changes. Missing HEAD blocks. |
 
-[check_source_documentation.php](../scripts/check_source_documentation.php)
-reports
-broader headers, classes, callbacks, properties, parameters, returns and loose
-shapes. [check_policy_constants.php](../scripts/check_policy_constants.php)
-reports
-definitions, lexical consumers, assignment/timer candidates, CSS durations and
-script assignments. Both accept `--json`, `--strict`, `--root=PATH` and repeated
-`--path=RELATIVE`. Default exit zero records successful inventory generation.
-Strict mode exits one for any finding, including advisory findings from the
-policy CLI. Bad options, unreadable source or excluded/missing selections exit
-two. Use the central audit for the required distinction between reliable
-findings, advisory review and incomplete evidence.
-
-The central PHP regression runner discovers the disposable inventory,
-changed-source and zero-policy fixtures. The required shared source owner
-retains both whole-tree inventories and requires integer-zero caps and zero
-reliable findings. Changed-source checks retain scoped status and reports for
-the profiles that register them. [Whole-tree source contracts](../TESTING.md#whole-tree-source-contracts).
-
-The strict MVC suite also enforces the narrow core-helper and security SQL/PDO
-rule after the three persistence-owner migrations. Existing HTTP and session
-compatibility boundaries retain their documented ownership.
-The converted discovery, Google OAuth, duplicate-detector and viewer
-anti-automation
-services take caller-owned state maps; the report-job service part takes a
-nullable
-checkpoint.
-Their exact service files and split parts additionally forbid direct session
-globals. This narrow guard does not reclassify unreviewed report siblings.
-The security compatibility facade and its future split parts additionally reject
-direct filesystem mutation after setup-lock ownership moved to auth_accounts.
-The converted mobile_webdav controller and future parts reject direct filesystem
-mutation; request-stream reads and service-owned cleanup remain allowed.
-
-The separate enforcement command is
-`php scripts/check_source_documentation.php --changed --json`. Its report
-carries
-status (PASS/FAIL/BLOCKED), summary (HEAD base, discovered/byte-changed files,
-added/changed/unchanged declarations, moved subset, doc regressions and
-findings),
-value-free path/line/identity/rule findings, safe blocked reasons and coverage
-limits.
-Exit 0 means the bounded gate passed; 1 means findings; 2 means coverage
-blocked.
-
-Namespace/owner identities and executable-token fingerprints ignore header-only
-edits, ordinary formatting and unchanged legacy bodies. Removing documentation
-still fails. A changed body/signature requires the current implemented contract.
-Exact cross-file moves are matched after same-path originals are consumed, so a
-copy is still new code. Scoped --path runs compare selected files only;
-whole-tree
-mode also consumes removed source files to identify moves. No Git index,
-checkout, baseline, commit or live data is written; missing Git/HEAD cannot
-pass.
-
-PHP, JS modules and inline HTML scripts are scanned, including nested template
-expression callbacks. Ordinary markup and CSS/YAML/SVG/TeX use the separate
-native-header gate. Python declarations use AST coverage. Shell, PowerShell and
-batch declarations have bounded changed-source coverage. Unknown script
-languages, unsupported lexical forms and semantic aliases follow the documented
-coverage rules. [Declaration coverage](../TESTING.md#documentation-and-declaration-types-across-php-javascript-and-python).
+Compare namespace/owner identity and executable tokens. Ignore header/formatting and unchanged legacy bodies; documentation removal fails, executable/signature changes require current implemented contract. Consume same-path originals before exact cross-file moves; an unchanged copy is new. Scoped `--path` only compares selected files; full tree sees removed origins for move attribution. Keep PHP, JS including inline HTML, nested templates/callbacks, native Python AST, bounded shell/PowerShell/batch coverage and separate native headers. Unknown script format/aliases follow [the declared coverage rules](../TESTING.md#documentation-and-declaration-types-across-php-javascript-and-python).
 
 ## Changed runtime policy enforcement
 

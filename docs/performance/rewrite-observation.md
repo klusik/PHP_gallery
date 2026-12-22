@@ -82,12 +82,8 @@ replacement regression evidence. Its high-impact regression risk is stale route
 syntax after managed policy replacement, while authentication and media guards
 remain independent.
 
-The motivating exact-source trace found roughly 57 ms in 120 card detail/media
-URL pairs. The compiled Smart route already included `updates_filesystem.php`,
-which made the earlier declaration-only exclusion bypass every memo hit. This
-change targets that observed mismatch. Its actual benefit still requires a
-source-qualified paired comparison; elapsed diagnostic spans alone are not
-anonymous HTTP acceptance evidence.
+[Original measurement and false-bypass evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/rewrite-observation.md).
+Use exact source-qualified paired requests for performance claims.
 
 `url_rewrite_settings_test.php` retains strict marker success/failure and route
 expectations and adds repeated-hit snapshots, corrupt/missing markers, changed
@@ -97,10 +93,5 @@ assertions: declaration alone preserves a genuine HIT, while actual writes
 invalidate it and latch bypass through subsequent replacements and resets.
 A later unmarked fixture independently proves the legacy-owner latch. The
 existing updater safety fixture checks the real mutation owners against private
-temporary marker files, including failure after a partial preparation. Hosted
-native qualification and paired requests are recorded with the exact candidate
-in issue #404; no local audit or generator replaces those checks.
-
-No TeX manual impact: existing URL syntax, rewrite preferences, diagnostics,
-supported host compatibility and updater operations remain unchanged; this
-document records an internal request observation lifetime.
+temporary marker files, including failure after a partial preparation. Current hosted exact-source
+qualification is separate from the isolated writer fixture and measured HTTP.

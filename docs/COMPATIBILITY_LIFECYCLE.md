@@ -7,6 +7,18 @@ Older Tk-specific entries below are historical evidence, not authorization
 to execute or preserve a retired UI. Preserve data and shared compatibility
 contracts; remove discovered retired implementation remnants in the same change.
 
+## Locate a compatibility boundary
+
+Use the relevant record and [retirement evidence](#retiring-a-record). Unknown
+adoption never authorizes removal.
+
+- WinApp: [desktop and upgrade recovery](#winapp-desktop-startup-and-upgrade-recovery),
+  [linking and legacy uploads](#identity-linking-and-legacy-uploads).
+- Server: [legacy route and delivery contracts](#route-1--query-routes-and-clean-url-aliases),
+  [failed upgrades](#failed-updater-jobs).
+- Release: [retained synchronization receipts](#reviewed-main-ancestry-and-historical-synchronization-receipts)
+  and [current release lifecycle](RELEASE_LIFECYCLE.md).
+
 ## AI claim recovery
 
 The upload automation controller and shared WinApp AI worker own the optional
@@ -203,64 +215,19 @@ Current macOS EDR source and lifecycle fixtures qualify bounded decode, screen
 capability decisions and SDR fallback. Physical HDR presentation remains a
 distinct acceptance condition. [WinApp qualification](WINAPP_GUI_BACKENDS.md).
 
-## Experimental Canvas gallery renderer and native fallback (historical)
+<a id="experimental-canvas-gallery-renderer-and-native-fallback-historical"></a>
 
-This section records the pre-2.2.0 Tk renderer experiment and its former
-retirement criteria. Both Tk renderers and their selector have been retired.
-Its defaults, fallback instructions and measurement gates no longer govern
-current WinApp development. Keep the evidence, not the implementation.
+## Linked Photos metadata cache
 
-Owners: WinApp native gallery viewer, the bounded Canvas grid presentation helper,
-and the shared UI theme. Issue #399 adds a retained Canvas renderer. The strict
-persisted setting `experimental_canvas_gallery_renderer` defaults to True for
-new profiles and legacy profiles missing that key; an explicit saved False is
-preserved. The choice is resolved once at application startup before any gallery
-opens. `PHP_GALLERY_CANVAS_GRID` takes precedence: absent uses the saved choice,
-exact `1` selects Canvas, and exact `0` or any other present value selects
-native widgets.
-
-On 2026-11-17, after the user's positive desktop scrolling experience, the owner
-changed the product default to Canvas. This is a product priority decision, not
-a statistical PASS. The historical G4 NO-GO remains valid for its measured
-workload and is not reclassified. Physical display smoothness, installed-client
-acceptance, screen-reader parity and general accessibility remain unknown.
-Hosted Tk interaction/resource tests and feedback proxies do not establish
-those properties; native widgets remain the explicit fallback.
-
-The fallback preserves the existing interaction and accessibility path while
-candidate correctness, performance and accessible operation are qualified.
-
-Photos also keeps a separate in-memory current-session cache of complete
-ordering metadata only, bounded to four galleries and 10,000 rows total. Its
-60-second freshness begins at the start of a complete fetch. A reopen can show
-the cached ordering immediately while a normal full refresh proceeds. This
-metadata never authorizes or renews binary-media proof; proof identities and
-TTLs are unchanged, and no image bytes or decoded-image pool are added. RAM
-thumbnail lookup precedes background proof refresh, pending disk I/O does not
-suppress a RAM hit, and late binary responses cannot replace the currently
-matching image. A RAM miss, including an evicted or expired entry needing proof, still waits for catalogue reconciliation before disk or network fallback. Renewal, workspace close and HTTP 401/403/404 clear the cache;
-an interrupted refresh may retain an older unexpired complete snapshot. Without
-a complete current-session metadata snapshot, the first newest-first open still
-requires a serial ascending API read because the server has no reverse cursor
-and the disk tree cache lacks photo IDs/titles. The cold-open delay remains
-unqualified. For a timeout while awaiting response headers on the read with phase `media` and route `app_linking_media`, with no HTTP status, the validated prefix and cursor are retained. One full refresh invocation permits at most one automatic retry, and only when the prior physical completion event is absent or set. If it is unset, the refresh returns the existing error without waiting or scheduling another attempt, preserving the safe cursor for manual Retry. The retry uses the existing per-request timeout; neither that limit nor metadata freshness is extended. Cancellation, authorization failure, or a malformed response discards partial state. HTTP 429 continues through its existing quota/Retry-After path. A cold open still requires the complete ordered scan.
-
-The fallback preserves the existing interaction and accessibility path while
-candidate correctness, performance and accessible operation are qualified.
-Retirement requires reproducible paired performance evidence, all interaction
-and security gates, explicit accessibility acceptance and owner approval; no
-version, usage or production adoption is inferred. Media proof/authorization,
-cache identities, worker cancellation, generation fencing and Tk-thread image
-publication remain owned by the existing viewer. A renderer change grants no
-new network or mutation authority. See the permanent
-[experiment record](performance/issue_399_virtualized_canvas.md).
+The separate [Photos metadata-order cache](performance/issue_399_virtualized_canvas.md#current-photos-metadata-order-cache)
+retains its four-gallery/10,000-row/60-second bounds, independent media proof,
+invalidation and bounded resume rules. No renderer change grants network or
+mutation authority.
 
 ## Linked flight report delivery and document titles
 
 Owners: delegated upload controller, existing PDF attachment service and WinApp
-flight finalization. On 2026-11-15 the Palermo–Prague session retained all four
-PDFs locally but had `local_only=true` and no receipts. Its legacy UI still
-displayed an uploading phase; this was not evidence of a server request.
+flight finalization.
 New linked sessions require same-gallery PDF receipts through the existing
 upload grant. Read-only links and saved legacy keys cannot grant that authority.
 The target is reauthorized under the gallery lock. Lost replies use the shared
@@ -363,375 +330,37 @@ first installed-upgrade delivery are unverified until deployment acceptance.
 
 ## Identity linking and legacy uploads
 
-The durable uploader queue supports both linked and existing API-key modes.
-`watch-drain.json` version 2 adds ordered generation IDs, exact target/scope,
-retry deadlines and an explicit final-scan barrier. Version-one recovery keeps
-its original exclusions/cutoff; a zero cutoff never becomes its checkpoint.
-Multiple pending old paths have no provable FIFO order and block for review.
-Native notification absence retains periodic reconciliation as permanent
-portable support. Original fingerprints may be unknown; a changed historical
-source then requires review instead of automatic reupload. The owning contract
-is [UPLOADER_QUEUE.md](UPLOADER_QUEUE.md).
+- **Queue compatibility.** Both upload modes use [the durable queue](UPLOADER_QUEUE.md). Preserve version 1 exclusions/cutoff (zero is never a checkpoint); multiple unordered legacy pending paths require review. Version 2 binds generation order, exact target/scope, retry deadlines and the final scan barrier. Both versions accept either Windows separator direction while retaining case and lexical/source/owner checks. Recover reordered v2 `pending` only when verified item records and path counts agree, preserving Finish evidence. Portable reconciliation remains when notifications are unavailable. A changed historical source without a trusted original fingerprint requires review. Installed prevalence and recovery acceptance remain unknown.
+- **Upload admission.** Bounded inventory/upload rate families retain authorization, content and global protections; charge atomic per-original work, per-request binding and one unit for older callers. Do not reset existing lock deadlines. Older servers without Retry-After use bounded backoff. An additive pre-storage 503 header or matching hash is never a durable receipt; unknown dispatch remains blocked without one. Preserve strict active nonce/version checks and idle helper tickets without capture continuation. Installed Windows and deployed hosts still need qualification.
+- **Idle upgrade.** Bind idle intent before helper launch. An older idle ticket without a matching checkpoint is accepted only after Qt verifies profile admission. Retain the bridge while supported installations issue those tickets. Real installed fix acceptance is open.
+- **Browser interoperability.** Use the truthful `PHPGalleryUploader` User-Agent. No provider exception, browser impersonation or relaxation of TLS, redirect, cache, type or authorization checks. Keep separate HTTP/transport and unavailable diagnostics. Classic upload does not prove linking readiness. Connect may default a scheme-less installation host/mount to HTTPS and suggest the saved API address without exposing its key. Keep exact issuer and direct localhost HTTP support; gallery choice follows consent.
+- **Retry and observability.** Connect again cancels the previous listener, discards owned events and waits for worker exit before fresh approval. Keep the saved key/target; replace rolling credentials only after issuer/Admin/scope verification. Bounded Security events for request, session, claim, consent and initial exchange require diagnostic admission, log and rate storage. Keep fixed reason/status and attempt/exchange correlation; refresh reporting stays separate and diagnostic failure does not alter the protocol response.
+- **Legacy profile and issuer.** A verified unmigrated API-key profile remains eligible for startup, ordinary restart and nonce-bound continuation. Pre-nonce helpers require explicit choice. Match issuer to the raw public request path rather than rewritten `SCRIPT_NAME`; preserve exact origin/mount, scheme requirements, legacy explicit issuer precedence, direct `public/index.php` support and verified public login/consent paths. Owner-only inspection can fall back to a safe public request with invalid issuance settings without granting new authority or changing grant ownership. Real upgraded-client, prevalence and rewritten-hosting acceptance remain open.
 
-Windows CI reproduced a continuation refusal when a journal recorded the same
-folder with forward slashes: the host accepted it but the durable queue reader
-compared its spelling literally. The reader permanently supports either Windows
-separator direction for v1 and v2 while preserving case, lexical boundary and
-all existing ownership and source checks. This narrow compatibility is retained
-because persisted journals can outlive the client version that wrote them;
-installed prevalence and installed-client recovery remain unknown.
+[Prior fixture and incident evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L339-L450) retains case-specific Qt/Tk results, response details and recorded unknowns.
 
-The Watcher queue also preserves recovery for a reordered version-two
-`pending` list when the verified item records and path counts agree. This
-support belongs to `WatchQueueStore` as long as persisted version-two captures
-can outlive their application process. It preserves the original item and
-Finish evidence. The hosted Tk and Qt restart fixtures exercise the damaged
-projection with a disposable profile. Its prevalence in installed profiles is
-unknown.
+**Linking readiness and classic uploads.** [The M1 owner](APP_LINKING_PHASE_0.md#experimental-linking-implementation-and-operating-prerequisites) retains version-1 discovery, exact issuer, separate secret and complete core schema, narrowing only the unavailable optional capability. Hashed request/PKCE needs no new migration. Handle is short-lived and grants no authority; authenticate Admin then bind via CSRF and show consent. Approve/Cancel alone starts one-use loopback. Older identity grants gain no listing; explicit list includes Admin private/unpublished, selection grants no upload, and upload scope is independently approved. Retain gallery-scoped classic `pgu_` auth/response and owner revocation across historical issuers only for the same Admin/database without extending bearer scope. Preserve actual mixed-version behavior until installed/deployed evidence proves retirement. M1 source and the cross-version HTTP pairs are archived below; installed support remains separate.
 
-The observed 1.0.9 regression included inventory HTTP 429 after thirty
-inventory/upload pairs in five minutes, followed by an erroneously closed
-capture interval and 22 synthetic-regression equivalents outside the old queue.
-Client logs establish the stop and exclusion mechanism; production limiter
-state and hosting 503 origins were not available. Authentication expiry was
-not evidenced as that incident's cause. No historical production screenshots
-or recovery records are part of source migration/testing.
+| Boundary | Compatibility to retain |
+| --- | --- |
+| Search and chooser | Two temporary expressly approved typeahead bundles fit original scope widths; use existing gallery/tag data. Grant/server absence or >10,000 catalog rows uses paged listing plus local title filter. Retain separate browse/upload/live worker bindings, exact issuer/account/scope checks and targeted expiry/unlink. Address-only recent history in `recent-gallery-links.json` holds ≤20, ranks verified switch first and restores account tree. Saved destination is fallback when older profiles have no browsing history. |
+| Vault and renewal | macOS source launch uses login Keychain, suppresses dialogs on existing items, may restore verified transient approval only within original expiry. Inaccessible vault before refresh fence may permit explicit temporary approval without replacing stored credentials or enabling renewal; after attempted fence retain saved-link recovery. Compatible vault rotation is explicit rolling consent, identity-bound Keychain/Windows storage; older clients keep interactive approval. Use [Apple Keychain guidance](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains); installed switching/vault prevalence remains unknown. |
+| Ordinary Quit | Verified native mode/vault/restart target selection. Without accepted active checkpoint start disconnected; explicit legacy switch only. Credential-free `watcher-restart.json` retains profile/session/nonce/scope/target, filesystem checks and 24-hour age, independent of unchanged updater record. Drain accepted writers and close exact contextual key before capture continuation. On startup restore original issuer/grant and reverify account/gallery, then new contextual access for original FIFO/recorder. Restore partial consumption only while gate closed. Stop/Finish/unlink cancels; terminal/mismatched/expired/uncertain state cannot start new capture. Transient/forced exit requires explicit recovery. |
+| Recovery integrity | Exact gallery/account under current approval, current and legacy journals including verified empty v2 before first scan. Keep terminal markers; diagnose failed phase separately from web approval, without secrets/paths/payloads, and retain latest failure and process shutdown phases. Temporarily unavailable checkpoint/gallery verification keeps bounded same-intent retry. Malformed, wrong scope/identity, revoked or cancelled stays terminal. Installed Windows/macOS and simulator acceptance remain open. |
+| Profile reset | Missing `flights/watcher-profile.json` retains old shared preferences/destination. Confirmed reset creates isolated profile (supported in 1.5.7+); Qt 2.0.9 explicit Start takes precedence over old recovery and may rebind verified selection. Fresh scan preserves pre-existing files; retire queues/continuations/profile protections under Qt while preserving originals/flight data. No capture before mode readiness. Real provider/OneDrive and installed reset cause remain unknown. |
+| Storage UI | Bound card/descendant by actual client and placement surfaces. Current native UI retains desktop/narrow/localized and DPI acceptance separately. Older Tk inset origin and verified 16-pixel overflow are historical, with cache/permission/quota rules unaffected. |
+| Linked target | Verified first-run selection initializes settings then publishes separately; old key and URL remain distinct. Check pending work against saved destination even disconnected. Unbound previews own no target; dispatched/missing/corrupt binding blocks. Local unlink invalidates without choosing classic. Created-gallery shortcut requires original receipt lease, fresh exact status, current authority and separate target verification. Preserve lost-response/same-key resume evidence and pending installed/host acceptance. |
+| Uncertain upload review | Observe exact source/gallery before operator review. Hash observes bytes without proving request or absence. Default No, retain marker/original/ZIP, block same bytes/path across restart and admit only unrelated eligible work. Review does not resend/delete. Original disposable HTTPS lost-reply fixture checks exact Import+Watcher and positive storage with unknown receipt, not activation. |
+| Source deletion | Only Windows verified current successful transfer plus durable ack can delete enabled watched source. Missing/new preference ON, saved OFF stays. Native handle locks writers/replacement, verifies original identity/hash and deletes same opened file. Retain source on failure, uncertainty, remote inventory only, restart/replacement, busy/unavailable handle, manual Import and ZIP. Other platforms retain without path-only unlink; exact candidate disposable fixtures and real installed evidence distinct. |
+| Profile storage | Fixed local Windows drive or owned local macOS volume, unredirected profile. macOS private file under native lock for second mode record; missing/mismatched copies refuse. Cannot detect whole-profile rollback/loss. Close incompatible older processes. No cross-process fence of external filesystem changes. |
+| Settled state and locks | Per Watcher lifetime retain acknowledged exact path/digest/gallery. Changed bytes or restart recheck; inventory failure or expired grant stops original queue with reason. Retry from verified original binding. Explicit local close settles workers and records abandonment without erasing queue/photos/reports/history/credentials or deleting legacy key editor. V2 lock preserves legacy filename fence and binds OS lock; exact verified reopen after native process exit. Unverified/v1 requires inspection. No implied remote completion, uncertainty repair or power-loss proof. |
+| HTTP variation | Same-host direct `http://localhost` with literal loopback endpoints, exact issuer/mount/port. Temporary and rolling grants stay scheme-bound, remote verified HTTPS and legacy offline HTTPS-only. Legacy absolute 30 days/idle seven days, rolling extends both seven days by authenticated use or rotation; retain consumed hashes at least seven days within 4,096 cap. Keep transient old-server approval, expiry/replay fixture and deployed Windows/mixed-version acceptance. Firefox claim requires site-root referrer under exact origin without redirect or path/query. MAMP FastCGI may strip bearer; keep `mod_setenvif` without bypassing controller verification until supported hosts guarantee forwarding. |
 
-New inventory/upload rate families use existing bounded persistence and retain
-authorization/content/global protections. Upload aggregate budgets charge
-original counts atomically; the binding still counts
-requests so existing multipart support remains usable. Unchanged callers retain
-one-unit costs. Existing locks expire at their recorded deadline, without resets.
-New pre-storage 503 admission
-evidence is an additive header; clients lacking it still retain unknown upload
-outcomes. Older servers without Retry-After use bounded backoff. Neither this
-header nor a hash match becomes a durable operation receipt. Unknown dispatched
-uploads remain blocked without one. Active update nonce/version checks remain
-strict; explicit idle helper tickets omit capture continuation. Actual installed
-Windows and deployed-host qualification of these changes is unknown; feature
-BASIC cannot retire those acceptance requirements.
+[Original fixtures, exact checkpoints and installed reports](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L451-L684) preserve source SHA/runs, local and reported Windows/macOS observations, older v1 lock archive validation and unproven host/device behavior.
 
-An installed WinApp 2.0.0 to 2.0.1 update initiated in idle Qt was reported
-to restart in Legacy Tk with an update continuation mismatch. A manual launch
-opened Qt. The idle Qt helper wrapper inherited the ticket's active-capture
-default, so it asked the installed client to resume Watcher. The idle wrapper
-now binds idle intent before launch. The Qt startup owner accepts a verified
-older ticket when profile admission succeeds without a matching checkpoint.
-Keep this compatibility while supported older installations can issue such
-tickets. Installed prevalence and the live outcome with the fix are unknown.
+[Original unintegrated two-copy mode and admission experiments](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L685-L708) record version-2 spelling, cooperation, loss/rollback limitations and Windows gaps. Use the current verified mode admission and target owners; the archived experiments confer no live permission.
 
-WinApp direct linking JSON and media requests use a truthful stable
-`PHPGalleryUploader` User-Agent. A deployed HTTPS verification page was observed
-to reject the same public discovery request without this header while admitting
-it with the client identifier. This is a general HTTP interoperability repair;
-there are no provider-specific exceptions, browser impersonation, relaxed TLS,
-redirect, cache, response-type or authorization checks. The client retains
-separate safe HTTP/transport and server-unavailable diagnostics. Discovery can
-still refuse linking when installation readiness is unavailable; a successful
-classic API upload does not establish browser-linking readiness.
-
-Connect website accepts an installation's host and mount without a scheme,
-defaulting only that user input to HTTPS before normal validation. The saved
-API endpoint can suggest the installation address without passing its key to
-the browser. Installed 1.5.1 evidence shows an album permalink and its public
-route were mistaken for the installation mount. The picker now labels the
-website address and leaves gallery choice until after consent. Explicit direct
-localhost HTTP and exact canonical issuer checks remain supported.
-
-**Connect again** replaces the pending WinApp website request. The linking
-manager cancels the earlier listener, drops events owned by that request and
-waits for its worker to exit before requesting fresh browser approval. The
-saved API key and original upload target remain available. Fresh approval may
-replace a saved rolling credential only after verifying the same issuer,
-Admin and scope. The installed 1.5.2 support report reached the callback
-deadline after initiating a browser request. The result inside that browser
-and installed retry acceptance remain unknown.
-
-When diagnostic admission and Admin log storage are available, website
-linking emits independently bounded Security events for the request,
-browser session, claim, consent and initial code exchange. The log includes
-the fixed reason and HTTP status. An attempt reference joins the browser
-phases, and an exchange reference relates the callback response to the token
-request. Refresh traffic uses its existing reporting. Diagnostics depend on
-the existing log and linking-rate storage. Their failure leaves the protocol
-response available.
-
-Unmigrated but verified API-key profiles remain valid for Watcher startup,
-ordinary restart and nonce-bound update continuation. The 1.5.1 startup report
-showed a fresh empty queue failing before its first scan, consistent with the
-mode admission and recovery checks disagreeing about this profile. Use the
-existing mode, workspace and exact-target checks throughout the handoff.
-Pre-nonce helpers still require an explicit continuation choice because they
-recorded no running intent. Installed prevalence and upgraded-client acceptance
-remain unknown.
-
-The configured linking issuer is confirmed against the raw public request
-path, rather than a hosting rewrite's internal `SCRIPT_NAME`. Exact origin,
-mount spelling, HTTPS/direct-localhost policy and the legacy explicit issuer's
-precedence remain enforced. The direct `public/index.php` entrypoint remains
-supported at that same mount. Browser start, consent and login return paths
-use the verified public issuer. Owner-only grant inspection retains its
-permanent safe-public-request fallback when issuance settings are invalid;
-it does not acquire linking authority or change grant ownership. Real deployed
-upgrade prevalence and rewritten-hosting end-to-end approval remain unknown.
-
-Browser-approved linking remains experimental and unqualified. M1 implements
-version-1 readiness discovery and a browser handoff that reuses hashed
-request/PKCE storage without a schema migration. The handle is short-lived and
-non-authorizing; after ordinary Admin login, CSRF-protected session binding
-leads to explicit consent. Only approval or cancellation starts the existing
-one-use PKCE loopback flow. Core readiness requires the verified exact issuer,
-independent secret and complete core schema; unknown optional capability
-storage hides only that operation. M1 source qualification is green at
-`15978bc6`: BASIC `42098837922` and WinApp `42098837757` (Ubuntu 724 pass,
-12 skip; Windows 734 pass, 2 skip). The original gallery-scoped `pgu_` upload path
-is independent. An explicit new scope can list the ordinary Admin's galleries,
-including private and unpublished ones; older identity-only grants do not gain
-that permission. Selecting a gallery alone is not upload authorization. A
-separate explicitly approved upload scope covers all ordinary Admin galleries.
-
-Native gallery typeahead adds two temporary, expressly approved search
-bundles that fit the original scope columns. It reuses gallery and tag
-storage. An existing listing grant or a server without search readiness
-keeps the original paginated GET and a local title filter. The same fallback
-keeps the picker usable beyond the 10,000-row catalog budget. Keep basic
-listing for older servers and for permissions that do not include search.
-Deployed catalog sizes and mixed-version search use are unknown.
-
-The WinApp links chooser retains live approvals per exact installation in
-memory and identifies saved pairings through existing native-vault binding
-hints. Applying a saved pairing still verifies the exact issuer, account and
-scope. The browsing view and upload target have separate bindings, including
-the session captured by an active worker. Expiry and explicit unlink affect the
-matching pairing. Profile history stores canonical recent addresses in
-`recent-gallery-links.json`, up to 20. A successful switch puts the verified
-browsing address first. Startup uses that address and the existing per-account
-tree selection. Keep the saved destination as a startup fallback for upgraded
-profiles without browsing history. Usage of those profiles is unknown. On
-macOS, startup may
-restore a transient listing grant from the user's Keychain within its original
-expiry, after server identity verification. The application uses the login
-Keychain for source launches. The native adapter suppresses password dialogs
-while operating on existing Keychain items. When the vault is inaccessible
-before a refresh fence can be written, explicit Connect can request a fresh
-temporary browser approval without replacing the saved credential or enabling
-renewal. This fallback serves locked or untrusted source and installed
-launches while retaining their existing profile and permission checks.
-After the refresh fence is attempted, uncertain outcomes still require
-saved-link recovery. Compatible WinApp links can request explicit
-rolling consent and rotate a saved credential from Keychain or Windows
-Credential Manager at startup. Older clients still support interactive
-browser approval.
-Installed multi-link use and the frequency of inaccessible Keychains are unknown.
-Hosted Qt fixtures cover live switching, a rejected switch, restored selection
-with a different saved destination and explicit unlink of one chosen pairing.
-[Apple Keychain implementations](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
-
-Existing linked upload target selection is enabled for a verified local Windows
-profile after native mode/vault/restart qualification at `4fcdd4b5`. Without
-a separately verified active-capture restart checkpoint, the saved linked mode
-starts disconnected and needs explicit selection; only an explicit choice can
-return to the saved API key.
-An active Watcher may now retain ordinary-Quit intent in the separate
-credential-free `watcher-restart.json`, using the same strict profile/session,
-nonce, target, scope, 24-hour age and filesystem checks as the updater envelope.
-The updater payload remains unchanged. Ordinary shutdown first settles accepted
-writers and confirms closure of the exact old contextual key. Startup prioritizes
-the verified saved upload issuer, restores its OS-vault-backed grant and
-reverifies that account/gallery before issuing fresh contextual access and
-admitting the same queue/recorder. Partial record consumption can restore only
-the exact owned claims before the worker gate opens, never an admitted run.
-Stop, Finish and unlink cancel this intent;
-stopped, mismatched, expired or uncertain work never becomes fresh capture.
-Unsaved transient grants and forced termination retain explicit recovery.
-In an installed Windows 1.5.4 report, a Watcher started from Photos, the app
-restarted, and a subsequent approval included upload permission. The retained
-capture still showed pending work while the in-memory queue snapshot was empty.
-After an interrupted capture and restart, explicit recovery tries the exact
-saved gallery with the original account's current approval, using the existing
-linked target and FIFO owners. The passive reader supports the current journal
-and the legacy queue format. Local closure uses the same terminal markers and
-also accepts verified empty v2 journals interrupted before their first scan.
-Keep that support for already installed profiles whose persisted captures
-outlive their live worker. Source fixtures cover the reported entry points,
-verified target handoff and partial local publication. The affected installed
-profile's exact journal contents and deployment acceptance remain unknown.
-Recovery diagnostics record the failed phase independently from a successful
-web sign-in and retain its most recent failure in the support snapshot.
-Process markers distinguish controlled shutdown stages from a log that ends
-before teardown.
-Profiles without `flights/watcher-profile.json` continue using the existing
-Watcher preferences and shared destination selection. Confirmed factory reset
-creates the isolated Watcher record. New Watcher settings persist in that
-record. WinApp 1.5.7 and later read it, and profiles that have never been reset
-retain the supported legacy read path. Qt Start in 2.0.9 takes precedence over
-an older recovery intent and can rebind the record to the verified selection.
-A fresh initial scan isolates pre-existing files from new capture. The Qt reset
-owner retires Watcher queues, continuations and profile-level source protection
-records while preserving original photographs and flight data. The WinApp 2.0.8
-incident had a successful reset caption followed by unavailable Start. The
-exact production blocker and real OneDrive provider acceptance remain unknown.
-Inspection admits no capture before mode readiness. Temporary checkpoint reads
-and original-gallery verification failures retain the same intent for bounded
-retry, while malformed state, changed identity/scope and revoked authorization
-remain terminal. Explicit Stop/unlink and late asynchronous results must not
-revive cancelled intent. The continuation owner reports fixed phase/reason
-identifiers without private paths, checkpoint payloads or credentials.
-The supplied installed 1.0.8 diagnostic used a generic validation reason, so its
-specific failed check is unknown; Photos HTTP 503 does not establish causality.
-The source-level retry gap is independent of that unknown installed cause.
-This is a new source contract with deterministic regression fixtures;
-installed Windows/macOS restart and live simulator acceptance remain unknown.
-The storage popup uses the intersection of its placement surface and the actual
-main-window client bounds, with settled card/descendant geometry. This preserves
-the compact header treatment when parent layout requests exceed visible width.
-Placement explicitly uses the parent's outer coordinate origin: Tk's default
-inside-border placement otherwise adds the padded header surface's inset a
-second time. The native fixture observed that exact 16-pixel overflow before
-the origin correction; its strict client and descendant bounds remain required.
-The existing native Windows owner covers desktop/narrow resizing and localized
-values; installed display/DPI acceptance remains separate. Cache admission,
-authorization and quota policies are unchanged.
-On a verified first-run profile, explicit upload-target selection initializes
-local settings before publishing linked mode through the existing two owners.
-The API-key URL and credential stay separate. Pending flights are checked
-against the saved destination even without a live session. Unbound import
-previews do not own a target; dispatched work and missing or corrupt binding
-evidence still block a change. Unlinking invalidates the live target without
-choosing legacy mode. Installed Windows coverage for these paths is pending.
-The separate created-gallery shortcut requires the original receipt lease,
-fresh status, current issuer/account/scope and independent target verification.
-Disposable HTTPS evidence covers a lost completed reply, same-key replay,
-explicit resume and upload to the exact child. Native receipt publication and
-disconnected restart passed on Windows at `9eaa718a`. Installed client and
-deployed prevalence remain unknown.
-For one current unknown upload, inspect the gallery and original source before
-review. The optional hash probe observes bytes only; it does not confirm the
-request or prove absence. Review defaults to No and preserves the marker,
-original and ZIP. The same path or bytes remain blocked across restart, while
-other eligible sources can continue. No resend or source deletion follows from
-review. A disposable HTTPS fixture processed two manual Import items and one
-Watcher item through the actual PHP/MySQL 8.0.44 upload pipeline; one stored
-upload reply was lost. Matching inventory did not confirm or resend it, and
-source files remained. This observation does not qualify activation.
-
-Windows Watcher has a separate confirmed-source deletion owner. New or missing
-settings enable deletion, while a saved explicit off choice remains off.
-Only a successful response for the current transfer followed by durable local
-acknowledgement can reach it. It compares the captured source identity and
-digest through a native handle that excludes writers and replacement, then
-deletes that same opened file. Failed, uncertain, inventory-only, restarted or
-replaced sources retain their existing recovery behavior. An unavailable or
-busy native handle retains the file and reports a warning. This policy applies
-to both linked and legacy Watcher uploads. Manual imports and source ZIPs are
-outside it.
-
-The native deletion owner currently supports Windows. Other platforms retain
-sources because a path-only unlink cannot provide the same opened-file deletion
-boundary. Keep that retention path until a platform-specific owner is qualified.
-Real-world prevalence of concurrent source replacement is unknown. Hosted
-fixtures cover same-file success and retention boundaries, and desktop evidence
-must identify the exact candidate and use disposable sources.
-Linked target activation and worker admission require a fixed local Windows
-drive or an owner-controlled local macOS volume and an unredirected profile.
-The macOS source launcher uses a private file and native workspace lock for
-the second non-secret mode record. Loss or mismatch of one record blocks
-upload work. Both files share the same profile, so loss or rollback of the
-whole profile cannot be detected. After restart without a verified active-capture
-checkpoint, reapprove a live session when needed and select its exact target.
-Older incompatible processes sharing that
-profile must be closed. Point-in-time admission cannot fence external
-filesystem changes. Deployed macOS usage is unknown.
-
-The Mac source profile retained a frozen queue with one file after a confirmed
-upload. Rechecking that same path and digest every scan hit the shared server
-request limit, leaving Stop waiting and the UI offering Begin based on its
-empty legacy key. Within one Watcher lifetime, an acknowledged path/digest
-pair now stays settled for its captured gallery. A changed digest and a
-restarted worker still check the gallery. A failed linked inventory or
-expired grant stops capture with the original queue and a recovery reason.
-The verified mode record supplies the original issuer and non-secret binding
-after restart. Retrying uses that target. Explicit local closure waits for
-the workers, records abandonment and preserves the queue, original photos,
-reports, uncertain-upload history and credentials. The existing legacy API
-key editor and its explicit local cleanup remain supported. Deployed adoption
-and installed Windows click-through remain unknown.
-
-The same Mac profile retained a v1 target lock after its uploader closed.
-The v2 marker keeps the old filename as an exclusion fence for older
-processes and binds it to an OS-locked local file. A matching marker can be
-reopened under that native lock after process exit. Unverified markers,
-including v1, still require operator inspection because their live owner
-cannot be proven. A macOS process-exit check exercised recovery and live
-contention. The original Mac v1 lock was archived after checking it had no
-open handle. This does not establish remote completion, repair uncertain
-transfer evidence or qualify power-loss recovery.
-The shared upload service retains the legacy API's gallery-scoped `pgu_`
-authentication, result envelope and upload behavior.
-Real disposable HTTP upload passed in all four pairings of archived
-`df36afa1` and `15978bc6` clients and servers, including inventory, scanner and
-thumbnail handling. Deployed version prevalence remains unknown.
-Keep the legacy upload path available for newer clients with older supported
-galleries and older clients with newer galleries. Actual mixed-version upload
-coverage, deployed version prevalence and safe retirement evidence remain
-unknown, as are installed native-client prevalence and mixed-version linking
-behavior; never remove the fallback based on version numbers alone. Owner grant
-revocation works across stored issuers for the same ordinary
-Admin account within a shared database, without broadening bearer scope. See
-`docs/APP_LINKING_PHASE_0.md` for outstanding security and deployment gates.
-
-Browser linking accepts direct HTTP for a saved `localhost` installation on
-the same computer. This supports local installations with an HTTP website
-address, including an explicit port and a mounted path. PHP requires direct
-loopback endpoints, and WinApp connects only to loopback for this scheme.
-Temporary and rolling credentials bind to the exact HTTP issuer. Remote
-galleries require verified HTTPS. Separate legacy offline grants remain
-HTTPS-only and keep the 30-day absolute and seven-day inactivity limits.
-Rolling grants extend both existing deadlines for seven days on authenticated
-use or rotation. Consumed rolling hashes remain replay evidence for at least
-seven days, subject to the existing 4,096-hash family cap. The database
-transition fixture covers expiry, renewal and replay. Installed Windows and
-mixed-version deployment coverage are pending. Keep transient approval for
-older servers until deployed usage supports retirement.
-
-The 1.5.3 linking view supplied an empty Fetch referrer. Firefox maps that
-value to a no-referrer policy and may serialize the Origin as `null`, which
-the server rejects. The browser POSTs now use an explicit site-root referrer
-within the same-origin and no-redirect constraints. This preserves origin
-validation and keeps the linking page path and query out of Referer.
-The hosted browser fixture exercises the old options and current view.
-Installed-browser prevalence and live acceptance remain unverified.
-
-MAMP's Apache `mod_fastcgi` can drop the bearer header on the PHP request
-after approval. The gallery's `.htaccess` preserves WinApp linking bearers in
-the CGI environment using `mod_setenvif`. The linking controller's existing
-header validation remains authoritative. Keep this rule while supported
-FastCGI installations can strip the header. The prevalence of affected
-installations is unknown.
-
-The unintegrated two-copy upload-mode foundation does not yet repair restart
-mode recovery or change the supported `pgu_` path. Linked target activation is
-disabled in the meantime. Its fixed
-credential namespace is not multi-profile safe, and its generation comparison
-protects only processes that cooperate with the required leases. Loss of both
-copies is indistinguishable from an unmigrated legacy profile; matching rollback
-of both copies to an earlier generation is also undetectable from these records.
-Windows API behavior and Windows tests for this foundation remain unverified.
-Its version 2 path binding checks exact lexical spelling, not Windows file
-identity. The separate work-admission owner is also unintegrated and protects
-only operations explicitly registered within the same process.
-The `--once` path uses the ConfigStore mode port and coordinator before its
-legacy scan. Unavailable vault or ambiguous, linked and first-setup evidence
-returns nonzero before scanning; verified legacy and unmigrated legacy remain
-eligible. This guard holds an in-process lease for the scan, but does not cover
-GUI workers or fence other processes. It rechecks mode evidence before each
-inventory and upload endpoint attempt and redirect; an in-flight request can
-still finish and the check is not atomic with network transmission. The port
-preserves a string `--config` spelling before `Path`
-conversion and checks it against both path owners; `Path` callers supply only
-their already-converted spelling. Verified unmigrated legacy paths, including
-UNC, do not need a v2 binding. Lexical spelling is not proof of native identity;
-aliases and native file identity remain unqualified.
+The legacy `--once` path uses ConfigStore mode and the coordinator before scanning. Unavailable vault, ambiguous, linked or first-setup state returns nonzero before scanning; verified legacy and unmigrated legacy remain eligible. The in-process lease covers the scan, not GUI workers or other processes. Recheck mode before inventory/upload endpoint attempts and redirects. The precheck is not atomic with transmission; transport already in flight can finish. Preserve string `--config` spelling before `Path` conversion and check both path owners; `Path` callers provide converted spellings. Unmigrated legacy paths, including UNC, require no v2 binding. Neither spelling nor mode admission proves native file identity or qualifies aliases.
 
 Legacy uploader requests carrying a gallery API key refuse redirects to another
 host, an unapproved port, or from HTTPS to HTTP. Same-host redirects on the
@@ -772,203 +401,21 @@ been qualified. A readback is not an atomic CAS against older or unrelated
 writers and does not establish power-loss durability. This does not integrate
 the separate two-record upload-mode foundation or cure its restart fallback.
 
-Delegated upload success now requires fresh per-original scanner insertion,
-current target row and observed single-link file identity, including after
-automatic rename; ambiguous evidence refuses the acknowledgement after possible
-disk effects. The client requires one positive image ID for its one-image
-request and the exact `upload_evidence: fresh_insert_v1` acknowledgement.
-Older delegated servers cannot supply that guarantee and leave an upload
-unresolved after a possibly successful write, while the separate `pgu_`
-transport and response retain their existing behavior. Filesystems without
-usable inode identity may also leave delegated uploads unresolved. Prevalence,
-real mixed-version usage
-and safe retirement evidence are unknown. These checks do not exclude external
-filesystem writers or guarantee durability. Database leases coordinate only
-cooperating application writers; shell or FTP writers can race target selection
-and the move. File identity uses inode, size and second-resolution modification
-time, so an external same-size rewrite within that second can go undetected;
-the acknowledgement is not byte-exact proof.
+**Upload acknowledgment.** Require scanner insertion, current target row and observed single-link identity for each fresh original, including auto-rename. The single-image client requires one positive image ID plus `upload_evidence: fresh_insert_v1`. Older delegated servers, unusable inode identity and ambiguous evidence may leave an unresolved write after disk effects; legacy `pgu_` remains unchanged. Leases coordinate only cooperating app writers. Shell/FTP may race selection/move. Inode, size and second-resolution mtime may miss a same-size in-second rewrite; the receipt does not prove byte identity or durability. Mixed-version prevalence and retirement evidence remain unknown.
 
-The experimental `galleries:create` source requires separately approved exact
-scope and verified wide storage; existing grants and `pgu_` keys do not gain
-creation rights.
-The narrow owner refuses conflicting paths, canonical catalog drift and more
-than 10,000 catalog rows including the proposed gallery. Slug search checks at
-most 128 candidates; neither count limit is a time limit. A server claim and
-client intent preserve ambiguous attempts for
-reconciliation instead of replay; a confirmed local receipt remains until
-explicit acknowledgement. Its local handle binds the receipt to the original
-intent, so a stale UI selection or acknowledgement cannot consume a later
-operation even when gallery fields match. The operation key is not displayed.
-Real Windows behavior is unqualified. The client rechecks it with the server
-before using
-the created gallery as an upload target. The server checks current ID, title
-and parent against that original receipt; a changed or unavailable reference
-does not permit replay. New galleries retain normal/listed access and no
-scheduled publication where those fields exist. Database commit does not roll back filesystem
-writes, and local flushes do not establish power-loss durability. Actual
-database, HTTPS and Windows behavior is unqualified, and no retirement of the
-manual upload path is justified by this source.
+**Linked gallery creation.** [The linked-create owner](APP_LINKING_PHASE_0.md#experimental-gallery-creation-source) requires approved exact `galleries:create` scope and verified wide storage. Existing grants and classic keys gain no authority. Refuse conflicts, catalog drift, more than 10,000 catalog rows including the proposal, or a slug outside 128 attempts; these are count limits. Retain normal/listed, unscheduled defaults where available. Claim and intent retain ambiguity; status checks current ID/title/parent before target use. A stale UI result or matching gallery fields cannot consume a later receipt. Keep the key private. DB rollback cannot undo filesystem writes.
 
-Linked creation now requires the exact reservation migration before writing a
-folder. A pending or malformed reservation temporarily blocks both covered
-Admin in-place import workflows, discovery photo moves and unmanaged-folder
-deletion, picture-manager copies, metadata-organizer moves, moving galleries to
-Trash, Trash restoration, consistency repair and
-browser consistency publication, ordinary Admin creation and
-another linked create, regardless of the
-target path, avoiding filesystem alias assumptions. This temporarily blocks
-otherwise valid discovery disk actions even for unrelated folders; prevalence is
-unknown. Completed reservations do
-not block and their active path key is cleared in the gallery/receipt commit.
-Picture-manager cleanup is skipped if it cannot verify writer-lease ownership;
-metadata-organizer move failures retain new destinations for explicit review.
-The ownership observation is not atomic with subsequent filesystem work.
-An uncertain pending reservation is never automatically removed, including on
-close of a client intent; manual recovery is not yet implemented. A caught failure
-proven before the first filesystem attempt can atomically close the owned claim
-and reservation after verified rollback and renewed authority; uncertain
-ownership or any attempted mkdir keeps pending. The `pgu_` upload path remains
-available. Confirmed missing reservation storage preserves legacy
-Admin behavior only under the deployment assumption that reservation history
-was not lost by an inconsistent restore; partial or unknown schema refuses.
-This is not a filesystem fence: old runtimes, already running writers after a
-lost DB lease, unguarded move/delete/restore, shell/FTP, shared storage with
-independent databases and inconsistent restores are outside its guarantee.
-The global query's `LIMIT 1` caps returned rows, not scan work or elapsed time;
-completed reservation history and its query cost can grow without a timeout.
+- Verify reservation migration before folder writes. A pending/malformed reservation globally blocks covered Admin in-place import, discovery moves/unmanaged deletion, picture copies, organizer moves, Trash move/restore, consistency repair/publication, ordinary Admin create and other linked create; unrelated paths can be blocked. On success clear the active path key with gallery and receipt. Picture cleanup needs writer-lease proof; failed organizer moves retain new destinations. Ownership observation and filesystem work are separate. Never clear uncertain/mkdir-attempted reservations (even after client close); manual recovery is not implemented. Proven pre-filesystem failure can atomically close after rollback and reauthorization. Missing storage permits legacy Admin behavior only with consistent reservation history; partial/unknown refuses. Classic uploads remain available.
+- Old runtimes, lost-lease writers, unguarded paths, external writers, shared storage with separate DBs and inconsistent restores remain outside the guard. The global `LIMIT 1` bounds returned rows only; completed reservation history and scan cost can grow.
+- Stage/read back intents and flush/read back receipts before exclusive publication. Verify identity/link count around publication and cleanup. An unused stage or stale lease can survive a crash; uncertain publication retains evidence. No unrelated-writer fence, Windows/hardlink qualification or crash-durable directory guarantee.
+- Photos chooses the exact-request journal via a domain-separated digest of issuer, verified Admin, normalized title and direct parent under the shared profile lease. Keep existing record formats and the matching legacy path/key. Retain unrelated legacy evidence without blocking a new draft.
+- Create recovers matching completed results automatically. After a lost reply allow one status read; a later submission of the same draft may resume once with the original key/inputs subject to pending/reservation and current identity guards. Consume confirmed Photos results without extra acknowledgement; cleanup failure preserves success and the key, as does a closed/replaced context. Verify management receipts independently for upload selection/dismissal without blocking other requests. Preserve corrupt evidence and show server ambiguity inline with editable draft. Explicit abandonment stores a permanent key tombstone even with possible filesystem effects; old unknown states must not replay.
+- [Original source and test boundaries](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L748-L855) retain the portable and native fixture cases. Actual DB/HTTPS/Windows, installed migration, native power loss, hardlinks and restored ledgers remain outside demonstrated qualification. Keep legacy/manual upload paths.
 
-Before linked creation, the client verifies a fully written staging intent and
-publishes it exclusively without overwriting a previous key. A crash may leave
-an unused stage or stale profile lease; the latter can block later work. Real
-Windows behavior and directory-entry persistence after power loss remain
-unqualified; the change does not establish safe automatic retry or recovery.
-The completed creation receipt is separately staged, flushed, read back and
-published exclusively without replacing an earlier receipt. Identity and link
-count are checked around publication and cleanup; uncertainty retains the
-pending intent and any published receipt for explicit reconciliation. This
-does not atomically exclude unrelated local writers or qualify Windows,
-hardlink behavior or directory durability after power loss.
-
-Photos creation now selects an exact-request journal by a domain-separated
-digest of issuer, verified Admin account, normalized title and direct parent.
-The original intent/receipt formats and shared profile lease are unchanged.
-Matching legacy evidence stays at its old path with the same key; unrelated
-legacy requests remain retained without blocking a new draft. This is permanent
-compatibility for existing profiles: no reliable deployment or usage evidence
-supports deleting their original keys.
-
-The ordinary Create action recovers a matching completed result automatically.
-After a lost write reply it performs one status read; a later submission of the
-same draft may resume once with the original key and exact inputs. Server
-pending/reservation and current identity checks remain decisive. A confirmed
-Photos result is consumed without a user acknowledgement gate. Cleanup failure
-or a closed/replaced context retains the exact original key for recovery.
-Cleanup failure preserves confirmed success. Management receipts
-remain independently verifiable for upload selection and optional dismissal;
-they do not gate other requests. Corrupt or inconsistent evidence is retained,
-and genuine server ambiguity is an inline error with an editable draft.
-Portable fixtures cover legacy matching/isolation, status recovery, original-key
-replay, cancellation, authority changes and cleanup failure. Native fixtures
-cover immediate tree/Watcher use and compact retry forms. These synthetic
-checks do not qualify installed-client migration, real HTTPS/filesystem
-ambiguity, Windows power loss or database-ledger restoration.
-
-Explicit linked-create abandonment records a permanent key tombstone without
-claiming no filesystem effects. An older runtime may report this new ledger
-state as unknown but must not replay it. Existing upload claims and states are
-unchanged; deployment and downgrade prevalence are unknown. Retain tombstones
-for the life of the operation identity.
-
-Visibility recovery preserves existing gallery move and deletion behavior:
-same-filesystem moves can retain descendant symbolic links without following
-them, and directory deletion can unlink them. The cross-filesystem Trash copy
-already rejects such links. The v2 marker binds unchanged gallery columns and
-the exact original/private/target sidecar hashes. Default operator inspection
-is read-only; an exact current review fingerprint permits only eligible
-sidecar reconciliation and marker retirement after synchronized readback,
-without a database row or revision write. V1 markers remain inspectable only.
-A disposable HTTPS PHP/MySQL 8.0.44 run observed public/private/unpublished
-flows, fresh GET verification, stale revision and schedule refusal,
-password/unlisted/NSFW preservation and interrupted recovery on both sides of
-database commit. At exact candidate `8de8e50a`, BASIC run `42107055888` and
-WinApp run `42107055797` passed and the client/server visibility gates are
-enabled.
-Each change requires explicit approval and fresh confirmation; stale revision
-or schedule conflicts cause a read-only refresh without replay. Older servers
-do not advertise the optional permission. The current CLI inspection and exact-
-fingerprint recovery behavior is documented in
-`docs/APP_LINKING_PHASE_0.md`. Installed GUI, MariaDB and deployed evidence
-remain unknown. Unrelated filesystem writers and power-loss durability remain
-outside the observed qualification.
-
-The embedded Photos reader accepts a live `galleries:list` link for public
-photo reads. The server verifies the registered scope, issuer, role, live grant
-and public export policy. Direct non-NSFW photos require every ancestor to be
-public, listed, normal-access and non-NSFW. Legacy `media:read` grants remain
-valid, including on older servers that require that suffix. Older servers can
-refuse photo reads from ordinary listing links; the Photos pane handles that
-response inline. `presentation:read` remains explicit for settings and tracks.
-Both paths reuse the existing schema and verified issuer transport. The thumbnail owner
-uses a larger configured derivative or the existing public display rendition
-when a deployment lacks the smallest thumbnail. It retains the same binary
-limit and can serve as long as existing uploads use different rendition sizes.
-Deployed usage of this fallback and mixed-version combinations is unknown.
-
-The separately approved `media:admin` scope adds direct administrator media
-reads when the live grant and current schema allow them. Public-only and
-legacy listing grants keep their existing policy. The linking policy and
-native media owners retain those paths for saved grants and older
-installations. Restricted media uses transient delivery. The current
-administrator role is required for every read and mutation. Creation and
-visibility retain their explicit scope and authoritative server checks.
-Deployment usage of administrator media and rolling grants is unknown.
-
-An optional `media:thumbnail-batch-v1` capability is controlled by the
-Admin > Features `thumbnail_batch` preference. It defaults ON for fresh
-installations and upgrades without a saved preference; saved `0`/`1` choices
-survive updates. The legacy `PHP_GALLERY_THUMBNAIL_BATCH_V1` value is consulted
-only while no preference exists (unset/`1` means ON; `0` or malformed means
-OFF). Its fixed-page read-only bearer POST
-uses existing media authority and adds no grant. It admits at most 32 photos,
-8 MiB per response and 4 MiB per image, with `private, no-store`; a body digest
-proves byte integrity, not cache eligibility. Admin preload remains a separate
-existing opt-in. Accounting charges N photos to the shared 600/IP and
-3,600/global five-minute budgets and 600/account per five minutes. Only one
-4 MiB image is buffered at a time for hashing and final authority checks.
-Negotiated WinApp browsing starts at eight items, may use sixteen after a
-healthy group and returns to eight for slow, large or exceptional groups.
-The existing single path remains authoritative for unverified originals.
-Installed-client usage and host FPM,
-proxy and HTTPS acceptance is unknown; the default policy is not target-host
-acceptance evidence, and the Admin preference remains available to disable it.
-The single-request fallback remains supported for mixed server/client versions
-and exceptional images.
-
-The separate detailed Information selectors use the existing Admin Photos
-scope. The workspace can show the gallery's direct inventory or the photo
-descriptor from an older server when extended fields are unavailable. These
-owners preserve mixed-version browsing and its current disclosure policy.
-Contextual Watcher capture requires the verified temporary-key table. The
-ordinary linked and classic Watcher transports remain supported on older
-servers. Deployed metadata and contextual capture usage is unknown.
-
-Photos gallery editing delegates to the existing browser Admin editor owner.
-The native link carries only the exact installation and numeric gallery ID.
-Current web servers consume the optional `open_panel=1` GET hint after normal
-Admin authorization and open the existing drawer on the Galleries dashboard.
-Older servers ignore the hint and retain their ordinary full-page editor.
-Keep this credential-free handoff permanently while mixed web/client versions
-are supported; it grants no web Admin session or extra native linking scope.
-Deployed usage is unknown. Native URL/session fixtures and drawer navigation
-fixtures cover the handoff; actual browser login and panel rendering require
-separate desktop qualification.
-The optional Qt **View online gallery** handoff uses `open_online=1` on the
-same Admin route. The server resolves the current canonical gallery URL after
-browser login and redirects there with the site's ordinary access policy.
-Older servers open their existing gallery editor. Keep this fallback for mixed
-client/server versions. Deployed usage is unknown. Native menu and PHP HTTP
-fixtures own the contextual target and canonical redirect checks.
+- **Visibility recovery.** [The linked visibility owner](APP_LINKING_PHASE_0.md#visibility-mutation-recovery-boundary) preserves same-filesystem move/unlink without following descendant symlinks and rejects them in cross-filesystem Trash copies. V2 binds unchanged gallery columns and original/private/target sidecar hashes. Inspect read-only; exact review fingerprint permits eligible sidecar repair and marker retirement after synchronized readback, with no row/revision write. V1 is inspection-only. Each mutation requires approval and fresh confirmation; stale revision/schedule triggers read-only refresh without replay. Older servers lack the optional permission. See [exact candidate, PHP/MySQL HTTPS evidence and scope](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L856-L945); installed GUI, MariaDB, deployment, external writers and power loss remain unqualified.
+- **Media scopes.** Live `galleries:list` Photos requires verified issuer, scope, role, grant and public export. Every ancestor of directly exported non-NSFW photos must be public, listed, normal access and non-NSFW. Retain legacy `media:read` and inline old-server refusal for listing links; `presentation:read` remains explicit. Use a larger configured derivative or existing public rendition if the smallest is missing, under the same byte limit. Separately approved `media:admin` requires live grant, schema and current Admin role, with transient restricted reads. Legacy/public scopes and additional explicit creation/visibility checks remain distinct. Deployment and mixed-version adoption are unknown.
+- **Thumbnail batch.** [The wire/rollout owner](performance/issue_362_thumbnail_batch_v1.md) defines read-only bearer POST in existing authority with no new grant. `thumbnail_batch` is default ON only absent a saved 0/1 choice; prior env fallback is ON if unset/1 and OFF if 0/malformed. At most 32 photos, 8 MiB response, 4 MiB each and one buffered image; private/no-store and digest for integrity. Charge N to 600/IP, 3,600/global and 600/account per five minutes. Start at eight, permit sixteen after healthy groups, return to eight on slow/large/exception groups. Admin preload still opts in separately. Preserve single-path fallback for unverifiable originals, older versions and exceptional images, and the feature-off preference. Live FPM/proxy/HTTPS and installed usage remain unknown.
+- **Older UI and upload.** Info falls back to direct inventory/descriptor when extended data is absent. Contextual Watcher requires verified key table; linked and classic remain on old servers. Preserve credential-free exact issuer/numeric gallery handoffs: `open_panel=1` opens existing editor drawer after web Admin auth; `open_online=1` resolves the canonical public URL under normal policy after login. Old servers use their ordinary editor. Hints confer no authority. Native/PHP/drawer fixtures and actual installed browser login/rendering are separate; mixed-version adoption unknown.
 
 The native cache keeps its legacy flat object format and public-media admission.
 Explicit retained galleries use separate hashed directories in the same cache
@@ -1045,127 +492,15 @@ conditional responses, not a server-specific exception. Focused session
 regressions cover the retry budget and refusal boundaries; installed recovery
 remains subject to manual verification.
 
-The Photos gallery catalogue retains its initial ten-page burst, then continues
-one page every five seconds through the same cursor and single worker. This
-client pacing keeps the initial tree responsive while leaving server request
-headroom. No server limit or protocol changes. Session changes and destruction
-cancel scheduled work; errors stop automatic continuation until explicit retry.
-Catalogue fixtures own those timer and identity boundaries. Live production
-catalogue size and traffic are unknown. The client first mounts an optional
-last-known local snapshot, bound to verified issuer, account and exact
-approved scope. Windows uses user-scoped DPAPI and refuses redirected/nonlocal
-profile storage; POSIX uses private owned files. Integrity failure, corruption
-or unavailable storage is a miss. One background reader and a serialized
-latest-pending writer keep this optional I/O outside Tk. Each successful page
-and confirmed creation merges known rows into an atomic snapshot, retaining
-unmounted cached rows. Partial snapshots clear the optional complete-tree
-revision; only a complete successful pass proves absence and prunes old rows.
-Already accepted immutable metadata writes drain on normal exit independently
-of network cancellation, using their original account/scope-bound cache.
-The encrypted format and existing complete snapshots remain readable unchanged.
-The tree toolbar refresh starts a new catalogue pass without resetting the
-selected viewer or expansion. Independent catalogue cancellation and generation
-fence late results; current responses update titles and parent relationships.
-Source regressions cover interrupted paging, retained disk metadata, writer
-teardown and repeated refreshes. Installed performance and crash/power-loss
-durability remain unknown; no server or credential format changes are required.
-Cached and complete-tree UI updates yield in short batches and retain unchanged
-rows. Within each render batch, ascending root IDs append from a local tail;
-interleaved IDs retain the existing ordered lookup, so sibling order and
-late-parent reconciliation remain intact without a persistent tree index. The
-account-scoped last explicit gallery preference reuses existing
-versioned tree preferences; version 1 expansion states remain supported.
-Cached navigation still performs independent live media authorization; new
-upload and create actions require fresh gallery confirmation. Cached metadata
-never grants media, upload or mutation access.
-Source review of the reported new-gallery Watcher no-op found that `5406d8a0`
-added fresh-row admission to the action while confirmed creation only inserted
-the display row. The current-session create and recovered-status paths now
-admit that exact confirmed row before rendering and selection. The action
-retains freshness, current descriptor, live-session and upload-scope checks;
-refusal stays visible in Photos instead of silently dismissing its context.
-Cached-only rows and stale or expired creation results remain ineligible.
-Native fixtures cover the creation-to-button transition and its negative
-boundaries. Installed Windows and mixed-version deployment acceptance of this
-repair remain unverified; no schema, server endpoint or credential format changes.
-Focused Windows diagnosis also observed obsolete cache-probe Tcl callbacks after
-workspace teardown. An immediate probe now cancels its pending delayed callback
-before clearing that timer reference. A native lifecycle fixture checks removal
-from Tk's pending queue. This observation does not establish the cause of a
-separate whole-suite hosted timeout or installed prevalence.
-An additive `galleries:tree-v1` server capability exposes a bounded complete
-tree and an account/scope-bound revision on the existing listing route.
-Current authority is rechecked before an unchanged envelope can omit rows.
-There is no new consent scope, schema or persisted server revision. Missing,
-oversized or unavailable optional trees leave the original page contract
-available; a cached tree never grants remote access. The separate complete-tree
-fixture controls external storage boundaries, while the existing gallery-detail
-database fixture exercises the real authorized query and revocation. HTTP and
-installed-client behavior require separate verification. The client negotiates
-the exact capability before requesting the optional tree. Missing capability
-or unsupported, malformed, oversized, unavailable or transport-failed tree data
-falls back to the existing page reader over the prior snapshot. Authentication,
-grant rejection, cancellation and rate limits never enter this fallback.
-An unchanged reply is accepted only against the exact locally retained revision.
-Safe fallback diagnostics retain the bounded operation/status/reason without
-titles, URLs or tokens. This old-server path is permanent mixed-version support;
-deployed adoption and current installed performance are unknown.
-The catalogue activity label and smooth spinning ring appear above the tree and
-share the existing initial/read/continuation lifecycle. They do not estimate
-completion and stop on completion, failure, disconnection or destruction.
-Shared inline tooltips now require actual pointer hover before delayed display
-and monitor the pointer while visible, including missed Leave events. Keyboard
-focus alone cannot activate them. Surface dismissal cancels pending help as well
-as visible labels. Focus and keyboard actions remain available. Portable fixtures
-cover stale delays and missed Leave; installed Windows window-switch behavior
-still requires manual verification. The shared theme owns this permanent UI
-behavior; no compatibility fallback or new dependency is introduced.
+**Photos catalogue and viewer.** Follow the [M5 owner](APP_LINKING_PHASE_0.md#current-m5-media-and-presentation-source). Keep the ten-page initial burst, then one page every five seconds through the same cursor/worker; errors stop automatic continuation until explicit retry. Cancel session/destroyed work. Bind optional snapshot to verified issuer, account and exact approved scope. Windows user-scoped DPAPI refuses redirected/nonlocal storage; POSIX requires private owned files. Invalid/unavailable evidence is a miss. Use one background reader and serialized latest-pending writer. Merge each successful page and confirmed creation atomically without removing unmounted rows. Clear the optional complete-tree revision for partial snapshots. Only a successful complete pass prunes and records that revision. Drain accepted immutable writes on ordinary exit with original identity, independently of network cancellation. Preserve format and existing snapshots. Toolbar refresh retains viewer selection/expansion, fences late generations and updates current titles/parents. UI batching retains unchanged rows, ordering, late parents, old v1 expansion preferences and current account scope. Cached metadata grants no access. Require fresh confirmation for new upload/create and independent media authorization. Installed performance and crash durability remain open.
 
-Ordinary Photos grid reads request thumbnail renditions only. Selected detail
-and adjacent-photo reads belong to the open lightbox; explicit gallery preload
-retains its independent thumbnail/detail path. Closing the lightbox prevents
-new adjacent reads and clears queued speculation. An already running bounded
-read may finish, with stale display results still fenced by selection identity.
-The server's existing missing-thumbnail rendition fallback remains supported.
-Direct thumbnail preparation preserves byte/pixel bounds, matte cropping and
-LANCZOS sizing without an intermediate PNG encode/decode round trip. The
-session request gate, authorization, cancellation and cache admission remain
-unchanged. A bounded initial thumbnail burst precedes the optional background
-revision probe; explicit photo/page requests and active audio retain priority.
-Continuous viewport changes cannot indefinitely postpone this initial probe.
-No additional network concurrency or process is introduced. Installed loading
-latency remains unmeasured.
+- Before display, admit the exact current-session fresh create or recovered-status row for Watcher selection. Keep the current descriptor, live session, upload scope and visible refusal. Cached-only rows or stale/expired results remain ineligible. Platform and mixed-version acceptance remain open. Cancel delayed cache probes at immediate probe and on teardown; the historical Tcl case and separate timeout retain their original scope.
+- Optional bounded `galleries:tree-v1` uses current authority and an account/scope-bound revision on the listing route. No new consent, schema or persisted server revision. Negotiate capability; unsupported, malformed, oversized, unavailable or transport failure falls back to paged reads over the prior snapshot. Denied auth/grant, rate limit and cancellation never enter fallback. Unchanged requires the exact retained revision. Log bounded operation/status/reason without titles, URLs or tokens. Keep the old-server path; real HTTP/installed and deployed usage remain separate.
+- Tree activity reports actual lifecycle without estimated completion and stops on completion, failure, disconnection or destruction. Restore focus/actions while showing inline tips only after actual pointer hover. Observe missed Leave and clear queued help at dismissal. Installed Windows switching remains manual evidence.
+- Grid traffic requests thumbnails only. Selected detail and adjacent reads belong to the open Lightbox. Explicit preload retains its independent thumbnail/detail scope. Close clears speculation and prevents new adjacent reads; fence results of still-running requests. Keep missing-thumbnail fallback, bounded bytes/pixels and matte/LANCZOS output. Give explicit reads and audio priority; a bounded initial thumbnail burst precedes the optional revision probe, which continuous viewport changes cannot indefinitely postpone.
+- Coalesce viewport bursts, bound the retained adjacent-row band and release obsolete display work on refresh/teardown. Apply serialized ready results and decoded hits in bounded GUI slices without adding transport concurrency. Preserve foreground priority, exact media/cache/session gates and stale raster release. Resume transient cooldown only after its delay and prior physical completion; 429 stops admission until explicit Retry. Retain old media endpoints including web 1.0.3 without requiring backend additions. Keep bounded observer distinctions for scheduling, allocation, cache/admission, transport/renewal, decode and UI application. Real viewport latency and artifact correction remain unverified.
 
-Live photo grids coalesce repeated viewport notifications and retain a bounded
-adjacent-row band of Tk thumbnails. This reduces image allocation churn during
-small scroll reversals without treating retained pixels as new access authority.
-Visible thumbnails remain first and use the same media/cache/cancellation
-owners; scrolling does not request detail photos. Refresh and teardown cancel
-or invalidate pending display work and discard obsolete photo identities.
-This is client-side support for existing media endpoints, including web 1.0.3,
-with no new renderer, GPU extension, process pool or server capability.
-Copied render counters distinguish event bursts, applied updates, image
-allocations/releases, cache hits and callback duration. A bounded serial
-thumbnail batch now publishes each ready raster without a GUI polling round
-trip between items. Ready results and decoded-memory hits apply in bounded
-GUI slices. Foreground work, viewport changes, refresh and close interrupt or
-fence the remaining work; stale rasters are explicitly released. A transient
-transport cooldown resumes pending thumbnails after its delay and after the
-prior transport has actually finished. A validated HTTP 429 still stops
-thumbnail admission until the existing explicit Retry action; neither path
-adds concurrent requests or changes authorization and cache proofs.
-The session request gate remains the authentication/renewal/transport owner;
-this change neither adds parallel network requests nor changes cache proofs.
-Passive numeric observations separate disk, gate admission, renewal, media
-transport, decode, queue wait and Tk application. Deterministic fixtures
-measure scheduling and bounds; real affected-profile scroll latency and
-visual artifacts still require manual qualification. Sampled frames from the
-reported Windows recording show serial thumbnail arrival and pending tiles;
-an original-resolution frame around 2.6 seconds also shows clipped duplicate
-thumbnail strips inside the viewport, below their correct row. This establishes
-a transient visual artifact in that recording, without identifying its
-application, Windows or capture cause. Neither its post-change removal nor
-application FPS has been verified.
+[Original fixture, hardware and historical Tk observations](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L1021-L1142) retain the exact baseline data and limits; current WinApp remains Qt only.
 
 The same existing web 1.0.3 routes now support an independent public disk-only
 thumbnail lane and a byte-bound decoded LRU sized for wide viewports. Owner:
@@ -1217,369 +552,37 @@ source build identity and transient Windows scroll repaint remain unknown until
 an agreed live test; the isolated settled-render fixture alone cannot retire
 the embedded-widget renderer or establish an artifact fix.
 
-The control immediately left of Watcher status names thumbnails explicitly
-and totals ordinary plus typed retained thumbnails with matching byte scope.
-Its anchored detail separates the ordinary quota from Keep preloaded bytes.
-Retained statistics
-reuse bounded per-directory generation snapshots; a changing or unsafe
-inventory remains unknown and never authorizes media. Current-process RAM is
-Windows working set or macOS RSS, with no child/GPU attribution. Recent album
-metadata can appear immediately from the same unexpired session and original
-60-second observation window, while a fresh server read follows. No returned
-rows are filtered by client visibility. This is display metadata, not permission
-to bypass the binary owner. Equal refreshes replace proof timestamps instead
-of retaining expired ages. Larger JPEG thumbnail fallbacks request a smaller
-decoder raster before conversion, preserving original safety and tile bounds.
-Installed latency, the changed header render and fresh runtime qualification
-remain unverified. Existing unfiltered Admin access remains server-owned.
+**Photos metadata and display.** The thumbnail indicator totals ordinary and typed retained files with matching byte scope; its anchored detail separates ordinary quota and Keep preloaded. Retained statistics use bounded directory-generation observations, with unsafe/changed inventory unknown and authority-free. RAM is current Windows working set or macOS RSS, excluding children/GPU. Recent album metadata may mount within its original 60-second unexpired session proof with fresh server refresh; no client visibility filtering or cache authorization, equal rows renew from the new observation. Larger JPEG fallback uses a smaller decoder raster without changing tile safety. Legacy Watcher title identity needs verified saved upload binding, survives same-mode refresh and clears on credential/mode change; Photos browsing cannot create it. Current labels may use cached game detection; historical artifacts and saved UTC/recording settings keep identity and values, including when controls are hidden.
 
-Legacy Watcher identity is retained only for a verified saved upload binding;
-same-mode refresh does not erase the title. Credential and upload-mode changes
-invalidate it, and Photos navigation cannot provide an upload identity. A
-server title can be displayed without an available folder hierarchy. Neutral
-current-session copy follows cached game detection while actual historical
-flight artifacts keep their identity. Hiding simulator-only controls retains
-saved recording/UTC preferences and does not alter worker admission.
+**Info, selection and decode.** Reuse the metadata owner, permission-filtered groups/formatter and one-minute bounded same-session LRU, invalidated on relevant changes. The single inspector keeps latest only, fences old session/gallery/selection and never fetches a full photo for grid selection. Double-click/Enter open existing Lightbox; fullscreen supports both cases without taking text/command bindings. Preserve selection/range limits and server auth. JPEG/MPO above display target reduces raster before RGB allocation and still enforces the 36-million-pixel cap. Preserve the 4096×3072 input-raster fixture and other-format bounds. Only pixel-budget refusal permits one authorized preview retry; auth, cancellation, throttling and corruption retain refusal. Keep transfer/decompression/render/cache bounds, stage/type/dimensions/bytes/reason without paths or exceptions. Load optional presentation after foreground and bounded first thumbnail work; absence (including 404) or error keeps photos and late results stay fenced. Green preload proves encoded storage, with installed macOS HDR, Windows/Linux boundaries and real latency open.
 
-Single-click Photos selection and the persistent information pane remain
-presentation over the existing metadata owner. Context information uses the
-same request helper, permission-filtered groups and value formatter. A bounded
-same-session LRU has a one-minute lifetime and is invalidated after relevant
-refreshes and mutations. One inspector worker retains only the latest pending
-selection; late session/gallery/selection results cannot repaint current data.
-Grid selection never requests the full photo. Double-click/Enter retains the
-existing lightbox owner; local fullscreen bindings support both letter cases
-while preserving text input and command shortcuts. Selection/range limits and
-server mutation authorization remain unchanged.
+**Explicit Admin preload.** The [M5 owner](APP_LINKING_PHASE_0.md#current-m5-media-and-presentation-source) retains additive `media:admin-preload-v1`, descriptor fields and the fixed binary opt-in header. Preserve public validators and no-store handling; namespace private entries and intent by verified issuer/account. Maintain live generation/target/intent and complete non-NSFW ancestry proof. Verify schema; missing rows, cycles, unknown flags or denied authorization fail closed.
 
-Windows fullscreen shortcuts interpret the native Tk state independently of
-X11: NumLock is Mod1 and ScrollLock is Mod3, while Alt has a separate logical
-mask. Lock flags and a keyboard without a numeric keypad remain supported;
-Control/Alt combinations and text entry remain reserved. A bounded, separate
-shortcut trace exposes only fixed keys, state/focus categories and the handling
-outcome. This platform mapping is permanent support, not a Tk upgrade
-requirement. The actual user confirmed NumLock enabled on Tk 8.6.15; previous
-generated events without lock bits did not cover that rejection.
+| Path | Proof and retention |
+| --- | --- |
+| Thumbnail reuse | Exact strong preload ETag inside the original 60-second proof window. Eligible viewed Admin thumbnails may persist in the ordinary account/issuer-bounded pool without a saved full-media opt-in only after a cacheable admin-v1 response plus digest. Thumbnail-only proof cannot authorize full media. Without account opt-in, no gallery pin bypasses quota. No-store/ineligible stays transient. |
+| Ordinary full or preload | Require current authorization/context, verified digest and fresh HTTP response age within its 60-second bound. The existing 200/304 path can renew the age. Stale full preload needs revalidation beyond physical verification. |
+| Viewer-only full snapshot | Explicit `use_preloaded_snapshot=True` (off by default outside full detail) plus saved full intent and authenticated catalogue proof with age `0 <= age < 60` seconds for exact issuer/account/gallery/photo, with hash-verified body. No body-age renewal or HTTP metadata rewrite. Renew catalogue for that photo group on expiry instead of refetching full body solely for age. Missing/corrupt files use normal read; decoded detail ≤15 seconds. |
 
-The existing 36-million-pixel RGB allocation guard rejected camera originals
-even when their encoded responses fit the media byte limit. JPEG/MPO detail
-decoding now requests a reduced decoder raster before RGB allocation and
-checks the same pixel budget on that raster. This decoder reduction is also
-requested for ordinary JPEG/MPO sources above the existing display target but
-below the allocation ceiling. The real 4096-by-3072 fixture observes the
-smaller RGB input rather than inferring improvement from an output resize.
-Other formats never gain an
-unbounded full decode. A pixel-budget refusal alone may request one currently
-authorized thumbnail preview through the existing media owner; no new server
-capability is needed. Auth/cancellation/throttling/corrupt-content failures
-retain their original refusal. Transfer limits, decompression-bomb protection,
-render/cache bounds and selection fences remain. Typed decode facts retain
-format, dimensions, byte count, stage and reason without exception text or
-paths. Current production photo dimensions and affected usage are unknown
-beyond the reported guard failure; manual qualification remains separate.
-The initial authorized page no longer waits for optional presentation settings.
-Its later serialized request follows foreground work and a bounded first
-thumbnail turn. Errors in those optional settings leave photos available;
-generation/cancellation still discard late results. This permanently supports
-older or slow presentation providers through the same media owner, without a
-new endpoint or grant. A green preload means verified encoded storage, not
-decoded lightbox readiness. The reported MacBook behavior at `8146e1b1` remains
-live performance evidence only; the changed shared paths need installed macOS
-acceptance, including HDR, separately from Windows/Linux fixtures.
+Renewal, close, known rejection and opt-out invalidate reuse authority. Remote change after the last page is undetectable before a new authenticated observation. Stale or missing proof requires authenticated catalogue renewal before any saved-version display. Use only a newer real same-account/photo/strong-validator observation, with its epoch and recorded age; caller ages never extend it and removed cursor-range rows invalidate. No extra API, scope, migration or offline access. Keep WinApp 1.0.4/web 1.0.3 restricted transient support where capability is unavailable. Eligible interactive reads may negotiate the verified binary protocol before preload; saved full persistence still requires opt-in. Length/framing/validators and body integrity unchanged. Report bounded refusal stage without headers or response contents.
 
-The Tk event dispatcher yields between complete FIFO handlers after a bounded
-message count or cooperative elapsed-time budget. It never merges or discards
-domain events, upload acknowledgements, revocation or target-generation checks.
-One long handler can still exceed the budget. Recent-activity table redraws
-share one pending callback while redaction, in-memory history and writer
-submission retain their original order. Filter changes render current data;
-shutdown cancels pending presentation work and deferred closure resumes one
-dispatcher. No additional thread, process, wire protocol or persistence format
-is introduced. Numeric diagnostics support later measurements; actual installed
-latency and improvement remain unmeasured until manual qualification.
+**Progress and precedence.** Foreground detail/page, then adjacent Lightbox, then grid; stale image work cancels and cancelled gate tickets withdraw without waiting for physical owner. Both preload modes yield before listings and images. Keep one network lane and freshness/byte bounds. Publish cache-confirmed complete-photo counts during transfer then reconcile; ordinary totals need not wait for retained/RAM totals. Adopt an in-flight prefetch for an identical selected image. Keep distinct detail/prefetch counters for cache, 304, body and bytes without identities. Real Windows private preload and macOS cold-load/renewal, recovered snapshot, counts and latency remain open.
 
-Explicit Admin preload extends the existing media owner with the additive
-`media:admin-preload-v1` capability, descriptor fields and a fixed binary opt-in
-header. It preserves older public validators and no-store browsing. Private
-entries and saved opt-ins use a separate issuer/verified-account namespace;
-private display accepts a fresh live-page proof bound to the current session
-generation, account, exact target, opt-in and current non-NSFW eligibility.
-Thumbnail reuse requires the exact strong preload ETag within its original
-60-second proof window. Ordinary full HTTP reads and explicit preload require
-a verified body digest and their own response age within 60 seconds; the
-existing 200/304 path refreshes that age. A full viewer may separately request
-an explicitly downloaded snapshot with `use_preloaded_snapshot=True`. It reuses
-only the hash-verified file for the exact issuer, verified account, gallery and
-photo while saved full-media intent and a live catalogue proof no older than
-60 seconds remain valid. The saved body's HTTP age does not expire this
-viewer-only use, and neither its stored time nor HTTP freshness metadata is
-rewritten. When the metadata proof expires, the viewer renews the small photos
-page for that photo group without fetching the full binary. Missing or corrupt
-files return to the normal server read. Decoded detail stays bounded at 15
-seconds. Renewal, closure, known grant rejection and explicit local opt-out
-invalidate reuse authority. Remote revocation or NSFW changes after the last
-page cannot be detected before a new authenticated observation; this bounded
-window replaces the former per-binary private revalidation. Stale or missing
-proof requires authenticated catalogue renewal before any saved-version display.
-Complete non-NSFW ancestry and verified
-schema are required; missing rows, cycles, unknown flags and authorization
-changes fail closed. The viewer flag is off by default outside full detail
-reads. This behavior uses the existing link, saved intent and API; it adds no
-server API, grant, offline access or migration. The supported WinApp 1.0.4 and
-web 1.0.3 do not require a new capability. Older
-servers remain transient for restricted media permanently while mixed versions
-are supported. Usage is unknown. Server/client fixtures cover persistence,
-identity separation, revocation and refusal boundaries; real Windows private
-preload acceptance remains separate from hosted qualification.
+[Original installed reports, benchmark samples and retired Tk dispatch/shortcut evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L1193-L1369) retain numbers and platform context. Shared requirements from the old UI remain: no merging/discarding domain events, acknowledgements, revocation or generation checks; live history order survives render coalescing, pending presentation cancels on shutdown, and shortcuts preserve text/command combinations. No additional transport or persistent format follows from the historical UI work.
 
-A supplied macOS source snapshot, reported against `51a74685`, observed 29
-decoded-cache refusals, zero decoded bytes, 29 network-sourced tiles and 58 HTTP
-requests, with 33.49 seconds of cumulative media transport and only 252.69 ms
-of decode.
-Both supplied reports contain the same Photos sample. The blanket public-only
-reuse gate rejected Admin preloads despite their current catalogue proof;
-these observations justify the generation-bound reuse path. They do not
-measure the changed implementation or identify the exact headers that caused
-the existing unconditional-refresh fallback. An absent optional presentation
-(HTTP 404) is handled as unavailable settings rather than a failed photo grid.
+**Approval and Admin mutations.** Explicit Admin Photos approval may upgrade the same saved rolling binding only after native vault/identity verification. Until then keep public grant permissions and old-server capability. Photo deletion uses approved `media:admin`; recheck live grant, issuer, role and complete batch under writer lease. Accept already-issued `media:delete`. Preserve the four-field visibility/media forms, manual refresh on older servers and revision selector for automatic refresh. [M5](APP_LINKING_PHASE_0.md#current-m5-media-and-presentation-source) owns detail/media. Over 16 MiB, use only an existing eligible display WebP/JPG within the same cap and verification. Otherwise detail is unavailable. Subgalleries default ON, list direct child cards and choose the first authorized direct thumbnail with neutral folder fallback. Keep bounded detail prefetch, original-frame toggle, wheel/trackpad zoom and F/F11 fullscreen controls. Native Qt owns current input/HDR and SDR fallback. [Original renderer, device, MAMP detail and capacity evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L1370-L1556) retains hosted/native gaps; authenticated HTTP and installed HDR still require evidence.
 
-A later supplied macOS sample reports seven cold-view HTTP requests and seven
-local misses, zero decoded images and zero accepted network sources. The two
-reports repeat that sample. Generic transport wrapping hid the binary refusal
-stage; the exact hosting header mismatch remains unknown. Eligible interactive
-Admin reads now negotiate the same advertised verified binary protocol used by
-preload, independently from the explicit opt-in still required for local full
-private-media persistence. This supports first viewing on capable servers without
-manual preload; older or ineligible descriptors retain the restricted lane.
-Length, framing, validators and body integrity retain the same acceptance rules;
-refusals now preserve a fixed stage without header values or response content.
+**Photo and audio forms.** Request up to 64 descriptors with `X-PHP-Gallery-Photo-Page: 64`; older servers and requests without the header retain eight and original cursors. Keep hash-only file identities, format and issuer/gallery/image/rendition binding. `X-PHP-Gallery-Photo-Cache: 1` requires `private, max-age=60, must-revalidate` and `Vary: Authorization, X-PHP-Gallery-Photo-Cache`. Refresh matching strong validator age without rewriting bytes; authorize once age expires. An opted-in current catalogue's strong ETag may confirm the matching public thumbnail file. Decoded thumbnails belong to the live session and require current page validation. Old no-store 304 permits one unconditional authorized read; refusal returns no stale body.
 
-Background cache/preload page reads can supersede a mounted descriptor's proof.
-The same account/photo/strong validator may use a newer real ledger observation,
-with freshness measured only from that observation and its epoch. Caller ages
-never extend it; removed cursor-range rows are invalidated. Explicit full
-preload now revalidates stale stored full responses rather than skipping them
-after physical verification alone. Foreground detail/page work precedes refresh,
-superseded image operations cancel, and adjacent lightbox preparation precedes
-grid thumbnails. Cancelled gate tickets withdraw without waiting for the current
-owner. Both preload modes honor foreground demand before listing pages and
-image reads. One network lane and existing freshness/byte bounds remain. The user
-confirmed fast cached thumbnails before these follow-ups; their changed cold
-load, lightbox latency and cancellation behavior lack new runtime evidence.
+Audio requires `X-PHP-Gallery-Track-Cache: 1`, `private, no-cache` and `Vary: Authorization, X-PHP-Gallery-Track-Cache`; fetch the currently authorized playlist, verify `track_cache: true`, exact SHA-256, bytes and MIME before disk reuse. Old/downgraded playlist goes online. Use separate LRU pools, main 4,096 entries/1 GiB and ordinary thumbnail 262,144 entries/4 GiB configurable shared default. Persist no credentials/playlist metadata. Installed playback/deployment usage stays unknown.
 
-Viewed eligible Admin thumbnails now persist automatically under their verified
-issuer/account key in the ordinary bounded thumbnail pool. Fresh page proofs
-are registered without a saved full-media opt-in; the ledger records that
-independent opt-in separately so thumbnail reuse cannot authorize full media.
-New writes still require the server's cacheable admin-v1 response and digest;
-no-store/NSFW-ineligible responses remain transient. With no account opt-in,
-read/write use no gallery retention context, so another account's gallery pin
-cannot bypass the ordinary quota. Full private photos keep their saved-intent
-requirement. Their ordinary HTTP and preload reads retain the existing body-age
-limit; full-viewer snapshots use the separate fresh-proof policy above. Missing
-or corrupt files still fall back to the server path.
-The user observed zero stored photos throughout transfer followed by 29 at the
-end. Full preload now publishes cache-confirmed complete-photo counts during
-transfer, followed by final reconciliation. Storage mutation events coalesce
-into the existing observer and can publish ordinary totals before retained/RAM
-work finishes. The user also reported very slow full-image navigation; selecting
-the image already being prefetched now adopts that result instead of cancelling
-and repeating it. Separate numeric detail/prefetch source and byte counters
-distinguish cached reads, 304 responses and body downloads without identities.
-The user later reported that only two photos felt fast while the rest remained
-slow. This is a reported symptom, not a controlled measurement; it does not
-establish how broadly the viewer snapshot path improves navigation. macOS
-acceptance of catalogue renewal followed by hash-verified full-body reuse
-without another binary request remains unverified.
-Changed automatic persistence, live counts and full-image latency still need
-installed macOS acceptance; no fresh runtime qualification is claimed.
+**Optional metadata.** Expose coordinates only under effective EXIF map policy and verified GPS schema, with no paths/altitude. Preserve old shape if policy or data/schema is unavailable. Older clients accept optional fields and new clients accept old omission. Separate approved `gallery:read` exposes selected ID, title, revision, stored visibility/access/listing, without inherited access or older-grant expansion. Report an unsupported older server without lowering scope. A read may finish after concurrent revoke once authorized; Windows/HTTPS/DB qualification remains open.
 
-Explicit Admin Photos approval can upgrade the same previously saved rolling
-link. The native linking and vault owners compare the current binding and
-replace it only after identity verification. Saved public grants still open
-with their approved permissions until an upgrade. Older servers keep their
-existing linking capabilities. Mixed-version deployment usage is unknown.
+**Legacy linking policy.** Keep explicit issuer/secret overrides in upgrades. Removing issuer may change binding, and removing secret changes pending request/rate keys unless identical bytes are provisioned. Install/update provisions a DB key only without override. Preserve independent `pgu_` credentials and HTTP regression. The scope migration widens four exact binary columns 64→255 B; verified short scopes accept either width per column including partial migration. Unknown metadata refuses. Wide readiness requires all four and grants nothing. DDL is replayable across separate tables; an older exact-width runtime may fail closed and narrowing is unsupported. Preserve stricter metadata wait limits, cap each wait at five seconds and verify restoration. The callback lock ends before recording the runner checkpoint. Actual upgrade/downgrade and mixed-DB adoption remain open.
 
-Native photo deletion uses the saved `media:admin` Admin Photos grant.
-The server rechecks the exact live grant, issuer, Admin role and complete
-target batch under the writer lease. The historical `media:delete` bundle
-remains accepted for already-issued grants. The native and browser owners retain the existing
-four-field visibility and media forms for older clients.
-Older servers support the manual Photos refresh. Automatic refresh requires
-the Admin revision selector. Deployment usage and installed regression
-evidence for both features are unknown.
+**Saved-link and uncertain transfers.** Offline rotation requires explicit approval; saved Windows secret belongs to current user Credential Manager, with issuer/account/scope only in binding. Manual reconnect serializes one rotation, identity verification and vault write with lock and pending fence. Failed/unknown write blocks old reuse. Local forget removes credential/binding without remote revoke or mandatory session close; separate legacy key remains. Keep Windows/crash qualification gaps.
 
-When the selected detail asset exceeds 16 MiB, the media owner may serve an
-already-generated display WebP or JPG under the same validations and size cap.
-The fallback does not generate files. If no eligible rendition exists, detail
-remains unavailable. A read-only MAMP service probe opened 140 of 141 eligible
-photos. Twelve of the 13 oversized assets opened via derivatives that preserved
-their aspect ratio. The remaining 48 MP JPEG had no eligible rendition.
-Authenticated HTTP verification is pending.
-
-The default-on Subgalleries switch displays direct child folder cards above
-the selected gallery's photos. A cover is the first authorized direct
-thumbnail, with a neutral folder fallback. Photos keeps listings in memory
-and uses the current link grant. The native client may prefetch detail pixels
-into bounded memory. The photo grid and default lightbox fit trim detected
-black bands for display while preserving the scene's aspect ratio. The
-original-frame toggle restores the full source in the lightbox. The wheel
-and trackpad zoom in either view. F and F11 toggle fullscreen, with controls
-appearing briefly on pointer movement.
-The native Tk input owner uses packed TouchpadScroll axes where available.
-Legacy MouseWheel events and X11 wheel buttons remain supported for Tk
-builds without precise packets. Installed host and device usage is unknown.
-
-On macOS 15 or later, the native lightbox can retain bounded encoded detail
-bytes and decode compatible HDR data through Core Image. The AppKit owner
-requires a Tk build with a native window bridge, PyObjC and an EDR-capable
-display. The Pillow/Tk fallback preserves the photo viewer on Windows, older
-macOS and Tk combinations, SDR screens and sources without usable HDR data.
-Older and derived renditions may only contain SDR. Both rendering paths
-remain supported for those inputs and environments. Deployed HDR usage is
-unknown.
-
-WinApp requests up to 64 photo descriptors with
-`X-PHP-Gallery-Photo-Page: 64`. Servers that ignore the header retain their
-eight-photo pages and cursors. Requests without the header retain that same
-eight-photo contract.
-
-The per-user disk cache keeps opted-in photo, thumbnail and audio bytes under
-hash-only keys. Photos retain their existing issuer, gallery, image and
-rendition keys and file format. They use `X-PHP-Gallery-Photo-Cache: 1`,
-`Cache-Control: private, max-age=60, must-revalidate`, and
-`Vary: Authorization, X-PHP-Gallery-Photo-Cache`. After 60 seconds, reuse
-requires authorized revalidation. A matching strong validator refreshes the
-file's validation time without rewriting its body. An opted-in current
-catalogue page may supply the strong ETag of an independently public bounded
-thumbnail. A matching disk entry can be reused immediately. The bounded
-decoded thumbnail cache belongs to the live Photos session and follows the
-current catalogue's validation. A legacy no-store 304
-causes one unconditional fetch. A refusal yields no stale body.
-
-The issue 399 cache-capacity comparison treats the single session-shared
-decoded-PIL LRU as a separate bounded layer: 16 MiB / 256 entries versus
-256 MiB / 4,096 entries. The limit is not per viewer and is not an RSS cap:
-conservative accounting uses four bytes per pixel and excludes allocator, Tk and
-widget overhead. PhotoImages may be recreated when bounded Tk slots re-admit
-viewport items; a shared PIL hit avoids decode work only when validation proof
-remains eligible. Session entries survive gallery switches and clear at
-workspace/session teardown; a standalone viewer's own cache clears on close.
-The isolated hosted profile leaves the disk cache, photo-detail quota,
-validation and TTL unchanged. Renderer measurements stay separate. The
-persisted Tk Photos renderer is default-on
-for new/missing settings by the explicit 2026-11-17 owner decision, while saved
-False and the native environment override remain available. The historical G4
-NO-GO remains a measured result, not a current product default. See [the issue
-399 experiment record](performance/issue_399_virtualized_canvas.md).
-
-
-
-Audio persistence requires `X-PHP-Gallery-Track-Cache: 1`,
-`Cache-Control: private, no-cache`, and
-`Vary: Authorization, X-PHP-Gallery-Track-Cache` on a complete authorized
-response. Before using disk, WinApp fetches the current permitted playlist,
-requires its explicit `track_cache: true` capability, and checks that the track still
-matches its verified SHA-256, byte size and MIME type. Older playlist responses
-without the capability use online track delivery even after a downgrade.
-The main detail/audio cache holds up to 4,096 entries and 1 GiB. The independent
-ordinary thumbnail pool holds 262,144 entries with a configurable shared
-4 GiB default, so main-pool pressure
-does not evict thumbnails. Each pool evicts its own least recently accessed
-entries and retains no credentials or playlist metadata. WinApp's media
-transport owns the older no-store and
-eight-photo behavior while mixed versions are supported. Deployment usage is
-unknown.
-
-The previous separate-reader release was checked with disposable HTTPS and
-hosted Windows Tk at `1844648a`. Native audio was skipped because the hosted
-runner had no output device. Installed Windows and deployment evidence for the
-embedded workspace remain separate.
-
-Native photo descriptors can add a coordinate pair only when the selected
-gallery's effective EXIF map policy is enabled and GPS schema is available.
-This follows the existing public map disclosure policy; no paths or altitude
-are exposed. Disabled maps, missing coordinates, or missing/unknown GPS schema
-preserve the old descriptor shape. New clients accept old servers that omit
-coordinates, and old clients tolerate the extra fields. Deployed use of this
-optional metadata is unknown.
-
-Separately approved `gallery:read` permits a selected gallery's ID, title,
-revision and stored visibility, access mode and listing mode to be read.
-It does not report inherited access or change older grants. An older server
-may lack this capability; the client reports it unsupported or unavailable
-without silently reducing the requested scope. The saved `pgu_` upload path
-remains separate. A read that has passed its live grant and role query may
-finish after concurrent revocation. Actual Windows, HTTPS and database
-qualification for this increment remains outstanding.
-
-Existing explicit app-linking issuer and secret overrides remain supported.
-Removing the issuer override can change the installation binding for current
-grants. Removing the secret override changes the pending request and rate-limit
-key unless the same bytes are otherwise provisioned. Keep both during normal
-upgrades. Installation and update provision a database key for installations
-without an override. Legacy override usage and deployed migration coverage are
-unknown. The ordinary `pgu_` upload workflow retains its separate credentials
-and authorization. Its disposable workflow regression remains the compatibility
-owner.
-
-The scope-capacity migration widens four app-linking scope columns from exact
-64-byte to 255-byte binary storage without changing grants. Current short-scope
-readiness accepts either verified width, including a partially completed
-migration; unknown or unexpected metadata refuses the affected operation.
-Separate wide-capacity readiness requires all four widened columns and grants
-no new permissions. DDL can stop between tables and is replayable, not atomic.
-Older runtime code that insists on exactly 64 bytes can fail closed after the
-schema widens; automatic narrowing is unsafe and unsupported. Actual upgrade,
-downgrade and mixed-database-version evidence remain unknown.
-The callback limits each metadata-lock wait to at most five seconds, preserves
-stricter existing values and verifies restoration when it reduces the original
-session value. This is not a total DDL
-deadline. Its advisory lock ends before the migration runner writes the
-version checkpoint, so it does not itself serialize concurrent checkpoint
-writers.
-
-The optional offline scope issues rotating refresh families only with explicit
-browser consent; legacy grants gain no new scope. When explicitly selected and
-Windows secure storage is available, the client stores a refresh credential in
-the current user's Credential Manager and keeps only its issuer, account ID and
-approved scope in a separate non-secret binding file. Reconnection is a manual
-action: a cross-process lock and pending fence protect the single rotation,
-current identity verification and replacement write. An uncertain response or
-storage failure blocks reuse rather than retrying the old refresh. Explicit
-local forget removes the saved credential and binding, without revoking the
-server grant or necessarily ending the current session. A new browser approval
-may be needed; the legacy `pgu_` configuration is unchanged. The Windows owner
-and its crash fence have not been qualified on Windows or after power loss.
-In the linked upload
-source, target-bound local history and a per-target exclusive lock
-prevent reuse of unrelated legacy history; uncertain transfers remain pending
-for manual review, without automatic replay or source deletion. A validated
-live reply can replace the write-ahead uncertainty only for the same positive
-attempt, unchanged source identity and hash, and the exact prior uncertain
-state with no prior receipt; the reply must confirm one uploaded image, report
-a nonnegative scan count, and carry a positive image ID after the server's
-gallery and `fresh_insert_v1` checks. Unknown or lost replies, hashes or
-inventory never clear the marker. The current WinApp recovery path permits a
-single explicit user-approved dispatch for the same current FIFO head after
-the displayed source is checked as correct and not a duplicate. It consumes
-that approval before dispatch, rechecks its bound target/session/mode/scope and
-source identity, and still uses ordinary server duplicate checks. This does
-not permit automatic retry or deletion and
-does not establish exactly-once behavior. Linked flight
-data stays local and cannot implicitly use a saved legacy key for AI or PDF
-upload. The new bounded server recovery probe supplies positive file-byte
-evidence only: `present` does not prove registration, and `unknown` is not
-absence or permission to retry. The client does not yet use that response.
-Application leases do not atomically exclude external filesystem changes, and
-the scan checks its time budget only between calls, not during a blocked call.
-Filesystem, proxy, mixed-version and real Windows behavior remain
-unverified and must not be inferred from source compatibility alone.
-Source review found that a genuine current linked-upload success was rejected
-when its durable row still held the write-ahead uncertainty. The validator now
-allows only the constrained same-attempt transition described above. Installed
-native-client prevalence, behavior of older or mixed-version clients, and real
-Windows/deployed server use remain unknown.
+Follow [queue recovery](UPLOADER_QUEUE.md). Target-bound history and exclusive lock exclude unrelated records. A successful reply replaces write-ahead uncertainty only for same positive attempt, unchanged source identity/hash, exact prior state and no prior receipt, with one uploaded image, nonnegative scan count, positive image ID and server gallery/`fresh_insert_v1` checks. Unknown/lost replies, hashes and inventory cannot clear it. Permit one explicit dispatch for the same verified FIFO head after inspected source/nonduplicate, consuming approval before dispatch and rechecking target/session/mode/scope/source. No automatic replay/deletion or exactly-once evidence. Linked flight raw data remain local; only explicitly authorized [same-gallery PDF delivery](#linked-flight-report-delivery-and-document-titles) may send retained editions. Never borrow classic AI/PDF credentials. A bounded server evidence probe reports observable file bytes only: present cannot prove registration, unknown cannot prove absence or retry authority. Client use is pending. App leases cannot fence external filesystem changes and cooperative scan budgets only check between calls. Keep real filesystem/proxy/mixed-version/installed Windows and deployment acceptance open.
 
 ## Gallery root filesystem aliases
 
@@ -1621,177 +624,23 @@ visibility-marker recovery.
 
 ## WinApp native text and display scaling
 
-WinApp's interface language is stored in the per-user `ui-language.json`.
-If the file has no valid selection, WinApp reads the previous flight-interface
-choice from `flights/preferences.json` before using English. The locale owner
-retains this reader to honor existing profiles, including upgrades after a
-rollback. There is no migration census proving when it would be safe to remove.
-A missing or damaged catalog opens the English interface so Settings remains
-reachable and retains the selection for the next launch. Website language and
-flight PDF edition choices have independent owners.
-
-Desktop view preferences are independent of upload state. Geometry saves retain
-the last trusted Photos tree width while the pane is unmapped or restoring;
-the temporary widget default is not a user preference. The pane keeps its own
-validated width through delayed startup and remapping. Invalid display geometry
-falls back to current bounded placement without touching credentials or queues.
-
-Linking transport admission waits within the caller's original total deadline
-for the existing single worker slot. Cancellation and blocked DNS still retain
-that slot until the actual network worker ends; admission never creates a
-replacement worker behind a canceled caller. This permanent compatibility path
-prevents transient gallery-switch failures while retaining the existing network
-resource bound. Native Windows logs identified the formerly immediate busy
-refusal before any media request; delayed DNS/cancellation regressions cover the
-handoff and once-only cleanup.
-
-The shared theme selects an installed UI family. It tries Segoe UI Variable
-Text, Segoe UI Variable and Segoe UI in order, followed by the native Tk family.
-Shared text uses the native Windows GDI smoothing policy. Supersampled
-control/cache/recording artwork avoids emoji substitution;
-Pillow-free source launches retain usable glyph controls. The theme owns these
-permanent fallbacks because dependencies and installed fonts vary across source
-and packaged runtimes. Installed prevalence is unknown.
-
-The shell centers and bounds app-owned dialogs. The theme applies alpha to
-separate Windows children for the shared overlay shadow and modal backdrop.
-Shadow layers give pointer input to the application below. If the host
-rejects layered children or uses another platform, a visible card edge retains
-separation and local modal focus remains usable. The theme and shell retain
-this fallback for source and packaged hosts. Installed compositing support
-and physical-display behavior are unmeasured.
-
-Photos stores the steady thumbnail limit separately from upload settings.
-The config owner uses the factory 32-item limit for a missing or damaged
-preference and retains legacy profiles. The viewer keeps its eight-item
-initial and downshift limit. The existing optional protocol and single-read
-fallback preserve mixed-version server support. Target-server timing and
-preference adoption are unknown.
-
-The Windows display bootstrap requests system awareness only for an unaware
-process before creating Tk windows. An existing manifest/host context is never
-replaced. Native API refusal keeps the original toolkit path usable. System
-awareness deliberately matches Tk 8.6 startup scaling; automatic layout reflow
-between differently scaled monitors is not claimed. Native display/ClearType
-appearance, fractional scaling and monitor moves need manual qualification.
-No OS display or smoothing preferences are changed.
-
-All `GlassCard` surfaces enable native child-window clipping by default on
-Windows, including ordinary cards, nested cards and Watcher/storage metrics.
-The former contextual-only opt-in left dark rectangular corners visible on
-lighter parents; native screenshot pixels now cover both parent surfaces,
-default construction, header composition and resizing. The existing inline
-focus/dismissal owners remain authoritative.
-The theme permanently supports a flat opaque themed fallback when native
-region APIs are unavailable or refuse a shape. A resize fallback clears a
-previous native region before returning to rectangular rendering. This path
-keeps controls usable without introducing transparent-image rendering or a
-new dependency. Supported-platform prevalence is unknown; retirement requires
-equivalent corner, resize, ownership and fallback coverage on those platforms.
-
-The same native lifecycle is inherited by central `Button` and its
-`SmoothIconButton` descendant. `DialogSurface -> GlassCard` and
-`OverlayPanel -> DialogSurface` retain inline modal/focus ownership;
-`Dialog` centralizes native child-window appearance and `Slider` centralizes
-ranges. All runtime action/dialog constructors and ttk style writes moved to
-the shared library; native file/message dialogs remain platform-owned.
-Gallery selected/placeholder styles now inherit the `LinkedPhoto.TButton`
-suffix instead of copying its layout. Portable negative controls guard direct
-constructors, aliases, raw subclasses and external style mutation; native tests
-cover inherited deltas, states, fallback and both parent surfaces. Standalone
-helpers install the same theme on first component use. There is no new runtime
-dependency or online capability; installed-host prevalence remains unknown.
-Unboxed actions and ranges select inherited variants from the actual central
-parent token. Range artwork uses an opaque matching backing, a thin track and
-round thumb; optional-Pillow repair permanently retains native scale rendering
-and input. Flat button fallbacks keep the native border element so selection,
-focus and semantic action states remain visible. Gallery tile RGB artwork on
-the exact Card parent does not need per-thumbnail `SetWindowRgn` redraws;
-other parents retain clipping. This avoids the measured dense-return cost while
-retaining pixel assertions on App and Card. Shared `MetricCard` padding and a
-compact Stop role keep Watcher/cache height equal at desktop and narrow widths.
-
-Local gallery-view schema version 1 permanently supports the additive
-`folder_splits` map. Canonical decimal strings store 100..800 thousandths of
-viewer-pane height by gallery ID in the existing verified identity's local
-`.view.json` file. Older files omit it and retain automatic compact layout.
-Existing format/order writes preserve split entries; malformed/unreadable files
-are not replaced. No online settings or server capabilities change. Native
-drag/navigation fixtures and portable round-trip/invalid/capacity/IO-failure
-fixtures cover restoration and isolation; installed prevalence is unknown.
-The real `WatcherApp` host bridge is covered through its local identity/path
-resolution: a reconstructed host restores the selected gallery's split, other
-gallery/account/site identities remain isolated, and the linked session receives
-no network call. This is local view storage only.
+- **Locale and local layout.** `ui-language.json` retains per-user selection, then reads legacy `flights/preferences.json`, then English. Invalid catalogs open English without erasing choice. Keep website and per-PDF locale independent. Save trusted Photos width, never unmapped/restoring defaults. Invalid geometry falls back to bounded placement without touching credentials or queues. Version-1 `folder_splits` retains canonical decimal-string keys per verified account/site/gallery and 100..800 thousandths in `.view.json`. Older files fall back to automatic compact layout, preserve splits on other updates and never overwrite unreadable/malformed state. Native and portable fixture scopes remain distinct; verified host restore requires no network.
+- **Transport and thumbnail policy.** Wait for the single linking worker inside the caller deadline; cancellation/DNS holds admission to physical completion, with no replacement overlap. Keep the saved steady thumbnail limit (default 32 on missing/damaged preference), initial/downshift eight, and single-read fallback for mixed servers. Deployment prevalence and physical timing remain open.
+- **Superseded display implementation.** [Original Windows/Tk rendering and scaling evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L1597-L1768) preserves font ordering, clipping, artwork, geometry and native fallback conditions as recorded. Current [Qt runtime](WINAPP_GUI_BACKENDS.md) owns usable native focus/resize and preserves bounded presentation and installed-device gaps. The old implementation gives no Tk execution authority.
 
 ## WinApp update process exit
 
-The updater permanently retains verified downloads, installed-path validation,
-helper readiness and post-install version verification. Active Watcher work now
-pauses between acknowledged photo operations and flushes the original recorder
-before helper launch. A bounded 120-second wait postpones an unresolved update;
-the game-presence observer remains independent. The profile-bound one-use
-checkpoint preserves target, exact scope, session and the original file
-boundary. A worker admission barrier prevents upload before durable checkpoint
-consumption. Stop/Quit, different targets, changed scopes, invalid evidence and
-uncertain uploads never gain automatic continuation authority.
+Use [WinApp update flow](../winapp/README.md#updating-the-windows-application). Retain verified download/path/helper readiness/runtime fingerprint/installed version checks. Watcher pauses between acknowledged items and flushes recorder before helper; unresolved activity postpones after 120 seconds. Preserve original profile, exact scope/target/session and file boundary in the one-use checkpoint. Durable consumption precedes worker admission. Stop/Quit, changed scope/target, invalid or ambiguous evidence and unknown upload gain no auto-continuation. The independent game-presence observer gains no checkpoint authority.
 
-The separate PySide6 helper holds verified native process handles across
-shutdown and distinguishes running, exiting, exited and unknown observations.
-A fresh exhaustive snapshot and signaled handles establish closure. Windows
-probe errors keep the verified installer and update session pending. After the
-existing 30-second budget, the same wait continues and offers Force Quit.
-Termination requires the registered directory and original launcher identity,
-the same Windows account and session, and an exact verified handle. Reopened
-termination access must identify the same Windows process object. The helper
-keeps this action under the original user. The existing elevated installer
-independently checks runtime occupancy, ownership and replacement access.
+| Boundary | Compatibility |
+| --- | --- |
+| Helper exit and Force Quit | Hold verified handles through running/exiting/exited/unknown states. Exhaustive fresh snapshot and signaled handles establish closure; probe failure keeps installer/session pending. Offer explicit Force Quit after 30 seconds, using registered directory, launcher identity and same Windows account/session/process object, even after reopening termination access. Keep original user and independent elevated occupancy/ownership/replacement checks. |
+| Older helper | If it aborts before Setup opens, the verified public installer may run once after closing the uploader over its same installation. A manual install does not authorize auto-resume. Missing intent/nonce permits explicit Resume only after verified version transition, exact installer bytes, fresh helper markers and unambiguous API session without interrupted accepted upload. Preserve credentials/files; Abandon is separate. |
+| Setup start and restart | Definitive `ShellExecuteExW` refusal, including UAC cancellation, permits guarded original runtime restart only with entire original fingerprint. Started but unobservable Setup remains fenced. Helper owns normal feedback, Windows owns prompt/elevation. |
+| Retained targets and terminal archives | Standalone linked marker stays bound to original target across startup/restart, including awaiting confirmation. The current Qt picker retains explicit review; auto-continuation requires the original verified transfer boundary. Qt accepts old local-only stopped recordings with completed/abandoned plan and exact frozen schema-2 journal, excluding that closed plan from scheduler. Preserve useful old archives; fixture refuses altered/foreign/unfrozen state and carries distinct uncertain upload. |
+| Support diagnostics | Keep fixed transport causes/source sites, original failure alongside cleanup warning, and last failure after future success. No credentials in URL, body, raw exception or path. Cleanup warning grants no deletion authority. |
 
-If the older helper aborts before Setup opens, the verified public installer
-can be run once over the same installation after closing the uploader. The old
-helper's behavior is determined by the release already installed. An ordinary
-manual installation does not confer automatic Watcher continuation authority.
-
-Old helpers did not record running intent or pass a nonce. Their permanent
-compatibility path validates the actual installed version transition, original
-installer bytes and fresh helper markers, then offers explicit **Resume
-Watcher** only for an unambiguous API session without an interrupted accepted
-upload. Those old records cannot establish automatic resume consent. Existing
-credentials and files are retained; Abandon is not the continuation path.
-Installed upgrade acceptance and rollback/power-loss behavior remain separate
-from hosted controller, recorder, queue and helper fixtures.
-
-When `ShellExecuteExW` definitively refuses to start setup for a non-UAC reason,
-the helper restarts the original installation only if its complete runtime
-fingerprint is unchanged. UAC cancellation uses the same guarded recovery. A
-setup process that started but cannot be observed remains fenced. The guarded
-restart applies only to the original, verified runtime files.
-The helper owns ordinary launch error feedback. Windows continues to own
-administrator prompts and the elevated setup process.
-
-A valid standalone linked upload marker remains bound to its original target
-across backend startup and restart. Both native gallery pickers expose the
-same explicit observation and review. An upload already awaiting confirmation
-retains its exact marker, and automatic continuation still requires the
-original verified transfer boundary.
-
-Older local-only Flight sessions can retain pending photo paths in a frozen
-schema 2 journal after explicit abandonment. These profiles exist in use.
-Qt admission recognizes the stopped recording, completed and abandoned plan,
-and matching journal identity. The shared recovery scheduler excludes the closed
-plan. Retain this compatibility while those flight archives remain readable.
-The admission fixture checks the original bytes and refuses an unfinished,
-foreign or unfrozen queue. The installed Settings fixture carries the archived
-flight and a separate uncertain linked upload through Qt startup and recovery.
-
-Updater diagnostic records preserve bounded transport causes and owned source
-sites before Qt presents concise status feedback.
-Cleanup warnings retain the original update failure and never grant authority
-to delete unrelated bytes. Fixed fields exclude credential-bearing URLs,
-response bodies, arbitrary exception messages and local paths. The updater
-retains its last failure for copied diagnostics after later successful work;
-this support boundary does not change trusted hosts, integrity checks,
-checkpoint admission, continuation consent or publication policy.
+[Original native update evidence and acceptance scope](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L1597-L1768) preserves exact installed-profile fixtures and gaps. Actual upgrade, rollback, power loss and native display remain independent from hosted/source checks.
 
 ## Consistency evidence and imported disk names
 
@@ -1860,16 +709,12 @@ they never gate watching, reports or key handling. The shared
 recorder and UTC connections to `FlightSimulator.exe` and
 `FlightSimulator2024.exe`; denied inspection skips native work silently.
 This intentionally excludes other SimConnect-compatible games. Established
-recorder/UTC handles keep their native exit handling. The maintainer reported
-unwanted SimConnect warnings while playing Mass Effect on 2026-11-09;
-live MSFS start/exit and target-PC warning absence remain unverified.
+recorder/UTC handles keep their native exit handling. Verify live MSFS start/exit and the absence of warnings on target PCs with installed evidence.
 The bundled
 Discord snapshot is incomplete; profile JSON additions require no app rebuild.
 These fallbacks support ordinary games and PCs without SimConnect. No usage
-evidence justifies retirement. Hosted fixtures own deterministic behavior;
-the maintainer reported Cyberpunk detection during watcher operation on
-2026-10-29, while exact game build/account rights and deployment prevalence
-remain unknown. SimBrief controls follow cached flight detection without
+evidence justifies retirement. Hosted fixtures own deterministic behavior.
+SimBrief controls follow cached flight detection without
 unloading plans, and local abandonment uses matching game/flight vocabulary.
 Live simulator transitions and the revised control layout remain manual checks.
 
@@ -1950,93 +795,12 @@ rechecked at the new cut, with no ramp allowance. A gradual brightness ramp,
 an excessive width difference or a nonblack intermediate line cannot authorize
 this refinement. Independently proven asymmetric edges remain supported.
 
-Regression sources cover synthetic noise, dark/black/transparent frames,
-asymmetric/four-sided mattes and subtitle contamination, with a browser JPEG
-fixture for fitting/override/zoom/fullscreen/cache and pixel refusal. The
-reported
-concert screenshot originally failed because the lower content edge had about
-20% bright pixels, a downsampled mixed boundary line, and dim side gradients.
-The corrected detector was inspected on that exact authorized image in normal,
-2560x1080 fullscreen and a 390x844 viewport: both horizontal bands fit, full
-image width and natural side gradients remain, and analysis was about 1.8 ms on
-the authoring machine. Synthetic
-desktop preview observed about 1.9--3.7 ms for the initial sample on the
-authoring
-machine; this is not a low-end-device or whole-slideshow guarantee. Real mobile
-performance, broader film/game corpora and assistive
-technology acceptance remain manual coverage. Cache retains at most 64
-rectangles, no pixels, and is discarded at setup teardown or page reload.
+### Detector evidence and verification
 
-The reported Mass Effect screenshots 0078/0079 exposed matching black pillars
-beside dim content: neither edge of 0078 passed the bright test, while only
-the right edge of 0079 did. The paired rule now recognizes both boundaries
-without requiring an independently bright side. The Node/JPEG corpus covers
-both dim edges, a bright/dim pair, both axes, unequal dim bands and unchanged
-uniform dark frames; the actual public image samples remain local diagnostic
-inputs rather than shipped photographs. Broader game-scene false positives
-and real-phone performance remain unknown; original-frame support is permanent.
-Local production-viewer diagnosis fitted both reported samples to 16:9 with
-both pillars removed at desktop and 390x844 sizes. Initial canvas analysis was
-about 8--21 ms on the authoring machine, including raster sampling; this is not
-a low-end-device guarantee. Simbrieftest navigation and fullscreen slideshow
-were inspected with its soundtrack explicitly disabled. The compressed fixture
-passed at both sizes, including crop/override/cache/zoom and both-layer fades.
-
-The additional Mass Effect samples 0003/0004 expose two distinct transition
-limits: the first has too few level-24 pixels on one content edge for all four
-lines; the second meets a nearly flat dim wall whose range is below 12.
-The paired mean-step rule addresses those edges using independently qualified
-content beside the opposite matte. Synthetic vectors cover both axes and
-orientations, retained gradual boundaries and unqualified flat pairs; compressed
-browser patterns cover sparse illumination and a flat wall. Actual screenshots
-remain local diagnostic inputs. Broader dark-scene false positives and
-real-phone
-performance remain unknown; the original-frame override remains permanent.
-Local Chromium inspection of their authorized 1600-pixel previews with the
-worktree viewer fitted both to the exact horizontal interval [0.125, 0.875]
-with full height at 1440x900 and 390x844. Rendered image identities and
-screenshots confirmed both scenes and subtitles remain visible. The inspection
-replayed captured production HTML because the local server had begun returning
-503; it does not establish live-installation or hosted FULL qualification.
-
-Samples 0051--0053 expose the remaining near-black cases: a starfield whose
-dark edge has too little mean rise for the ordinary rule, a scene whose left
-content is partly absorbed by the ordinary scan, and a mostly flat near-black
-edge opposite a sparsely lit textured edge. The stricter symmetric-pair path
-requires measured black bands, immediate steps on both sides and persistent
-texture on at least one. Synthetic regressions cover both axes/orientations,
-compression-like noise, absent/unequal bands, uniform fades, isolated points
-and gradual boundaries; browser JPEG patterns cover the starfield and dark
-interior. Real screenshots remain local diagnostic inputs. Broader dark-scene
-false positives and real-phone performance remain unknown.
-Live Chromium inspection fitted all three reported previews and originals to
-[0.125, 0.875] horizontally with full height. At 1440x900 and 390x844, all three
-retained their scene and subtitles through original-frame override, full-source
-zoom and fullscreen. The prior 0003/0004 cases still fitted both pillars.
-Initial
-analysis was about 9--13 ms on the authoring machine; this does not establish
-low-end-device performance or hosted FULL qualification. A captured production
-Canvas sample also exposed a level-9 compression speck on the outer boundary;
-the stricter mean preserves the real cut while retaining the channel/noise caps.
-
-The public and local 0059 pages supplied byte-identical originals and detector
-modules but different 1600-pixel WebP previews. At the public sampled exterior
-column, mean 5.49 exceeded the stricter mean limit 4; the local mean was 1.87.
-The public stricter scan stopped one line early, so its immediate six-level
-step failed and only the independently bright right edge fitted. The shared-cut
-retry uses the ordinary scan's already verified black line and rechecks the
-true content transition. Both observed previews remain local diagnostic inputs;
-synthetic vectors cover their means on both axes/orientations, one/two blended
-lines, excessive depth, nonblack contamination and gradual transitions. The
-browser corpus additionally uses two lossy WebP variants of a synthetic scene.
-Broader encoder/device coverage remains unknown; original-frame support and
-the existing sample/cache/trim budgets remain permanent.
-Local Chromium inspection with the candidate model returned [0.125, 0.875]
-and full height for both actual previews and their identical original, at
-1440x900 and 390x844. Original-frame override, full-source zoom and fullscreen
-retained the measured scene. The public page used a temporary browser-only
-model substitution; production files were unchanged. Real-device and broader
-encoder acceptance remain manual coverage, not proof from these observations.
+- Keep the 64-rectangle cache free of pixels. Clear it on setup teardown or reload.
+- Retain model cases across both axes/orientations: dark/black/transparent and uniform frames, asymmetric and four-sided mattes, subtitles, bright/dim and flat pairs, sparse illumination, compression noise, absent/unequal bands, isolated points and gradual transitions. Keep the 0059 public/local WebP boundary pair, one/two blended lines, excessive depth and nonblack contamination.
+- Retain compressed browser fixtures for JPEG and the two synthetic lossy WebP encodings. Exercise fitting/override/zoom/fullscreen/cache and refused pixel reads, including both-layer fades, starfield and flat dark interior.
+- [Exact concert and Mass Effect 0078/0079, 0003/0004, 0051–0053 and 0059 observations](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/COMPATIBILITY_LIFECYCLE.md#L1925-L2013) retain preview/original distinctions, crop geometry, timing, media provenance and the captured-HTML/model-substitution limitations. Actual samples remain local diagnostics. No live-installation, hosted FULL, broad dark-scene/encoder, real-phone/low-end, or assistive-technology acceptance follows. Original-frame support remains permanent.
 
 Manual and slideshow transitions retain outgoing crop geometry during loading.
 Target geometry is prepared without a visible full-frame intermediate. The
@@ -2080,29 +844,13 @@ corpora remain manual coverage; these local observations do not qualify FULL.
 
 ## Retained modal isolation during slideshow
 
-Owner: `public/assets/gallery-modules/public-modal-lifecycle.js`. Automatic
-navigation and transition child-list mutations previously restored every
-covered branch's original `inert` state and immediately reapplied isolation.
-The browser fixture observed 38 property writes and 38 attribute mutations on
-one retained gallery branch. The owner now reconciles the desired sibling set:
+Owner: `public/assets/gallery-modules/public-modal-lifecycle.js`. Reconcile
+the intended sibling set across automatic navigation and child-list changes:
 unchanged branches retain isolation without writes, removed/moved branches are
 restored before new baselines are captured, and new branches are isolated.
 Pre-existing inert state and nested editor/map focus remain supported.
 
-The user observed underlying gallery cards flashing in Chrome native S mode
-with cropping both enabled and disabled. Discrete internal-browser screenshots
-of live 0.148.4 showed an opaque full-viewport viewer and native backing, but
-could miss the short display artifact; they do not disprove that observation
-or establish a Chrome compositor defect. Removing the demonstrated background
-state churn is independently verified; broader display/GPU acceptance remains
-manual coverage. Native `::backdrop` now explicitly matches the `#050505` shell.
-The first supplied 60 fps recording was subsequently identified as live
-0.148.4, not the local candidate. Frame 252 at 4.200 seconds showed one frame of
-the page header over the fullscreen photo, before the first photo crossfade.
-On 2026-10-30 the user then tested the corrected localhost and reported no
-gallery-page flash, supplying a separate local recording. This is local
-acceptance evidence, not proof of a particular browser compositor cause or of
-the new patch on every live browser/GPU combination.
+The native `::backdrop` matches the opaque `#050505` shell. Keep actual display/GPU acceptance as separate manual coverage.
 Touch swipe styling also retains the incoming opacity transition instead of
 replacing it with transform-only timing. Existing CSS fullscreen fallback and
 image access, decoding, crop and cancellation owners remain supported.
@@ -2117,22 +865,11 @@ native entry, CSS fallback and touch. Actual Smart Gallery acceptance remains
 separate. Local negative/positive browser checks do not replace hosted
 exact-candidate qualification.
 
-After live 0.148.5 the user confirmed physical-gallery playback worked but
-Smart Gallery still flashed. A new 60 fps recording contains six page exposures
-near photo changes, lasting one or two frames, with HUD controls hidden. Thus
-the previous localhost acceptance did not establish Smart Gallery acceptance.
-Smart source metadata recreated a blurred source link on each photo; the owner
-now reconciles that link without mutation when its source is unchanged.
+Reconcile Smart source metadata links without mutation when the source is unchanged.
 Fullscreen additionally marks covered page branches to suppress painting with
 CSS visibility while preserving layout. Marker restoration is separate from
 inert state, protects newer modal paths and native dialog hosts, and runs on
-fullscreen class changes, exit and teardown. This is a rendering defense, not
-proof of a particular Chrome/GPU defect. The supplied local Smart route was
-inspected with audio absent. On 2026-10-30 the user replayed the feature on
-Windows and macOS and reported no page flashing on localhost. Acceptance on
-the newly deployed live patch remains separate. The reported SDR/HDR handoff
-appearance is outside this change; decode and tone-mapping behavior remain
-unchanged. Native and touch fixtures now include populated Smart source links
+fullscreen class changes, exit and teardown. Native and touch fixtures include populated Smart source links
 and explicit background-paint checks alongside existing physical-gallery lanes.
 
 ## Lightbox fullscreen exit and split-map lifetime
@@ -2267,112 +1004,17 @@ production deployment remains unverified until installation.
 
 ## Failed updater jobs
 
-Explicit Admin recovery permanently supports overwrite-only FTP deployments,
-local file differences and old stuck jobs. Reset/finish FTP and Install stable
-supersede active and gate-owner jobs under real worker/runtime locks, retain
-original records, backups and marker bytes, and complete forward migrations.
-Stable recovery overwrites all declared files even at the current version;
-when enabled, all manifest diagnostics are warnings, including missing,
-malformed, stale or
-version-mismatched metadata. Content warnings retain relative file/hash
-evidence;
-metadata warnings retain the exception owner and reference. Neither vetoes
-forward recovery. Staging independently pins the selected actual source bytes.
-Reset closes ordinary admission before draining existing readers so visitor
-traffic cannot starve takeover; actual writes retain the exclusive runtime
-lease.
-Safe paths, required files and runtime ownership remain enforced. Publisher
-content sweeps and FTP diagnostic sweeps are currently disabled by
-`APPLICATION_UPDATE_PACKAGE_INTEGRITY_ENABLED = false` until explicitly enabled;
-the verifier is retained. Actual copy hashes, DB/backup recovery evidence and
-obsolete-file policy remain separate. Explicit recovery has no
-automatic previous-database rollback; a newer manual tree prevents old package
-replay. The fallback owner is the existing updater service and remains supported
-while FTP and historical job records are supported; no retirement is inferred.
+Use [the updater owner](AUTOUPDATE.md#recovery-admission) for explicit Admin, FTP, background and Advanced commit recovery. Preserve prior source, preferences, backups, markers and job history. Current updater admits ordinary traffic independently; active pointer, start lock and worker locks serialize installers. [Live file replacement](AUTOUPDATE.md#live-file-replacement) owns intact per-file publication, same immutable package replay and privacy of jobs, backups and migration evidence. Earlier compatibility callers remain supported while mixed overlays can run.
 
-The 0.144.4 live incident confirmed a modified
-`public/assets/styles/utilities.css`
-and a manual completion stopped before migrations (reference `FF5BC089547B`).
-The old retry incorrectly selected download for FTP work. Regression covers this
-CSS warning, missing FTP manifest, malformed stable manifest, correct retry
-stage,
-worker contention, admission closure with a live reader, same-version stable
-overwrite,
-old gate takeover, retained extras/backups, all-stage pause and delayed browser
-responses. Live deployment of the repaired version and production database
-compatibility remain unverified until the operator installs and finishes it.
-Server-policy reconciliation keeps its dependency-light legacy bootstrap root
-when no root is supplied; the full updater passes its validated installation
-root.
-This preserves old migration callers without loading the full updater into an
-already active old PHP request. The reconciliation service owns this permanent
-compatibility default; removal requires proof those bootstrap callers are
-retired.
+| Boundary | Compatibility, exception and retained proof |
+| --- | --- |
+| Explicit recovery | Explicit Admin selection and confirmation precede Reset/Finish FTP and same-version overwrite. Reset/Finish FTP and Install stable use the start lock and affected predecessor worker locks. Save the replacement and identical marker receipts before canceling predecessor jobs and switching the active pointer. Ordinary traffic stays admitted. If a legacy host requires reader isolation during external repair, arrange it outside the updater. Same-version stable overwrites declared files. Enabled manifest findings are warnings with relative file/hash or metadata owner/reference, while staging pins actual source bytes and safe paths/required files remain enforced. Preserve `APPLICATION_UPDATE_PACKAGE_INTEGRITY_ENABLED = false` until explicitly enabled; copy hashes, obsolete-file policy and backup/DB proof stay distinct. Forward migration only, no automatic DB rollback or replay over a newer overlay. |
+| Retry and stale jobs | Three transient retries with 60/120/240 s backoff and eligible restoration under provider waits. After last failure, cron/eligible visit may release stopped pre-activation ownership after 30 minutes only with original-byte evidence of no live-write intent. Retain all artifacts, checkpoints and receipts. Same validated artifact can resume immediately thereafter, deterministic invalid stays excluded, newer stable can be discovered. After live-write intent keep forward-only ownership. Killed manual slice uses separate ten-minute inspection; ordinary paused job stays with Admin/API. An admitted failed-job retry can finish later slices under original trigger. |
+| Identity and compatibility | Full trusted GitHub commit and staged identity for new jobs; optional complete core-policy verification only when enabled. Non-core resources and original snapshots retain raw SHA-256 and canonical package policy. Legacy moving-branch jobs cannot select replacements; `F05D71A153A2` remains non-retryable despite a legacy flag. Legacy manifest reader serves only persisted legacy jobs. Preserve direct CLI English fallback and four Admin catalogs. Lightweight server-policy reconciliation keeps default bootstrap root; full updater passes verified root. |
+| Private markers and mixed requests | Preserve `maintenance.lock` and old private marker names outside distributable files. Public admission ignores them; successful responses retire root file if permissions allow. Explicit recovery preserves and can retire remaining accessible private bytes. Later manual overlay takes precedence. Retain early-runtime compatibility for older requests/workers while mixed overlays are supported. |
+| First-hop recovery | Publishing code cannot repair an older downloader until it installs it. Use [full forward FTP repair](AUTOUPDATE.md#overwrite-only-ftp-completion) for a stuck old version. Copying updater files, retargeting a job or restoring files cannot establish DB compatibility. Actual production failed checkpoints, live installation data, external writers and supported legacy prevalence remain unverified. |
 
-Owners: update lifecycle/recovery services, early runtime isolation and the
-schema-inspection SQL model. Recovery covers failed background, Admin/API and
-Advanced commit-ID jobs while preserving their origin and saved preferences.
-Three transient retries use 60/120/240-second backoff; file restoration becomes
-eligible for the historical retries while honoring provider waits. Once those
-retries stop, a 30-minute hard-reset window begins at the last failure. Cron or
-an eligible visit may automatically release a stopped pre-activation job after
-that window only when original-byte evidence proves no live-write intent began;
-the job, trusted package bytes, checkpoints and backups remain, with no Admin
-click required. A valid same transient candidate may resume immediately from
-those retained bytes/checkpoints after the window, while deterministic invalid
-artifacts stay excluded and newer stable releases may be discovered. After
-live-write intent, recovery remains forward-only with no automatic release.
-A killed manual slice still uses its separate ten-minute inspection deadline;
-running paused manual work retains its owner. Manual FTP/repair policies are
-unchanged.
-An admitted failed-job retry may autonomously finish later slices while keeping
-its original manual trigger; it does not enable takeover of ordinary paused
-work.
-
-New jobs pin a full trusted GitHub commit and preserve actual staged identities.
-The retained optional verifier can check complete core-policy manifest coverage
-when explicitly enabled. Non-core assets retain the canonical
-package policy and exact-byte raw SHA-256 identities; original snapshots also
-use raw hashes so binary/line-ending mutations cannot disappear in text
-normalization. Legacy moving-branch failures without immutable identity
-cannot receive a different package on retry. Reference `F05D71A153A2` is
-non-retryable even when its original record says otherwise. Persisted legacy
-jobs
-retain their manifest compatibility reader; it is never applied to new jobs.
-The English service fallback remains supported for direct CLI consumers without
-a translation owner; normal Admin uses all four maintained catalogs.
-
-Gallery 1.5.0 removes updater admission checks from ordinary requests.
-Installer serialization still uses the active pointer, start lock and worker
-locks. Each replacement publishes intact bytes and can replay against the
-same immutable package. The live tree may already be in use after the first
-write, so updater recovery is forward only. Previous jobs, backups and
-migration evidence remain private.
-
-The root `maintenance.lock` and older private marker names remain protected
-installation state outside release packages. Public admission ignores them.
-A successful ordinary response retires the root file when hosting permissions
-allow. Explicit FTP or stable recovery preserves and can retire any remaining
-accessible private marker bytes. A newer manual overlay takes precedence over an
-older pinned job. Temporary compatibility calls in early runtime support
-previous entry points and already-loaded workers during file replacement.
-Retirement requires evidence that no supported overlay can mix these callers.
-Installed usage outside the fixtures is unknown.
-
-Regression coverage exercises legacy markers, an occupied runtime lock, a
-ZIP overlay and a worker interrupted between actual renames. The affected
-production deployments and their exact failed checkpoints remain unverified.
-Historical incidents remain evidence about the versions stated below.
-
-The reported 0.144.1 failure and manual file rollback demonstrate the deployment
-bootstrap limitation: publishing code cannot replace an updater that never
-installs it. Existing stuck jobs lack the new proof. Use coordinated manual
-forward repair in `docs/AUTOUPDATE.md`; copying updater files, editing a job
-target or merely restoring files cannot prove database compatibility.
-Disposable fixtures exercise real SQL replay, locks and file activation.
-Live hosting, external writes, production data compatibility and actual
-deployment acceptance remain unknown; no usage assumption retires legacy
-readers.
+[Original 0.144.1 and 0.144.4 incident, fixtures and acceptance scopes](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L2162-L2268) retain the CSS/manifest observations, lock/takeover and rename interruptions, old marker paths and real SQL coverage.
 
 ## Browser-local Admin navigation
 
@@ -2667,70 +1309,15 @@ is proposed.
 
 ## Shared music originals and live gallery assignments
 
-Gallery music failures retain a non-secret response/Admin-log reference, with
-PHP error logging when the Admin writer is unavailable. This permanent fallback
-preserves diagnostics during database/log-storage failures without changing the
-mutation outcome. Missing originals and dirty legacy sources have distinct
-refusals; no compatibility path assigns unverified bytes or trusts dirty usage
-metadata. Regression owners are the music service and repository database
-fixtures; the reported failure on a separate Mac has not been directly observed
-in this Windows environment.
+Follow [live music owners](GALLERY_MUSIC.md#shared-originals-and-live-gallery-playlists) and [storage](../DATABASE.md#gallery-music-storage).
 
-The editor's catalog preview is a permanent administrator-only read surface.
-It resolves verified central or existing legacy bytes without promotion or
-assignment and shares the established GET/HEAD/range music streamer. Public
-gallery delivery retains its existing authorization and download policy.
-Chooser duplicate prevention is presentation policy: directly assigned and
-live album sources retain their independent stored semantics. Batches recheck
-current membership and reuse canonical single-item mutations rather than
-introducing a second persistence path. Evidence is owned by the existing local
-Music browser and repository database fixtures; deployment-wide usage is
-unknown.
+- Preserve bounded non-secret response/Admin log correlation with PHP error log fallback. Missing original and dirty unverified legacy sources differ; never assign unverified bytes. Admin catalogue preview uses verified central/legacy originals through existing GET/HEAD/range, without promoting/assigning. Retain public authority and saved download flags. Chooser dedup cannot merge direct/live-album stored identities. Recheck membership and canonical single-item writes per batch.
+- Keep v1 local/v1 revision wire for legacy permission/order/preference edits until central/group adoption switches to v2. V2 stores immutable central originals under `data/music/`, direct references, live groups, ordered source identities and retained cleanup state. No public raw repository endpoint, foreign ID trust, implicit migration or library hash.
+- Migrate schema forward without moving media. Selected default-on task after explicit plan approval migrates one verified source per step, retaining track/song ID and cursor on uncertainty. Delete only positively matching owned local bytes. Assignment/removal/Trash cannot delete central assets; back up SQL and both storage owners together. Retain read-only analysis and unmigrated legacy compatibility.
+- Keep former `admin-edit-documents`/`admin-edit-images` aliases and old Images hashes to Upload media/PDF or Images, retaining drawer and language. Images preload keeps bounded container and independent tools; artwork/presentation use native guarded settings including disk Save. Mixed selection, PDF opt-in and retry remain under existing owners.
+- [Original flags, measurements and fixture scope](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L2562-L2626) record localhost operation 7, separate Mac report and installed/browser/real deployment gaps. Hosted must cover legacy/v2, live albums, interrupted migration, access, shared file retention, accounting and mounted editor; no deployed retirement evidence.
 
-Owners: gallery music model/service and its private projection/migration parts,
-the central repository service, catalog SQL model/service and Maintenance
-Center.
-V1 gallery indexes and local immutable originals remain permanently readable.
-Legacy permission, order and preference edits preserve v1 wire format and its
-revision semantics until a central source or live album upgrades the index.
-New uploads use `data/music/`; v2 sidecars preserve direct references, live
-album
-groups, ordered source identities and interrupted local cleanup. Public reads
-never migrate files or hash every original. Destination gallery authorization
-and saved download/visibility flags govern explicitly assigned shared music.
-No public repository asset endpoint or portable foreign logical ID is trusted.
 
-Schema migration is forward-only and does not relocate existing files. Only an
-maintenance task selected in an approved plan switches verified old originals to
-central
-references and removes positively matching local bytes. It processes one source
-per step, retains stable track/song identity, and stops on uncertainty with its
-last successful cursor intact. Assignment/removal/Trash do not delete central
-assets. SQL and both filesystem storage locations must be backed up together.
-The proposed music move defaults on; administrators may deselect it before
-approval. Analysis remains read-only. On the maintainer's localhost, job 7
-reported three moved originals (16,059,961 bytes); all three central files
-matched their SQL sizes and SHA-256 digests, with no local audio copies or
-pending cleanup entries. This observation does not establish deployment-wide
-migration coverage.
-There is no evidence that deployed legacy indexes have all been converted;
-retirement is not authorized. Production migration timing and device playback
-remain unknown until deployment acceptance. Hosted regression coverage must
-include legacy/v2 reads, live album changes, interrupted migration, access,
-shared-file retention, accounting and in-place editor actions.
-
-The former `admin-edit-documents` and `admin-edit-images` tabs remain permanent
-bookmark aliases for Upload media/PDF and Upload media/Images. The gallery
-editor
-URL owner preserves the drawer request and active language; the shared browser
-tab owner resolves old Images hashes. Existing bookmark usage is unknown;
-removing these aliases is not authorized. The image preload retains its original
-container and bounded transport inside Upload media, so loading photos does not
-disable music/PDF tools. Artwork and presentation controls retain native form
-association with the guarded settings form, including the top disk Save button.
-The existing mixed-file uploader, PDF opt-in conversion and exact retry owners
-remain authoritative. Live upload/browser acceptance is recorded separately from
-hosted BASIC source checks; deployed usage remains unknown.
 
 ## Optional public attachment usage projection
 
@@ -2968,513 +1555,133 @@ or maintainer editorial review may require it.
 
 ## Telemetry storage and historical aggregates
 
-Successful public HTML visits now supply private telemetry-only worker requests
-through the existing maintenance endpoint and configured installation origin.
-The site-maintenance service owns admission, attempt throttling and shared
-socket
-transport; the controller owns token/method validation. Retention still belongs
-to the original telemetry worker. Single-worker HTTP regressions establish real
-handoff and security/opt-out behavior; production TLS loopback and worker-pool
-impact are unknown until deployed. External cron remains supported permanently
-for low-traffic or restricted-loopback installations. No traffic cannot create a
-PHP wake-up. Response-finishing support improves detachment; without it only the
-bounded transport remains in visitor shutdown, never the retention SQL itself.
+[Telemetry retention and archival](TELEMETRY_0105_REPAIR.md#independent-retention-and-archival) and [the data model](../DATABASE.md#telemetry-storage-lifecycle) own default limits and persistence. Successful public HTML can dispatch a narrowly authenticated telemetry worker at the configured origin. Controller owns token/method, service owns throttling and shared transport, telemetry owns retention. Without response finishing, only bounded transport runs at shutdown, not retention SQL. External cron stays supported for low traffic or no loopback; no traffic means no wake-up. Real HTTP handoff/opt-out fixtures do not establish production TLS or worker-pool impact.
 
-
-The telemetry rollup service now rotates a persisted allowlisted first-target
-cursor and visits independent targets in one-batch rounds. Missing or obsolete
-cursor values permanently restart the scheduling order without altering
-retention
-eligibility; unavailable settings refuse the pass. Defaults increase to ten
-seconds,
-5000 rows times eight batches per table and a five-minute completed interval.
-Existing local runtime-limit overrides remain authoritative. Production deletion
-throughput and cron cadence are unmeasured; the Maintenance Center four-second
-slice and archival safety checks remain supported.
-
-
-Owners: telemetry settings/rollup services, telemetry model and
-`202610190001_telemetry_compact_indexes.php`. Missing independent SQL retention
-permanently supports pre-seed installations with the documented seven-day
-default;
-unknown reads never authorize purge. Existing administrator hourly/daily choices
-are preserved. Unknown metric families retain their dimensions permanently until
-an explicit reporting contract permits normalization. No measurement totals,
-photo identity or bot segmentation are retired. Historical daily compaction does
-not reconstruct from partially purged hourly data. Production savings and DDL
-lock duration are unknown until deployed. Hosted regressions cover populated
-migration replay, logical uniqueness, archival/compaction idempotence,
-historical
-source independence and rollback on a real constraint failure.
+Retain a persisted allowlisted first-target cursor and fair one-batch rounds. Missing/obsolete cursor restarts order only; unavailable settings refuses. Defaults: ten seconds, 5,000 rows × eight per table, five-minute completed interval. Existing runtime overrides, four-second Maintenance Center budget and archival checks remain authoritative. Protect pre-seed independent SQL seven-day retention; unknown reads never permit purge, preserve administrator hourly/daily choices. Unknown metric families keep dimensions until an explicit policy changes. Do not lose totals, photo identity or bot segmentation. Historical daily compaction must not infer lost hourly data. `202610190001_telemetry_compact_indexes.php` coverage includes populated replay, uniqueness, archival idempotence, historical source independence and real rollback. [Original limits/evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L2863-L2901) retain unmeasured production throughput, cadence, savings and DDL lock duration.
 
 ## Optional WinApp dispatch and maps (0.6.0)
 
-The additive plan/actual owner is `winapp/uploader/flight_comparison.py`.
-Analysis schema 4 and report template 11 preserve prior PDFs/delivery receipts
-while identifying new statistical editions. Existing JSONL and dispatch
-snapshots permanently support missing pressure, Zulu-calendar, parking, navlog
-speed/wind/stage and additional schedule fields as unknown. Their absence never
-becomes a host-clock substitute, estimated fuel mass, invented block event or
-zero deviation. Retirement would require evidence that retained recordings and
-their regeneration no longer depend on these decoders; usage is unknown.
+Use [Flight recording and reports](../winapp/README.md#flight-recording-and-reports)
+for the current workflow. `flight_comparison.py` owns additive analysis schema 4;
+the report policy owns current template identity. Maintain old JSONL/dispatch
+decoding, old PDF bytes and delivery receipts. Optional pressure/Zulu calendar,
+parking, navlog speed/wind/stage, schedule, loading/fuel and flight identity stay
+unknown when absent. Never substitute host time, latest OFP, fuel mass, block
+events or zero deviation. OFP changes affect analysis checksum. Template identity
+prevents reusing prior layouts; explicit regeneration keeps earlier editions and
+receipts. Existing reservation names and migration labels remain unchanged.
 
-Numerical flight totals require matching endpoints, one takeoff/landing and
-complete relevant original intervals. Intermediate flightplan matches require
-ordered positions within 2 NM; the older 10 NM visual overlay remains supported
-independently. Route-position graph estimates are explicitly distinct. Pressure
-comparison requires both transition references; optional channels cannot break
-core acquisition. Histogram P95 is approximate (overflow lower bound), and
-graph decimation does not alter statistical accumulators. Estimated OUT/IN
-events require stationary parking-brake/motion evidence and never identify a
-stand. Central `test_flight_comparison.py`, `test_flight_simbrief.py` and
-`test_simconnect_flight.py` own regressions. Live simulator/provider/add-on
-acceptance, usage and print acceptance remain unknown until measured.
+| Compatibility | Retain |
+| --- | --- |
+| Compared routes and statistics | Match endpoints, one takeoff/landing and complete original intervals for totals. Intermediate actual matches are ordered within 2 NM. Statistical and visual position comparisons are distinct. Only verified duplicate airport endpoint anchors may share a timestamp; keep unique intermediate ordering and original navlog rows. Both transition references are needed for pressure comparison. Preserve weighted/grouped stats and accumulator values under decimation; histogram P95 is approximate with overflow lower bound. Estimated OUT/IN needs stationary parking-brake/motion evidence and cannot identify a stand. |
+| Curve alignment | Align through detected takeoff and captured simulator time; convert known kg/lb. Gaps never bridge. For airborne starts lacking trustworthy time alignment, a labelled visual overlay needs two ordered OFP fixes within 10 NM, with no extrapolation across jumps/gaps. Mark missing units/anchors and suppress overlay, never infer delay, passengers or unseen fuel. Keep purple dashed plans distinct from amber recorded-gap interpolation. Older recordings may display labelled AMSL without treating it as pressure altitude, and planned UTC stays labelled if observed UTC is absent. |
+| Plan and fixes | Verify and persist SimBrief identity only after explicit successful fetch; archive JSON/XML needs no account. A pending session consumes its staged plan once. Explicit historical selection binds without an extra confirmation; changed sessions reject delayed results. Retain the accepted plan after failed fetch. Optional AIRAC-local SQLite stores exact provider fixes including ambiguity; unresolved airway points stay unresolved. Eviction cannot change bound snapshots. |
+| Maps and prior PDFs | OSM TLS, truthful identifying UA, attribution and 7-day cache. Tile requests stay inside the displayed viewport, stop on first provider error and use the 45-second budget. Fit both map extents independently of print DPI. Background raster uses PDF-point geometry at 300 dpi; route/legend/attribution remain vector. Preserve distinct faded overview and full-contrast comparison; missing tiles use labelled route-only fallback. Clamp map latitude only for Web Mercator; preserve raw coordinates. No pilot/gallery credentials in tile URLs. Omit only bounded blocks with jumps ≥50 NM, neighbors <50 NM apart and every block point ≥50 NM from both neighbors. Both maps disclose positions omitted; no effect on raw data, analysis or unbounded relocations. |
+| Rendering and filenames | Parent prepares shared backgrounds, retains credentials and joins spawned language workers before delivery or terminal outcomes. Existing launcher `freeze_support` remains. Already atomic editions may finish on cancellation; retain completed files. Startup failure offers visible retry; do not silently serialize. Group revisions by numeric catalog identity descending; legacy mtime numbering remains passive until explicit organization. New names may include flight number and ICAO pair. Preserve stable selection and receipts. |
+| Saved flights | Load an already accepted OFP into saved regeneration before worker startup; without a loaded plan keep the saved OFP. Render four local editions without an extra confirmation; preserve next-flight staging and show historical attachment separately. Use owner-positioned, dark-themed identity sheet and inline validation. Keep UTC-aware time/count/name sorting, expansion and multiselection. Missing pypdf gives unknown page counts with access to originals; missing renderer packages give dependency repair. |
+| Update helper | Publish typed outcome after durable completion; close automatically only after exact installed version and successful restart. Reboot-required and failed states stay visible; retain privilege and checksum boundaries. |
 
-Template 11 retains original point rows when an airport occurs in both navlog
-and endpoint. Only verified duplicate airport anchors may share event time;
-unrelated intermediate matches keep strict ordering. This repairs an observed
-case where complete takeoff/landing evidence was suppressed by the duplicate
-arrival. Regression coverage retains both the duplicate and a rejected
-coincident intermediate alias. Grouped presentation preserves original phase
-statistics and weighted coverage. The renderer permanently supports labelled
-AMSL display from older recordings without using it as pressure altitude, and
-planned-only UTC when simulator UTC is absent. This keeps historical recordings
-useful without inventing unavailable sensor fields. Retirement requires evidence
-that retained recordings no longer need this display path; usage is unknown.
+Owners remain the existing flight SimBrief/navdata/maps/UI/data/report/render
+and workflow modules under `winapp/uploader`. The `test_flight_comparison.py`,
+`test_flight_simbrief.py`, `test_simconnect_flight.py`, `test_flight_ui.py`
+and `test_flight_report.py` scopes preserve duplicate endpoint, rejected
+coincident aliases, optional-channel isolation, visual alignment, legacy
+decode, names and map density. Render/workflow fixtures cover real child
+overlap and cancel/join; helper fixtures cover all three terminal outcomes.
+Live simulator/provider/add-on, native Windows, speedup and paper acceptance
+remain separate; old-session usage is unknown. Retain compatible decoders and
+offline route-only fallback until equivalent supported coverage is established.
 
-Language rendering uses spawned isolated processes through `flight_render.py`.
-The parent prepares shared map backgrounds, retains credentials and joins every
-child before delivery or terminal error/cancellation. Running atomic editions
-may finish after cancellation; completed files remain available. Process startup
-errors require visible retry rather than a hidden serial fallback. This protects
-consistent font state, tile-cache ownership and complete-set delivery. Central
-render/workflow tests cover real child overlap and failure/cancel barriers;
-frozen Windows startup and live speedup remain unmeasured. The existing launcher
-freeze_support remains the compatibility owner for packaged process startup.
-History groups multiple versions numerically newest first without filesystem
-changes. Catalog numbers are authoritative; passive legacy numbering preserves
-the existing mtime-derived display ordering until explicit catalog organization.
-Legacy support remains permanent while retained PDFs depend on that layout;
-usage is unknown. Stable file/revision IDs preserve selection and receipts.
-
-Owners: `flight_simbrief.py`, `flight_navdata.py`, `flight_maps.py`,
-`flight_ui.py`, `flight_data.py` and `flight_report.py` in `winapp/uploader`.
-Legacy sessions without simbrief.json remain valid. Dispatch values are planned
-evidence and never overwrite simulator measurements. The OFP snapshot
-participates
-in the analysis checksum; the template identity prevents reuse of earlier
-layouts.
-Explicit local regeneration retains all previous PDF revisions and receipts.
-Version 0.6.1 fits both map extents independently of print DPI and omits the
-redundant capture-scope paragraph. Existing PDFs remain unchanged; actual
-printed-map acceptance remains unknown until reviewed. The observed RJTT–RJFR
-recording contains 57 repeated remote positions near 0 N, 90 E between local
-Japan positions after simulator resume. The report map owner excludes only
-blocks bounded by >=50 NM jumps, whose neighbors are <50 NM apart and whose
-points are >=50 NM from both neighbors. Both maps disclose omitted positions.
-Raw telemetry, analysis and unbounded relocations are preserved permanently;
-this presentation rule does not establish invalid simulator telemetry globally.
-
-SimBrief identity is stored only after a successful explicit fetch; archived
-JSON/XML imports need no account. The next session consumes a staged plan once.
-An explicit historical load/file selection attaches without a second prompt;
-a changed active session
-rejects late results. A separate AIRAC-scoped SQLite cache retains exact
-provider
-fix coordinates, including ambiguous identifiers; it does not guess unresolved
-airway points. Snapshots remain authoritative after cache eviction.
-
-OSM tiles use TLS, an identifying User-Agent, attribution, a seven-day cache and
-bounded displayed-viewport requests. Missing tiles retain an explicitly labelled
-route-only background. This permanent fallback supports offline postflight work;
-its retirement would require an equivalent offline report path. Polar map
-latitudes are clamped by Web Mercator; original coordinates remain in
-the saved raw data. Gallery credentials and pilot identity never enter tile
-URLs.
-
-Regression owners: `test_flight_simbrief.py`, `test_flight_ui.py` and
-`test_flight_report.py`. These fixtures do not establish live SimBrief account,
-native Windows layout, live simulator or printed PDF acceptance. Real usage
-evidence and live provider qualification are currently unknown.
-
-Report maps now allocate native pixel dimensions from PDF points at 300 dpi;
-routes, legends and attribution stay vector. Background tile failures never
-synthesize ground data. The overview is faded and the final route comparison
-uses full contrast. Fetches remain confined to the requested viewport, with a
-45-second budget and a stop on the first provider failure. Old low-resolution
-reports are retained; template 7 requires a new edition for the changed layout.
-
-Dispatch snapshots add optional flight identity, loading/fuel/schedule fields
-and timed fix altitude/fuel. Defaulted dataclass fields preserve old snapshots;
-missing old data requires an explicit reload/import, never a silent latest-OFP
-substitution. New filename reservations may add flight number and ICAO pair;
-existing catalog reservations and migration labels remain unchanged.
-
-`flight_report.py` aligns planned curves only through detected takeoff and
-captured simulator time, converting known OFP kg/lb values into displayed mass.
-Declared gaps prevent bridging. If anchors/clocks cannot align the plan, the
-report owner permanently supports a labelled position comparison for recordings
-that began airborne: at least two ordered OFP fixes must match captured legs
-within 10 NM, with no extrapolation across jumps/gaps. It compares at positions
-and does not invent a takeoff time. Retirement requires equivalent comparison
-for airborne-start recordings. Missing matching data/units suppress the overlay
-with a visible explanation. Purple dashed plans remain distinct from amber
-recorded-gap
-interpolation. No delay score, actual passenger count or unseen fuel is
-inferred.
-New regressions cover source-pixel density, vector routes, simulator-rate
-mapping,
-unit conversion, legacy snapshot defaults and preservation of old filenames.
-
-Saved-flight regeneration automatically uses an already loaded OFP before the
-worker starts. With none loaded, the saved session's OFP remains unchanged.
-It creates all four editions without a second confirmation. The next-flight
-plan remains staged and historical attachment status is shown
-separately. This corrects the observed case where an accepted main-window load
-was mistaken for a historical attachment. Focused replay of the affected
-captured
-flight and an isolated retained OFP confirmed positional profile availability;
-it does not qualify a fresh provider fetch or full native UI acceptance.
-
-The SimBrief identity sheet uses the existing dark theme, inline validation and
-owner-relative positioning. Main controls retain only the staged/current
-flight's
-accepted plan and airport pair; failed reloads leave accepted evidence intact.
-Saved-flight headings toggle direction with UTC-aware time/count/name sorting,
-preserving native expanded groups and multi-selection. Missing pypdf is a
-permanent catalog fallback to unknown pages, owned by `flight_jobs.py`; it keeps
-old PDFs accessible during source-environment repair. Its retirement requires
-an equally independent saved-file recovery path. Missing renderer packages are
-reported as dependency repair tasks by `flight_workflow.py`/`flight_ui.py`.
-Local diagnosis on Python 3.14.4 recovered page counts for 20 existing PDFs
-after
-installing the already-declared requirements; original files were unchanged.
-
-The independent update helper publishes a typed result after its durable
-completion marker. Only a matching installed version followed by successful
-restart closes progress automatically. Reboot-required outcomes and failures
-stay visible. `update_helper.py` owns that lifecycle; installer privileges,
-checksum validation and restart identity are unchanged. Fake-native
-regressions exercise all three terminal outcomes. Live installed-update and
-Windows dialog acceptance remain separate.
+[Original report editions, resume anomaly, dependency repair and replay](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#optional-winapp-dispatch-and-maps-060)
+records template 7/11 and implementation context, the RJTT–RJFR detached
+block and Python 3.14.4 page-count recovery. None qualifies the current build.
 
 ## Manual flight PDFs and compact recorder readings (0.5.3)
 
-Finish flight is visible below Target gallery, including at compact widths.
-Idle API-key mode shows enabled Begin even with a saved key or Photos browsing
-link, independently of game detection. It opens the existing API connection
-editor; explicit linked upload mode retains its own reconnect flow. Active,
-pending and draining sessions keep their existing lifecycle action ahead of
-setup, and manual imports retain their controls. This changes discoverability
-without changing key persistence, target admission or finalization.
-Finish authorizes PDF creation and final revocation without confirmation.
-Keep locally and Retry preserve that same process's accepted, unsubmitted intent
-for the same saved endpoint/key;
-cancellation, changed credentials and restart never reconstruct consent.
-An ordinary Stop still keeps the key. Recovery buttons wrap into three columns.
-The exact Finish worker owns automatic UI completion: progress closes only
-after durable local key cleanup, with no success message box. Manual local
-generation similarly creates four retained editions and closes successful
-progress. Failures/cancellation stay visible. Missing takeoff/landing no longer
-requires a local-only decision; reports retain incomplete facts while required
-delivery receipts still gate revocation. No live-key revocation was performed
-for source verification; native one-click acceptance remains separate.
+Follow the [current Flight workflow](../winapp/README.md#flight-recording-and-reports)
+and [delivery lifecycle below](#windows-flight-recorder-report-delivery-and-revocation-lifecycle).
+Keep Finish below Target gallery at compact widths and wrap recovery into three
+columns. Idle API mode shows Begin even with a saved key or browsing link;
+game detection changes labels only. Begin opens the existing API connection
+owner. Linked mode has its own reconnect. Active, pending and draining
+sessions take precedence; preserve manual Import.
 
-The expandable browser opens individual PDFs and uploads selected edition
-subsets across retained versions of one flight with the
-current saved key, including a replacement key after local-only completion.
-Inventory must match the confirmed gallery folder and advertise report support.
-No old completion binding/receipt is rewritten, no PDF is regenerated, and no
-live flight is stopped. Separate upload-receipts.json retains acknowledged
-identities/checksums; the existing server reconciliation owns retry safety.
-Shutdown cancels between editions and joins this independent worker. Redacted,
-bounded protocol diagnostics identify action, status, media type and response.
-Historical records identify the endpoint, not a trustworthy original gallery
-folder; the explicit current-destination confirmation owns this manual transfer.
-Do not infer the destination from an old key fingerprint.
+Finish uses the existing Stop/drain but explicitly admits PDF/Revoke where
+eligible. No second confirmation is needed for that admitted Finish. Keep locally
+and Retry retain that process's accepted unsubmitted intent only for the same
+saved endpoint/key. Cancel, changed credentials or restart cannot reconstruct
+consent. Ordinary Stop retains the key; recorder/report policy may be off and
+must not convert Stop into Revoke. Exact Finish progress retires only after
+durable key cleanup with no success dialog. Missing takeoff/landing remains
+incomplete evidence, not an automatic local-only decision; required receipts
+continue to gate Revoke. Local manual render also closes after four successful
+editions. Failures/cancel stay visible.
 
-Owners: `winapp/uploader/flight_ui.py`, `flight_jobs.py`, `flight_workflow.py`
-and `flight_recorder.py`. Explicit Finish uses the existing Stop path and keeps
-the API key, including when the automatic report preference is off. Existing
-accepted-photo draining, valid-landing delivery, scoped auth and Revoke consent
-remain unchanged. Saved sessions from historical keys may produce local copies;
-local work has empty transport credentials and cannot gain Revoke consent.
+| Owner | Retain |
+| --- | --- |
+| Selected edition upload | The PDF browser can send selected retained versions/editions under the current saved key, including a replacement after local-only completion. Inventory must prove the confirmed current gallery folder and report capability. The original endpoint/key fingerprint cannot infer the old folder. Require explicit current destination, preserve prior completion/receipt bindings and PDF bytes, and never stop a live flight. Acknowledgements use separate `upload-receipts.json` with exact identity/checksum and status reconciliation. Cancel between editions; join this independent worker during shutdown. Keep bounded action/status/media type/response diagnostics redacted. |
+| Local generation | Assign a unique private revision, flat readable name and separate `manual-report.json`. Keep raw data/PDFs/plans/receipts. No transport credentials, implied remote delivery, upload resolution or Revoke. Reject redirected paths and active/unclosed or empty recordings. Stopped incomplete recordings remain labelled. Cancel retains completed files; shutdown/updater drain includes this worker. |
+| Catalog and recovery | Journal original source, filename and stable identity in `reports/.metadata/catalog.json` before explicit generation/folder opening flattens older layouts. Browse passively. Keep metadata sidecars separate from raw/session state. Collision retains both files; missing identity fails closed. Retain old layout until compatibility evidence supports retirement. |
+| Instrument and fuel data | Background-matched IAS/ALT/V/S uses the existing recorder handle. Expire after three seconds and clear on pause/stop or missing acquisition; UI ticking opens no native handle or file. Only explicit report browser reads checkpoints. Keep old gallons and optional `fuel_weight_kg` (null if absent); volume-only mass uses labelled estimate 0.80 kg/L. Display heuristics default kg, Boeing/PMDG lb, common light GA gallons. Gaps and unavailable rates stay explicit; landing rollout cannot arm rejected takeoff. |
 
-Every manual generation gets a unique private revision identity, flat readable
-filenames and a
-separate `manual-report.json` result. Raw data, earlier PDFs, completion plans
-and delivery receipts are preserved. Local generation neither resolves pending
-upload work nor claims remote delivery. Stopped partial flights retain the
-renderer's incomplete-flight labels; active/unclosed and empty recordings are
-rejected. Cancellation retains completed editions, and shutdown/update includes
-local rendering in the existing worker drain. Redirected source/report paths
-are refused rather than read or written outside the selected session.
-
-`reports/.metadata/catalog.json` journals original sources, readable filenames
-and stable report IDs before any rename. Explicit generation/folder opening
-flattens old automatic/manual layouts atomically; browsing remains passive.
-Sidecars stay in .metadata and raw/completion state outside the PDF directory.
-Collisions stop without replacing either PDF. Missing identity catalogs fail
-closed instead of inventing upload IDs. Retain old layout support until usage
-and migration evidence justify retirement; historical-session usage is unknown.
-Regressions cover interrupted journal recovery, exact bytes and retained IDs.
-
-Template 2 replaces raw prose tables with phase, contact and configuration
-infographics, enclosing aviation axes and subtle grids. Technical identities
-remain in private manifests/PDF metadata. Analysis 2 prevents landing rollout
-from arming rejected-takeoff evidence. Gaps and unavailable rates stay explicit.
-Optional measured fuel is stored as fuel_weight_kg, null for old recordings;
-existing gallons stay intact. Unit heuristics default to kg, use lb for
-Boeing/PMDG and gallons for common light GA. Historical mass conversion assumes
-0.80 kg/L and is visibly marked estimated. This permanent display policy
-supports
-volume-only sessions without rewriting their raw data or qualifying aircraft
-accuracy. Live optional mass and Windows/PDF delivery remain manual acceptance.
-
-The background-matched IAS/ALT/V/S line consumes fresh values from the existing
-recorder handle. Readings expire after three seconds and clear on pause/stop or
-unavailable acquisition; UI ticks open no native connection and read no files.
-Only the explicit report browser reads checkpoint metadata. No server schema,
-API, dependencies or simulator write capability is introduced.
-
-Usage of these controls is unknown. They were requested during an active flight;
-the local app was deliberately not launched, stopped or attached for inspection.
-Portable regressions cover local/remote isolation, preservation, cancellation,
-passive history and instrument freshness/conversion. Actual compact Windows
-layout, installed upgrade, simulator and end-to-end report acceptance remain
-manual. Retain existing Stop/Revoke and old-session recovery paths until
-separate
-live and deployed-usage evidence supports a deliberate retirement.
+The flight UI/jobs/workflow/recorder owners retain portable local/remote
+isolation, bytes and IDs after interrupted journal recovery, cancellation,
+passive history and instrument freshness/conversion fixtures. Native one-click
+Windows layout, installed upgrade, live simulator and report delivery/Revoke
+remain separate; no live-key revocation was performed here. [Original rollout,
+template 2 and acquisition evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#manual-flight-pdfs-and-compact-recorder-readings-053).
 
 ## Windows flight telemetry definitions and diagnostics (0.5.2)
 
-Owners: `winapp/uploader/simconnect_flight.py`, `flight_recorder.py` and the
-existing launcher diagnostics. The recorder uses the SimConnect name
-`ABSOLUTE TIME` and `GForce` load-factor units on both MSFS generations.
-The former `E:ABSOLUTE TIME` RPN spelling and `g` unit are invalid wire inputs.
-The observed MSFS 2024 build 12.2.282174.999 repeatedly rejected core telemetry
-with SDK exception 7; two supplied sessions contained zero persisted samples
-despite successful independent photo-camera acquisition. This is confirmed
-deployed regression evidence, not an aggregate usage estimate.
+Both MSFS generations use SimConnect `ABSOLUTE TIME` and load-factor unit
+`GForce`; never the RPN `E:ABSOLUTE TIME` or `g`. In
+`simconnect_flight.py` and `flight_recorder.py`, retain scoped SDK
+operation, variable/units, send ID, parameter index and known code/meaning.
+Keep unknown codes and named arguments, core/optional impact and timeout flight/
+pause context. Log changed consecutive failure reasons and distinguish connection,
+first valid frame and first stored sample. A dependent failure cannot replace the
+first cause. Copied diagnostics expose recorder state, sample count and version
+without another connection; optional failure remains confined to its signal.
+No effect on image-camera location or prior raw recordings.
 
-Failures retain exact SDK operations, variable/units, send ID and parameter
-index in activity. Known SDK/HRESULT codes carry a name and explanation;
-unknown codes remain explicit and original arguments use named fields. Messages
-state core/optional impact, while timeouts retain loaded-flight and pause state.
-Changed consecutive failure reasons persist in session warnings; connection,
-first valid telemetry and first saved sample are logged separately. A later
-dependent request error cannot replace the first causal failure.
-Copied diagnostics separately expose recorder state, saved
-sample count and app version without opening another native connection.
-Optional signal failures continue to affect only that signal. No raw schema,
-API, existing session files or photograph location behavior changes. Missing
-historical samples cannot be recovered from camera success messages.
-
-Portable SDK-rejection fixtures cover both generations. A local read-only
-probe could not open a simulator connection, so installed MSFS 2020/2024
-acceptance and upgrade-during-flight continuity remain unverified. Keep both
-generation paths and durable recovery; these permanent SDK names require no
-legacy fallback. Retire support only with separately recorded usage evidence.
+Portable SDK-rejection fixtures cover both generations. Native installed 2020/2024
+and upgrade during active flight remain unverified. Keep both supported paths
+and durable recovery; these SDK names need no legacy fallback. A missing
+recorder sample cannot be inferred from camera success.
+[Original 2024 build, SDK exception 7 and zero-sample evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#windows-flight-telemetry-definitions-and-diagnostics-052).
 
 ## Windows uploader dark interface and recording switch (0.5.1)
 
-Owners: `winapp/uploader/ui_theme.py`, `flight_ui.py` and the existing
-`FlightRecorder` pause/resume lifecycle. The watcher automatically arms one
-shared photo/flight session. An opted-out recorder waits without opening
-SimConnect; enabling it later admits acquisition in that same session.
-Pauses preserve captured data and mark the resumed track discontinuity.
-The independent report policy still decides whether captured data produces PDFs.
-Stop, Revoke, tray shutdown and update drain retain their existing owners.
-Saved paths, connection and feature preferences retain their existing per-user
-locations and schemas; the redesign requires no re-entry or configuration reset.
+The shared watcher arms one photo/flight session. An opted-out recorder waits
+without opening SimConnect; enabling admits acquisition within that same
+session. Pauses preserve existing samples and mark a discontinuity on resume.
+The independent report preference decides PDF creation. Stop, Revoke, tray
+shutdown and update drain retain their existing owners. Preserve paths,
+connection and preferences without schema reset or re-entry.
 
-The shared theme permanently composites glass panels into opaque RGB pixels
-with a matching uniform exterior matte. This avoids Windows Tk black/rectangular
-corner artifacts without changing application opacity. Optional-Pillow source
-mode retains native controls so dependency repair remains usable; packaged
-installers include Pillow. Retire this fallback only with evidence that all
-supported launch/repair entrypoints require Pillow. Live source-mode usage is
-unknown. Hosted adapter tests cover automatic admission, switch gating,
-preference persistence, finalization exclusion and scrollbar overflow. Actual
-simulator/aircraft/build and installed-upgrade acceptance remain separate.
+Portable fixtures cover automatic admission, switch gating, preference
+persistence and finalization boundaries. Installed upgrade and real simulator
+aircraft/build evidence remain separate. [Former Tk glass, optional-Pillow
+controls and native-scroll evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#windows-uploader-dark-interface-and-recording-switch-051)
+are historical toolkit behavior. Follow [Qt-only runtime](WINAPP_GUI_BACKENDS.md).
 
 ## Media-renamer long original filenames
 
-Analysis and lazy preview details use lightweight indexed image naming columns
-through the model and the same deterministic naming policy. They perform no
-gallery filesystem inspection, source hashing or derivative enumeration. The
-initial response retains counters per gallery and no filename list or image-ID
-list. An explicit expansion fetches at most 50 names. On confirmation, each
-gallery gets one candidate snapshot in `cache/media-renamer-candidates`.
-It belongs to the authenticated account and session, and is bound to the
-gallery, normalized pattern and catalogue revision. Its 500-entry pages keep
-original sequence positions, including gaps for matching names. The store
-retains up to 32 plans, each with at most 20,000 candidates and 1 MiB of encoded
-candidate data. Plans expire after 30 minutes, and subsequent confirmations
-reclaim expired or completed plans within a short housekeeping budget.
-Applications sharing a database see the same conservative writer generation.
-A missing cache entry, expired plan or changed generation requires a fresh
-preview. The classic non-JavaScript form still prepares a fresh physical
-execution directly. The physical executor verifies paths, source identity and
-live conflicts again for each batch of up to 15 images.
+`media_renamer.php` shares indexed naming policy across planning, preview and execution. Analysis and expansion do no filesystem/hash/derivative work; initial response counters only, expansion ≤50 names. Confirm one account/session/gallery/pattern/revision-bound candidate snapshot in `cache/media-renamer-candidates`: 500 entries/page, ≤32 plans, ≤20,000 candidates and 1 MiB per plan, 30 min TTL. Preserve original sequence (including gaps); reclaim expired/completed with bounded housekeeping. Multi-app shared DB uses conservative writer generation. Missing/expired/drift needs new preview. Direct forms work without JS. Execute ≤15 originals per batch only after fresh path/source/conflict checks.
 
-The gallery-641 incident exposed long context truncation after substitution:
-the trailing sequence vanished and 922 indexed originals competed for the same
-bounded collision suffixes. Filename fitting now shortens descriptive tokens
-before numeric identities. Unusually long literal-only patterns retain a short
-digest of the complete expansion instead of silently erasing distinct identity.
-Both are permanent naming policies owned by `media_renamer.php`; the collision
-attempt budget remains unchanged. Candidate pages additionally freeze each
-image's original sequence position so filename-based ordering cannot drift
-between physical batches. The DB/physical regression stages 922 owned originals,
-verifies bytes and IDs, and requires a second analysis to be an idempotent no-op.
-An existing filename with a compatible collision suffix also counts as a match.
-The preview uses the indexed filename and the shared deterministic builder to
-verify the current pattern and sequence. Execution applies the same rule after
-checking the source. This preserves numbered results from earlier automatic
-uploads, including when the original blocker has since been removed.
-Collisions or missing originals now produce a warning-level completion log.
-The supplied deployed report proves the old defect; deployed acceptance of the
-correction remains unknown until the new code is installed and exercised.
-
-Completed report overviews replace proposals. Actual confirmed outcomes are
-journaled under `cache/media-renamer-reports`, which is denied by the root HTTP
-rewrite policy. Opaque report IDs are bound to the authenticated account and PHP
-session, with a 24-hour lifetime. Detail reads enforce that binding and content
-hashes, open only requested chunks, return at most 50 rows and use no-store
-responses. Atomic publication and nonblocking leases protect the small index;
-garbage collection admits only producer-proven expired files within a 50 ms
-work-admission budget, with an in-progress filesystem operation allowed to finish.
-Storage failure warns without undoing or replaying confirmed renames. Classic
-forms retain their report identity and read-only paginated links. No database
-migration or replacement of existing rename execution/rollback is introduced.
-The database preview/journal fixture and Chromium production-view journey own
-regression coverage; live hosting performance and installed acceptance are
-unknown until separate deployment and review.
-
-The renamer stages exclusively owned JPG/WebP cache files alongside originals,
-removes stale prospective targets, commits original names and rows, and
-publishes
-cached pixels only after checking their new persisted exclusive owner.
-Successful transfers preserve bytes without image decoding. Shared/unverified
-legacy caches retain conservative invalidation; locked cache moves fall back to
-explicit warnings, while unsafe pre-commit cache removal aborts the original
-rename. This permanent fallback protects source ownership and
-Windows/shared-host
-file locks; usage incidence remains unknown. Gallery selection applies use
-15-image browser requests with server-confirmed progress. Native full-form
-rename remains supported without JavaScript. No access or serving rule is
-relaxed.
-
-Owner: `app/services/media_renamer.php`. Same-directory staging permanently uses
-a fixed 83-byte hash basename instead of appending the original name. Production
-logs reported staging refusal for 172-byte originals because the former
-temporary name grew to 256 bytes. The hosting filesystem type remains
-unverified.
-Existing source naming, image order, writer ownership, rollback and sidecars
-remain supported; no migration or metadata-dependent filename scheme is added.
-`media_renamer_staging_test.php` owns real long-name/rollback regression
-coverage;
-the upload-selection fixture owns gallery-context and continued-numbering
-checks.
-Live production acceptance and installation-wide incidence remain unknown.
+- **Names and bytes.** Shorten descriptions before numeric identities; long literal-only expansion keeps a digest. Compatible collision-suffixed names still match even if blocker is gone. Keep fixed 83-byte same-directory hash staging name, existing collision cap, sequence, rollback and sidecars, without schema or metadata name scheme. Stage only owned JPG/WebP caches alongside verified originals and remove unsafe stale prospective targets before rename. Publish matching bytes only after persisted exclusive ownership; shared/unverified retains legacy invalidation, locked moves warn, unsafe pre-commit removal aborts. Never decode just to transfer. Collisions and missing originals warn; serving/access unchanged.
+- **Reports.** Replace proposed rows with actual outcomes. Keep `cache/media-renamer-reports` denied, opaque account/session-bound IDs, hashes, 24-hour TTL, ≤50 requested detail rows/no-store, atomic publication and nonblocking lease. Collect producer-proven expired files with 50 ms admission; current FS step may finish. Storage failure cannot undo/replay rename. Native paginated read links retain exact report identity.
+- **Evidence.** `media_renamer_staging_test.php`, preview/journal and real browser fixtures retain long-name/rollback, upload numbering, bytes and IDs and idempotent second analysis. [Original incidents, 922-file regression and host limits](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3195-L3273) retain the 172/256-byte failure, unknown deployed FS type and open live acceptance. No retirement of old cache handling without proof.
 
 ## Attachment masters and accounting snapshots
 
-Database inspection keeps legacy case-insensitive PCRE word-boundary matching
-for identifiers outside the ASCII word index. This permanent fallback belongs
-to `database_maintenance.php`, because deployed schema names may include
-punctuation or non-ASCII characters; actual installation-wide usage is unknown.
-Boundary and scoped SQL-evidence regressions protect equivalence. Source
-inspection
-still distinguishes production SQL, test SQL and lexical mentions without
-treating
-this supporting evidence as authorization to remove schema objects. No
-source-cache
-freshness fallback is introduced. A local paired run preserved the full
-reference
-map while reducing inspection from 4.71 to 1.19 seconds; other-host timings
-remain
-unknown and are available through the new stage/operation diagnostic breakdown.
+- **Inspection.** Database maintenance keeps case-insensitive PCRE boundaries for non-ASCII/punctuated identifiers outside its ASCII index. Distinguish same-statement production SQL from tests/lexical references; evidence cannot authorize schema removal and no stale source cache is allowed. [Original 4.71→1.19 s observation and regression](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3276-L3370) leave other-host timing/usage unknown.
+- **Photos.** With durable metadata, finish ordinary photo accounting in the source DB pass, retain bounded disk work only for DNG masters. Keep old derivative cursor for pre-metadata schema and already-started jobs without `display_masters_only` until installed and old-job proof. Bind PDO cursor/LIMIT as integers, propagate required aggregate/query failure and reject premature exhaustion rather than reporting empty completion. Native/emulated prepares and photo-free legacy cases have separate proof; production timing remains unknown.
+- **Attachments.** [Storage owner](../DATABASE.md#gallery-music-storage) and [accounting](GALLERY_PDF.md#admin-storage-accounting) retain sidecars and bounded first-use import of absent categories, including empty PDF/music/OFP. Subsequent totals use SQL. `tests/admin_storage_statistics_test.php` owns offline-source repeated measurement and insert-if-absent protection. Corrupt/unsafe/unreadable payloads yield explicit partial warnings and preserve independent categories. Never repair originals/index as a reporting side effect.
+- **Mutation and recovery.** Keep committed originals/response when optional accounting or advisory revision fails. Log safe owner/category, drop stale derived rows where possible, reimport missing only and require explicit invalidation before measuring out-of-band edits. Complete DB outage may block invalidation; operator recovery needed. Old v2 photo-only job/snapshot is derived and cannot certify attachment coverage or resume as v3. New keys keep prior bytes and require explicit Update all; omitted optional snapshot input contributes zero for legacy callers.
+- **Feature transport.** PDF/music independently default ON absent preference, preserve explicit OFF, originals/index/preferences and incomplete-child protection. Historical `media&ofp=1` follows PDF master; generated indexed page photos keep their image semantics. Both attachment features OFF still retain Presentation if Lightbox is ON; all three OFF hides tab and maps old selection to Identity. Real MySQL/MariaDB HTTP plus feature/storage fixtures remain distinct from hosted and installed/library evidence. Retire only when all supported installs have durable attachment coverage, currently unknown.
 
-With durable thumbnail metadata, new storage jobs finish ordinary-photo
-accounting
-in their initial source DB pass; only DNG display masters retain bounded disk
-work.
-The previous full-image derivative cursor remains for schemas without thumbnail
-metadata and already-running jobs without `display_masters_only`. This permanent
-support belongs to storage statistics; removing it requires complete installed
-schema/old-job retirement proof, currently unknown. Required thumbnail aggregate
-failures propagate instead of silently authorizing empty fast-path totals.
-The observed 1,744-photo run needed 89 file-phase requests despite only 0.40
-seconds
-of phase work. A 40,000-row regression checks one-request ordinary-photo
-completion;
-production-scale timing and other-host acceptance remain separate from that
-fixture.
 
-Storage statistics no longer degrade required photo-query failures to empty
-collections. A local 2026-10-19 run reported 1,744 source photos but zero
-derivative
-batch rows and false completion. The owner now binds PDO cursor/LIMIT parameters
-as integers, propagates required-query errors and rejects premature exhaustion.
-The previous catch-and-empty behavior is retired because it cannot distinguish
-database failure from completed work. Existing optional thumbnail-schema policy
-is unchanged. Real database regression covers native/emulated prepares; job
-regression covers failures and retained snapshots. Other-host incidence is
-unknown.
-
-Database attachment accounting retains legacy sidecar ownership. A bounded
-first-use import reads missing PDF/music/OFP categories, including empty ones;
-subsequent updates use SQL totals. This permanent upgrade bridge belongs to
-Admin storage jobs and may retire only after every supported installation has
-durable accounting coverage; installation coverage is currently unknown.
-Explicit reconciliation invalidates derived rows before reimporting out-of-band
-changes. Optional accounting failures retain committed originals, log safe
-owner/category diagnostics and drop stale categories where possible. A complete
-database outage may also prevent invalidation and requires operator recovery.
-The regression owner `tests/admin_storage_statistics_test.php` covers repeated
-updates with source directories offline and insert-if-absent mutation
-protection.
-Hosted execution is required to establish regression evidence.
-
-Owners: canonical capability registry, shared upload/editor controllers,
-attachment readers and Admin storage statistics. Independent PDF/music masters
-default ON when no preference exists, including upgrades; fresh seeding
-preserves
-explicit OFF. OFF retains files, indexes, preferences and the
-incomplete-PDF-child
-publication guard. The historical `media&ofp=1` alias remains supported and
-applies
-the same PDF master. Stored page photos retain their normal image ownership.
-Both attachment masters OFF retain the core Presentation card when lightbox is
-enabled. The tab is omitted only when all three capabilities are OFF; an old
-selected-tab URL then normalizes to Identity rather than an empty panel.
-
-Photo-only cached snapshots/jobs are derived state and cannot establish complete
-attachment coverage. The v3 snapshot/v3 job keys do not rewrite original data
-or old derived bytes; the first new measurement requires explicit Update all.
-The existing optional snapshot argument remains supported for pure/legacy
-photo-only consumers and contributes zero attachment bytes when omitted.
-
-The attachment accounting owner omits corrupt indexes and unsafe/unreadable
-originals with visible partial-coverage warnings, preserving independent
-readable
-categories and all original bytes. This is permanent read-only reporting
-behavior,
-not permission to repair indexes. A post-commit advisory revision write may fail
-without failing the successful attachment response. Missing derived categories
-are reimported by the next update; complete database-outage recovery requires
-explicit invalidation as described above. This permanent fallback avoids
-duplicate
-retries after optional reporting failures. Out-of-band file changes require
-accounting invalidation followed by manual refresh.
-
-Regression owners: canonical feature core/inventory, real MySQL/MariaDB HTTP
-workflow and the existing storage-statistics fixture. Real-host library sizes,
-permissions and media usage remain unknown; no performance/usage-based
-retirement
-of these compatibility paths is claimed.
 
 ## Gallery soundtrack browser support
 
@@ -3624,85 +1831,27 @@ unless deployed support and regression evidence justify a deliberate retirement.
 
 ## Windows flight recorder, report delivery and revocation lifecycle
 
-Owners: `winapp/uploader/flight_jobs.py`, `flight_workflow.py`,
-`flight_ui.py`, `flight_recorder.py`, `simconnect_flight.py`,
-`flight_data.py`, `flight_report.py`, `flight_delivery.py`, and the
-gallery-scoped upload automation controller/service.
+The flight jobs/workflow/UI/recorder/SimConnect/data/report/delivery owners
+under `winapp/uploader` retain shared MSFS 2020/2024 capture. Recording and
+reports default on independently, with EN/CS/DE/SV editions and bundled ReportLab
+and licensed DejaVu. Missing aircraft/build signals remain unavailable.
+Report identity/template invalidates layout reuse while preserving old bytes,
+filenames, receipt bindings and analysis. Keep native/printed A4 landscape
+acceptance separate.
 
-Template 4 is a presentation-only A4 landscape revision: regular/bold DejaVu,
-navy/teal furniture, larger type, paired overview profiles and landing summary /
-detail pages. Render manifests invalidate older layout reuse through the
-existing template identity; prior PDF bytes, filenames, receipt bindings and
-analysis semantics are preserved. The bold font uses the existing DejaVu
-license and resource-folder packaging. All four editions share the layout.
-Maintainer feedback confirms hosting PDF upload and repeat flight closure on
-2026-10-18; BASIC and visual previews do not qualify future native cadence.
+| Boundary | Compatibility |
+| --- | --- |
+| Historical readback | Passive pypdf page inspection and local-time render dates. Use marked mtime for legacy missing creation metadata. Preserve exact identities and bytes. |
+| Sampled graphics | Plot-only interpolation: at most 5 s in series color and up to 300 s amber/dashed. Longer gaps and hard state transitions separate; never fill telemetry or landing fit. Capture original bounded per-landing/session windows before thinning; legacy analysis lacking raw window falls back to overview, raw reanalysis can populate it. Dense approach through sustained taxi retains all acquired frames at 20 Hz target and returns by observed speed. |
+| Transport | Current uploader User-Agent interoperates without challenge solving or relaxed TLS/auth. Negotiate optional protected PDF capability and inherit gallery visibility. Do not replace OFP, transmit telemetry or add schema. Verify stable report identity, language, hash and per-file acknowledgements. Validate action, explicit found/conflict booleans and exact local hashed PDF length for `flight_reports_v1`; refuse ambiguous modified-server replies without multipart retries. Existing `pgu_` and image endpoints remain unchanged. See [linked delivery](#linked-flight-report-delivery-and-document-titles) and [classic API](API.MD#flight-report-status). |
+| Receipt and source bounds | A stored receipt is historical, not proof the PDF still exists. Passive status can resolve HTTP 422 after publication; it grants no multipart replay. Saved-file confirmation pins revision/path, not an atomic hash against unrelated writers; the delivery worker later hashes and rechecks. Preserve unresolved sources. |
+| Stop and Revoke | Stop coordinates Watcher, its UTC synchronizer and recorder, drains accepted photos and completes required delivery while retaining key. Unrelated AI/Import/preflight stay active. Confirmed Revoke first stops other authenticated producers, then runs the admitted drain and scoped server revoke. Failures preserve data/task; show phase, elapsed, and ETA only for measured work. Restart restores work, never consent: Revoke requires explicit Finish or direct confirmation. Explicit local-only completion is not remote delivery. |
 
-The PDF browser adds passive pypdf page inspection and local-time render dates;
-legacy missing creation metadata uses a marked file mtime permanently, because
-old invariant PDF timestamps do not recover creation time. Existing identities,
-PDF bytes and receipts remain unchanged. Plot interpolation is display-only,
-bounded to five seconds in series color and 300 seconds amber/dashed; hard
-state changes and longer gaps stay separate. Neither landing fits nor telemetry
-are filled. Original landing-window frames are retained before overview thinning
-with disclosed per-landing/session bounds. Existing in-memory analysis objects
-without a raw window permanently retain their overview display fallback;
-reanalysis of saved raw data populates the new window. Dense final approach
-through sustained
-taxi preserves every acquired frame, remains at a 20 Hz target, and returns to
-normal by observed speed rather than an invented runway boundary. Native cadence
-remains a separate live acceptance check; replacement-key upload was
-subsequently reported successful by the maintainer.
-
-Flight HTTP uses the established uploader User-Agent as permanent hosting
-compatibility. The reported WEDOS host returned HTML 401 without it and Gallery
-JSON with it in a read-only invalid-key comparison. The client does not solve
-challenges, weaken TLS/authentication or count a send as a receipt. Per-file
-acknowledgements remain required before completion. BASIC only is requested for
-this iteration; no installer, FULL or protected integration is implied.
-
-Flight PDF status and receipt validation requires the action, explicit found and
-conflict booleans and a report byte length matching the locally hashed PDF.
-The current server and the original `flight_reports_v1` owner provide these
-fields. Usage of modified servers that omit them is unknown; their ambiguous
-responses are refused without retrying multipart data, and source PDFs remain.
-The legacy image upload protocol and `pgu_` authentication remain unchanged.
-An already stored plan receipt records a historical acknowledgement, not a
-fresh check that the PDF still exists on the server. HTTP 422 can follow server
-publication, so the client performs a passive status check before reporting the
-outcome; no multipart replay is implied. Concurrent source writes and live
-Windows behavior remain unqualified. The saved-file confirmation identifies a
-revision and path, not a hash captured at dialog time; delivery captures and
-rechecks the hash later without an atomic guard against unrelated writers.
-
-
-Recording and analysis support the shared MSFS 2020/2024 provider path; missing
-aircraft/build signals remain explicit unavailable data. Recording defaults on
-with an independent opt-out. Report creation defaults on and language selection
-defaults to EN/CS/DE/SV; local output uses bundled ReportLab and DejaVu fonts.
-The gallery report capability is optional and negotiated. Reports are separate
-protected PDF documents, inherit gallery visibility and do not replace OFP.
-Stable report identity/language/checksum and status reconciliation protect
-retries; no raw telemetry is uploaded and no database schema is added.
-
-Standalone Stop uses the durable coordinator to stop the watcher, its owned UTC
-synchronizer and flight recorder, then drain accepted photographs and complete
-required report delivery. Unrelated AI, manual-import and preflight workers
-remain active, and the key stays configured. Confirmed Revoke uses that same
-Stop flow, additionally stops other authenticated producers and finishes
-accepted work before requesting scoped server revocation. Failures retain local
-data and task state; the UI shows phase, elapsed time and an ETA only when
-remaining work is measurable. After restart the app restores work but requires
-an explicit Finish click or direct Revoke confirmation before revocation.
-Local-only resolution is
-explicit and does not count as server delivery.
-
-Automated provider and transport fixtures are not live qualification. Actual
-MSFS 2020 and 2024 simulator/aircraft/build coverage, achieved sampling cadence,
-installed-app recovery and report rendering acceptance remain pending until
-recorded separately for each generation. Retain both provider paths and local
-report recovery unless live evidence and deployed-usage evidence support a
-deliberate retirement.
+Provider/transport fixtures and BASIC do not qualify
+native installed recovery, live cadence, independent MSFS 2020/2024
+simulator/aircraft/build, concurrent external file changes or printed/rendered
+reports. Keep both providers and local recovery unless separate live evidence
+and deployed usage justify retirement.
 
 ## Watch-folder UTC synchronization and packaged Python
 
@@ -3729,41 +1878,11 @@ Installed release/upgrade acceptance remains separate from build mocks/BASIC.
 
 ## Reviewed main ancestry and historical synchronization receipts
 
-Owners: release assembly, completion, policy, origin and reconciliation readers.
-Current schema-4 completion fast-forwards unchanged selected develop to the
-actual
-reviewed/tagged main merge M. A `RECONCILED_FF` receipt binds M/tree/source and
-retirement verifies original assembly, owner approval, source ancestry and
-retained
-M. Equal contents in a sibling commit are insufficient. Readiness and PR
-creation
-block the old merge prohibition; only the maintainer changes installed policy.
-Non-force updates, exact Actions checks, no bypass and concurrent-ref protection
-remain required. No content-copy commit or forced protected update is generated.
+[Release lifecycle](RELEASE_LIFECYCLE.md) owns assembly, policy and current reviewed-main synchronization. Schema 4 binds `RECONCILED_FF` to actual reviewed/tagged main merge M, source/tree and original assembly/owner approval. Only fast-forward unchanged selected develop, retain actual ancestry, exact hosted checks, protection and concurrency guards. Equal bytes in a sibling do not qualify; only maintainer changes installed policy.
 
-Published schema-4 `RECONCILED_EQUIVALENT` receipts (observed through v_0.133.3)
-retain their original single-parent result above selected develop, complete tree
-and authenticated assembly/approval. Readers keep that historical format while
-its published receipts remain supported; later reviewed main FFs may descend
-from
-the retained result. Historical schemas retain their original linear-Q FF and
-reconciliation proof readers. Existing divergent refs are joined by a later
-release retaining current develop, or by a separately authorized migration.
-No published tag, origin, receipt or asset is rewritten to change the graph.
+Retain published `RECONCILED_EQUIVALENT` (observed through v_0.133.3) above its original selected develop with complete tree/authenticated assembly and review, plus original schema linear-Q/receipt readers. Later main FF may descend from their retained result. Reconcile divergence through a reviewed release containing current develop or separately authorized migration. Never rewrite published refs/evidence. New initialization uses protected develop even without prior-Q ancestry, including old manually reconciled Q trees. Old reconciliation assets/test archives are not prerequisites for new source. Early approval uses post-assembly observation and successful Git push establishes publication acknowledgment without redundant cached REST readback.
 
-Protected develop is the source authority for new initialization even when a
-prior release Q is not its ancestor; old reconciliation assets and historical
-test archives are not new-release prerequisites. Existing published origins,
-tags and assets stay immutable. This supports published releases whose manual
-conflict resolution added a merge to Q (observed in v_0.133); adoption outside
-that incident is unknown. Keep historical receipt readers for those published
-graphs; new completion retains main ancestry directly. Early approval
-uses the post-assembly observer; normal Git push acknowledges origin publication
-without a redundant cached REST readback. Live main-following synchronization
-awaits reviewed policy installation and a separately human-approved release;
-registered real-Git regressions own
-tree preservation, concurrency refusal, idempotence and successor
-initialization.
+[Original version-specific receipt evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3624-L3659) preserves observed v_0.133 history and real-Git concurrency/idempotence/identity tests. Live main-following publication still needs reviewed policy and separate human-approved release.
 
 ## Gallery title-picture selection compatibility
 
@@ -3790,73 +1909,27 @@ qualification remain separate evidence.
 
 ## Owner-selected feature qualification and protected-develop releases (#235)
 
-Current native owner contract 5 requires 18 native job outcomes and preserves
-27 logical results: three complete shared-fixture database reports are
-expanded by the aggregate into their exact four-way logical test assignments.
-Required Linux/Windows packaging and all existing source and runtime shards
-remain required. Integration dispatches macOS packaging separately from the
-selected feature revision for the exact prepared candidate/base. Its genuine
-result remains advisory even when a runner is
-unavailable, times out or fails. Owner: `.github/scripts/ci-owner-contract.mjs`
-and the integration/reusable workflows. On 2026-10-28, integration runs
-`40725313291` and `40729700051` could not acquire a macOS runner and ended with
-cancelled packaging despite successful Linux/Windows packaging. The second run
-passed all functional owners. This observed capacity failure motivates the
-independent boundary; it establishes no production macOS adoption.
+Use the [installed CI contract](CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
+and [platform owner map](CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map).
+Required Linux/Windows packaging, complete database reports, and separate
+advisory macOS remain distinct. Authenticated original workflow bytes determine
+retained owner identities; missing jobs never select a more recent contract.
 
-Historical contracts 1–3 preserve mandatory macOS and their original owner
-counts; contract 4 retains its historical 27 native rows. Readers authenticate
-complete Git-hashed workflow bytes before choosing the owner contract; missing
-native jobs never select a newer contract. Keep
-these readers until supported retained integration/release consumers are proven
-absent; their current usage is unknown. Regression fixtures reject missing
-Linux/Windows and historical macOS owners, preserve real adverse advisory
-outcomes, and exercise dispatch refusal without a ref write or run wait.
+Retain integration schema 1 and release schemas 1–3 readers for immutable
+records until supported consumers are proven absent. Usage remains unknown.
+New source sealing and protected release ownership follow the
+[release qualification boundary](RELEASE_LIFECYCLE.md#qualification-boundary).
+Preserve exact Checks IDs and the optional authenticated `matrix_status_id`,
+bound to the same SHA, run URL, result and Actions creator. Retain tests for
+adverse owners, dispatch refusal, input drift, corruption and release identity.
 
-Owners: integration/evidence and release origin/promotion readers. New
-integration
-schema 2 permits explicit owner-selected feature workflows and seals successful
-FULL before publication. New release schema 4 trusts the frozen protected
-develop
-source and records assembly, without reopening older source qualification.
-Historical integration schema 1 and release schemas 1–3 remain supported for
-immutable existing records. Their actual usage is unknown; retain their readers
-until supported historical origin/completion consumers can be proven absent.
-The old finite 0.132.9 bridge below is historical compatibility only. New
-releases
-resolve protected main first-parent history to the unchanged stable tag without
-another version-specific exception. Regression coverage includes complete
-adverse
-native owners, changed inputs, corrupt archives, release assembly failures and
-Git/tag identity preservation. Live acceptance is pending hosted qualification
-and human-reviewed installation; no production publication is part of this
-batch.
-No TeX manual impact: this documents internal CI owner mapping and execution
-reuse, without changing application behavior or user-facing release steps.
-
-Protected publication retains Checks IDs and an optional `matrix_status_id` from
-the same verified FULL. Commit Statuses cover GitHub's dispatch-suite rollup
-behavior; the publisher verifies the exact status ID, SHA, workflow URL, state
-and Actions creator before the unchanged guarded FF. Preserve both supported
-provider representations and historical records; neither changes test ownership.
+[Original owner map and incident evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/COMPATIBILITY_LIFECYCLE.md#L3792-L3842) includes runs
+40725313291 and 40729700051. Those runs document macOS capacity failure and
+original coverage, not macOS adoption or live release acceptance.
 
 ## Reviewed untagged dispatcher maintenance merge before 0.132.9
 
-Owner: `release-origin.mjs`, `start-new-release.mjs` and the shared release
-promotion readers. PR #230 advanced main through normal human-reviewed protected
-merge while the existing `v_0.132.8` tag stayed immutable. The old origin
-equality
-assumption would reject the next release. The finite `0.132.9` bridge preserves
-both truthful identities and authenticates the exact maintenance merge, human
-review, immutable caller/matrix blobs, twelve native CI owners, exact-SHA check
-and complete archive/provider digest. No arbitrary main advance or other version
-is admitted. Usage is one observed maintenance installation; future usage is
-unknown. Registered origin, initialization and hosted-policy fixtures cover
-positive selection, archive/provider corruption, altered PR/review/workflow,
-missing/skipped/duplicate native owners and changed check identity. Retire the
-exception only after `0.132.9` is published with permanent provenance and no
-supported origin, qualification or historical completion consumer needs it;
-preserve the tagged release evidence. Other releases retain ordinary equality.
+Preserve the version-specific `0.132.9` bridge (PR #230) in `release-origin.mjs`, `start-new-release.mjs` and promotion readers. Main's untagged protected reviewed maintenance merge and immutable v_0.132.8 tag are separate truthful identities. Verify exact merge, human review, immutable workflow blobs, twelve native owners, exact check and complete archive/provider digest. No arbitrary main advancement or version exception; normal origin equality remains for others. [Original one-observed-installation evidence and negative cases](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3705-L3720) retains corruption, PR/review, altered workflow, skipped/duplicate/missing owners and check mismatches. Retire only once permanent 0.132.9 provenance exists and no supported reader/qualification needs the bridge.
 
 ## Retired deploy files and installed updater ownership
 
@@ -4036,99 +2109,10 @@ implementation and must not be claimed as verified functional coverage.
 
 ## Publication refresh and normal automatic release retirement
 
-Pages handoff protects the main-only `github-pages` environment. A main checkout
-cannot change a release run's tag ref (observed run 38225431172).
-`project-website-dispatch.mjs` validates latest stable publication and
-Actions-based
-Pages, then dispatches the same workflow only on main. The handoff has no Pages
-write or OIDC token. Legacy Pages setup requires explicit owner configuration.
-`hosted_release_policy_test.mjs` covers wrong contexts, superseded/draft
-releases,
-legacy configuration and the exact allowed dispatch.
-Website evidence uses the existing owned DevTools browser session after fonts,
-images and layout assertions, replacing the CLI screenshot startup that timed
-out in run 38230411649. PNG format, viewport width and all six evidence files
-are
-required; native route, keyboard, contrast and overflow checks remain enforced.
-
-The reconciliation owner recognizes automatic completion when protected linear
-develop retains qualified Q. It checks durable published bytes, original native
-qualification (schema-3 integration/delta transports included), immutable tag
-object/tree/parents and live effective owner approval of the exact bot PR. This
-removes dependence on the retired reconciliation workflow for automatic FF;
-legacy equivalent-replay receipts keep their path. Missing permanent evidence
-stays BLOCKED with instructions to attach the original completion artifact.
-Cleanup never generates/uploads a replacement receipt. Tests in
-`release_retirement_test.mjs` cover isolated real merge/tag/FF, red
-qualification,
-absent/altered approval, forged receipt fields and missing evidence/Q ancestry.
-Expired native qualification artifacts remain a blocker. Live
-deployment/retirement
-acceptance is unknown until maintainer execution. Keep legacy parsing until all
-published receipt consumers are migrated.
-
-Reviewed 2026-10-06 for Issue #73. This is an evidence-backed inventory, not a
-guarantee that every path is exercised in production. Approximate eras mean
-“visible in current code/evidence by this time”; they do not claim the first
-release that introduced the behavior. Usage is marked unknown unless an
-existing product metric actually observes adoption.
+- **Pages.** `project-website-dispatch.mjs` verifies latest stable release and Actions Pages, dispatches same workflow only on main in `github-pages`, and has neither Pages write nor OIDC. Main checkout cannot change release run tag ref. Legacy configuration needs explicit owner choice. Owned DevTools capture requires fonts/assets/layout, PNG, viewport width, all six files and route, keyboard, contrast and overflow checks. Preserve wrong-context, superseded/draft and legacy fixture boundaries.
+- **Automatic retirement.** Require durable publication bytes, retained native qualification (including schema-3 delta where applicable), immutable tag/tree/parents and owner approval of the exact bot PR. For retained automatic reconciliation, verify exact Q still belongs to protected linear develop, validate the fast-forward and reread both refs and tag identity. If Q is absent, keep `SYNC_PENDING`. Retain valid equivalent-replay receipts. Missing/expired permanent proof stays BLOCKED with original artifact attachment guidance; cleanup publishes no replacement. Verify live deployment and retirement separately from isolated Git fixtures. Retire readers only after all published consumers migrate.
 
 ## Policy
-
-### CI recovery — retained integration artifact protocol
-
-- **Reason / protected behavior:** Existing immutable release origins may select
-  a
-  FULL-qualified develop SHA advanced outside the integration action. A
-  main-owned,
-  owner-dispatched recovery qualifies that same SHA without changing any ref.
-- **Owner:** `develop-integration.yml` and `develop-integration.mjs`; release
-  consumers
-  continue using the existing `coverage-artifacts.mjs` and schema-1 integration
-  proof.
-- **Permanent support rationale:** Keep retained origins and their selected
-  commits
-  usable. Recovery records preserve real historical ancestry and fresh same-run
-  native
-  FULL owners, with explicit no-ref-write metadata. There is no red override or
-  forged
-  replacement of historical checks, and ordinary integration guards remain
-  strict.
-  Recovery does not relax main/predecessor pins; an origin frozen before
-  installing
-  this authority cannot be moved to the newer main and remains historical
-  evidence.
-- **Evidence / usage:** `tests/develop_integration_test.mjs` covers
-  owner/attempt/ref
-  rejection, old and fresh FULL owners, metadata races and unchanged
-  release-consumer
-  verification. Live recovery usage is **unknown** until a reviewed installation
-  on
-  main and successful owner recovery are recorded.
-
-### CI-1 — Local maintainer recovery after CI-first migration
-
-- **Reason / protected environment:** Maintainers may need existing local
-  generators/audits when GitHub is genuinely inaccessible or for explicitly
-  requested environment-specific diagnosis. Red or slow CI is not inaccessible
-  CI.
-- **Owner:** AGENTS.md owns agent execution; RELEASE.md and the existing
-  canonical
-  generator/audit scripts own recovery. No parallel runner or test registry
-  exists.
-- **Permanent support rationale:** Keep local development and emergency recovery
-  possible without treating local PASS as hosted qualification. Ordinary agents
-  commit/push only an explicitly authorized working branch; protected release
-  workflows own approved promotion/publication. Production-host smoke stays
-  manual.
-- **Regression evidence:** `tests/hosted_release_policy_test.mjs` exercises
-  missing,
-  stale and red evidence refusal, exact overrides and CI-first/branch contracts
-  through the central hosted Node registry. Actual hosted write-mode acceptance
-  requires configured server protections and independent environment approval.
-- **Usage / introduction:** Local recovery usage is unknown; this policy
-  transition
-  was authored for #100/#124 on 2026-10-08, without inferring older adoption.
 
 Compatibility is a supported behavior when users, installed data, older
 clients, host configurations, or documented no-JavaScript flows rely on it.
@@ -4140,11 +2124,20 @@ When adding or materially changing a fallback or compatibility branch, record
 in the pull request: its reason, the concrete old behavior/version/environment
 it protects, its component owner, and the earliest safe retirement condition.
 For high-cost or cross-cutting behavior, add or update a record here. State
-“unknown” for unmeasured usage or uncertain introduction dates; do not infer
-adoption from a code path, log event, or earliest Git path alone. Removal must
+“unknown” for unmeasured usage. Do not infer adoption from code, isolated logs
+or the earliest Git path. Removal must
 include migration and release-note implications where applicable, and a
 regression/acceptance proof for the retired scenario. This is review metadata,
 not a source parser or a commitment to remove anything on a calendar date.
+
+
+### CI recovery — retained integration artifact protocol
+
+Preserve immutable origins whose FULL-selected develop advanced outside integration. The [approved CI owner](CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract) uses main-owned maintainer dispatch for the same SHA, with fresh same-run native FULL, real ancestry and explicit no-ref-write proof in schema-1 integration records consumed by `coverage-artifacts.mjs`. No red override or historical-check replacement. Keep origin main/predecessor pins; do not move an older frozen origin to a newer main. [Original fixture and open hosted recovery evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3957-L4009) covers owner/attempt/ref refusal, metadata races and original consumers.
+
+### CI-1 — Local maintainer recovery after CI-first migration
+
+Maintain canonical local diagnosis and generators only for actual GitHub unavailability or explicitly requested environment diagnosis; red/slow CI is not unavailability. AGENTS owns execution, RELEASE and existing scripts own emergency recovery. Local PASS cannot act as hosted approval. Feature commits/push use expressly authorized branch; protected workflows own authorized promotion. Production-host smoke stays manual. `hosted_release_policy_test.mjs` covers missing/stale/red evidence, overrides and branch restrictions. Live write acceptance still needs configured protections and separate approval; usage unknown. [Transition evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L3957-L4009).
 
 ### UI-3 — Clipboard exposure and writable FileList availability
 
@@ -4277,8 +2270,7 @@ not a source parser or a commitment to remove anything on a calendar date.
   form. Repair migrations scoped to a PDO and returned an empty list for old
   direct-require runners. This preserves legacy migration consumers while new
   definitions use callback-aware semantics.
-- **Era / owner:** Callback API evidence exists by 2026-07-12; original
-  introduction is unknown. Owner: `app/migration_definitions.php` and
+- **Owner:** `app/migration_definitions.php` and
   `database/migrations/`.
 - **Evidence / tests:** `app/migration_definitions.php`,
   `migration_consistency_test.php`,
@@ -4321,7 +2313,7 @@ and absence of secrets; actual hosting PHP-log delivery remains unverified.
 - **Reason / protected scenario:** An already-applied `schema_migrations` row
   remains history even when its migration file has been removed; it must not
   reappear as pending work or be silently discarded.
-- **Era / owner:** Era unknown. Owner: `app/migration_definitions.php` and
+- **Owner:** `app/migration_definitions.php` and
   `app/migrations.php`.
 - **Evidence / tests:** `pending_migration_files()` and migration-history
   handling; `migration_consistency_test.php` uses simulated files and applied
@@ -4338,8 +2330,7 @@ and absence of secrets; actual hosting PHP-log delivery remains unverified.
   a process stops before recording the migration. Known duplicate-object errors
   are reconciled on replay so the ledger is recorded only after the resulting
   schema is correct, including non-transactional DDL.
-- **Era / owner:** Evidence exists by 2026-04-28; origin unknown. Owner:
-  `app/migrations.php`.
+- **Owner:** `app/migrations.php`.
 - **Evidence / tests:** `apply_migration_statement()` and
   `migration_schema_cache_reset_test.php`.
 - **Usage:** Replay events are not an adoption measure.
@@ -4356,8 +2347,7 @@ and absence of secrets; actual hosting PHP-log delivery remains unverified.
   `galleries/` root rather than assume application bootstrap has run. Configured
   upgrades retain their configured gallery root and legacy/persistent Trash
   roots.
-- **Era / owner:** Repair for issue #123, reported on 0.124.3. Owner:
-  `gallery_description_layout_compatibility.php` and the canonical gallery edit
+- **Owner:** `gallery_description_layout_compatibility.php` and the canonical gallery edit
   model.
 - **Evidence / tests:** `installer_first_install_test.php` exercises config-free
   HTTP installation, busy refusal and retry;
@@ -4371,23 +2361,13 @@ and absence of secrets; actual hosting PHP-log delivery remains unverified.
 
 ### DB-4 — Unsupported database-floor and former query-workaround rationale
 
-- **Reason / protected scenario:** Historical support notes explain old server
-  floors and a former Smart Gallery window-function-avoidance rationale. The
-  current support policy lists MySQL 8.4 and MariaDB 10.11/11.4 as required
-  maintained workflow representatives; no runtime branch based on server
-  version was found.
-- **Era / owner:** Policy review is current in `docs/DATABASE_SUPPORT.md`;
-  query/index rationale predates this review. Owner: database support policy
-  and Smart Gallery query/index owners.
-- **Evidence / tests:** `docs/DATABASE_SUPPORT.md`,
-  `tests/database_engine_contract_test.php`, direct database workflow.
-- **Usage:** Unsupported-version installations are unknown; CI measures only
-  the required representative engine tuples.
-- **Retirement status:** Explicit policy/documentation candidate, not a proven
-  removable runtime branch. Revisit the unsupported floor and former query
-  rationale only after correctness, performance, and safety review of the
-  query and digest index. Keep current query and index behavior until that
-  review supports a change.
+Use the [database support and retirement contract](DATABASE_SUPPORT.md#compatibility-retirement-handoff) and
+`tests/database_engine_contract_test.php` for current MySQL 8.4 and MariaDB
+10.11/11.4 workflow representatives. Unsupported-version deployment is unknown.
+The [former window-function rationale and floor evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/COMPATIBILITY_LIFECYCLE.md#db-4--unsupported-database-floor-and-former-query-workaround-rationale)
+describe policy, with no confirmed version-specific runtime branch. Keep Smart
+Gallery query and digest index behavior until correctness, performance and
+safety review proves a change.
 
 ## Transport compatibility
 
@@ -4450,13 +2430,9 @@ recipients, so the parser keeps the compatibility path permanently.
   full commit, positive size and SHA-256 are required. Raw ZIP digest validation
   precedes extraction regardless of the optional per-file verifier. A retry
   clears old archive receipts and keeps the commit. No request limit is raised.
-- **Evidence / tests:** On 2026-10-28, the source archive at `9cb0125e` ignored
-  a GET Range request and exceeded one two-second opportunity; the existing
-  published production asset returned the requested 206 byte range.
-  `updater_download_transport_test.php` covers both confined transport paths,
+- **Tests:** `updater_download_transport_test.php` covers both confined transport paths,
   resumed file sizes, short writes, fallback identity and digest refusal,
-  evidence preservation and retry. Hosted execution must qualify the changed
-  candidate; an earlier green develop does not execute the added fixture.
+  evidence preservation and retry. Require exact hosted qualification.
 - **Usage / support rationale:** Production frequency and installed-client
   distribution are unknown. Preserve source archives for unpublished snapshots
   and older releases; no matching asset may be inferred from version alone.
@@ -4531,8 +2507,7 @@ recipients, so the parser keeps the compatibility path permanently.
   injects a transient refusal, verifies bounded Windows recovery and unchanged
   non-Windows refusal, intervening-edit preservation, read-only refusal and
   staging cleanup; existing rollback and per-document replay cases remain.
-- **Usage:** One local native sharing refusal was observed on 2026-10-07 with
-  PHP 8.5.10 on Windows; production frequency is unknown.
+- **Usage:** Production sharing-refusal frequency is unknown.
 - **Support rationale / retirement:** Permanent support while Windows is
   supported. Removal requires an alternative atomic commit proven with transient
   locks, persistent refusal, concurrent edits and migration replay.
@@ -4547,13 +2522,10 @@ recipients, so the parser keeps the compatibility path permanently.
 - **Owner:** `app/services/updates_jobs.php` and
   `app/services/updates_jobs/state.php`, the existing updater state persistence
   owner.
-- **Evidence / tests:** An owned Windows probe refused its 29th consecutive
-  checkpoint replacement, then committed after one pause (66 ms observed).
-  `tests/updater_resumable_state_machine_test.php` covers complete replacement,
+- **Tests:** `tests/updater_resumable_state_machine_test.php` covers complete replacement,
   persistent destination refusal, staging cleanup, prior checkpoint preservation
   on Windows read-only refusal, and 620 resumable archive-entry checkpoints.
-- **Usage:** Production sharing-lock frequency is unknown; the local failure and
-  successful retry were observed on 2026-10-07 with PHP 8.5.10 on Windows.
+- **Usage:** Production sharing-lock frequency is unknown.
 - **Support rationale / retirement:** Permanent support for Windows file-sharing
   semantics while Windows is supported. Removal requires a replacement atomic
   persistence mechanism proven with transient locks, persistent refusal and
@@ -4565,9 +2537,8 @@ recipients, so the parser keeps the compatibility path permanently.
   absent in an older supported archive. The updater then accepts only safe
   positive paths owned by the core manifest and recognized guards. A present
   but invalid sidecar fails closed; absence is not treated as arbitrary trust.
-- **Era / owner:** Policy evidence exists by 2026-10-05; oldest supported
-  archive is unknown. Owner: `app/release_file_policy.php` and updater archive
-  validation.
+- **Owner:** `app/release_file_policy.php` and updater archive
+  validation. Oldest supported archive unknown.
 - **Evidence / tests:** `tests/production_file_policy_test.php` covers valid
   positive membership, invalid-sidecar refusal, older ZIPs, and unlisted
   paths; `tests/updater_safety_model_test.php` covers updater safety.
@@ -4585,9 +2556,7 @@ recipients, so the parser keeps the compatibility path permanently.
   installations from updating. The additive `companion_files` field keeps the
   base readable while current packaging includes the reviewed companions;
   neither reader grants CMS updater ownership to companion files.
-- **Era / owner:** The pre-WinApp contract is evidenced by commit `ffe5b5d`
-  (CMS version 0.119); the compatible split is introduced in 0.120.1.
-  Owner: `app/release_file_policy.php` and
+- **Owner:** `app/release_file_policy.php` and
   `scripts/generate_production_files.php`.
 - **Evidence / tests:** `tests/updater_inventory_compatibility_test.php` uses
   trusted frozen installed-reader functions to reproduce error reference
@@ -4673,8 +2642,7 @@ recipients, so the parser keeps the compatibility path permanently.
 - **Reason / protected scenario:** Git may convert the checked-in JSON inventory
   to CRLF on Windows. Comparing those bytes with generated LF text must not
   reject an otherwise identical reviewed production list.
-- **Era / owner:** The correction is evidenced by commit `d4cbe89` and shipped
-  in CMS 0.121.2. Owner: `scripts/generate_production_files.php` through
+- **Owner:** `scripts/generate_production_files.php` through
   `production_files_inventory_content_matches()`.
 - **Evidence / tests:** `tests/production_file_policy_test.php` accepts CRLF
   conversion and still rejects actual content changes. The generator normalizes
@@ -4694,9 +2662,7 @@ recipients, so the parser keeps the compatibility path permanently.
   maintained JSON pack first and uses the matching PHP dictionary only when
   that JSON file is absent. A present malformed JSON pack does not silently
   switch formats; it resolves to empty catalog data.
-- **Era / owner:** JSON foundation evidence exists by 2026-05-11; the PHP
-  fallback's first introduction is unknown. Owner:
-  `app/services/translations.php` and
+- **Owner:** `app/services/translations.php` and
   `app/lang/`.
 - **Evidence / tests:** `tests/translation_catalog_consistency_test.php`
   validates maintained catalogs. `tests/translation_catalog_chunks_test.php`
@@ -4739,8 +2705,7 @@ uses 6.1-terra. No new root menu item or storage migration is introduced.
 - **Reason / protected scenario:** `t()` resolves the active catalog, canonical
   English, caller default, then key so incomplete translations do not erase
   visible labels or break older callers.
-- **Era / owner:** Translation foundation is visible by 2026-05-11; exact
-  first introduction is unknown. Owner: `app/services/translations.php` and
+- **Owner:** `app/services/translations.php` and
   `app/lang/en.json`.
 - **Evidence / tests:** `tests/translation_catalog_consistency_test.php`
   checks English keys and four maintained catalogs.
@@ -4753,8 +2718,7 @@ uses 6.1-terra. No new root menu item or storage migration is introduced.
   preserves the `cms_admin_language` session value, dedicated Admin cookie,
   older shared `cms_language` cookie, and a `cms_language` session mirror.
   Public language preference remains separate and current.
-- **Era / owner:** Base translation/session evidence exists by 2026-05-11;
-  selector evidence by 2026-08-13. Owner: `app/services/translations.php` and
+- **Owner:** `app/services/translations.php` and
   request
   language/session bootstrap.
 - **Evidence / tests:** `tests/public_language_preference_test.php` and
@@ -4796,9 +2760,7 @@ uses 6.1-terra. No new root menu item or storage migration is introduced.
   preserves historical two-argument construction for consumers using a
   dependency-first manual plan. The official bridge supplies the compiled
   third order.
-- **Era / owner:** The two-argument Core runtime API is visible by 2026-10-05
-  (#69); optional third file-order argument is visible by 2026-10-06 (#79).
-  Exact originating release is unknown. Owner: `app/runtime/ModuleLoader.php`
+- **Owner:** `app/runtime/ModuleLoader.php`
   and `app/runtime/bridge.php`.
 - **Evidence / tests:** `tests/runtime_kernel_test.php` covers two-argument
   construction and composed plans.
@@ -4839,8 +2801,7 @@ uses 6.1-terra. No new root menu item or storage migration is introduced.
   inactive-CLI seeded values, and unrelated sibling keys. Translation,
   Navigraph cache/OAuth, gallery access, NSFW acknowledgement, and flash keep
   domain semantics in their owning services.
-- **Era / owner:** The adapter is from 2026-10-06 (#72); underlying session
-  keys span older mixed eras. Owner: `app/session_context.php` plus each
+- **Owner:** `app/session_context.php` plus each
   domain session owner.
 - **Evidence / tests:** `tests/session_context_test.php` and
   `tests/request_session_helpers_test.php`.
@@ -4859,8 +2820,7 @@ uses 6.1-terra. No new root menu item or storage migration is introduced.
   real small first image and bounded near-viewport sharpening. The selected
   gallery setting accepts both permanent values and normalizes invalid values
   to progressive.
-- **Era / owner:** Default-setting migration is 2026-08-20; service path is
-  visible by 2026-08-24. Owner: `app/services/public_thumbnail_rendering.php`,
+- **Owner:** `app/services/public_thumbnail_rendering.php`,
   responsive HTML helpers, and progressive browser modules.
 - **Evidence / tests:** `tests/public_thumbnail_rendering_model_test.php`,
   `tests/progressive_thumbnail_renderer_test.mjs`, and the renderer browser
@@ -4889,8 +2849,7 @@ package inventory for the removed file.
   alongside WebP for consumers that cannot use WebP. The indexed cleanup
   inventory deletes only registered legacy JPEG derivatives, not originals or
   WebP files.
-- **Era / owner:** Evidence exists by 2026-06-08; exact introduction unknown.
-  Owner: `app/services/thumbnail_compatibility.php` and thumbnail format/
+- **Owner:** `app/services/thumbnail_compatibility.php` and thumbnail format/
   metadata services.
 - **Evidence / tests:** `tests/thumbnail_compatibility_model_test.php` and
   `tests/thumbnail_format_metadata_consistency_test.php`.
@@ -4920,9 +2879,7 @@ and usage evidence justify retirement.
   The existing fileinfo path remains for supported `image/*` formats such as
   SVG, BMP MIME aliases, and legacy files whose headers are not in the common
   fast-path set; file extensions do not establish image identity.
-- **Era / owner:** The header-first path is visible by 2026-10-06; the original
-  fileinfo-based behavior predates this review. Owner:
-  `app/services/dng_derivatives.php`.
+- **Owner:** `app/services/dng_derivatives.php`.
 - **Evidence / tests:** `image_source_mime_for_derivatives()` and
   `image_public_display_file()`; `tests/image_decode_pipeline_test.php` covers
   JPEG content with a misleading extension, supported raster MIME values,
@@ -5009,8 +2966,7 @@ and usage evidence justify retirement.
 - **Reason / protected scenario:** Query routes remain the canonical
   compatibility form. Pretty/clean path mapping is a convenience when rewrite
   rules are available.
-- **Era / owner:** Routing path evidence exists by 2026-08-12; exact first
-  introduction unknown. Owner: `app/bootstrap/routing.php`, dispatcher, and
+- **Owner:** `app/bootstrap/routing.php`, dispatcher, and
   URL producers.
 - **Evidence / tests:** `tests/route_reference_integrity_test.php`,
   `tests/public_media_url_rewrite_test.php`,
@@ -5168,8 +3124,7 @@ and usage evidence justify retirement.
   a non-JSON 404; Gallery JSON 404, authorization failures, network failures,
   and transient statuses do not cause route retry. Revocation has its own
   bounded 502/503/504 retry and already-revoked reconciliation.
-- **Era / owner:** Upload entry point exists by 2026-05-16; fallback is newer,
-  exact introduction unknown. Owner: `winapp/gallery_watch_upload.pyw` and
+- **Owner:** `winapp/gallery_watch_upload.pyw` and
   Gallery upload controllers.
 - **Evidence / tests:** `winapp/tests/test_redesign.py` covers canonical-first,
   multipart 404, revoke 404, JSON 404, transient behavior, and reconciliation.
@@ -5181,10 +3136,9 @@ and usage evidence justify retirement.
 
 ### WINAPP-4 — Explicit offline flight abandonment
 
-- **Reason / protected scenario:** Deleted galleries and externally revoked
-  keys can reject both inventory/report delivery and final revocation. App
-  0.8.0 diagnostics supplied on 2026-10-23 confirm this HTTP 401 recovery loop,
-  including attempts after no pending sessions remain.
+- **Protected scenario:** Deleted galleries and externally revoked keys can
+  reject inventory/report delivery and final revocation with HTTP 401, even
+  when no sessions are pending.
 - **Owner:** `winapp/uploader/flight_ui.py` stops producers and binds the local
   decision; `flight_workflow.py` persists abandonment after workers settle;
   `gallery_watch_upload.pyw` persists removal of the captured saved key.
@@ -5203,18 +3157,15 @@ and usage evidence justify retirement.
 
 ### WINAPP-5 — Official SimConnect SDK runtime refresh
 
-- **Owner / supported behavior:** The app and installer continue to share one
+- **Owner / supported behavior:** The app and installer share one
   unmodified x64 native runtime with existing 2020/2024 transport, camera and
-  aircraft fallback owners. The 0.9.0 source refresh uses the official MSFS 2024
+  aircraft fallback owners. The runtime uses the official MSFS 2024
   SDK Core 1.7.3 `SimConnect SDK/lib/SimConnect.dll`; its complete source URL,
   size and SHA256 are retained in `winapp/README.md`.
-- **Evidence / limits:** On 2026-10-23, bounded official CDN acquisition
-  verified
-  ZIP CRC and MSI File/Component/Directory mapping before extracting the DLL
-  without installing the SDK. Static PE32+/x64 validation and required exports
-  passed; the old and new binaries expose the same 117 named exports. No usable
-  file-version metadata is present, so no DLL version is inferred. Live
-  simulator/installed-app acceptance and deployment adoption remain unknown.
+- **Admission / evidence:** For replacement, verify ZIP CRC, MSI
+  File/Component/Directory mapping, static PE32+/x64 and required exports before
+  installing. A file without usable version metadata cannot establish a DLL
+  version. Require independent simulator and installed-app acceptance.
 - **Lifecycle:** Preserve both generations, optional overrides and bounded
   camera-to-aircraft fallback. A package refresh alone never establishes live
   compatibility or retires supported behavior. Microsoft's SDK terms remain
@@ -5225,8 +3176,7 @@ and usage evidence justify retirement.
 - **Reason / protected scenario:** Installer startup finds a supported Python
   runtime (`python`/`py`) and pairs the selected interpreter with its matching
   `pythonw.exe` shortcut so the GUI launches without a console.
-- **Era / owner:** `.pyw` entry is visible by 2026-05-16; exact installer
-  selector introduction unknown. Owner: WinApp installer/launcher scripts.
+- **Owner:** WinApp installer/launcher scripts.
 - **Evidence / tests:** `winapp/tests/test_redesign.py` loads the `.pyw` entry;
   current evidence found no automated installer BAT/shortcut creation test.
 - **Usage:** Installed shortcut/runtime adoption is unknown; test coverage gap
@@ -5240,8 +3190,7 @@ and usage evidence justify retirement.
 - **Reason / protected scenario:** `run_gallery_watcher.bat` remains a
   separately supported launcher that invokes `pythonw` through PATH; this may
   coexist with installer-created shortcuts that bind a particular runtime.
-- **Era / owner:** Visible by 2026-05-16; exact introduction unknown. Owner:
-  `winapp/run_gallery_watcher.bat` and WinApp launch documentation.
+- **Owner:** `winapp/run_gallery_watcher.bat` and WinApp launch documentation.
 - **Evidence / tests:** `winapp/tests/test_self_update_smoke.py` checks the
   startup prefix; direct wrapper activation adoption is not measured.
 - **Usage:** Unknown.
@@ -5255,8 +3204,7 @@ and usage evidence justify retirement.
   transmits thumbnail IDs with server-side batch work disabled to avoid
   shared-hosting thumbnail CPU bursts. Unsupported HEIC/HEIF/DNG, missing
   Pillow, or local conversion failure remains server-owned.
-- **Era / owner:** Watcher/uploader entry exists by 2026-05-16; current
-  negotiation detail introduction unknown. Owner: `winapp/uploader/media.py`,
+- **Owner:** `winapp/uploader/media.py`,
   `gallery_watch_upload.pyw`, `upload_automation.php`, and browser upload
   service.
 - **Evidence / tests:** `winapp/tests/test_redesign.py` covers local thumbnail
@@ -5277,8 +3225,7 @@ and usage evidence justify retirement.
   Cache health is checked before manifest/build, and every request is
   authorized before artifact reuse. Optional cache failure leaves progressive
   availability intact.
-- **Era / owner:** Cache path exists by 2026-09-03; exact direct-path
-  introduction unknown. Owner: `app/services/download_artifact_cache.php`,
+- **Owner:** `app/services/download_artifact_cache.php`,
   download controllers, and `public/assets/gallery-download.js`.
 - **Evidence / tests:** `tests/gallery_download_controller_test.php` covers
   early legacy-capability 503 and progressive availability;
@@ -5359,74 +3306,21 @@ and usage evidence justify retirement.
 
 ## Installed CSS and separate public manual overrides
 
-- **Owner and reason:** Theme/Custom CSS preserves the existing
-  `public/assets/custom.css` preset/upload contract while a separate editor owns
-  `public/assets/custom-overrides.css`. Ordinary Theme saves, skin replacement
-  and unrelated resets must not erase manual edits.
-- **Protected behavior:** Existing installations retain their appearance when
-  advanced controls are unset or invalid. Manual CSS is an optional final public
-  layer; an absent, invalid-transport or unreadable override file is omitted
-  without blocking public rendering, and the protected editor exposes a bounded
-  error. CSS syntax recovery remains the browser's responsibility. Native editor
-  POST/redirect remains supported with its own CSRF and explicit clear checkbox.
-- **Composite background-save compatibility:** The existing
-  `custom_css_overrides_save($text, $revision)` call and
-  `css_override_action=save` route remain CSS-only when no background operation
-  is requested. The visual editor's explicit global Theme target carries `keep`,
-  `replace`, or `remove` plus the opaque background revision; replacement
-  attaches the reviewed File and remove stages only deletion of the global Theme
-  image. The operation preserves `theme_background_source` (the gallery fallback
-  mode), per-gallery `background_source` values and gallery cover assets. Its
-  controller-prepared public context distinguishes the global Theme image, Theme
-  gallery fallback, explicit gallery source, and no image; when an independent
-  gallery-derived layer is active, the visual editor disables the Theme image
-  target on that route and directs the administrator to Home. If background
-  revision inspection is unavailable, only image operations are disabled and the
-  existing CSS-only editor/save path remains usable; a ready empty image state
-  still permits first upload. An unavailable preview URL hides the visual launch
-  without claiming that a preview exists, while the editor controls remain
-  initialized. Owner: `app/services/custom_css.php`,
-  `app/services/custom_css/visual_background_save.php`,
-  `app/services/gallery_backgrounds.php`, and the application-settings model
-  transaction. CSS lock precedes the shared Theme background writer lock. Legacy
-  direct POST/redirect remains supported.
-- **Visual-preview stylesheet compatibility:**
-  `app/controllers/shared_layout.php` prepares the marked stylesheet URLs by
-  starting with `Gallery\Core\asset_url()` and then adding the cache revision
-  and visual-preview/audience query context; `app/views/layout.php` only emits
-  that controller model. The canonical helper examines both `SCRIPT_NAME` and
-  `SCRIPT_FILENAME`, preserving the same public asset path for repository-root,
-  `public/` document-root, and subdirectory-mounted deployments.
-  `app/bootstrap/request.php` carries the marker to otherwise unmarked dependent
-  resources only for same-origin, in-mount GET/HEAD requests whose referrer has
-  the exact request origin; ordinary public stylesheet URLs and non-preview
-  requests retain their existing form. `app/services/custom_css.php` owns the
-  fail-closed `@import` and stylesheet-inspection decisions, while dispatch
-  enforces them after preview authorization and before rendering. Keep this
-  request-context bridge limited to those resources and methods; it is not a
-  general route authorization or cross-origin referrer fallback.
-- **Evidence:** `tests/custom_css_visual_preview_inspection_test.php`,
-  `tests/public_visual_preview_policy_test.php`,
-  `tests/public_visual_preview_workflow_test.php`, and
-  `tests/public_visual_preview_asset_url_test.php` cover stylesheet inspection,
-  route/resource boundaries, and canonical asset URL composition. The real-route
-  `tests/support/gallery_workflow_browser.js` asserts preview/public `base.css`
-  path and marker behavior, loaded body reset, and strict saved-width parity.
-  Existing `theme_advanced_appearance_test.php`,
-  `custom_css_preservation_test.php`,
-  `app_settings_atomic_activation_model_test.php`,
-  `theme_custom_css_rendering_test.php`, and Appearance/Custom CSS Chromium
-  fixtures cover defaults, independent assets/resets, transaction rollback,
-  failed writes, stale editors, escaping, isolation and header restoration.
-  Installed usage and document-root distribution are **unknown**.
-- **Retirement:** Permanent support for installed preset/upload assets, CSS-only
-  callers, direct/no-JavaScript editor forms, and repository-root, `public/`
-  document-root, and subdirectory-mounted installations. Removing any contract
-  requires an explicitly approved migration of saved CSS, supported
-  administrator clients and deployment configurations, plus acceptance evidence;
-  no age-based expiry.
+Keep separate preset/upload `public/assets/custom.css` and final optional `public/assets/custom-overrides.css`. Ordinary Theme/skin/reset preserves manual edits and historic defaults. Absent, invalid-transport or unreadable override omits public layer; bounded Admin error and browser syntax recovery. Keep native explicit clear/CSRF POST/redirect.
+
+[Visual editor](LIVE_VISUAL_CSS_EDITOR.md#existing-owners-and-boundaries) owns authorized exact origin/mount navigation, separate background context, public asset URL from `asset_url()` (both `SCRIPT_NAME` and `SCRIPT_FILENAME`), marked GET/HEAD inheritance and fail-closed `@import` inspection before layout. Preserve old non-preview URLs across repo-root/`public/`/subdirectory hosting. [Composite save](LIVE_VISUAL_CSS_EDITOR.md#session-model-and-editing-contract) retains CSS-only `custom_css_overrides_save($text, $revision)` and `css_override_action=save`, with explicit global keep/replace/remove plus opaque background revision. CSS lock precedes global writer. Preserve gallery fallback/source/cover values, allow first upload on verified empty and disable only image operations on unknown readiness. An unavailable preview stays disabled with bounded reason while ordinary editing remains live.
+
+[Original fixture scope](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L5213-L5279) records exact fixture owners, real route `base.css` parity, failed-write isolation and installed usage unknown. Retain proven fallback permanently until expressly approved migration covers supported stored CSS, clients and deployment layouts with accepted evidence.
+
+
 
 ## Retiring a record
+
+For changed fallbacks, record the reason, protected behavior and environment,
+owning source, and retirement condition or permanent-support rationale.
+Record high-impact regression and usage evidence, marking unknown prevalence
+explicitly. Verify supported versions and actual usage before requesting
+authorized retirement.
 
 Do not delete a compatibility path because its record is old or its branch is
 not visible in a local search. The owner should update this entry with the
@@ -5437,94 +3331,27 @@ contracts rather than accumulating expiry dates.
 
 ## Release provenance schema v1 and v_0.125 legacy predecessor
 
-Owner: hosted release-origin/promotion tooling. Schema v1 is permanently
-supported
-for immutable origins, including the already initialized v_0.126. Extended tag,
-release-side and tree identities live in separate evidence and future immutable
-predecessor records. Never rewrite the existing origin to migrate its schema.
-Usage: one confirmed v_0.126 initialization; other usage unknown.
+Schema-v1 origins remain immutable and supported, including v_0.126. Keep extended tag/Q/tree identities in separate proof, never rewrite the origin. The v_0.125 legacy pin binds its actual annotated tag and identical published/Q tree with **UNKNOWN_LEGACY** coverage; it cannot grant writes, qualify another predecessor or authorize publication. `release_origin_test.mjs` and `linear_release_graph_test.mjs` retain the legacy proof. Direct CLI release notes default to explicit tag; hosted supplies verified release-side SHA/tree. CLI usage unknown.
 
-The repository-specific v_0.125 legacy pin protects the actual annotated
-historical
-tag and identical published/release-side tree. Historical qualification is
-UNKNOWN_LEGACY. It grants no write/publication authority and cannot qualify any
-other predecessor. Retain this historical proof permanently; future
-initializations
-use normal durable qualification evidence. Regression: release_origin_test.mjs
-and
-linear_release_graph_test.mjs, registered in the central audit. Direct CLI
-release
-notes retain their explicit tag-based default; hosted preparation supplies
-verified
-release-side SHA and checks tree equality. Direct CLI usage is unknown.
+A tagged but unpublished predecessor may need its original schema-3 FULL integration and BASIC release-delta archives with authenticated native payload/provider pairs via `coverage-artifacts.mjs`. Freeze the exact historical identity and refuse missing/expired/corrupt/foreign/red evidence without reusing the current release's proof. Keep while tagging can precede manual release publication. [Original v_0.132-after-v_0.131.1 observation and fixture specifics](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L5297-L5385) preserve original scope.
 
-Tagged releases can precede manual GitHub Release publication. This permanent
-ordering is owned by `release-origin.mjs`: when published permanent assets are
-unavailable, schema-3 predecessor validation loads that predecessor's original
-FULL integration and BASIC release-delta archives through
-`coverage-artifacts.mjs`
-and supplies their authenticated payload/provider pairs to the shared verifier.
-Current-release evidence is never reused for the predecessor. This protects the
-supported ability to begin another release before publishing the prior draft;
-missing, expired, corrupt, foreign or red evidence remains blocking.
-Usage: observed on the attempted v_0.132 initialization after tagged v_0.131.1;
-other usage unknown. Regression: `hosted_release_policy_test.mjs` supplies real
-ZIP bytes, starts the successor and checks invalid evidence before writes. The
-schema-2 real-Git lifecycle remains separately covered. Preserve this path while
-manual publication may follow tagging; there is no automatic retirement date.
+<a id="historical-release-evidence-after-automatic-lifecycle-simplification"></a>
 
-## Historical release evidence after automatic lifecycle simplification
+## Retained release evidence readers
 
-Release tooling owns permanent validation of existing schema-v1 origins,
-annotated/lightweight tags, digest-checked publication assets and prior linear
-reconciliation records. These protect immutable releases including v_0.126 and
-the explicit v_0.125 UNKNOWN_LEGACY pin; old records are not regenerated.
-Usage is unknown. Retire a parser only after inventorying all retained release
-records and proving replacement validation against original bytes and fixtures.
-Missing legacy evidence never becomes approval.
-
-New tagged releases may precede manual GitHub Release publication. Their owner
-is
-`release-origin.mjs`; the protected behavior is valid successor initialization
-from previous release-side Q without previous-M ancestry or automatic
-publication.
-Complete exact hosted qualification plus the bound reviewed merge is mandatory;
-unavailable or expired evidence blocks initialization. This remains supported
-while manual GitHub publication is the normal contract. The real-Git linear and
-completion contracts cover parent/tree identity and independent publication.
-
-Permanent repairs from hotfix `9d187d3663f96f7fa10451001d61ddb31e276479` are
-recorded
-in `docs/RELEASE_LIFECYCLE.md`. No hardcoded recovery identity, attestation
-comment
-or one-off environment is part of the normal path. Its cleanup stays PENDING
-until final CI and durable transfer are proven.
+Retain schema-v1 origins, annotated/lightweight tag proof, digest-checked
+assets and original linear reconciliation, including v_0.126 and v_0.125.
+Remove readers only after all retained releases and fixture-equivalent
+original-byte replacements are verified. No legacy omission implies approval.
+Follow the [current release lifecycle](RELEASE_LIFECYCLE.md) for initialization,
+qualification and reviewed merge. Keep cleanup pending until authoritative CI
+and durable transfer proof establish completion.
 
 ## Completion before the workflow reaches default main
 
-Owner: hosted release completion/handoff tooling. The existing dispatchable
-`release-promotion.yml` on main supplies registration while its exact-Q release
-ref supplies the new automatic workflow. This protects the first release after
-integration without an untagged main commit or manual bootstrap form. Usage is
-unknown until live release acceptance; feature-only transport probes and central
-handoff/real-Git fixtures cover the selection and idempotence contracts. Retire
-this bootstrap only after confirming every supported installation has the new
-completion subscriptions on default main and proving equivalent single-approval
-recovery. Bounded review-wait continuation remains supported while asynchronous
-owner approval is part of the release contract.
+Keep main-dispatchable `release-promotion.yml` registration plus exact-Q ref for first automatic completion before workflow rollout. No untagged main commit/manual bootstrap form. Preserve bounded asynchronous owner review and idempotent dispatch; retire bridge only after supported defaults subscribe and equivalent single-approval recovery is proven. Live acceptance pending despite feature and real-Git fixtures.
 
-Ruleset installation-token omission of `bypass_actors` is supported for both
-protected branches. Missing is explicitly distinguished from visible empty or
-malformed/nonempty. Server protection remains authoritative for hidden
-membership;
-visible policy identity, active target, effective checks/review/history
-requirements
-and current-user bypass are independently validated. Usage: observed for both
-production Actions-token responses; hidden membership is never claimed as
-checked.
-Retire omission handling only if GitHub guarantees this field for the existing
-token permission scope and live/negative regression evidence proves that
-contract.
+An installation-token result may omit `bypass_actors` for both protected branches. Distinguish hidden from visible empty or malformed/nonempty. Server enforcement remains authoritative. Independently verify visible identity, active target, effective checks/review/history and current principal bypass. Never claim hidden membership was checked. Retire only with GitHub's guarantee for the token scope plus live/negative proof.
 
 ## Visual CSS availability and synchronous draft helpers
 
@@ -5547,61 +3374,31 @@ contract.
 - **Usage / introduction:** Production incidence and direct-export usage are
   unknown. This availability contract is authored for #182; the actual original
   production trigger remains unverified until deployment is checked.
-# Historical integration digest bootstrap evidence (superseded for new installs)
+<a id="historical-integration-digest-bootstrap-evidence-superseded-for-new-installs"></a>
 
-The earlier owner-only integration bootstrap preserved release-path evidence
-while the exact
-installed main `7dcfadf153b1c941fd81edee43272f8accb475a1` rejects bare
-upload-action
-digests (observed run 38218271690). Its owner is the release lifecycle, not the
-normal integration selector. It accepts a narrowly scoped repair feature and
-uses actual develop -> immutable origin -> exact source overlay ancestry. For
-unpublished `0.127.3` it retains the exact original `d4f9abd7` origin and
-metadata
-bytes, with independently checked unchanged main/predecessor pins; it never
-reinitializes that version after a branch deletion.
-Existing schema-2 release qualification consumers retain their native job names,
-require fresh complete FULL/release owners and ignore only the additive recovery
-provenance field. No schema-3 inherited integration coverage is claimed.
+## Retained bootstrap and authority-update readers
 
-Regression evidence: `develop_integration_test.mjs` verifies real Git ancestry,
-tree preservation, absence of ref/index/worktree writes, changed marker and
-wrong
-authority/scope refusal; `hosted_release_policy_test.mjs` verifies old
-FULL-owner
-requirements including rejection of skipped Chromium. Live usage is **unknown**;
-feature fixtures and maintenance FULL do not prove production recovery
-acceptance.
-After a new main installation the exact-authority guard makes this path
-unusable.
-Retire executable preparation only after no pending recovery origin uses it;
-retain or migrate immutable marker/qualification readers before removing
-parsing.
+The release lifecycle retains an owner-only repair bounded to the installed
+main identity `7dcfadf153b1c941fd81edee43272f8accb475a1`. Require actual
+develop → immutable origin → exact source overlay ancestry, narrow repair
+scope and independently verified unchanged main/predecessor pins. Preserve the
+unpublished 0.127.3 origin `d4f9abd7` and metadata bytes across branch deletion.
+Never regenerate that origin. Schema-2 native job identities require fresh
+complete FULL/release proof. Readers ignore only additive recovery provenance.
+Inherit no schema-3 coverage. The exact-authority guard disables the repair
+after new main installation. Remove executable preparation only after pending
+origins drain and immutable marker/qualification readers are retained or
+migrated. Keep original release artifacts and evidence byte-for-byte.
 
-For the current CI-authority evaluator update, this release-before-develop
-bootstrap is superseded by the staged develop-first path in
-`docs/CI_COVERAGE_REUSE_CONTRACT.md`. Preserve the existing erroneous release 8
-origin and its complete evidence byte-for-byte; do not delete or rewrite it.
-Create any superseding release only after the optimized authority is on develop.
-The new route has its own pending live acceptance and does not inherit this
-bootstrap's recovery provenance, alter ordinary main guards, or enable bypass.
+<a id="staged-ci-authority-update-compatibility"></a>
 
-### Staged CI authority update compatibility
-
-Stage 1 repairs publisher/workflow/readers/root binding while leaving the full
-pinned BASIC closure unchanged; its existing main-owned FULL integration and
-guarded FF establish W*. Stage 2 is dispatched by the owner from develop with
-`ci_authority_update: true`. It binds retained stage-1 proof and exact W*,
-permits
-only six approved evaluator transition paths with unchanged scanner closure,
-uses trusted inherited BASIC against a clean candidate checkout, and runs FULL
-from W* on exact S with PHP 8.1 and 8.5 before leased non-force FF. Records
-identify `authority_update` and `inherited_basic` explicitly without claiming
-that W* is in main history. Ordinary main review, separate recovery, human PR
-approval and manual publication remain in force. Report PENDING until real
-hosted
-runs prove both stages and every write guard; fixtures and maintenance green do
-not establish installation.
+The installed integration workflow disables the CI-authority-update dispatch
+path. Retain readers for `authority_update` and `inherited_basic` records. Bind
+them to exact W*, S and existing sealed evaluator/manifest scope. Preserve
+unchanged scanner closure, trusted inherited BASIC and complete FULL evidence
+per the authentic origin. These records grant no present dispatch, ref-write,
+recovery, publication or review authority. Follow the
+[installed CI policy](CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract).
 
 ## Unchanged WinApp release attachments
 
@@ -5674,55 +3471,12 @@ Evidence owners and live acceptance limits are in
 
 ## Manual cache diagnostic logging (#212)
 
-The historical hosting report for this incident cited 988 GB of disk use.
-That total was supplied by the provider. Category ownership required separate
-filesystem measurements.
+[Original #212 host report and local diagnostic evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L5502-L5551) keeps provider-reported disk usage and distinguishes it from measured ownership.
 
-Updater status JSON gains an additive diagnostic field with a nonblocking probe
-of the existing worker lock and server-clock checkpoint age. Existing clients
-can keep consuming ok/job; unsupported lock probes remain explicit unavailable
-evidence and do not manufacture process activity. Usage is unknown. Status reads
-never create a missing lock or rewrite lease metadata. Retry now retains the
-last
-owner-redacted failure separately from the current error; legacy jobs without
-that history remain supported without reconstruction. The cache fixture covers
-metadata preservation, held/free/missing locks and retry history; the browser
-fixture covers unchanged counter observations and compact activity labels.
-
-Startup retains traffic-driven maintenance for ordinary routes/settings while
-explicit cache actions and passive updater status reads own their work. This
-permanent routing boundary prevents a status/stop request from advancing updater
-work before authorization/CSRF controller handling. Security checks remain in
-the
-existing dispatch path. Usage is unknown; the actual startup-dispatch fixture
-`cache_transport_maintenance_test.php` protects both the exemptions and retained
-ordinary behavior. The dashboard fixture protects failed phase counters and safe
-owner-provided error/reference presentation.
-
-The cache diagnostic copy control follows the existing Clipboard API plus legacy
-selection/copy interaction used by Admin controls. It supports HTTP hosting and
-denied Clipboard API access, reports actual copy failure and remains owned by
-the
-cache UI module. Usage is unknown; retain this fallback until supported hosting
-and browsers all provide accepted clipboard access. Job progress reuses the
-existing authenticated Admin Updates status endpoint; stop reuses the locked
-pre-activation cancellation service with canonical panel completion. Existing
-direct/no-JavaScript POST fallback remains supported permanently. The dashboard
-browser fixture covers copying after injection, phase counters and in-place
-stop.
-
-The log service preserves the existing void best-effort API and adds a safe
-insertion receipt for explicit diagnostic consumers. The cache diagnostic owner
-stores a 26-character request-ID prefix to support the installed observability
-migration while retaining the full 32-character ID in searchable JSON context.
-This is permanent support for existing installations; usage is unknown.
-Retirement requires a qualified schema migration covering every supported
-installation. `cache_cleanup_diagnostics_test.php` covers column width
-rejection,
-confirmed insertion, safe failure receipts and redaction. Manual
-internal-browser
-verification additionally checked real persisted log entries on the local
-install.
+- [Cache maintenance](CACHE_MAINTENANCE.md#manual-run-diagnostics) owns the additive worker-lock/checkpoint-age observation. Preserve old `ok`/job readers and explicit unavailable probes. Reads neither create locks nor alter leases. Retry retains the last redacted failure separately; old jobs need no synthesized history.
+- Ordinary routes retain traffic-driven maintenance. Explicit cache actions and passive update reads must reach their existing controller authorization/CSRF without advancing updater work first. `cache_transport_maintenance_test.php` verifies exemptions and ordinary dispatch. Browser fixtures retain failed-phase counters and safe owner-provided errors.
+- Clipboard and legacy selection/copy work under denied API and HTTP, with real failure reporting. Existing authenticated Updates status and locked pre-activation stop retain panel completion and direct/no-JS POST. Retire fallback only after accepted access on every supported host/browser.
+- Retain the void best-effort log API and the diagnostic consumer's explicit insertion receipt. Store 26-character request-ID prefix in the old column and full 32-character ID in searchable JSON. `cache_cleanup_diagnostics_test.php` covers width refusal, insertion, safe failures and redaction. Removing the bridge requires a qualified migration for every supported installation. Installed usage is unknown.
 
 ## Floating navigation shell refresh (#208)
 
@@ -5738,152 +3492,27 @@ also owns the real application visibility/delete/restore journey.
 
 ## Contextual updater and bounded cache leases (#212)
 
-Scheduled cache bursts retain the original schema-1 state/journal and approved
-manual deletion cursor. New settled counters default to zero for in-flight old
-cursors; completed legacy states expose zero pending backlog. Current cycles
-persist complete counters. Usage of old deployed cursors is unknown. This
-compatibility path remains until supported installations finish their existing
-deletion jobs; it must never reset detached debt to improve metrics. The new
-disposable scheduler fixture covers recovery after detachment before cursor
-commit and refuses corrupt state instead of creating a replacement job.
+Use [cache maintenance](CACHE_MAINTENANCE.md#automatic-visitor-opportunities-and-optional-scheduler-monitoring) for current admission and cleanup. Compatibility cases:
 
-The lightweight shared cache storage owner preserves all existing lifecycle
-function names, stable lease buckets and schema-1 checkpoint identities. No
-second collector is introduced. Public writers/passive registration use this
-owner, while explicit worker roots load the existing collector. The updater
-filesystem root honors the same explicit disposable-test root constant used by
-cache lifecycle; absent that fixture constant, production root validation is
-unchanged. Regression uses real updater filesystem declarations rather than
-redeclaration stubs and confines all destructive work to its random temporary
-installation.
+| Owner/path | Retain and verify |
+| --- | --- |
+| Cache journals | Original schema-1 state/journal, approved manual cursor, stable lease buckets/checkpoints and existing lifecycle API. Settled counters default to zero on old in-flight cursors; completed old states have zero pending, while new cycles persist complete counters. Never reset detached debt. Reject corrupt state, including crash after detachment before commit. Public/passive owner stays lightweight and explicit roots load the single collector. Fixture root override is shared with updater only when explicitly set; real declarations and random isolated installation own at-risk tests. |
+| Cron and automatic chain | Existing provider URL-only schedulers retain GET-token under site maintenance auth without logging tokens. Prefer header or POST and retire GET only after deployed migration evidence. External cache-only retains no thumbnail chain. Separate authenticated POST/header chain uses committed single-use tickets, a live lock and bounded hops on generic configured-origin hosting. Invalid/absent absolute `base_url`, unavailable transport or insufficient runtime refuses chaining but leaves short visitor work/optional external workers. Socket write alone is not arrival. Single-worker `cli-server` (always on Windows) allows short visitor work only. Hosted serial and two-worker HTTP fixtures own authentication/partial deletion/OFF and owned process cleanup, not deployed adoption. |
+| Preview succession | Supersede an idle unapproved preview after 15 min without manual inventory activity, expose the new scheduled ID and refuse old IDs. Approved plans/detached cursors have no idle expiry. Keep production scheduler configuration separate from fixture evidence. |
+| Backups and terminal jobs | Retire age-only backup/orphan-running-job pruning. Preserve pending migration of legacy payloads, latest successful rollback, active/source and selected beta refs; recheck under updater locks. On Windows, release only the terminal child worker handle before rename while holding start lock. Terminal payload readers do not mutate and retry/rollback use start lock. |
+| Producer and consumer locks | Reclaim under 256 stable buckets and check any legacy full-identity lease until all earlier producer owners exit and supported callers migrate. Collisions conservatively delay cleanup. Inherited BASIC runner unchanged. |
+| Audit reports | Native completion requires matching JSON and final in-run Markdown footer. Subsequent publication must be outside subtree; interrupted/owner-only, absent/truncated Markdown and custom in-subtree publication stay protected. Schema-1 without `source` still requires recognized profile/environment/status plus native run path and final footer. Downloaded exports may have Markdown outside export and retain the complete JSON contract. Locally observed old reports need migration/removal before retiring the reader. |
+| Age fallback | Registered legacy browser profiles and versioned release working copies without creation markers use a persisted one-time filesystem age anchor for 24-hour retention. ctime is no portable birth-time authority. Preserve fresh/pinned exemptions, new native creation evidence, existing historical roots and exact expiry; later writes do not renew it. Retire only after root migration/removal and supported producers record creation. Initialize new category counters without rewriting approved previews; old observations remain until fresh scan. |
 
-The token-protected cron retains GET-token fallback for existing provider
-URL-only
-schedulers, while preferring a header or POST. Owner: site maintenance
-controller.
-Usage is unknown. Retire the URL fallback only after supported installations
-have
-migrated scheduler credentials and accepted header/POST calls; do not log
-tokens.
-Ordinary external cache-only requests still disable legacy thumbnail chaining.
-The automatic cache owner now uses a separate authenticated POST/header chain
-with committed single-use tickets, a dedicated live lock and bounded timer hops.
-It permanently supports generic configured-origin HTTP hosting without requiring
-a provider API or browser continuation. Missing absolute `base_url`, unsupported
-network functions, loopback refusal or insufficient runtime is reported as a
-safe
-chain refusal; direct short visitor opportunities and optional external workers
-remain available. A socket write is not an arrival receipt. Usage is unknown
-until deployment shows independent worker arrivals. The required serial hosted
-HTTP child verifies one public kickoff followed by actual authenticated server
-requests, safe early deletion with partial coverage, aggregate logs and OFF.
-Single-worker `cli-server` refuses timer chaining while retaining short visitor
-work; Windows built-in servers are always treated as single-worker because PHP
-does not support their worker pool. Owner: lightweight cache lifecycle runtime
-policy and site maintenance transport. Usage is unknown. Permanent support is
-required while single-worker development servers remain supported. Regression
-covers the actual single-worker fallback, explicit runtime policy cases and a
-two-worker autonomous HTTP fixture with owned process-tree cleanup.
-
-Idle unapproved manual previews are explicitly superseded after fifteen minutes
-without manual inventory activity. This is a policy change, not approval of an
-old plan. The new scheduled ID is shown in status and old IDs fail closed.
-Approved cleanup and detached cursors remain protected without an idle expiry.
-Disposable regression evidence covers new-ID rejection and uninterrupted owned
-cleanup; production scheduler configuration remains a separate deployment step.
-
-Age-only legacy backup/orphaned-running-job pruning is retired because it cannot
-prove current/previous recovery ownership. Existing legacy payloads remain
-protected pending an owner migration; usage is unknown. Known terminal job
-pruning preserves the last successful rollback, active/source and selected beta
-references, and new scheduled ownership revalidates them under updater locks.
-Windows releases the terminal job child worker handle immediately before
-directory rename while retaining the start lock; terminal workers only read
-payloads and retries/rollback transitions use the start lock. The disposable
-lifecycle fixture covers contextual protection.
-
-New GitHub/consumer leases use 256 stable buckets. Reclamation also checks any
-full-identity lease left by an earlier live checkout of this feature, protecting
-still-running producers while migrating lock granularity. Usage is unknown;
-retirement requires proof every earlier producer has exited and no supported
-caller uses that lease scheme. Bucket collisions are intentionally conservative
-and delay reclamation rather than weaken safety. The inherited BASIC audit
-runner remains unchanged. Native completed reports require matching JSON and the
-final in-run Markdown footer with subsequent publications outside that subtree;
-interrupted owner-only, missing/truncated Markdown and custom in-subtree
-publications remain protected. The lifecycle fixture covers these refusal paths
-and a held consumer lease.
-
-Historical schema-1 audit reports without `source` are accepted only when
-recognized profile/environment/task statuses, their canonical run-directory
-identity and final native Markdown publication match. Downloaded exports retain
-the completed JSON contract because their native run Markdown may be outside the
-export. This protects real September audit reports observed during analysis
-without permitting filename-only pruning. Usage is confirmed locally; retirement
-requires migration/removal of these historical reports. The lifecycle fixture
-includes historical/current completed pairs and protected interrupted-run
-markers.
-
-Registered legacy browser profiles and versioned release working copies lack
-reliable creation markers. Their fixed 24-hour retention uses a
-filesystem-derived age anchor persisted once; PHP ctime is not treated as
-portable birth time. Native browser fixtures now write creation evidence. The
-fallback is owned by cache lifecycle and permanently supports explicitly
-registered historical disposable roots; usage is confirmed from the incident
-screenshots. It can retire only after those roots are migrated/removed and all
-supported producers record creation. Regression fixtures cover recent writes
-without renewed expiry, the exact 24-hour boundary, fresh/pinned roots, legacy
-anchor stability and preserved persistent release controls. In-progress
-inventories initialize newly registered category counters without rewriting
-already approved previews; earlier observations remain in their original
-categories until a new scan.
+[Original fixture evidence, adoption limits and retirement criteria](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L5566-L5665) remain available. Deployed usage is unknown unless specifically observed above.
 
 ### Visitor cache opportunities and strict central ownership
 
-WEDOS shared hosting disables `disk_free_space()` in PHP 8, as confirmed by
-[WEDOS support](https://help.wedos.cz/otazka/chyba-uncaught-error-call-to-undefined-function-hmbackupwordpressdisk_free_space-in/134191/answer/134193/).
-Version 0.132 called it unconditionally before inventory, producing
-`cache_worker_exception` with observed arrivals but no progress on restricted
-hosts. The cache lifecycle owner now permanently supports unavailable, invalid
-or throwing capacity probes without claiming known free bytes. Known-low space
-still refuses admission; unknown capacity uses committed scheduler/candidate
-checkpoints and existing bounded journals, and actual write failures stop work.
-This is a hosting compatibility path, not a measured disk reserve or quota.
-Usage of the reported symptom is confirmed by the deployed Admin screenshot;
-the exact site's exception trace was not available. The hosted serial HTTP
-fixture disables the real native function in both processes and requires
-ordinary-visit reclamation plus protected-data/OFF assertions. Retirement
-requires
-a hosting support contract that guarantees the native probe for every supported
-installation; generic shared hosting currently needs permanent support.
+- **Unavailable capacity probe.** [The cache lifecycle owner](CACHE_MAINTENANCE.md#automatic-visitor-opportunities-and-optional-scheduler-monitoring) admits unknown/unavailable/throwing capacity only through committed checkpoints and bounded journals, without assuming free bytes. Known-low space refuses admission and actual write failure stops work. The observed shared-host issue and real-process fixture that disables the probe retain partial coverage, protected-data and OFF assertions. Keep while generic supported hosting cannot guarantee the native probe.
+- **No response finish.** Admit 40 ms at shutdown when FastCGI/LiteSpeed response finishing is unavailable, possibly adding latency. With finishing, 120/600 ms timeslices still occupy the PHP worker. Actual HTTP and disposable visitor fixtures exercise budgets, contention and resume metrics. Retain generic PHP 8.1+ fallback until unsupported hosts leave the support contract.
+- **Central ownership.** Strict `maintenance_center_model_mutation_owner(true)` refuses unknown before visitor mutation; nullable callers retain observation semantics. Seed preference insert-if-absent, preserve explicit OFF. Translate old 900/3600-second due markers to 30-second completion/observation anchor and keep unfinished/approved cursors. Numeric blocked-directory count describes partial coverage; actual blocking uses independent retry. Timer waiting occupies a worker; no arrival/cron/provider guarantee. Independent scheduling may recover after all hosting processes terminate.
 
-The cache lifecycle owner permanently supports PHP webhosts without
-`fastcgi_finish_request`/`litespeed_finish_request`: a 40 ms admission
-opportunity
-runs at shutdown and may add to client latency. Supported response finishing
-still
-occupies the PHP worker and receives 120/600 ms admission; this is not a
-separate
-thread. Usage is unknown until deployed arrival/progress evidence is observed.
-The hosted public HTTP fixture covers the unsupported finishing path; disposable
-visitor fixtures cover both budgets, contention and resumed deletion metrics.
-No cron, provider API or incoming traffic guarantee is introduced. This fallback
-can retire only if the supported hosting contract stops including such runtimes;
-current generic PHP 8.1+ support requires it permanently.
-
-`maintenance_center_model_mutation_owner(true)` refuses unknown storage before a
-new visitor mutation. Existing nullable callers retain their historical
-observation contract; the optional strict parameter is owned by the persistence
-model and tested by the visitor unknown-claim fixture. Upgrade preference
-seeding
-uses insert-if-absent, never an override of explicit administrator OFF. The old
-900/3600-second deployed due markers are interpreted using the new thirty-second
-completion/observation anchor; existing unfinished/approved cursors are never
-migrated away. A numeric count of blocked inventory directories is partial
-coverage, not a boolean worker failure. Actual cleanup blocking retains its
-independent safe retry delay. Timer waiting occupies a PHP worker and cannot
-guarantee recovery after all hosting processes terminate; independent scheduling
-can provide that recovery without changing the generic cache owner.
+[Incident source, hosting confirmation and fixture scope](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/COMPATIBILITY_LIFECYCLE.md#L5668-L5712) distinguish deployed screenshots, unavailable original exception trace and unknown installed progress.
 
 ## Cache registry transition and standalone previews
 
@@ -5900,13 +3529,8 @@ standalone consumers have migrated. Regression owners:
 the real autonomous HTTP fixture. New regional work never restarts its root scan
 merely because a work opportunity or process restart occurred.
 
-Workspace age records now bind their fixed anchor to the current producer marker
-and filesystem device/inode identity. An unbound historical age record is
-re-anchored conservatively, and changed identity is revalidated under the
-exclusive deletion lease before detachment. This protects a replacement at the
-same path from inheriting expiry. Producer-free legacy workspace usage is
-unknown; retain the conservative path while supported legacy roots remain.
-
+See [workspace identity and expiry](CACHE_MAINTENANCE.md#capacity-and-throughput)
+for the current lease and conservative legacy age rules.
 
 ## Historical flat download and updater archive ownership (#212, #220)
 

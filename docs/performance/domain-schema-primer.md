@@ -42,24 +42,17 @@ proof that every supported caller/environment guarantees bulk metadata; usage
 prevalence and target-host support remain unknown. A failed attempt cannot
 cause retry fan-out across additional optional groups in the same request.
 
-The motivating Admin Test observation recorded 78 post-controller existence
-query attempts. Music catalog/repository tables and attachment-usage state/items
-made up most of those attempts, alongside already observed settings and other
-small domains. Their total recorded SQL time was about 26 ms. This change aims
-to replace repeated domain metadata round trips with bounded bulk reads; actual
-latency savings remain unmeasured and do not establish 50 ms of headroom.
-The existing schema provenance component records remaining existence-query
-misses; bulk work is outside its executor and must also be counted in central
-SQL evidence. Ordinary anonymous/cohort measurements remain necessary before
-claiming production performance improvement.
+Schema provenance measures remaining existence-query misses. Count bulk
+work independently in the central SQL owner. [Original diagnostic
+observation](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/domain-schema-primer.md)
+is separate from anonymous/cohort latency or target-host qualification.
 
 Existing schema inspection fixtures cover optional failure latching, independent
 startup behavior, reset/executor-reset, cached-snapshot success and preserved
 available/missing/unknown fallback. The presentation policy and music title
 fixtures exercise the actual edited domain owners in all three states through
 the existing executor seam. The existing music catalog database fixture remains
-the real-engine integration owner. These tests were authored, not run locally;
-exact-candidate hosted checks and actual-engine results remain required.
+the real-engine integration owner. Exact-candidate hosted checks and actual-engine results remain required.
 
 No TeX manual impact: this internal metadata acceleration changes no public
 controls, readiness policy, authorization or operating procedure. No schema,

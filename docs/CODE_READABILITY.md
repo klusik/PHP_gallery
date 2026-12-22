@@ -125,10 +125,9 @@ use the existing hosted BASIC cadence after an authorized formatting batch.
 
 ### Isolated Mago experiment
 
-The `feature/php_clean_mago` experiment uses Mago 1.57.0, targeting PHP 8.1,
-with the [recorded configuration](experiments/mago-1.57.0-pilot.toml).
-It is an optional development experiment: there is no root configuration,
-runtime dependency, automatic formatting gate or production binary.
+The [optional Mago 1.57.0 configuration](experiments/mago-1.57.0-pilot.toml)
+targets PHP 8.1. Use it only for an authorized development experiment.
+It adds no root configuration, runtime dependency, gate or production binary.
 Install the official Windows x64 MSVC release archive into an ignored local
 tool directory. Its SHA-256 is
 `b82a975220409330e1b6fe4b08fcf09ff97ac25f15a9af183f7625fdddac394a`.
@@ -136,15 +135,11 @@ tool directory. Its SHA-256 is
 Use explicit PHP paths with
 `mago --config docs/experiments/mago-1.57.0-pilot.toml fmt --dry-run`,
 then the same command without `--dry-run` to write the complete output.
-`fmt --check` checks stability without writing; exit 1 means more changes are
-proposed. This pilot required a second formatter pass for `downloads.php` and
-`thumbnail_sources.php` before all selected files passed the check.
-The final pilot retains the full formatter output, including short-line
-changes, parentheses and trailing commas, following the maintainer's explicit
-request. It does not select individual diff fragments.
+`fmt --check` checks stability without writing. Exit 1 means more changes are
+proposed. For an explicitly authorized full formatter pass, retain and review
+the complete output, including short lines, parentheses and trailing commas.
 
-The sample covers three controllers, four services, four models, two helpers
-and one PHP view. Evaluate the view independently: formatting PHP/HTML output
+Evaluate mixed PHP/HTML views independently. Formatting output
 can affect observable whitespace. Review complete diffs, literals, comments,
 declaration contracts and line-sensitive constructs before adopting any batch.
 Print width is a preference; long comments and literals can remain unchanged.
@@ -156,10 +151,9 @@ to accommodate formatter output.
 BASIC identifies changed PHP declarations by executable tokens. Whitespace and
 comments are ignored in that fingerprint; trailing commas and parentheses are
 not. Consequently a full formatter pass can activate existing documentation or
-native-type debt without removing any documentation. The pilot's initial BASIC
-found 235 contract findings across 297 changed declarations, with zero
-documentation regressions. Keep the raw formatter commit separately reviewable;
-complete the existing contracts in a subsequent source commit rather than
+native-type debt without removing any documentation. Keep the raw formatter
+commit separately reviewable.
+Complete the existing contracts in a subsequent source commit rather than
 relaxing the checker. Resource-valued PHP 8.1 contracts need precise PHPDoc;
 where an existing untyped native slot must be made explicit, `mixed` preserves
 its accepted values because PHP has no native resource type.
@@ -185,6 +179,10 @@ keeps measurement defined, and the upper bound prevents implausibly large stops
 from dominating recommendations. Browser font shaping and emoji grapheme
 clusters
 may differ; the report does not claim pixel-perfect GitHub measurements.
+
+For lengthy arguments, arrays, objects and lists, prefer one item per indented
+line. Group Boolean terms by meaning and separate logical steps with blank
+lines. Preserve semantics, types, comments and necessary longer literals.
 
 PHP/JS/MJS recommend one blank line between adjacent named declaration siblings.
 Python recommends two at module scope and one between class members, using AST
@@ -234,6 +232,9 @@ suppression. Existing suppression reasons, stale exceptions and complete
 unsuppressed findings all remain downloadable.
 
 ## Focused before/after and split-diff examples
+
+Review focused edits in the stored GitHub split diff. Editor soft-wrap changes
+only the local display.
 
 These are proposals copied from maintained source, not applied cleanups. The
 baseline is source commit `bbe3d5e5068897193425a41bc1d883c51e283708`.

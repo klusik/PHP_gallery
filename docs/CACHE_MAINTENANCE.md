@@ -48,6 +48,47 @@ server confirmation advances progress after validated publication. Keep the tab
 open. Errors remain visible and never start server generation automatically.
 See [scope, limits and disk-authoritative imports](GALLERY_CONSISTENCY.md).
 
+## Maintenance Center and cache verification
+
+Use [the execution contract](../ARCHITECTURE.md#maintenance-center-orchestration) and
+[database job state](../DATABASE.md#maintenance-center-job-state). On a
+disposable migrated installation, verify:
+
+- Reload during read-only Analyze and resume at the same task. Selective
+  requests load the site, archive and database task owners. A missing migration
+  ledger refuses readiness without creating it. In the compact plan, optional
+  Cleanup, Media and Database tasks share switches and contextual details.
+  Preflight and final verification run automatically. Music relocation and
+  attachment usage start selected; deep thumbnail verification stays opt-in
+  and available without findings. Protected, large or unknown tables stay
+  excluded. Change an application/schema/registry revision and retry the old
+  plan to verify stale refusal.
+- Reload and reopen during execution without repeating completed work. Two
+  tabs cannot advance one checkpoint concurrently or start conflicting
+  central mutation jobs. While the central claim is held, automatic site
+  maintenance yields before its first mutation; public reads stay available.
+  Pause/cancel through the actual browser and server. An active table
+  operation returns before cancellation takes effect, with no rollback.
+  Interrupt the response during a physical table request. Verify the durable
+  atomic marker prevents replay and surfaces an unknown outcome.
+- Check Dashboard idle/resumable/running/completed state, including another
+  administrator's job. The terminal report separates logical rows, files,
+  analyzed/optimized tables and skips/warnings/errors. Show physical database
+  bytes only when measured. Unavailable legacy download storage warns without
+  raw exception/private path, preserves manifest cleanup and continues
+  generated-ZIP cleanup. Important status stays visible while technical
+  detail expands on demand. Safe provenance can show basename/line and a
+  recognized undefined symbol; keep raw errors and traces private.
+
+The [focused Maintenance Center fixture](../tests/maintenance_center_test.php)
+and [async controls fixture](../tests/maintenance_center_controls_test.mjs)
+exercise persisted checkpoints, exact cache slice limit, mutation boundaries,
+cancellation priority and queued cancel surviving a failed transport. Native
+MySQL/MariaDB physical work and actual browser/server interruption remain
+installation checks. The [archive export fixture](../tests/admin_log_export_job_load_test.php)
+also drives each Maintenance Center step in a fresh selective PHP process with
+a bounded disposable database.
+
 ## Persistent rotating regions
 
 The automatic cache worker uses a persistent rotating registry in
@@ -285,98 +326,57 @@ per-slice bytes and visible warnings.
 
 ### Manual-run diagnostics
 
-Each copied updater checkpoint includes the server observation epoch, checkpoint
-age, creation/start epochs, attempt count, operation/trigger and permitted
-actions.
-An instantaneous nonblocking probe of the existing worker lock distinguishes
-`held` from `available`, `missing` or unreadable/unsafe/unavailable evidence. It
-opens no new file and changes no lock metadata; the probe releases immediately.
-It is not an OS PID check or a lease, and another worker can start after the
-probe.
-The compact label therefore does not equate persisted `running` with live work.
+Copied updater checkpoints retain server observation time, age, creation/start,
+attempt, operation/trigger and allowed actions. An instantaneous, nonblocking
+existing-lock probe reports held/available/missing or unsafe evidence without
+opening a new file or altering lock metadata. The probe releases immediately;
+persisted running state and available locks cannot prove a live job or exclude
+a later worker. Consecutive visible samples report phase/counter change,
+same-phase delta and seconds without observed progress. The first, hidden or
+paused sample cannot prove a stall. Preserve counter resets. Retry retains the
+previous redacted `result.last_failure` separately from current error; absent
+historical errors stay unknown.
 
-Successive visible samples record whether phase/counters changed, a same-phase
-counter delta and seconds without observed progress. The first sample has no
-delta and cannot prove a stall; counter resets are retained rather than
-disguised
-as positive progress. Paused/hidden intervals do not prove continuous
-observation.
-Retry retains the preceding owner-redacted error under `result.last_failure`;
-copied diagnostics explicitly distinguish this history from the current error.
-Old jobs have no invented historical error when it was previously cleared.
+**Copy log** copies displayed JSON with success/error feedback through the
+existing browser and selection fallbacks, including injected panels, without
+a request. The four-pixel progressbar is indeterminate for bounded cleanup and
+shows actual phase counters for the blocking updater, without whole-cache
+estimates. Visible running panels read the existing Admin Updates status
+every three seconds; hidden/detached panels and failed reads stop polling.
+A read cannot advance work. A failed phase can show 100% observed entries,
+with failure styling and safe owner reference. Replace the copied checkpoint
+instead of accumulating samples. Startup maintenance yields to updater
+status GET and the three cache POST actions; normal routes/settings retain
+their triggers and every dispatch still enforces security.
 
-The disclosure includes **Copy log**, copying the complete currently displayed
-JSON trace with visible success/failure feedback. Clipboard API rejection or
-HTTP
-hosting uses the established selection/legacy-copy fallback. Delegation also
-covers dynamically injected panels. Copying sends no additional server request.
+Offer **Stop update** only when owner cancellation is available. Authenticated
+CSRF submission revalidates job and stage under existing start/worker locks;
+activation, later or unknown stages refuse and busy never means success.
+Confirmed pre-activation cancellation uses the canonical mutation envelope
+and permits a new cleanup request. Cancellation can take time to remove
+prepared artifacts; timeout proves no terminal outcome or retry authority.
+[Original diagnostic UI and worker details](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/CACHE_MAINTENANCE.md#manual-run-diagnostics).
 
-A four-pixel progressbar shows an indeterminate bounded cleanup request, or real
-current/total counters for the blocking updater's phase. It does not estimate
-whole-cache percentages. Visible running-job checkpoints refresh read-only every
-three seconds through the existing Admin Updates status endpoint; hidden pages
-and hidden/detached panels do not poll. A failed status read is visible and
-stops
-polling. Reads never continue, retry or advance updater work.
+Manual cleanup supplies a non-secret 32-character ID immediately and
+reports bounded `cache.cleanup.*` events for admission, worker loading,
+locks, checkpoints, observations/removals, reclaimed bytes, commit and
+completion. The Admin Logs link uses the full ID. Busy reports actual reason
+including central job ID/phase when applicable; inspect that job before
+retrying. Force cannot bypass ownership. `active_updater_pointer` means the active JSON
+exists even if kernel locks are free. Its ID/status/stage/update or invalid
+marker shares a 64 KiB cap across the two reads. Refer completed/cancelled or
+invalid pointers to the updater; diagnostics never clear them.
 
-The startup maintenance hook explicitly yields for GET updater status reads and
-the three cache POST actions. Legacy startup otherwise continued an active
-update
-before the controller even for passive reads or a stop request. Ordinary routes
-and settings saves retain their background triggers and all dispatch security
-checks still run. A failed phase can have 100% observed entries; it is shown in
-the failure color with the existing owner's safe error message/reference. The
-latest read-only updater checkpoint is included in the copied trace and replaces
-its previous checkpoint, never growing the trace on each poll.
-
-**Stop update** is offered only when the updater owner reports cancellation is
-available. The authenticated CSRF action revalidates the selected job/stage and
-uses the existing start/worker locks and cancellation owner. It refuses
-activation
-or later stages and unknown stages. A busy worker response does not claim
-success.
-Confirmed pre-activation cancellation completes in place through the canonical
-mutation envelope; cleanup can then be requested again. This controls a durable
-updater job, not an operating-system PID. The existing cancellation owner may
-spend time removing prepared artifacts; transport timeout does not prove failure
-or authorize automatic retries. Later checkpoints remain authoritative.
-
-The button immediately shows a non-secret 32-character diagnostic ID. The result
-includes a bounded trace and a link to Admin Logs filtered by that full ID. Logs
-use `cache.cleanup.*` event keys and record admission, worker loading, lock
-ownership, checkpoint loading, bounded observations/removals, reclaimed bytes,
-checkpoint commit and completion. A busy result exposes the exact reason and,
-when a central maintenance claim owns the installation, its job ID and phase.
-Force does not override ownership. Inspect the existing job before retrying.
-
-`active_updater_pointer` means `cache/updates/active-job.json` is present even
-though kernel locks may be free. Its diagnostic event includes validated job ID,
-status, stage and last-update epoch, or an explicit unreadable/invalid marker.
-These two read-only metadata reads share the 64 KiB GC cap. Completed/cancelled
-pointers are marked for updater-owner review; the diagnostic never clears them.
-Insertion receipt fields appear only in the returned UI/PHP error-log trace,
-after insertion. Persisted Admin rows omit provisional receipt flags.
-
-Each event reports whether its Admin log insert actually succeeded. The
-installed
-`request_id CHAR(26)` column stores the ID prefix; structured context retains
-the
-full searchable ID. Safe insertion failures expose SQLSTATE, driver code and an
-approved log-column name, never raw SQL, credentials or private filesystem
-paths.
-Every manual event is also sent to PHP's configured error log. Missing Admin
-storage is visible in the trace; it does not turn deletion into a logging
-failure.
-
-HTTP/JSON/network/timeout failures show the ID and a safe error code. The
-browser
-attempts one authenticated report without retrying deletion. Network loss can
-prevent that report too. Fatal PHP shutdown logging is best effort; process
-kills
-or exhausted resources can leave only the last committed event. This trace is
-request-local, not a live polling monitor; counters describe the bounded slice.
-Cron retains its existing JSON/checkpoint evidence and does not emit this manual
-per-stage trace on every idle tick.
+Record actual Admin insert status; after insertion, only returned UI and PHP
+error logs expose receipt flags. `CHAR(26)` stores ID prefix, with full ID in
+structured context. Safe insert failures may expose SQLSTATE, driver code and
+approved column names without SQL, credentials or private paths. Each event
+also reaches configured PHP error log; missing Admin log storage cannot change
+deletion outcome. HTTP/JSON/network/timeout results display ID and safe code;
+try one authenticated report with no deletion retry. Network loss can prevent
+reporting. Fatal shutdown reports are best effort; a kill or exhausted resource
+may retain only the last committed event. This bounded request trace is not
+continuous observation; cron keeps its own JSON/checkpoints.
 
 1. Measure read-only storage totals by category before attributing reported
    disk use to a cache owner.
@@ -399,11 +399,9 @@ admission quotas, and bounded legacy-download enumeration remain #212 follow-up
 work. The existing 4 GiB legacy ZIP budget does not cap the entire cache.
 Unknown data is never assigned an invented TTL or automatically erased.
 
-The 2026-10-14 read-only local inventory visited 74,396 files without errors.
-`test-audit` alone held 1,231,949,318 bytes; other large entries included CI,
-release and diagnostic evidence. These artifacts remain untouched and do not
-establish the production incident's cause.
-
+The [October 2026 read-only inventory](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/CACHE_MAINTENANCE.md#manual-run-diagnostics)
+is historical local evidence, with no production attribution. Its CI/release
+and diagnostic artifacts remain protected.
 
 ## Producer-specific lifecycle (#212)
 
@@ -901,6 +899,21 @@ fixtures. Existing retention fixtures cover TTL, leases, pins, changed proof and
 ZIP/recovery rules. Hosted BASIC does not execute these fixtures; runtime proof
 requires exact-candidate hosted FULL. Target filesystem throughput, scheduler
 configuration and production before/after sizes remain deployment checks.
+
+The existing [serial HTTP fixture](../tests/cli_http_boundary_test.php)
+requires successful real public and authenticated chain child results before
+its separately contextual Apache check. The single-worker public child
+preserves HEAD/POST/denied-response refusal and checks ordinary visitor
+cleanup with and without native free-space probing in both parent and worker.
+The two-worker chain child verifies a single public GET starts actual
+configured-origin POST/header arrivals, preserving unknown and pinned paths,
+logging confirmed receipts and respecting OFF. Both use a disposable owned
+root and the parent's exclusive port. Fixture timing and process teardown
+belong to the isolated harness; production worker/timer budgets stay intact.
+Use ordinary public visits and passive status for live diagnosis. A
+non-destructive Admin inventory review does not approve cleanup. Hosted FULL
+runs the registered fixture; deployment proves real provider arrivals,
+throughput and capacity separately.
 
 Workspace age records now bind their fixed anchor to the current producer marker
 and filesystem device/inode identity. An unbound historical age record is

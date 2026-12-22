@@ -1,20 +1,25 @@
 # Viewer Security Foundations
 
-This document describes the viewer-account security architecture from the
-dormant Phase 0 through Phase 0.7 foundations to the reachable Phase 1.0 account
-HTTP boundary, Phase 1.1 favourites, Phase 1.2 account lifecycle wiring, Phase
-2.0 private collections, the pre-Phase 3 administrator provisioning inter-step,
-Phase 2.5 administrator viewer-account security controls, Phase 3.0 unlisted
-read-only collection sharing, Phase 4.0 open-registration policy/lifecycle
-preparation, and Phase 4.1 public verified-email open registration. The Phase 0
-sections remain historical foundation contracts; later sections document the
-intentionally narrow viewer-facing, administrator-operated, and recipient-facing
-features now wired to those services. Public profiles/discovery, uploads,
-comments, passkey ceremonies, MFA, CAPTCHA/Turnstile, and other optional viewer
-authentication features remain unavailable.
+Viewer account access, favourites, private collections, unlisted sharing and
+registration reuse independent Admin and gallery authority. Find current
+service, HTTP, identity and operator boundaries by task. See
+[unsupported Viewer features](#unsupported-viewer-features) for the exposed
+surface and [rollout provenance](#viewer-rollout-provenance) for earlier source.
 
-The existing gallery and administrator behavior remains the authority for all
-current application functionality.
+## Locate an active boundary
+
+- [Identity separation](#non-negotiable-identity-boundary),
+  [gallery authorization](#object-authorization-and-idorbola-rules-for-later-phases)
+  and [collection permission](#collection-permission-invariant).
+- [Session](#viewer-session-model), [CSRF](#csrf) and [Viewer mail abuse](#viewer-email-abuse-authorization-boundary).
+- [Registration HTTP flow](#phase-41-public-verified-email-open-registration-http-flow),
+  [resend and recovery](#phase-42-first-party-verification-resend-and-recovery-hardening)
+  and [adaptive admission](#phase-43-first-party-adaptive-anti-automation-gate).
+- [Audience isolation](#browser-response-audience-separation-522-p1-a)
+  and [public payload](#public-viewer-payload-522-p2-b).
+
+Current service boundaries apply across all routes. A rollout reference is
+historical evidence for its own revision.
 
 ## Non-negotiable identity boundary
 
@@ -22,7 +27,7 @@ The existing `users` table, `current_user()`, administrator session state,
 administrator persistent-login tokens, and `require_admin()` form one historical
 administrator identity domain. They are not a generic account system.
 
-The future viewer domain is intentionally separate:
+Keep the Viewer domain separate:
 
 ```text
 administrator identity                 viewer identity
@@ -31,7 +36,7 @@ users                                  viewer_accounts
 current_user()                         current_viewer()
 $_SESSION['user_id']                   $_SESSION['viewer_auth']
 admin_remember_tokens                  viewer_remember_tokens
-existing admin auth controllers        no Phase 0 viewer controllers
+existing admin auth controllers        viewer auth and lifecycle controllers
 ```
 
 **Viewer authentication must never satisfy administrator authorization.**
@@ -39,8 +44,8 @@ existing admin auth controllers        no Phase 0 viewer controllers
 This is particularly important because the current gallery authorization model
 intentionally gives authenticated administrator identities broad access.
 `visitor_can_access_gallery()` has a historical `current_user()` administrator
-bypass, and public media code contains related administrator-aware checks. Phase
-0 preserves those rules exactly. Viewer session state is stored under a
+bypass, and public media code contains related administrator-aware checks. Keep
+that authority independent. Viewer session state is stored under a
 different namespace and `current_user()` remains unaware of viewer tables and
 viewer session state.
 
@@ -73,7 +78,7 @@ and artifact reuse rather than CAPTCHA or Viewer-account enrollment.
 
 `viewer_favourites` and `viewer_collection_items` reference `images.id`, but
 they contain no gallery visibility, password, share-token, access-mode, or
-permission snapshot fields. A future read path must obtain the referenced image
+permission snapshot fields. The read path must obtain the referenced image
 and re-run the canonical gallery/media authorization checks for the requesting
 principal at request time.
 
@@ -87,7 +92,7 @@ Consequences:
 5. If an image is deleted, its favourite and collection references are deleted
    by foreign-key cascade. No gallery/media row is ever deleted because viewer
    data is deleted.
-6. A future collection share token can authorize only access to the collection
+6. A collection share token can authorize only access to the collection
    container. It must never be accepted by the existing gallery/media
    authorization layer.
 
@@ -97,7 +102,9 @@ while actual image deletion removes the row. Using the canonical image id
 therefore avoids fragile path-string identity and gives deterministic cleanup
 semantics.
 
-## Phase 0 feature state
+<a id="phase-0-feature-state"></a>
+
+## Viewer feature and registration modes
 
 Viewer functionality is disabled by default in `config.example.php`:
 
@@ -117,15 +124,14 @@ master feature is off even if a subordinate configuration or administrator
 override contains another registration value. The master feature remains OFF by
 default.
 
-No dispatcher entry, controller, view, public form, JavaScript module, CSS rule,
-email trigger, or share URL was added. The dormant token/session/rate-limit
-services also fail closed while the viewer feature is disabled, so disabling the
-feature is not dependent only on the absence of routes.
+Token, session and limiter operations fail closed while disabled,
+independently of dispatch.
 
-## Phase 0.5 pending-registration boundary
+<a id="phase-05-pending-registration-boundary"></a>
 
-Phase 0.5 prepares how a future anonymous person can express registration intent
-without becoming a durable viewer identity.
+## Pending registration and invitation staging
+
+Registration stores anonymous intent before admitting a durable Viewer account.
 
 The central invariant is:
 
@@ -142,7 +148,7 @@ namespace, or any authenticated principal.
 1. requires the master viewer feature plus `invite_only` or `open` registration
    mode;
 2. validates and canonically normalizes the candidate email;
-3. requires the Phase 0.5 schema to be verifiably available;
+3. requires the staging schema to be verifiably available;
 4. reserves exact-client and subnet abuse budgets before staging state;
 5. in invite-only mode, performs a non-consuming invitation preflight before
    consuming identifier/global admission budgets;
@@ -161,8 +167,8 @@ namespace, or any authenticated principal.
 
 It intentionally contains no `INSERT INTO viewer_accounts`.
 
-Detailed internal `reason` values are diagnostic only. A future anonymous
-controller must map all eligible registration outcomes to the same
+Detailed internal `reason` values are diagnostic only. The anonymous
+controller maps all eligible registration outcomes to the same
 `viewer_registration_public_result_code()` so account existence, invitation
 state, mail suppression, or throttling decisions are not exposed unnecessarily.
 
@@ -245,7 +251,7 @@ cannot be used later.
 
 ## Scanner-safe email verification staging
 
-Phase 0.5 deliberately separates:
+Verification separates inspection from explicit consumption:
 
 ```text
 validate token
@@ -273,11 +279,9 @@ predicate. Concurrent confirmation attempts can therefore produce only one
 successful transition.
 
 Even after successful confirmation, the result is still an ephemeral
-registration row. Phase 0.5 does not create a viewer account, password, session,
-remember token, favourite, collection, or public identity. The `email_verified`
-staging state receives a short post-verification expiry so a later activation
-phase must complete deliberately rather than leaving verified personal data
-indefinitely.
+registration row and creates no account, password, session, remember token,
+favourite, collection or public identity. Set a short post-verification expiry;
+explicit activation must complete within it.
 
 ## Viewer email-abuse authorization boundary
 
@@ -327,35 +331,20 @@ The default verification recipient budget is one reserved message per 10
 minutes, three per hour, and five per day. Exact-IP defaults are 10/hour and
 25/day, subnet defaults are 25/hour and 60/day, and the installation-wide
 verification budget is 50/day. These are conservative shared-hosting defaults
-and remain configuration-only; no Admin UI exists for them in Phase 0.5.
+and remain configuration-only, without an Admin UI.
 
-`viewer_rate_limit_consume()` now defines `max_attempts` literally as the number
-of attempts allowed within the current window. The next attempt establishes the
-temporary lock. Viewer rate limiting remains dormant, so correcting that Phase 0
-boundary changes no existing public/admin behavior.
+`viewer_rate_limit_consume()` permits exactly `max_attempts` within the current
+window; the next attempt establishes the temporary lock.
 
 ### Why existing administrator mail was not refactored
 
-The current password-reset transport is embedded in
-`app/controllers/admin_auth.php` and includes administrator-specific settings,
-translations, SMTP diagnostics, and compatibility behavior.
-
-Phase 0.5 does not move that code merely for architectural aesthetics. Touching
-it would widen the regression surface of an otherwise dormant foundation phase.
-The future viewer mail flow must either extract a neutral low-level transport in
-a separately tested mechanical refactor or add a small compatible neutral
-transport service. Until then, `viewer_mail.php` is authorization only.
-
-There is still:
-
-- no PHP `mail()` call in viewer services;
-- no SMTP socket in viewer services;
-- no provider API integration;
-- no queue or worker;
-- no viewer-triggered email;
-- no invitation email;
-- no registration email;
-- no password-reset email for viewers.
+[Original mail rollout](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/VIEWER_SECURITY_FOUNDATIONS.md#why-existing-administrator-mail-was-not-refactored)
+records the former route-free boundary and architectural rationale.
+`viewer_mail.php` authorizes delivery without making SMTP, PHP-mail or provider
+calls. The reachable [HTTP flows](#phase-10-reachable-http-boundary) use the
+configured existing transport after authorization. Any neutral shared transport
+extraction must preserve Admin settings, translations, diagnostics and
+compatibility through separate regression coverage.
 
 ## Database model
 
@@ -420,11 +409,9 @@ Prepares a selector/verifier design:
 - expiry and revocation timestamps;
 - optional HMAC user-agent fingerprint.
 
-Verification joins `viewer_accounts` and requires the account to remain active
-and the token security version to equal the account version. Phase 0
-deliberately does not create a remember-me cookie or restore a viewer session
-from this table. A future successful restore flow must rotate the persistent
-credential rather than repeatedly using one verifier indefinitely.
+Verification joins `viewer_accounts` and requires active account and matching
+security version. [Restore and rotate](#persistent-viewer-login-rotation) owns
+one-use credential rotation; HTTP owns the dedicated Viewer remember cookie.
 
 ### `viewer_sessions`
 
@@ -536,7 +523,7 @@ Schema-only preparation for later WebAuthn support:
 - creation/update/last-used timestamps.
 
 No private key field exists. No WebAuthn ceremony, challenge storage, browser
-JavaScript, dependency, or passkey UI exists in Phase 0.
+JavaScript, dependency or passkey UI exists.
 
 ## Migration and installation behavior
 
@@ -550,15 +537,13 @@ conversion. Existing installations retain existing rows and semantics. The
 runner records the migration only after every statement succeeds, matching the
 existing application migration contract.
 
-MySQL/MariaDB DDL performs implicit commits, so Phase 0 does not claim an
-all-or-nothing transaction across the entire migration file. Replay safety is
+MySQL/MariaDB DDL commits implicitly, so the migration is not all-or-nothing. Replay safety is
 the recovery mechanism for interruption. Parent tables are created before
 dependent foreign keys, and existing `images` is created by the initial schema
 long before this migration.
 
 There is no reverse-migration framework. Rollback means restoring a pre-update
-database backup if a release itself must be reversed. Removing the new tables is
-not automated because that could destroy future viewer data.
+database backup if a release itself must be reversed. Removing Viewer tables is not an automated rollback because it can destroy data.
 
 ## Password primitives
 
@@ -601,8 +586,8 @@ For high-entropy random capability tokens, a fast digest is appropriate because
 an offline database attacker cannot feasibly enumerate the random token space.
 Passwords are different and therefore use slow native password hashing.
 
-Existing gallery share tokens are not migrated in Phase 0. Their current
-`access_token_hash` behavior remains unchanged so existing links cannot regress.
+Existing gallery share tokens retain the original `access_token_hash` contract
+and are not Viewer authorities.
 
 ## Email normalization
 
@@ -645,13 +630,13 @@ survive without the personal account row.
 reset tokens, recent reauthentication authority, and staged email-change
 authority. `viewer_account_invalidate_authentication()` increments it and
 revokes live viewer sessions, remember tokens, and pending password-reset tokens
-in one service transaction. Phase 0.7 password change, verified email change,
+in one service transaction. Password change, verified email change,
 account-state transitions, and deletion all re-check the authoritative version
 under transaction before mutating security state.
 
 Even if explicit revocation of an individual row were missed, version mismatch
 makes old authentication state invalid when it is checked correctly. A
-successful Phase 0.7 password change or verified email switch deliberately
+successful password change or verified email switch deliberately
 revokes all viewer sessions and remember credentials, clears local
 viewer/re-authentication authority, and requires a normal login again rather
 than silently minting a replacement session.
@@ -659,8 +644,8 @@ than silently minting a replacement session.
 ## Viewer session model
 
 The application already starts a PHP session using the historical configured
-administrator session name. Phase 0 does not rename that cookie because doing so
-would be a broad compatibility change. Future viewer state can coexist inside
+administrator session name. Preserve that cookie for compatibility. Viewer state
+coexists inside
 the PHP session only under an explicit independent namespace:
 
 ```php
@@ -692,7 +677,7 @@ security-version mismatch.
 `$_SESSION['user_id']`. Conversely, `current_user()` does not inspect
 `viewer_auth`.
 
-Phase 0.7 adds `$_SESSION['viewer_reauthentication']` as a separate short-lived
+Keep `$_SESSION['viewer_reauthentication']` as a separate short-lived
 authority for sensitive account operations. A normal valid viewer session is
 insufficient by itself. The reauthentication record is bound to viewer account
 id, current `security_version`, current server-side `viewer_sessions.id`,
@@ -705,26 +690,17 @@ version change, logout, account-state transition, password reset/change,
 verified email change, or deletion fails closed and clears or invalidates the
 authority. No password or password-derived secret is stored in this namespace.
 
-The existing PHP session cookie is already configured `HttpOnly`,
-`SameSite=Lax`, and `Secure` when HTTPS is detected. A later viewer-login phase
-should re-review cookie/session lifetime and whether separating viewer/admin PHP
-session cookies is worth the additional compatibility complexity. Phase 0 does
-not change existing cookie behavior.
+The PHP session cookie retains `HttpOnly`, `SameSite=Lax` and `Secure` when HTTPS
+is detected. Keep Viewer authority namespaces separate within the shared PHP
+session, and use the distinct Viewer remember cookie.
 
 ## CSRF
 
-The existing CSRF primitive uses 32 random bytes encoded as hexadecimal and
-`hash_equals()` comparison. It is session-scoped and is suitable as the
-primitive for future cookie-authenticated viewer mutations as long as future
-viewer routes explicitly require it.
-
-Phase 0 does not rename the current admin CSRF key, because doing so would risk
-existing forms. It also does not add viewer endpoints merely to exercise CSRF.
-
-Future viewer POST mutations that must require CSRF include favourites,
-collection mutation, collection membership mutation, share creation/revocation,
-account-security changes, and any state-changing logout design. Authentication
-endpoints must separately address login CSRF/session fixation as appropriate.
+The existing session-scoped primitive uses 32 random bytes encoded in hex and
+`hash_equals()`. Keep the Admin key and [independent Viewer/pre-auth CSRF](#separate-viewer-csrf-authority).
+Require Viewer CSRF for state-changing login/logout, favourites, collection
+and share operations and account security. Bind authentication to current
+session and rotate the session ID on login.
 
 ## Trusted proxy and client IP handling
 
@@ -758,16 +734,13 @@ itself is trusted and that exact header family was enabled.
 Do not add broad Internet ranges to `trusted_proxies`. Configure only
 infrastructure that is actually controlled/trusted by the installation operator.
 
-Phase 0 does not replace `visitor_hash()` or the existing administrator throttle
-IP behavior. That preserves current behavior. Future viewer throttling uses
-`request_client_ip()`.
+Keep `visitor_hash()` and existing Admin throttle IP behavior independent.
+Viewer throttling uses `request_client_ip()`.
 
 ## Abuse-control model
 
-CAPTCHA and MFA are not the primary Phase 0 anti-abuse boundary. The prepared
-model combines multiple independent server-side subjects and hard resource caps.
-
-Allowlisted future rate-limit buckets cover:
+Use independent server-side subjects and hard caps. Allowlisted rate-limit
+buckets cover:
 
 - registration by client IP, subnet, identifier, and global circuit breaker;
 - login by client IP, identifier, account, and global circuit breaker;
@@ -817,46 +790,23 @@ with bounded work and tests.
 
 ## Email sending boundary
 
-The repository already contains administrator password-reset mail and
-SMTP/PHP-mail transport code in `app/controllers/admin_auth.php`. Phase 0.5
-intentionally leaves that implementation untouched.
+[Viewer mail authorization](#viewer-email-abuse-authorization-boundary) owns
+separate verification, reset and Admin-triggered invitation budgets. Invoke
+transport only on `viewer_mail_authorize_send()` returning `allowed=true`. Keep
+generic unauthenticated results. Do not couple Viewer services to the Admin
+controller or add a competing SMTP implementation. Separate neutral extraction
+has its own [compatibility contract](#why-existing-administrator-mail-was-not-refactored).
 
-`app/services/viewer_mail.php` now defines the viewer-specific **authorization
-boundary before delivery**, but not delivery itself. Future viewer
-verification/reset/invitation endpoints must call `viewer_mail_authorize_send()`
-and must not invoke transport unless it returns `allowed=true`.
-
-The prepared verification/reset plans enforce independent:
-
-1. normalized-email limits;
-2. per-address cooldowns;
-3. hourly and daily recipient budgets;
-4. exact trusted-client IP limits;
-5. coarse `/24` IPv4 or `/64` IPv6 subnet limits;
-6. installation-wide daily circuit breakers reserved last;
-7. generic unauthenticated public result codes;
-8. fail-closed behavior when a trustworthy IP or limiter persistence is
-   unavailable.
-
-Invitation delivery has separate recipient/global budgets because it is intended
-to be administrator-triggered rather than an anonymous public endpoint.
-
-The existing administrator transport should only be extracted into a neutral
-low-level service in a separate regression-focused change if that extraction can
-preserve its settings, translations, SMTP diagnostics, and behavior
-mechanically. Phase 0.5 does not make viewer code depend on the administrator
-controller and does not add a second SMTP implementation.
-
-The verification/reset token services already replace or invalidate older live
-tokens for durable accounts. Pending registration verification independently
-rotates `viewer_registration_requests.verification_token_hash` when a request is
-refreshed.
+Durable-account verification/reset replaces or invalidates older live
+authority. Pending registration uses its separate
+`viewer_registration_requests.verification_token_hash` and the
+[duplicate-send](#phase-41-public-verified-email-open-registration-http-flow) and
+[resend](#phase-42-first-party-verification-resend-and-recovery-hardening) rules.
 
 ## Quotas and resource boundaries
 
-Phase 0 through Phase 0.7 prepare bounded configuration values, with
-authentication-related limits now enforced internally. Phase 0.7 centralizes the
-future content mutation contract in `viewer_content_quota_config()`:
+Enforce authentication limits internally and use `viewer_content_quota_config()`
+for bounded content mutations:
 
 - `max_viewer_favourites_per_account` default 5000;
 - `max_viewer_collections_per_account` default 25;
@@ -871,25 +821,22 @@ future content mutation contract in `viewer_content_quota_config()`:
 - verification/reset/invitation email reservations.
 
 The pending-registration row quota **is** enforced now at the service/database
-boundary because anonymous staged state would otherwise be an immediate
-database-amplification primitive once a later route is added. Admission is
-serialized through `viewer_registration_state`.
+boundary. Admission is serialized through `viewer_registration_state`.
 
 Email resend/reset/invitation/email-change mail-intent quotas are represented by
 the rate-limit policy model rather than persistent account columns. Content
 quotas are security/resource boundaries, not UI suggestions. Their configuration
 parser accepts only explicit integers or strict decimal integer strings, applies
 hard lower/upper bounds, and falls back to conservative defaults for malformed
-input. There is no unlimited sentinel. Content quotas are not enforced yet
-because no viewer content mutation service or route exists. A future mutation
-must enforce its applicable quota inside the same atomic ownership mutation
-transaction in addition to database uniqueness constraints. Phase 0.7
-deliberately does not add speculative content counter tables.
+input. There is no unlimited sentinel. Check applicable content quota inside
+the atomic ownership mutation transaction alongside uniqueness. Use existing
+storage, without a separate content counter table.
 
-## Object authorization and IDOR/BOLA rules for later phases
+<a id="object-authorization-and-idorbola-rules-for-later-phases"></a>
 
-No viewer CRUD endpoint exists in Phase 0. Future services/controllers must use
-ownership-constrained operations. An object id by itself is never authorization.
+## Object authorization and source checks
+
+Viewer CRUD uses ownership-constrained operations. An object ID is never authority.
 
 Preferred mutation shape:
 
@@ -904,7 +851,7 @@ The service should distinguish only the information the caller is allowed to
 know. Similar owner constraints apply to delete, reorder, share-token
 issuance/revocation, and collection membership changes.
 
-A future collection read has two separate decisions:
+Collection reads have two separate decisions:
 
 1. may this viewer/share capability access the collection container?
 2. may this requester access each referenced source image under canonical
@@ -912,7 +859,7 @@ A future collection read has two separate decisions:
 
 Passing decision 1 can never imply decision 2.
 
-Phase 0.7 makes decision 2 concrete through
+Source authorization uses
 `viewer_source_image_can_reference()` and
 `viewer_source_image_can_render_reference()`. Both resolve the canonical
 `images` row directly from authoritative storage, refresh the source gallery,
@@ -920,10 +867,8 @@ require the source image to remain public, and evaluate gallery
 password/share/session and NSFW request grants through
 `visitor_can_access_gallery_without_admin_bypass()`. That helper deliberately
 reproduces the existing non-admin branch of `visitor_can_access_gallery()` but
-never consults `current_user()`. This is essential because a future viewer
-identity must not acquire the historical administrator bypass, and an
-administrator-created collection reference must not transfer administrator
-access to another requester. Denied resolution returns only inaccessible/null
+never consults `current_user()`. Viewer identity and administrator-created
+references grant no Admin bypass to the requester. Denied resolution returns only inaccessible/null
 state, never the protected title, filename, filesystem path, EXIF, or gallery
 metadata.
 
@@ -969,12 +914,11 @@ One-time token consumption takes a database row lock and updates only an
 unconsumed/uninvalidated row. Viewer rate-limit bucket row admission is
 serialized before adding a new attacker-controlled subject.
 
-A future content service must handle duplicate-key/quota conflicts deliberately
-rather than relying on `SELECT` followed by `INSERT` as its only integrity
-check.
+Content services must handle duplicate-key and quota conflicts deliberately.
+A `SELECT` followed by `INSERT` alone cannot protect the invariant.
 
-Phase 0.7 includes `tests/viewer_phase07_mysql_concurrency_test.php`, an
-optional real MySQL/MariaDB integration harness. It is outside the ordinary
+Use the registered `tests/viewer_phase07_mysql_concurrency_test.php` for real
+MySQL/MariaDB concurrency. It is outside the ordinary
 database-free unit suite and requires `pdo_mysql` plus `GALLERY_TEST_MYSQL_DSN`,
 with optional `GALLERY_TEST_MYSQL_USER` / `GALLERY_TEST_MYSQL_PASSWORD`. Workers
 use separate PHP processes and separate PDO connections and are released through
@@ -1019,11 +963,12 @@ path and does not run on every normal page request.
 Content rows such as favourites and collections are not age-expired by the
 security cleanup. Their retention belongs to account/content lifecycle policy.
 
-## Phase 0.6 authentication and request-security boundary
+<a id="phase-06-authentication-and-request-security-boundary"></a>
 
-Phase 0.6 finishes the route-free transitions needed before an invite-only HTTP
-flow can exist. No new controller calls these functions, no viewer cookie is
-emitted, and no viewer email is sent.
+## Authentication service and request security
+
+Viewer services own account, token and request security independently of the
+HTTP controller. Controllers own cookies and messages/transport.
 
 ### Aggregate schema capability and fail-closed behavior
 
@@ -1176,9 +1121,9 @@ revocation.
 verifies expiry/revocation/account state/security version/verifier hash,
 generates a fresh selector and verifier, replaces the old secret atomically,
 updates `last_used_at`, then establishes a normal viewer session. The old
-selector/verifier no longer matches after commit. No `setcookie()` call exists
-in Phase 0.6. `viewer_remember_cookie_contract()` only describes the future
-separate `HttpOnly`, `Secure`, `SameSite=Lax` viewer cookie contract.
+selector/verifier no longer matches after commit. The rotation service does not
+emit cookies. `viewer_remember_cookie_contract()` defines the separate
+`HttpOnly`, `Secure`, `SameSite=Lax` Viewer cookie for the HTTP owner.
 
 ### Scanner-safe password reset
 
@@ -1270,12 +1215,13 @@ to log a denial must never turn that denial into authorization. Event context
 remains allowlisted and excludes passwords, hashes, tokens, session ids, CSRF
 values, full URLs, and raw email.
 
-## Phase 0.7 final lifecycle and content-authorization boundary
+<a id="phase-07-final-lifecycle-and-content-authorization-boundary"></a>
 
-Phase 0.7 is the final invisible foundation phase. It adds no HTTP route,
-controller, view, form, browser-visible link/button, JavaScript, CSS, email
-transport, favourite mutation, collection mutation, or collection-share
-consumption flow.
+## Transactional account lifecycle and content authorization
+
+The service owns reauthentication and transactional password, email, deletion
+and content-authority transitions. Separate controllers and services own each
+reachable HTTP transport or content mutation.
 
 ### Recent reauthentication
 
@@ -1300,7 +1246,7 @@ security URL is logged or stored in recent-auth state.
 `viewer_change_password()` is route-free. It requires viewer
 capability/storage/transport, an active authenticated viewer, recent explicit
 credential proof (or performs current-password reauthentication itself), and the
-existing Phase 0.6 password policy. Inside one transaction it locks/re-reads the
+existing Viewer password policy. Inside one transaction it locks/re-reads the
 viewer account, requires the expected `security_version`, writes only a native
 password hash, updates `password_changed_at`, increments `security_version`,
 invalidates password-reset and verification/email-change authority, and revokes
@@ -1316,8 +1262,8 @@ session plus recent reauthentication, applies the same email normalization/size
 policy as registration/login, performs account-email uniqueness checks, reserves
 the existing mail-abuse budget under the `email_change` action, supersedes prior
 pending requests under the account lock, generates high-entropy verification
-authority, and stores only its hash. The internal caller receives the secret for
-a future transport layer; Phase 0.7 does not send it.
+authority, and stores only its hash. The service returns eligible delivery authority to
+the HTTP owner, which sends through the existing transport after mail authorization.
 
 `viewer_email_change_request_inspect()` is scanner-safe and non-consuming. A
 token that passes inspection does not alter the account email.
@@ -1355,7 +1301,7 @@ Old session/remember/reset/share authority cannot recreate access after commit.
 
 ### Lifecycle schema capability
 
-The Phase 0.7 lifecycle feature participates in the existing `available` /
+Lifecycle operations participate in the existing `available` /
 `missing` / `unknown` schema inspection model. Missing or indeterminate
 lifecycle storage denies password/email/deletion mutations. Public gallery
 browsing and administrator authentication do not depend on that capability and
@@ -1363,7 +1309,7 @@ therefore remain available if dormant viewer schema is absent or broken.
 
 ### Security events
 
-Phase 0.7 emits or prepares secret-free keys including
+Keep secret-free lifecycle keys including
 `viewer.reauthentication_success`, `viewer.reauthentication_failure`,
 `viewer.password_changed`, `viewer.email_change_requested`,
 `viewer.email_change_confirmed`, and `viewer.account_deleted`. Ordinary event
@@ -1373,7 +1319,7 @@ complete URLs.
 
 ## Personal data inventory
 
-New Phase 0 through Phase 0.7 personal/security data is deliberately minimal:
+Viewer and staging storage retain the following bounded personal/security data:
 
 | Table | Personal/security data |
 | --- | --- |
@@ -1390,7 +1336,7 @@ New Phase 0 through Phase 0.7 personal/security data is deliberately minimal:
 | passkeys | Public credential material and device/authenticator metadata, never a private key. |
 | rate-limit tables | Keyed hashes of normalized abuse-control subjects, counters, timing data. |
 
-Pending registration email and the Phase 0.7 staged candidate replacement email
+Pending registration email and the staged candidate replacement email
 are the only new plaintext personal fields outside the durable viewer account
 and are deliberately ephemeral with indexed expiry cleanup. The migrations do
 not collect real names, phone numbers, addresses, birth dates, gender,
@@ -1428,11 +1374,8 @@ and cleans old rows, but its failed-attempt update is `SELECT` followed by
 undercount. Also, randomized submitted identifiers can create distinct rows
 until cleanup runs, because there is no hard per-bucket subject cap.
 
-Phase 0 does not change this existing administrator behavior because the primary
-compatibility rule forbids an unrelated authentication rewrite. The new viewer
-throttle foundation addresses both concerns independently. Administrator
-throttle hardening should be a separate, narrowly tested security patch if
-undertaken.
+Preserve independent Admin and Viewer throttling. Admin hardening needs its
+own regression and compatibility scope.
 
 ## Existing administrator reset-token note
 
@@ -1446,116 +1389,51 @@ dependency.
 
 ## Threat-model mapping
 
-1. **Automated account creation:** no public registration exists, but the staged
-   service already combines invite/open policy, IP/subnet/identifier/global rate
-   limits, unique-email deduplication, and a hard pending-row cap. Durable
-   account activation now exists only as a route-free, session-bound
-   transactional service behind verified staging and a hard account cap.
-2. **Credential stuffing:** viewer login policies support IP,
-   account/identifier, subnet, and global controls; persistent sessions are
-   revocable/versioned.
-3. **Password spraying:** distributed/target-spread attempts can be constrained
-   by source/subnet/global buckets in addition to per-account limits.
-4. **Brute-force login:** fixed policies, hashed subjects, server-side counters,
-   password hashing, account state, and session invalidation primitives are
-   prepared.
-5. **Account enumeration:** no endpoint exists; future APIs are documented to
-   return generic unauthenticated responses.
-6. **Email bombing:** no viewer mail transport exists; the mandatory
-   pre-delivery authorization boundary now enforces layered
-   recipient/client/global budgets and cooldowns before any future transport may
-   run.
-7. **Password-reset abuse:** reset tokens are high-entropy, hashed, expiring,
-   version-bound, invalidatable, single-use; future request endpoints must rate
-   limit before sending.
-8. **Verification-token guessing:** pending registration and durable-account
-   verification use 256-bit default random authority, hashed storage, expiry,
-   and single-use semantics.
-9. **Reset-token database theft:** database contains only fast hashes of 256-bit
-   random authority, not plaintext reset capability.
-10. **Session fixation:** viewer session establishment rotates the PHP session
-    id before storing viewer state.
-11. **Session theft:** server-side hashed viewer session authority supports
-    expiry/revocation and security-version invalidation; HTTPS remains
-    operationally required for secure transport.
-12. **Persistent-login token theft:** selector/verifier model stores only
-    verifier hash, binds security version, supports revoke/expiry; successful
-    internal restoration rotates selector/verifier authority atomically before
-    establishing a normal viewer session.
-13. **CSRF:** viewer mutations have a separate random/hash-equal CSRF namespace;
-    administrator CSRF authority is not reused.
-14. **Stored XSS in collection metadata:** schema stores bounded plain text
-    only; no HTML/Markdown rendering is introduced; future output must escape.
-15. **Reflected XSS:** no viewer route exists; future responses must use
-    existing escaping/response helpers and not reflect raw identifiers/tokens.
-16. **IDOR/BOLA:** owner ids are explicit in schema; future service mutations
-    must constrain queries by viewer owner and not authorize by object id alone.
-17. **Unauthorized collection modification:** future writes require
-    authenticated viewer plus ownership-constrained SQL and CSRF.
-18. **Sharing-token guessing:** future collection tokens use high-entropy opaque
-    random authority with unique hashed storage.
-19. **Share-token leakage:** raw token is never stored or logged; security event
-    context excludes URLs/tokens; tokens are revocable/expirable/rotatable.
-20. **Access after gallery permissions change:** collection/favourite rows
-    contain references only; canonical source access must be re-evaluated at
-    request time.
-21. **Private media through shared collection:** container share authority is
-    structurally separate from gallery/media share authorization and cannot
-    carry image permissions.
-22. **Fake client-IP proxy headers:** forwarded headers are ignored unless the
-    direct peer and header family are explicitly trusted.
-23. **Rate-limit table exhaustion:** fixed buckets plus serialized hard subject
-    caps bound attacker-controlled row admission; stale rows are reclaimed out
-    of band.
-24. **Database row/resource exhaustion:** centralized content quota
-    configuration exists; Phase 1.1 favourite adds serialize on the viewer
-    account row before enforcing the bounded per-account favourite cap, pending
-    registration has a serialized hard row cap, durable account creation has a
-    separate serialized installation cap, and active session/remember rows have
-    per-account caps.
-25. **Race conditions:** database unique constraints,
-    invitation/verification/account/token row locks, serialized
-    pending/durable-account admission, deterministic session/token caps,
-    serialized rate-limit bucket admission, security-version checks, and
-    deletion-time capacity locking protect Phase 0 through Phase 0.7 invariants.
-    The optional real-DB harness can exercise the strongest InnoDB guarantees
-    rather than treating static SQL review as live concurrency.
-26. **Account suspension bypass:** only `active` accounts may establish/retain
-    viewer sessions; remember-token verification also checks current account
-    state.
-27. **Session survival after password reset:** security-version increment plus
-    explicit session/remember/reset revocation is the implemented internal
-    invalidation boundary.
-28. **Security-event secret leakage:** event keys/context are bounded and
-    allowlisted; token/password/email/url fields are not accepted; IP/UA are
-    keyed fingerprints.
-29. **Cache leakage of authenticated/private content:** viewer/auth pre-auth
-    session presence forces the existing `no-store` branch without a viewer DB
-    query; the private favourites page and viewer mutation responses preserve
-    that boundary while anonymous galleries remain viewer-independent.
-30. **Admin/viewer identity confusion:** separate tables, session namespace,
-    services, and regression tests ensure `current_user()` remains admin-only
-    and gallery admin bypass never checks `current_viewer()`.
-31. **Stolen long-lived session used for account takeover:**
-    password/email/delete transitions require separate recent credential proof
-    bound to current session/account/security version; remember restoration does
-    not satisfy it.
-32. **Email-change scanner/replay:** token inspection is non-consuming, final
-    authority is separate server-side confirmation state, the request is
-    version-bound/single-use/cancellable, and the account row plus unique
-    normalized email constraint are re-checked under transaction.
-33. **Account deletion capability residue:** deletion revokes cross-owned
-    viewer-created collection shares and cascades account-owned auth/content
-    authority while reconciling the durable-account counter transactionally.
-34. **Protected media through viewer references:** canonical Phase 0.7
-    source-image resolution deliberately omits the administrator bypass and
-    re-evaluates current gallery/password/share/NSFW authority without returning
-    metadata on denial.
-35. **Misleading viewer-controlled labels:** future plain-text metadata requires
-    valid bounded UTF-8 and rejects unsafe ASCII/bidi controls; HTML escaping
-    remains an output responsibility.
+The [original numbered threat-to-control matrix](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/VIEWER_SECURITY_FOUNDATIONS.md#L1464-L1573) records the route-free
+foundation baseline. Current reachable flows are below. Keep these shared
+controls across all current boundaries:
 
-## Phase 0/0.5/0.6/0.7 tests
+- **Identity and account access:** isolate viewer/admin tables, session state,
+  CSRF and authorization. Admit active accounts only. Combine fixed source,
+  subnet, identifier/account and global rate controls with hashed subjects,
+  account state and revocable/versioned sessions. Keep generic unauthenticated
+  results. Trust forwarded client IP only from explicitly trusted peers and
+  configured header families.
+- **Registration and mail:** normalize/deduplicate emails. Serialize pending
+  and durable admission against their separate hard caps. Apply policy, verified
+  staging and session-bound activation. Authorize and rate-limit recipient,
+  client and global delivery independently, with cooldowns before transport.
+- **Authority and replay:** store hashes of high-entropy verification/reset/share
+  tokens; verification/reset authority defaults to 256 random bits. Enforce
+  expiry, single use and revocation as applicable. Rotate PHP session ID at
+  login, require secure transport and bind hashed viewer session and remember
+  authority to security version. Atomically rotate successful remember authority
+  before normal session establishment. On reset increment security version and
+  revoke sessions/remember/reset authority.
+- **Sensitive transitions:** require recent interactive proof bound to session,
+  account and security version for password/email/delete, excluding remember
+  restoration. Inspect email change without consuming it. Require separate
+  server-side confirmation, expiry/version/cancellation checks, and transactionally
+  recheck the account and normalized-email uniqueness. Delete account-owned
+  authority and revoke viewer-created shares across ownership; reconcile the
+  durable-account counter in the transaction.
+- **Content isolation:** ownership-constrained mutations require viewer and CSRF.
+  Favourites and collections reference media without caching permission. Recheck
+  gallery/password/share/NSFW access without admin bypass for viewer references.
+  Container shares grant no source-media access. Denials emit no metadata.
+  Require bounded valid plain UTF-8, reject unsafe ASCII/bidi controls and escape
+  output. Never reflect raw identifiers or tokens in public errors.
+- **Bounds and privacy:** enforce serialized rate-table subject caps, bounded
+  session/remember and content quotas, unique/locked token/account transitions,
+  and stale-row cleanup. Use HMAC-keyed IP/UA fingerprints and bounded allowlisted
+  security fields without token/password/email/URL leakage. Viewer/pre-auth
+  presence selects no-store without a viewer DB query; private favourites and
+  mutations preserve it while anonymous galleries remain viewer-independent.
+  Distinguish real InnoDB races from static review.
+
+<a id="phase-0050607-tests"></a>
+
+## Verification of shared Viewer services
 
 Focused tests are:
 
@@ -1570,56 +1448,39 @@ php tests/viewer_account_lifecycle_phase07_test.php
 php tests/viewer_phase07_mysql_concurrency_test.php  # optional real MySQL/MariaDB; explicitly SKIPs when unavailable
 ```
 
-They verify disabled defaults, service-level fail-closed behavior, principal
-separation, canonical gallery-access boundary preservation, admin/share/CSRF
-wiring preservation, token generation/hashing, password helpers,
-expiry/single-use behavior, email normalization, proxy spoof resistance,
-rate-limit normalization/storage caps, event redaction, additive migration
-definitions, foreign keys, uniqueness, collection permission non-storage,
-pending-email deduplication, hashed and email-bound invitations, scanner-safe
-non-consuming verification inspection, explicit single-use confirmation, hard
-staged-row capacity, generic future public results, independent mail budgets,
-the continued absence of open signup, and the Phase 0 services remaining
-transport-independent.
+Foundations cover OFF/unknown refusal, domain isolation, canonical access and
+CSRF, passwords/tokens, proxy spoof resistance, bounded redacted abuse controls,
+additive schema/cascades/quota, staged capacity and deduplication, hashed
+email-bound invitations and scanner-safe explicit confirmation. They verify the
+route-independent foundation, including signup staying unreachable in the
+original isolated Phase 0 topology.
 
-The Phase 0.6 test additionally covers three-state aggregate auth schema,
-15-character/native password policy, viewer/admin CSRF separation,
-activation/reset pre-auth state, forged/trusted forwarded HTTPS behavior,
-IPv4/IPv6 proxy matching, Host-header poisoning resistance, cache-state
-contracts, account/session/remember/reset transaction structure, hard-cap
-serialization structure, cleanup while disabled, and the authentication/token
-services remaining free of direct HTTP cookie emission or mail transport.
+Authentication coverage includes aggregate readiness, 15-character/native password policy,
+pre-auth, trusted forwarded HTTPS v4/v6, link origin, cache state,
+session/reset/remember locking and durable cleanup even when disabled. Auth
+services emit neither HTTP cookies nor mail themselves. Account lifecycle covers
+interactive vs remember freshness, expiry/clearing, staged email authority,
+deletion/counter/share cleanup, transactions, strict UTF-8/quotas, migration
+order and no Admin bypass. The optional MySQL/MariaDB harness runs all seven
+races only with driver, DSN and migrated schema; otherwise it emits an exact
+`SKIP` reason.
 
-The Phase 0.7 test covers recent-auth separation/expiry/clearing,
-interactive-login versus remember semantics, password/email/deletion transaction
-contracts, scanner-safe email-change inspection and server-side confirmation
-authority, lifecycle schema capability, deletion/counter/share cleanup,
-canonical no-admin-bypass source-image authorization, deterministic
-UTF-8/plain-text policy, strict centralized content quotas, migration ordering,
-and preservation of the Phase 0.7 services as the authoritative
-route-independent lifecycle/content foundation even after later HTTP controllers
-are added. The optional MySQL/MariaDB harness runs the seven Phase 0.7 storage
-races only when a compatible driver, DSN, and migrated database are present;
-otherwise it reports the exact reason as `SKIP`.
+Required full verification includes migration consistency and schema policy.
+Static/model checks cannot substitute for real InnoDB concurrency.
 
-The normal repository migration consistency/schema policy tests remain part of
-full release verification. Static/model checks must never be presented as
-equivalent to live InnoDB race execution.
+<a id="phase-10-reachable-http-boundary"></a>
 
-## Phase 1.0 reachable HTTP boundary
+## Invitation, login and password-reset HTTP
 
-Phase 1.0 now exposes the smallest invite-only viewer account vertical slice.
-The reachable surface is limited to administrator invitation create/list/revoke,
-invitation acceptance, scanner-safe email verification and activation, viewer
-login/logout, optional remember-me, forgotten-password/reset, and one minimal
-private viewer account page.
-
-The controllers do not redesign the foundations. They call the existing Phase 0
-through 0.7 services for invitation authority, staged registration, email
-normalization, mail-abuse budgets, atomic activation, password policy/hash
-verification, viewer sessions, remember-token rotation, reset transitions,
-security-version invalidation, trusted HTTPS/origin handling, viewer CSRF, rate
-limiting, and security events.
+The invitation, sign-in and reset surface provides Admin invitation create,
+list and revoke, Viewer invitation acceptance/activation, login/logout,
+optional remember, reset and the private account page. The controller reuses
+independent invitation, staging, normalization, transport budgets,
+password/session/remember/reset, security-version, trusted HTTPS/origin,
+Viewer CSRF, limiter and bounded event services. [Verified-email open
+registration](#verified-email-open-registration-http) and
+[verification resend](#verification-resend-and-token-recovery) own separate
+mode-admitted entrypoints.
 
 The public trust boundary remains scanner-safe:
 
@@ -1658,33 +1519,21 @@ viewer-only, and existing gallery passwords, share grants, Smart Gallery
 authorization, NSFW rules, thumbnail/media authorization, and Admin persistence
 are unchanged.
 
-## Intentionally unavailable after Phase 1.0
+<a id="intentionally-unavailable-after-phase-10"></a>
 
-Phase 1.0 still does not implement:
+## Viewer rollout provenance
 
-- open viewer registration or a public Register/Sign up entry point;
-- favourites or favourite APIs/UI;
-- viewer collection CRUD, ordering, rendering, or collection sharing;
-- public viewer profiles, discovery, usernames, avatars, biography, arbitrary
-  links, or social identity;
-- viewer comments or uploads;
-- CAPTCHA/Turnstile;
-- viewer OIDC/social login;
-- viewer TOTP/MFA enrollment;
-- WebAuthn/passkey ceremonies;
-- magic-link login;
-- Phase 0.7 change-password, staged email-change, or account-deletion HTTP UI in
-  this first slice;
-- device/session-management UI;
-- any rule that grants gallery access merely because `current_viewer()` is
-  non-null.
+[Original phased rollout](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/VIEWER_SECURITY_FOUNDATIONS.md)
+preserves initial route-free services, invite-only HTTP exclusions, subsequent
+content/lifecycle/registration release evidence and limits. For current
+unavailable surfaces use [unsupported Viewer features](#unsupported-viewer-features).
 
-## Phase 1.1 reachable favourites boundary
+<a id="phase-11-reachable-favourites-boundary"></a>
 
-Phase 1.1 now exposes viewer favourites as the first viewer-owned content
-feature. It deliberately reuses the existing `viewer_favourites` table and
-`images.id` identity. No new migration, permission snapshot, gallery access
-mode, or content ACL is introduced.
+## Private favourites HTTP
+
+Favourites use `viewer_favourites` and canonical `images.id` without additional
+schema, permission snapshots, gallery access modes or content ACLs.
 
 The write contract is:
 
@@ -1714,7 +1563,7 @@ owned viewer_favourites image_id
 ```
 
 Normal physical-gallery and Smart Gallery cards already passed their existing
-source authorization before Phase 1.1 decoration is added. Those pages receive
+source authorization before favourite decoration is added. Those pages receive
 only a batched boolean current-viewer favourite state. Lazy lightbox payloads
 receive the same optional boolean only after their existing gallery/NSFW
 authorization. `visitor_can_access_gallery()`, protected-gallery passwords,
@@ -1740,14 +1589,14 @@ Admin/viewer coexistence, and scope boundaries. Live MySQL/MariaDB concurrency
 coverage remains optional and must still be reported as skipped when the
 driver/DSN is unavailable.
 
-## Phase 1.2 reachable account lifecycle boundary
+<a id="phase-12-reachable-account-lifecycle-boundary"></a>
 
-Phase 1.2 exposes only the dormant Phase 0.7 lifecycle transitions: recent
-viewer reauthentication, password change, staged verified-email change, and
-viewer self-deletion. `app/controllers/viewer_lifecycle.php` is deliberately
-separate from the Phase 1.0 authentication controller and contains no lifecycle
-SQL. It reuses the established viewer CSRF, strict HTTPS, no-store,
-security-origin, mail transport, and generic-error helpers.
+## Sensitive account management HTTP
+
+`app/controllers/viewer_lifecycle.php` handles recent reauthentication,
+password change, staged verified-email change and self-deletion without owning
+SQL. Keep it separate from sign-in, and reuse strict HTTPS, Viewer CSRF,
+private no-store, trusted origin, existing mail and generic refusal.
 
 Sensitive mutation routing is bounded by action identifiers, not URLs:
 
@@ -1785,7 +1634,7 @@ The verification GET never updates `viewer_accounts.email` and never consumes
 the final durable transition. The final service locks the account/request,
 rejects expired/cancelled/stale/replayed/conflicting state, atomically switches
 the verified login address, consumes one request, cancels siblings, invalidates
-viewer authentication authority according to Phase 0.7, and signs the viewer
+Viewer authentication authority through the lifecycle service, and signs the Viewer
 out. The mail URL is built from the trusted application security origin and the
 complete token URL is never added to security-event context.
 
@@ -1798,28 +1647,28 @@ favourites become inaccessible/deleted through the existing account cascade.
 Gallery images, gallery rows, Smart Galleries, public gallery share links, and
 administrator authentication are not viewer-owned and are not affected.
 
-All Phase 1.2 lifecycle responses are private/no-store and inherit the viewer
+All lifecycle HTTP responses are private/no-store and inherit the viewer
 no-referrer/noindex security-page policy. Viewer feature disablement or
 unavailable lifecycle schema fails the route closed. Anonymous public gallery
 routing/rendering does not inspect lifecycle schema merely because the routes
-exist. No Phase 1.2 migration is needed; the Phase 0.7 lifecycle migration and
+exist. Reuse the existing lifecycle migration and
 services are reused.
 
 `tests/viewer_account_lifecycle_phase12_test.php` protects the
 route/method/CSRF/reauthentication/no-store/scanner-safe boundaries, bounded
 destinations, service delegation, Admin/viewer coexistence, feature/schema
 fail-closed behavior, scope exclusions, and runtime import definitions. The
-existing Phase 0.7 service tests remain responsible for transaction and race
+existing lifecycle service tests remain responsible for transaction and race
 invariants; live MySQL/MariaDB concurrency remains optional and must be reported
 as `SKIP` when unavailable.
 
-## Phase 2.0 reachable private collection boundary
+<a id="phase-20-reachable-private-collection-boundary"></a>
 
-Phase 2.0 activates only private viewer-owned collections. It reuses the dormant
-`viewer_collections` and `viewer_collection_items` schema from
-`202608180001_viewer_security_foundations.php`; no new migration or ownership
-model is introduced. The dormant `viewer_collection_share_tokens` table remains
-unreachable.
+## Private collection HTTP and ownership
+
+Private Viewer collections use `viewer_collections` and `viewer_collection_items`
+from `202608180001_viewer_security_foundations.php`. The [share exchange](#unlisted-read-only-collection-sharing)
+is separate from private collection ownership.
 
 `app/services/viewer_collections.php` is the authoritative private collection
 mutation boundary. The owner id always comes from the active viewer principal
@@ -1859,11 +1708,13 @@ lifecycle.
 `tests/viewer_collections_phase20_test.php` protects schema reuse,
 ownership/IDOR, method/CSRF, title/XSS policy, quota locking, duplicate
 handling, source authorization, Admin/viewer coexistence, transactional
-ordering, cache/privacy, runtime imports, and explicit Phase 3 scope exclusions.
+ordering, cache/privacy, runtime imports and separate sharing authority.
 
-## Pre-Phase 3 administrator-provisioned viewer accounts
+<a id="pre-phase-3-administrator-provisioned-viewer-accounts"></a>
 
-Before Phase 3, the complete viewer subsystem is additionally wrapped by the
+## Administrator-provisioned accounts and first login
+
+The Viewer subsystem is wrapped by the
 canonical `viewer_accounts` Admin feature flag. This outer switch is disabled by
 default. While it is off, all current `viewer_*` routes and the historical Admin
 viewer-management route are centrally guarded, public disabled requests look
@@ -1936,7 +1787,9 @@ Admin/viewer coexistence, CSRF/no-store behavior, notification secrecy, routing,
 translations, and absence of public signup/sharing/profile/upload/optional-auth
 expansion.
 
-## Phase 2.5 administrator viewer-account security controls
+<a id="phase-25-administrator-viewer-account-security-controls"></a>
+
+## Administrator account security controls
 
 When the master viewer feature is enabled, the existing **Account > Viewer
 accounts** page exposes three narrowly scoped security operations without
@@ -1949,7 +1802,7 @@ delegates to the existing `viewer_account_suspend()`,
 `viewer_account_restore()`, and `viewer_session_revoke_all()` services.
 
 Suspend and Restore are the existing transactional account-state transitions
-from Phase 0.7. The service locks the viewer row, rotates `security_version`,
+in the lifecycle service. The service locks the viewer row, rotates `security_version`,
 revokes all viewer sessions and remember credentials, invalidates outstanding
 reset tokens and durable email-verification authority, cancels pending
 email-change requests, and revokes dormant collection-share capabilities created
@@ -1996,11 +1849,13 @@ covers Admin/viewer coexistence, security-version rotation, authority
 revocation, restoration non-resurrection, first-login flag/state behavior,
 favourites/collections preservation, dormant share revocation, other-viewer
 isolation, frontend-disable operation, schema failure, ID bounds, HTTP/CSRF
-wiring, translations, and explicit Phase 3 scope exclusion.
+wiring, translations and separate sharing authority.
 
-## Phase 3.0 unlisted read-only collection sharing
+<a id="phase-30-unlisted-read-only-collection-sharing"></a>
 
-Phase 3.0 activates the dormant `viewer_collection_share_tokens` capability
+## Unlisted read-only collection sharing
+
+Collection sharing uses the `viewer_collection_share_tokens` capability
 without adding a migration. `app/services/viewer_collection_shares.php` is
 deliberately separate from `viewer_collections.php`: private collections remain
 usable when share schema is missing/unknown, while share creation/exchange fails
@@ -2040,30 +1895,26 @@ no-Admin-bypass variants. Collection membership/share authority is never
 accepted by gallery/media routes and never leaks denied image
 filename/path/title/gallery metadata.
 
-All Phase 3 routes retain a `viewer_` page id, so the existing global Viewer
+Collection sharing routes retain a `viewer_` page id, so the existing global Viewer
 Accounts master wrapper owns them. The master remains OFF by default; while off,
 raw/clean share routes are generic not-found and owner share controls are
 inaccessible. Shared collections remain unlisted and are absent from
 sitemap/search/discovery.
 
-## Phase 4.0 open-registration policy and lifecycle foundations
+<a id="phase-40-open-registration-policy-and-lifecycle-foundations"></a>
 
-Phase 4.0 does not add a generic registration route, form, Register/Sign up
-navigation item, anonymous registration POST, CAPTCHA, or Turnstile integration.
-Existing invite-only HTTP behavior remains the only reachable registration path.
-The Admin viewer page also keeps its existing visible disabled/invite-only
-checkbox for now. The database-backed `viewer_accounts_admin_mode` policy
-storage and service normalization can internally represent `disabled`,
-`invite_only`, or `open`, which lets Phase 4.1 add a three-state operator
-control without creating a second setting.
+## Registration mode and origin transitions
+
+`viewer_accounts_admin_mode` is the canonical registration policy setting.
+Normalize to `disabled`, `invite_only` or `open`. The public HTTP forms and
+[read-only security operations](#read-only-registration-security-operations)
+use that same policy.
 
 The global `viewer_accounts` Admin feature switch remains a separate outer
 boundary and still defaults OFF. When it is OFF, `viewer_registration_mode()` is
 always effectively `disabled`, including when the subordinate backend policy is
-`open`. Phase 4.0 does not redesign the repository's existing viewer-login
-availability semantics. Registration-policy transitions added here do not
-delete, suspend, revoke, sign out, or otherwise mutate existing viewer accounts,
-sessions, favourites, collections, or Phase 3 collection shares.
+`open`. These transitions preserve separate login policy and existing account,
+session, favourites, collection and share state.
 
 Registration-request origin is derived from the existing nullable foreign key:
 
@@ -2109,13 +1960,13 @@ mode-transition cleanup.
 normalization, master-wrapper precedence, origin classification, current-mode
 authorization, open-to-restrictive cancellation, invitation preservation,
 cleanup-failure behavior, anti-resurrection ordering, lifecycle-service wiring,
-principal separation, and existing-schema reuse. Phase 4.1 updates only the old
-temporary assertion that no generic route exists.
+principal separation and existing-schema reuse.
 
-## Phase 4.1 public verified-email open registration HTTP flow
+<a id="phase-41-public-verified-email-open-registration-http-flow"></a>
 
-Phase 4.1 exposes the existing staged-registration lifecycle through the new
-`viewer_register` page, with clean routing at `/viewer/register` when URL
+## Verified-email open registration HTTP
+
+The `viewer_register` page uses the existing staging lifecycle and clean routing at `/viewer/register` when URL
 rewriting is enabled. The route is available only when the global
 `viewer_accounts` master feature is ON, the effective registration mode is
 exactly `open`, viewer security transport is allowed, and both viewer
@@ -2148,7 +1999,7 @@ handoff.
 
 The shared verification route is no longer artificially restricted to
 `invite_only`. Its HTTP availability accepts both `invite_only` and `open`,
-while the Phase 4.0 `viewer_registration_request_allowed_by_current_mode()`
+while `viewer_registration_request_allowed_by_current_mode()`
 checks inside verification validation, explicit confirmation, and final
 activation remain authoritative for each staged row. Consequently,
 invitation-backed verification works in both `invite_only` and `open`;
@@ -2174,19 +2025,20 @@ never accepts an invitation secret.
 The Admin viewer-account page now exposes one selector backed by the existing
 `viewer_accounts_admin_mode` setting with exactly `disabled`, `invite_only`, and
 `open`. Mutations delegate to `viewer_accounts_set_admin_registration_mode()`,
-including the Phase 4.0 lifecycle-safe stale-open-origin cleanup. The
+including lifecycle-safe stale-open-origin cleanup. The
 mode-change Admin audit event records only bounded `old_mode`, `new_mode`, and
 `cancelled_open_origin_staging_count` context. The separate global Viewer
 Accounts feature flag remains the outer switch and still defaults OFF.
 
-Repeated submission has one Phase 4.1 safety rule rather than a resend feature.
+Repeated submission preserves eligible earlier delivery authority.
 If an existing pending request has `verification_send_count > 0` and its stored
 verification authority is unconsumed and still within both request and token
 validity windows, `viewer_registration_request_begin()` returns mail-ineligible
 without rotating `verification_token_hash` or `verification_token_expires_at`.
 If no verification message has ever been marked sent, or the previously sent
 token is already expired, the existing request may mint fresh authority and
-retry normal delivery. No public resend endpoint or resend UI is added.
+retry normal delivery. [Explicit resend](#verification-resend-and-token-recovery)
+uses its own input, budget and child-authority contract.
 
 `tests/viewer_open_registration_http_phase41_test.php` protects the
 route/feature matrix, null invitation origin, existing registration and
@@ -2194,12 +2046,13 @@ verification-mail abuse buckets, viewer CSRF wiring, generic response, secret
 non-disclosure, scanner-safe verification, current-mode policy, invitation
 preservation in open mode, duplicate-token preservation and allowed retry cases,
 principal separation, the exact Admin three-state selector, open-only
-discoverability, translation parity, existing schema reuse, and the Phase 4.1
-scope exclusions.
+discoverability, translation parity and existing schema reuse.
 
-## Phase 4.2 first-party verification resend and recovery hardening
+<a id="phase-42-first-party-verification-resend-and-recovery-hardening"></a>
 
-Phase 4.2 adds the explicit `viewer_resend_verification` page with clean route
+## Verification resend and token recovery
+
+The explicit `viewer_resend_verification` page has clean route
 `/viewer/resend`. `viewer_http_verification_resend_available()` makes the
 surface reachable only when the global Viewer Accounts master is ON, effective
 registration mode is `invite_only` or `open`, secure viewer transport is
@@ -2230,7 +2083,7 @@ and global day budgets. No external reputation or anti-spam service is
 contacted.
 
 Migration `202608200001_viewer_registration_verification_tokens.php` adds a
-normalized child authority table so resend never has to replace the Phase 4.1
+normalized child authority table so resend never has to replace the
 primary token. The primary request-row token hash/expiry remain
 backward-compatible and unchanged by true resend. Child rows store only a unique
 token hash with request ownership, bounded expiry, creation time, and nullable
@@ -2261,21 +2114,20 @@ be resurrected by resend or by later re-enabling `open`.
 `tests/viewer_verification_resend_phase42_test.php` protects route/mode
 availability, CSRF and browser input boundaries, generic public results, reuse
 of the resend and verification-mail limiters, primary-token preservation, child
-delivery/failure semantics, both first-token-wins orders, historical Phase 4.1
+delivery/failure semantics, both first-token-wins orders, existing primary
 links, current-mode revalidation, invitation behavior, no resurrection,
 principal separation, bounded schema, translations, and the zero-third-party
 scope.
 
-Phase 4.2 implements no CAPTCHA, Turnstile, reCAPTCHA, hCaptcha, honeypot,
-proof-of-work, browser fingerprinting, adaptive challenge, external reputation
-API, Composer/npm security package, Redis/Memcached, queue/worker service,
-public viewer profile, or Phase 5 authentication feature. Those anti-automation
-mechanisms remain deferred; the resend boundary is deliberately compatible with
-a later fully first-party Phase 4.3 authorization step.
+Use the separate [first-party authorization gate](#first-party-form-and-challenge-authorization)
+before the resend workflow. Resend itself owns verification delivery, not
+browser challenge state or authentication.
 
-## Phase 4.3 first-party adaptive anti-automation gate
+<a id="phase-43-first-party-adaptive-anti-automation-gate"></a>
 
-Phase 4.3 protects anonymous open registration and explicit verification resend
+## First-party form and challenge authorization
+
+The authorization gate protects anonymous open registration and explicit verification resend
 with a local authorization layer before expensive registration/resend and mail
 work. `app/services/viewer_anti_automation.php` owns signed form/challenge
 tickets, session-bound one-time state, replay protection, server-measured form
@@ -2306,7 +2158,7 @@ or mail work and is never announced publicly.
 
 Repeated-request policy reuses the existing database-backed
 `viewer_rate_limit_consume()` subsystem rather than a
-controller/session/filesystem limiter. The only Phase 4.3 bucket additions are
+controller/session/filesystem limiter. The gate uses
 `viewer_automation_ip` at 8 attempts per 600 seconds with a 900-second lock and
 `viewer_automation_subnet` at 48 attempts per 600 seconds with a 900-second
 lock. Existing IP/subnet normalization, installation-HMAC subject fingerprints,
@@ -2351,11 +2203,11 @@ never exposed by the challenge. Invitation registration is unchanged and its
 high-entropy Admin-issued bearer remains its sole admission authority. Emailed
 verification GET is unchanged, validates only, and remains scanner-safe.
 
-Phase 4.3 adds no persistent table. Phase 4.2 token A, already-sent sibling
+The gate adds no persistent table. Primary tokens, already-sent sibling
 authorities, first-confirmed-token-wins cleanup, mail-failure safety,
 current-mode revalidation, stale open-origin cancellation/anti-resurrection,
 durable activation, Viewer login, Admin identity, gallery authorization, and
-Phase 3 collection sharing remain outside and authoritative over their own
+collection sharing remain outside and authoritative over their own
 domains. No third-party CAPTCHA, remote anti-bot/reputation API, browser
 fingerprinting, Composer/npm security package, Redis/Memcached, daemon, queue,
 or new PHP extension is introduced.
@@ -2365,10 +2217,11 @@ age, honeypot, limiter, adaptive, proof, fallback, integration-order,
 generic-response, token/mode/invitation/principal/scanner-safe, privacy,
 translation, and zero-third-party contracts.
 
-## Phase 4.4 Viewer Registration Security Operations and Phase 4 Closure
+<a id="phase-44-viewer-registration-security-operations-and-phase-4-closure"></a>
 
-Phase 4.4 keeps the completed open-registration security system observable
-without adding authority or collection. The existing **Admin -> Viewer
+## Read-only registration security operations
+
+Keep open-registration security observable without adding authority or collection. The existing **Admin -> Viewer
 accounts** page renders a read-only `viewer_security_operations_snapshot()` from
 `app/services/viewer_security_operations.php` after the existing Admin
 authentication/role boundary. No anonymous or Viewer metrics route is added, no
@@ -2406,7 +2259,7 @@ event semantics. The trend's **Anti-automation interventions** value is exactly
 challenge-required plus request-suppressed events. No individual security-event
 row or `context_json` is exposed.
 
-Limiter pressure is computed only for the fixed Phase 4 bucket families already
+Limiter pressure is computed only for the fixed Viewer registration bucket families already
 defined by `viewer_rate_limit_policies()`: registration
 IP/subnet/identifier/global-day, verification-resend identifier, anti-automation
 IP/subnet, and verification-mail email/IP/subnet/global-day controls. An active
@@ -2419,13 +2272,13 @@ versus configured limit only from a global row whose `first_attempt_at` is still
 inside the current window.
 
 Dashboard reads never call `viewer_rate_limit_consume()`, reset/unlock/delete
-limiter state, run `viewer_security_maintenance_cleanup()`, issue/consume Phase
-4.3 form or challenge authority, modify the `viewer_anti_automation` PHP-session
+limiter state, run `viewer_security_maintenance_cleanup()`, issue/consume form
+or challenge authority, modify the `viewer_anti_automation` PHP-session
 namespace, or add page-view/request-attempt logging. The service adds no
 security event family. Existing bounded maintenance remains the only cleanup
 authority.
 
-Phase 4.4 reuses existing security-purpose storage and introduces no migration,
+The operations panel reuses existing security-purpose storage without adding a migration,
 metrics table, telemetry table, JSON counter, browser identifier, fingerprint,
 or remote monitoring integration. Generic anonymous telemetry can remain
 disabled without affecting the operations panel. The panel does not display raw
@@ -2433,26 +2286,25 @@ IP, IP hash, subnet, email/hash, limiter `subject_hash`, user-agent/hash,
 request id, event context, verification token/hash, invitation secret,
 installation secret, or session identifier.
 
-Phase 4.2 token A and every sent sibling verification authority remain unchanged
+Primary and sent sibling verification authorities remain unchanged
 by operations reads. Current-mode revalidation, stale open-origin
 cancellation/anti-resurrection, invitation admission, scanner-safe verification
 GET, explicit confirmation POST, durable activation, Viewer login, Viewer/Admin
-identity separation, gallery authorization, and Phase 3 collection-share
-authorization remain authoritative in their original services. Phase 4.4
-observes these systems and never participates in their authorization decisions.
+identity separation, gallery authorization, and collection-share authorization remain authoritative in their services. The
+operations panel observes them without granting authority.
 
 `tests/viewer_security_operations_phase44_test.php` protects the
 Admin-only/read-only boundary, no-new-route/schema/telemetry contracts,
 three-state capability handling, authoritative capacity, fixed event aggregates
 and trend, stale/active/locked limiter semantics, global budget derivation,
-privacy exclusions, Phase 4.2/4.3 state isolation, and zero-third-party runtime
+privacy exclusions, resend/challenge state isolation and zero-third-party runtime
 contract.
 
-Phase 4 is complete after Phase 4.4.
+<a id="intentionally-unavailable-after-phase-4"></a>
 
-## Intentionally unavailable after Phase 4
+## Unsupported Viewer features
 
-After Phase 4, the following remain intentionally unavailable:
+Viewer scope excludes:
 
 - public viewer profiles, collection directories/discovery, usernames, avatars,
   biography, arbitrary links, or social identity;
@@ -2652,3 +2504,111 @@ tokens keep their existing audience and route checks.
 
 No TeX manual impact. The controls and supported operations for viewing,
 editing, and sharing photos and attachments use the existing workflows.
+
+## Disposable HTTPS and real database acceptance
+
+Use the central registered Viewer fixtures for deterministic assertions. On a
+disposable HTTPS installation, exercise live configuration, authentication and
+browser behavior where those fixtures substitute storage, clock or transport:
+
+| Boundary | Required real acceptance |
+| --- | --- |
+| Master, invitations and login | Check default OFF, generic direct-route refusal, no Viewer/Admin UI exposure and no effect on existing galleries or Admin. ON can retain frontend OFF for Admin management. In Invite only, create a show-once invitation without creating an account; repeat invite/verify/reset GET without consumption. Verify wrong bound email and known/unknown reset respond generically, activation requires explicit Viewer-CSRF and password, old reset/session/remember authority is invalidated as appropriate, and concurrent Admin survives. Keep token pages private, no-store and no-referrer. |
+| Favourites and private collections | Use independent viewers A/B plus concurrent Admin. Verify card/lightbox and Smart source updates across lazy windows, owner CRUD/CSRF, idempotent membership, quota, separate create limiter, absent inaccessible metadata, denied cross-owner IDs/nonpublic source, exact reorder rollback and hidden-slot preservation. Change source visibility, password/share and NSFW authorization and observe references disappear without disclosure; only independently restored source access permits them again. Remove only references and preserve canonical media/Admin. Exercise native paths without JavaScript. |
+| Lifecycle and provisioning | Use interactive recent proof (never remember-only), explicit current password, staged verified email, scanner-safe GET and token-free final consent, and explicit deletion confirmation. Wrong/stale/expired/replayed actions cannot mutate. Provision generated and supplied temporary passwords with frontend OFF; initial secret is show-once and never emailed. Enable frontend for forced replacement, or use safe reset; no normal Viewer/remember/content before replacement. Confirm stale credentials revoked, email ownership and content retained across valid changes, and target-only cascade on deletion. Preserve Admin and gallery/share permissions. |
+| Admin controls and unlisted sharing | Suspend/restore and sign-out-everywhere with two devices and temporary-password flags. Restore preserves content/flag without resurrecting revoked authority; sign-out is narrower than suspension. Two independent clean share sessions lose prior grants on replace/revoke. Stored references continue to reflect live source access without Admin bypass. Unknown share storage affects sharing only. Ordinary direct gallery/media authorization is independent. |
+| Open, resend and challenge | Check master/mode reachability, generic valid submissions, scanner-safe GET then consent POST, durable activation then login, invitation coexistence and no resurrection after mode restriction. A duplicate signup preserves the first sent token. Repeat failed second-token delivery and both confirmation orders; successful first confirmation defeats siblings. Check normal first attempt, Web Crypto escalation, explicit delayed no-script fallback, generic honeypot suppression before workflow/mail and only same-site challenge traffic. Keep registration/invite origin and current mode authoritative. |
+| Admin operations | Verify configured modes, exact aggregate windows and limiter groups, unknown/unavailable versus zero, and no credentials, personal dimensions or individual rows. Repeated rendering leaves attempt budgets, verification, pending rows and challenge state unchanged. |
+
+Run `viewer_phase07_mysql_concurrency_test.php` only with `pdo_mysql` and an
+already migrated disposable database, supplied through
+`GALLERY_TEST_MYSQL_DSN`, `GALLERY_TEST_MYSQL_USER` and
+`GALLERY_TEST_MYSQL_PASSWORD`. Independent workers/PDO connections use a pipe
+barrier and clean up fixture rows/capacity state. The seven cases cover duplicate
+activation, durable-account and active-session caps, remember rotation,
+single reset consumption, version invalidation racing authentication, and
+deletion/capacity consistency. Record exact SKIP for missing prerequisites.
+This harness does not establish favourite, collection, share or Admin-control
+races. Those require separate real transactions when claiming such coverage.
+
+## Focused Viewer diagnosis commands
+
+Use the registered central audit for qualification. Run a direct focused command only for diagnosis; the environment example requires independently provisioned disposable data and no production credentials.
+
+```text
+php tests/viewer_security_foundations_test.php
+php tests/viewer_schema_foundations_test.php
+php tests/viewer_identity_boundary_test.php
+```
+
+```text
+php tests/viewer_registration_foundations_test.php
+php tests/viewer_mail_abuse_foundations_test.php
+```
+
+```text
+php tests/viewer_authentication_phase06_test.php
+```
+
+```text
+php tests/viewer_account_lifecycle_phase07_test.php
+```
+
+```text
+GALLERY_TEST_MYSQL_DSN='mysql:host=127.0.0.1;dbname=php_gallery_test;charset=utf8mb4' \
+GALLERY_TEST_MYSQL_USER='gallery_test' \
+GALLERY_TEST_MYSQL_PASSWORD='...' \
+php tests/viewer_phase07_mysql_concurrency_test.php
+```
+
+```powershell
+php tests/viewer_feature_wrapper_test.php
+```
+
+```powershell
+php tests/viewer_http_phase10_test.php
+```
+
+```powershell
+php tests/viewer_favourites_phase11_test.php
+```
+
+```powershell
+php tests/viewer_account_lifecycle_phase12_test.php
+```
+
+```powershell
+php tests/viewer_collections_phase20_test.php
+```
+
+```powershell
+php tests/viewer_admin_account_management_test.php
+```
+
+```powershell
+php tests/viewer_admin_security_controls_test.php
+```
+
+```bash
+php tests/viewer_collection_sharing_phase30_test.php
+```
+
+```bash
+php tests/viewer_open_registration_policy_phase40_test.php
+```
+
+```bash
+php tests/viewer_open_registration_http_phase41_test.php
+```
+
+```bash
+php tests/viewer_verification_resend_phase42_test.php
+```
+
+```bash
+php tests/viewer_anti_automation_phase43_test.php
+```
+
+```bash
+php tests/viewer_security_operations_phase44_test.php
+```

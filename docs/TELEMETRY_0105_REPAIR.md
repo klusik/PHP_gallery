@@ -3,22 +3,15 @@
 Author: Rudolf Klusal
 
 Source baseline: `php-gallery-deploy(20260920-092837).zip`.
-This document is the permanent technical reference for the Version 0.105.1
-telemetry repair. It changes no production configuration and requires no new
-database migration.
+The original repair introduced no migration or production setting change.
 
 ## Independent retention and archival
 
-`telemetry_run_maintenance()` owns a database-scoped, nonblocking named lock,
-independent scheduling, bounded deletion batches and a durable daily checkpoint.
-`site_maintenance_run()` invokes the scheduled wrapper before the thumbnail
-maintenance lock and its time-window/phase checks. Thumbnail failures or a busy
-thumbnail worker therefore do not prevent a separately admitted telemetry slice.
-This is not a new daemon: the existing scheduled maintenance entrypoint still
-can be invoked externally, but successful public HTML visits also dispatch a
-private telemetry-only worker. Public gallery requests do not run a retention
-scan.
-Master telemetry OFF remains non-destructive.
+`telemetry_run_maintenance()` owns a nonblocking database lock, independent
+scheduling, bounded deletion and daily checkpoint. Full site maintenance
+invokes the telemetry wrapper independently of the thumbnail lock/window.
+Scheduler-only site and cache-only modes leave telemetry to its own owner.
+Master telemetry OFF leaves retained data untouched.
 
 Current supported defaults in `app/configuration_defaults.php`:
 (The original repair used a three-second budget and an hourly completed
@@ -33,37 +26,30 @@ interval.)
 | `telemetry.maintenance_retry_seconds` | 300 | Retry/catch-up interval |
 | `telemetry.maintenance_interval_seconds` | 300 | Normal completed-slice interval |
 
-Independent retention targets are visited in rounds of one DELETE per table,
-with up to eight rounds (40000 rows per target). A durable
-`telemetry_purge_next_table` setting rotates the first target across
-opportunities,
-including exhausted deadlines, so a large raw-event backlog does not monopolize
-every slice. Missing or unrecognized cursor values start at the first
-allowlisted
-target; read/write errors stop the operation. The hourly purge remains a
-separate
-checkpoint-protected phase. Its per-table cap is also 40000 rows. All phases
-share
-the cooperative deadline; these counts are ceilings, not throughput guarantees.
-Maintenance Center retains its explicit four-second UI slice while inheriting
-the larger batch capacity and fair scheduling. CLI and the Telemetry action use
-the configured ten-second default. Successful GET visits to home, gallery and
-smart-gallery pages trigger the same
-server maintenance entrypoint through an authenticated telemetry-only POST.
-A nonblocking filesystem lock and five-minute attempt marker prevent visitor
-fanout;
-the worker repeats database throttle/lock checks. The request uses the
-configured
-installation origin, verified HTTPS when applicable, a private token header and
-the existing one-second bounded transport. No visitor receives the token or
-waits
-for retention SQL. Unsupported response finishing still permits the short socket
-handoff. Failed dispatch is retried by a later visit after the interval; failed
-workers also retain their normal recovery throttle. Preview, media, HEAD, POST,
-redirect and failed-response requests do not start telemetry. Disabled telemetry
-or active/unknown central maintenance ownership prevents worker mutations.
-External cron remains optional. With no incoming traffic there is no autonomous
-wake-up: work resumes on a later suitable visit.
+Rotate the first independent purge target through durable
+`telemetry_purge_next_table` even on exhausted deadlines. Visit one DELETE
+per target per round, up to 8 rounds/40,000 per target. Missing/unknown cursor
+starts at the first allowlisted target; read/write errors stop. Separate hourly
+purge uses the same per-table cap and a durable checkpoint. All phases share
+the cooperative deadline. Maintenance Center uses four seconds; CLI and
+Telemetry action use the configured default and same fair batches.
+
+[Visitor scheduling](REQUEST_SCHEDULER.md#admission-and-recovery) now owns
+ordinary PHP opportunities and its bounded worker handoff. One selected
+telemetry task uses `site_maintenance_telemetry_worker_run()`, which rechecks
+capability, collection preference, DB throttle/lock and strict Maintenance
+Center claim. Unknown or active claim refuses mutation. Force bypasses timing
+only. Public render does no retention scan and exposes no secret. Optional
+cron can advance due work without visits.
+
+The original legacy trigger still serves its isolated compatibility fixture.
+It accepts successful public Home/Gallery/Smart Gallery GETs only, excludes
+preview/redirect/failed/HEAD/POST/media, and hands off by authenticated
+`telemetry_only=1` POST to the configured origin. Its nonblocking lock and
+configured retry marker (five minutes by default) also throttle failed sends.
+The private token header, verified HTTPS where applicable and one-second
+socket bounds remain. Failed handoff can retry at a later opportunity.
+[Original trigger and transport evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/TELEMETRY_0105_REPAIR.md#independent-retention-and-archival).
 
 Deadlines are checked between statements. They are not a database-side query
 cancellation guarantee. Retention ages remain the existing administrator
@@ -156,39 +142,17 @@ Production ZIP-cache filesystem permissions are also outside this source patch.
 
 ## Applying and checking the patch
 
-Back up the installation database and source first. Apply every supplied source
-file at its repository-relative path, including the new model/service modules,
-loader changes and refreshed `app/core-manifest.json`. The affected archive is a
-source-review/commit patch, not a complete updater release package. Keep
-`tests/`
-and this work log out of an FTP production deployment using the existing deploy
-helpers. Existing dynamic asset revisions include lightbox dependencies; the
-collector compatibility copy is byte-identical to `usage.js`.
+[Original 0.105.1 source-review patch and deployment/check sequence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/TELEMETRY_0105_REPAIR.md#L159-L192). The patch is not an updater package. Current package and canonical manifest ownership are in [production files](PRODUCTION_FILES.md). Retain deployment backup and repository-relative file placement; keep test/work-log material out of an FTP deployment.
 
-With telemetry enabled, invoke the existing maintenance cron about every five
-minutes, or execute one bounded CLI slice from the application root:
+With telemetry enabled, invoke the existing maintenance cron around every five minutes or run a bounded CLI slice from app root:
 
 ```sh
 php scripts/telemetry_maintenance.php
 ```
 
-The CLI exits nonzero for a failed maintenance result. `has_more: true` means
-another invocation is required; do not equate a successful slice with an empty
-backlog. Admin's manual maintenance action is now POST plus CSRF, not a mutable
-GET link. No new server token, credentials or manual SQL DELETE is required.
+A failed slice exits nonzero. `has_more: true` retains work. Manual action requires POST and CSRF. Do not introduce manual destructive SQL or credentials.
 
-Inspect new job records and overdue counts after successive slices. Verify raw
-backlog decreases, the stable-day checkpoint advances, and daily consistency
-matches for completed dates once catch-up reaches them. Test one maintenance
-invocation while thumbnail work is busy or outside its own scheduled window.
-
-For measurement checks, open a photo, navigate away before a delayed decode
-finishes, return to a cached photo, and inspect phase-specific outcomes. Verify
-positive finalized page-load samples and actual activation-origin rows. Export
-all
-four segments at comparable times; old unclassified media belongs in the unknown
-export. Compare standalone and complete-overview canonical page totals at the
-same cutoff, allowing for new events during separate exports.
+Inspect successive job records, overdue counts, stable-day progress and completed-date consistency. Check when thumbnail work is busy or outside its window. For measurements, inspect photo navigation before delayed decode/after cache reuse, positive settled page-load values and actual activation-origin rows. Compare all four segments and standalone/Overview canonical page totals at a common cutoff. Preserve historical unclassified media scope and account for arrivals between exports.
 
 ## Verification boundary
 
@@ -198,11 +162,12 @@ Use the central runner for the complete source audit:
 php scripts/audit.php --profile=full
 ```
 
-New deterministic fixtures cover retention interruption/replay, strict
-checkpoint
-and retention reads, late beacons, lock/throttle/off paths, SQL construction and
-profiling execution, canonical counts, privacy buckets, navigation event timing,
-and asynchronous cache accounting. SQL construction mocks are not a live MariaDB
-integration test. The exact central audit result and local environment
-limitations
-are recorded in `TEMP_TELEMETRY_0105_FIXES.md` for this handoff.
+The central registered telemetry suites cover strict checkpoint/retention
+reads, injected interruption/replay, late beacons, lock/throttle/OFF, SQL
+construction/profiling, canonical counts, privacy, navigation and async cache
+accounting. `telemetry_daily_rollup_consistency_test.php` and
+`telemetry_database_retention_test.php` own current archival/retention checks;
+`request_scheduler_test.php` covers the current admission seam. SQL
+construction mocks provide no live MariaDB or installed qualification.
+The [original repair handoff](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/TELEMETRY_0105_REPAIR.md#verification-boundary)
+records the old local verification scope and temporary report pointer.

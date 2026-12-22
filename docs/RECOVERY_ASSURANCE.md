@@ -1,18 +1,13 @@
 # Recovery assurance CLI
 
-This tool records recovery evidence; it neither creates production backups nor
-automatically restores an installation. Start with the hosting provider's
-existing backup process and the [off-host procedure](RECOVERY_OFF_HOST.md). A
-fixture PASS is not evidence that a real installation can be recovered.
-
-PHP 8.1+ is required; Composer, a database connection, GD and a web server are
-not. The CLI never loads application bootstrap or restored PHP, reads
-`config.php`, imports SQL, invokes migrations, or sends network requests. Run it
-from a trusted checkout separate from the restored installation. It reuses
-`app/helpers_files.php` for path containment/normalization and
-`app/integrity.php::integrity_hash_file()` for normalized release-file hashes.
-Database access, access policy, login, Trash and migration workflows remain with
-their existing owners.
+Use the provider's existing backup and [off-host recovery procedure](RECOVERY_OFF_HOST.md).
+This CLI records scoped evidence with PHP 8.1+ and requires no Composer, DB,
+GD or web server. Run from a trusted checkout outside restored PHP.
+It loads neither bootstrap nor restored code, opens no `config.php`, imports
+no SQL, runs no migrations and sends no network requests. It uses
+`app/helpers_files.php` for path safety and
+`app/integrity.php::integrity_hash_file()` for normalized release hashes.
+Existing access, login, DB, Trash and migration owners verify behavior.
 
 ## Commands and outcomes
 
@@ -174,31 +169,23 @@ last consistent recovery point separately.
 
 ## Synthetic drill, tests and limitations
 
-The drill copies two synthetic PNG originals, an inert application manifest,
-synthetic JSON catalog and Trash payload from its backup into a new restored
-tree. It creates a damaged variant to prove detection of a corrupt and missing
-original, checks synthetic catalog relationships/orphans, and moves a synthetic
-Trash image into a fresh gallery directory.
-
-Artifacts: `set.json`, `backup/`, `restored/`, `damaged/`,
+The drill copies two synthetic PNGs, inert manifest, JSON catalogue and Trash
+payload into a new restore. A damaged variant checks corrupt/missing originals.
+Run synthetic relationship/orphan checks and move a Trash image to a fresh
+gallery. The restored snapshot is captured before that move. Artifacts:
+`set.json`, `backup/`, `restored/`, `damaged/`,
 `restored-evidence.json`, `damaged-evidence.json`, `drill-evidence.json`.
-Fixture receipts and its off-host flag are synthetic inputs. No SQL import,
-database process, application login, protected HTTP request or off-host transfer
-occurs. The Trash exercise is a file move, not an application transaction.
-Nested evidence also declares fixture coverage and pending operator checks. Its
-restored-file snapshot precedes the synthetic Trash move.
+Both nested results retain fixture-only scope and pending operator checks.
+Off-host flag/receipts are synthetic. The Trash move and fixture model verify
+no SQL import, DB, login, protected HTTP or actual off-host transfer.
 
-`tests/recovery_assurance_test.php` exercises CLI outcomes, repeatability,
-damaged/missing files, canonical integrity normalization, count discrepancies,
-orphan/migration observations, stale binding, targets, path refusals, exclusive
-outputs and redaction. It creates and cleans only unique temporary fixtures.
-Link cases run when the host permits creating links.
-
-The existing central audit discovers this `*_test.php`; no audit-registry entry
-or special PHP extension is needed. Agents normally verify through the central
-audit; focused execution is for new-test development or specific failure
-diagnosis. The coordinating maintainer owns the full audit and manifest
-generation/check after integration. This task changes neither owner.
+`tests/recovery_assurance_test.php` uses unique temporary fixtures and checks
+outcomes, repeatability, missing/corrupt originals, canonical integrity,
+counts/orphans/migrations, stale bindings, targets, path refusal, exclusive
+output and redaction. Link cases depend on host support. Standard central
+`*_test.php` discovery needs no new registration or extension. Focused runs
+are for test development/diagnosis; the coordinating maintainer owns complete
+qualification and manifest generation/check.
 
 Evidence omits credentials, paths, filenames, arbitrary text and exception
 details, but counts/dates/fingerprints remain operational information. Protect

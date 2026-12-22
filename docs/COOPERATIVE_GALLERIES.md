@@ -1,158 +1,95 @@
 # Cooperative galleries
 
-The transport-independent domain is implemented in
-`app/services/cooperative_galleries.php`.
-It is dormant: loading services does not probe schema, generate keys, send HTTP
-requests,
-enable a feature, or grant a visitor access. The separate pairing module now
-exposes
-opt-in server friendship endpoints and an Admin page with an in-place drawer
-interface.
-The public-album workflow now includes explicit proposal review, email
-invitations,
-bounded direct verification, source photo catalogs, revocable derivative links
-and a
-shared gallery page. Expansion deliberately creates a new, independently
-approved
-group containing the unchanged existing members plus one new member. It does not
-replace the old group or silently inherit its approvals.
+`app/services/cooperative_galleries.php` owns the transport-independent
+domain. Loading it cannot inspect schema, generate keys, send HTTP, enable
+sharing or authorize visitors. Separate opt-in friendship endpoints and an
+in-place Admin drawer support review, email invitation, bounded verification,
+photo catalogs, revocable derivatives and a shared page. Expansion creates a
+separate group with unchanged members plus one new member and independent
+approval. It cannot replace the original group or inherit consent.
 
 ## Administrator workflow
 
-1. Enable **Cooperative galleries** in Features on each installation and apply
-   the
-   two existing cooperative migrations through the normal migration workflow.
-2. In **Settings → Advanced → Friendly galleries**, pair all participating
-   servers.
-   Each pair owns separate hidden directed system credentials. A–B and B–C do
-   not
-   imply A–C. Real pairing requires publicly reachable HTTPS origins.
-3. Open **Album collaborations**, select a public, listed, password-free,
-   non-NSFW
-   album, and prepare its reference. The checkbox explicitly includes thumbnails
-   and previews; unchecked references retain metadata-only permissions.
-4. One participant combines their album with the other reference codes. Everyone
-   reviews the immutable member list and scopes and explicitly approves locally.
-   **Deliver and verify** runs a finite sequence in the existing panel, stopping
-   for consent, a missing friendship, an unavailable peer or a conflict.
-5. The coordinator may enter each participant's email and use **Email
-   invitation**.
-   Delivery uses the existing Account email configuration (including its enabled
-   setting and SMTP/PHP-mail transport). The proposal is delivered before the
-   email.
-   The link opens that participant's own authenticated review page. Opening it
-   is
-   not consent; repeated GETs never approve anything. Validity ends at the
-   original
-   proposal deadline, one day after creation, not one day after every resend.
-6. After initial activation, **Open shared photographs**, or the **Shared trip**
-   link on the local album, opens
-   the shared page. Pending proposals are not published. Each source retains its
-   attribution and pagination. JavaScript
-   loads nearby sections independently; ordinary source and pagination links
-   also
-   work without JavaScript. A larger preview opens as a normal image link, using
-   the same source authorization, without adding a second lightbox viewer.
-7. **Invite another participant** creates a separate proposal with all existing
-   albums unchanged plus the new album. Any current member may initiate it. All
-   members must approve again and all direct friendships must exist. The old
-   collaboration stays intact until its participants explicitly withdraw from
-   it.
+1. Enable **Cooperative galleries** on each installation and apply the two
+   existing cooperative migrations through the normal workflow.
+2. In **Settings → Advanced → Friendly galleries**, pair every participant
+   directly over publicly reachable HTTPS. Each pair gets separate hidden
+   directional system credentials. A–B and B–C cannot substitute for A–C.
+3. In **Album collaborations** prepare a reference to a public, listed,
+   password-free, non-NSFW album. Check thumbnails/previews explicitly; the
+   default unchecked reference is metadata-only.
+4. Combine local and remote references. Every participant reviews and approves
+   the immutable member list and exact scopes locally. **Deliver and verify**
+   runs finite work in the existing panel, stopping for consent, missing
+   friendship, peer unavailability or conflict.
+5. The coordinator can address **Email invitation** to each participant.
+   Deliver its proposal first, then use enabled Account email settings and the
+   existing SMTP/PHP-mail transport. Its link opens the participant's
+   authenticated review. Repeated GETs never approve; resending never extends
+   the original one-day deadline.
+6. After activation, **Open shared photographs** or **Shared trip** opens the
+   shared page. Pending proposals remain unpublished. Each source retains
+   attribution and pagination. JavaScript loads nearby sources independently;
+   native pagination/source links still work without it. Larger previews are
+   ordinary authorized image links without a separate Lightbox.
+7. Any current member may **Invite another participant**. Existing albums and
+   the original collaboration stay intact until explicit withdrawal. The new
+   group requires all approvals and all direct friendships.
 
 ## Content and renewal contract
 
-- The cooperative_content.php entry point owns policy, catalog, admission,
-  client,
-  derivative-byte sanitization and media
-  parts; models own all photo queries. The shared
-  cooperative_activation_allows_scope()
-  gate protects metadata and media. Export checks the current source and every
-  ancestor, image ownership, direct-file membership, public visibility and NSFW.
-  Administrator sessions and visitor unlocks cannot authorize cooperative
-  export.
-- The cooperative_content_api endpoint accepts POST with a header bearer. Its
-  bounded catalog returns eight photos plus an opaque continuation cursor, a
-  public
-  title and encrypted media capabilities. It never returns system keys, original
-  file URLs, local numeric identifiers or filesystem paths.
-- Client URLs use only the stored paired HTTPS base and fixed cooperative_media
-  route. Peer fields cannot choose arbitrary URLs. Server JSON transport retains
-  public-address DNS pinning, no redirects and existing size/time limits.
-- Media capabilities bind the source installation, group, membership revision,
-  source album, requester, peer generation, individual image, scope and lease
-  deadline. The source rechecks current grant and image policy at every read.
-  Visibility/NSFW/password changes, local withdrawal or local friendship
-  revocation
-  immediately block subsequent reads.
-- Only existing JPEG/WebP derivatives are served: thumbnails at 600/300 and
-  previews
-  up to 1600 pixels with smaller-derivative fallback. Missing derivatives
-  require
-  the normal thumbnail generation workflow. New photographs use complete
-  source-path
-  identities including extensions. Existing photographs keep their files and
-  metadata;
-  legacy files are eligible only when their stem has verified unique gallery
-  ownership,
-  including private and NSFW siblings. No mass regeneration is required.
-  Indexed, bounded candidate lookups avoid loading the whole gallery per
-  derivative.
-  Image copies and gallery clones preserve existing derivative bytes under new
-  names,
-  without decoding or re-encoding photographs.
-  Explicit deletion or rename removes confirmed shared cache artifacts before
-  changing
-  ownership; unknown membership refuses the mutation. A remaining public
-  photograph
-  cannot inherit private pixels from a removed sibling. Cooperative media also
-  checks
-  that the bounded source bytes remain unchanged before output.
-  Cooperative delivery strips JPEG application/comment metadata and WebP
-  EXIF/XMP/ICC
-  chunks in memory with an 8 MiB input bound. Malformed or animated containers
-  refuse.
-  GET never generates files or falls
-  back to originals. Already downloaded pixels cannot be recalled.
-- A content request may advance **one** technical verification step, only after
-  local approval. The browser resumes bounded work without turning missing
-  consent
-  into approval. Waiting/blocked participants stop automatic loading and leave a
-  retryable source. No scheduler is required for ordinary on-demand use; the
-  existing per-group CLI worker can keep active groups warm. Visible source
-  pages
-  refresh every 45 seconds to renew short-lived media links; hidden sources
-  pause
-  network refresh. Original gallery ownership and cursor pagination are
-  retained.
-- HTTP output is private/no-store and noindex. Images and links suppress
-  referrers.
-  Capabilities expire within the 120-second lease; infrastructure logs should
-  avoid
-  retaining credential-bearing query strings.
-- Withdrawal is durable before direct invalidation messages clear recipients'
-  technical leases. Notifications never forge another server's consent. Failed
-  destinations remain retryable. Unreachable peers are bounded by the original
-  maximum 120-second lease.
+- `cooperative_content.php` owns policy, catalog, admission, client,
+  derivative sanitation and media parts; models own photo SQL.
+  `cooperative_activation_allows_scope()` guards metadata and media. Export
+  requires current source and all ancestors, direct-file/image ownership,
+  public visibility and NSFW authorization. Admin sessions and visitor unlocks
+  confer no export right.
+- `cooperative_content_api` accepts POST and header bearer. It returns eight
+  photos, opaque continuation, public title and encrypted media capabilities.
+  Never expose system keys, original URLs, numeric local IDs or paths.
+  Use only the paired HTTPS origin and fixed `cooperative_media` route; peer
+  fields choose no arbitrary URL. Server JSON retains public-address DNS
+  pinning, redirect refusal and existing response/time bounds.
+- Bind each media capability to source installation/group/revision/album,
+  requester, peer generation, image, scope and lease deadline. Recheck
+  current grant and image policy on every read. Changes to visibility, NSFW,
+  password, local membership or local friendship immediately stop later reads.
+- Serve only existing JPEG/WebP derivatives: thumbnails 600/300 and previews
+  up to 1600 px, with smaller-derivative fallback. Use normal generation
+  for missing derivatives. GET never generates or serves originals. New
+  photos include source extension in the full path identity. Preserve old
+  files/metadata; legacy stems qualify only with verified unique ownership
+  among all gallery siblings, including private/NSFW. Use bounded indexed
+  candidate lookup rather than scanning the gallery. No bulk regeneration.
+  Copy/clone derivative bytes under new names without decoding or encoding.
+  Before rename/delete, remove confirmed shared artifacts; refuse unknown
+  membership. Retained public siblings must never inherit removed private
+  pixels. Check unchanged bounded source bytes before sending. Strip JPEG
+  APP/comment and WebP EXIF/XMP/ICC chunks in memory under 8 MiB input.
+  Refuse malformed/animated containers. Downloaded pixels cannot be recalled.
+- An approved content request may advance one technical verification step.
+  Resume bounded work without implying consent. Stop auto-loading blocked or
+  waiting sources and retain retry. Ordinary on-demand use needs no scheduler;
+  the existing CLI can warm active groups. Visible sources refresh links every
+  45 seconds; hidden sources pause network work. Retain owner and cursor.
+- Responses are private/no-store and noindex. Suppress image/link referrers.
+  Capabilities expire within 120 seconds; avoid credential query-string logs.
+  Persist withdrawal before notifying peers to invalidate technical leases.
+  Retry failed destinations. A notification never supplies peer consent and an
+  unreachable peer's authority cannot outlive the original 120-second lease.
 
 ## Compatibility and verification limits
 
-Old metadata references and proposals retain their exact permissions. Create a
-new
-photo-enabled proposal to share previews. No new migration is needed for
-content,
-email or successor groups.
+Keep exact permissions on old references/proposals; create a new photo-enabled
+proposal to share previews. Content, email and successor groups need no new
+migration. Private/password/NSFW albums, originals, merged timelines, in-place
+membership upgrades, credential rotation and coordinator transfer remain out
+of scope. Separate successor groups leave active membership intact.
 
-Private/password/NSFW albums, originals, a merged chronological timeline,
-in-place
-membership revision upgrades, credential rotation and coordinator transfer are
-outside this public-album version. Separate successor groups keep expansion
-reviewable without partially changing a working group.
-
-Regression tests use independent disposable SQLite installations, real domain
-services, captured mail and confined Chromium fixtures. They do not qualify
-deployment-specific HTTPS/DNS, shared-host timeouts, SMTP delivery or MySQL
-behavior
-between live servers. The tests do not modify a live gallery or mail account.
+Independent disposable SQLite, real services, captured mail and confined
+Chromium give regression evidence only. Real deployment HTTPS/DNS, shared-host
+timeouts, SMTP delivery and live peer MySQL remain unqualified. No live gallery
+or mail account is modified.
 
 ## Ownership and entry points
 
@@ -175,34 +112,22 @@ between live servers. The tests do not modify a live gallery or mail account.
 
 ## Identities and storage
 
-`cooperative_instance_id()` lazily allocates a stable opaque installation ID.
-`cooperative_album_identity($galleryId)` allocates a stable opaque album ID
-after the
-caller has authorized local ownership; `cooperative_album_local_id()` resolves
-it
-without authorizing access. Deleting the local gallery removes its mapping.
-Reusing
-the local numeric ID must never resurrect the old public identity.
+`cooperative_instance_id()` lazily assigns a stable opaque installation ID.
+`cooperative_album_identity($galleryId)` assigns an opaque album ID after caller
+ownership authorization. `cooperative_album_local_id()` resolves identity
+without authorization. Gallery deletion removes its mapping; reuse of a local
+numeric ID cannot resurrect a public album ID.
 
-The tables are `cooperative_identity`, `cooperative_albums`,
-`cooperative_peers` and `cooperative_groups`. Group state is a bounded JSON
-aggregate
-with a separate optimistic storage revision. This keeps a proposal, its exact
-consents
-and active membership in one atomic compare-and-set write. It avoids partially
-committed member/consent tables; JSON is not a remote authority import format.
-The membership revision changes only on activation, departure or suspension.
-The storage revision changes on every persisted transition, including each
-approval.
+`cooperative_identity`, `cooperative_albums`, `cooperative_peers` and
+`cooperative_groups` are dedicated tables. One bounded JSON aggregate keeps
+proposal, exact consent and active membership in one atomic CAS. Membership
+revision changes only on activation, departure or suspension. Every persisted
+transition, including partial approval, advances storage revision.
 
-Group storage is accessed through `cooperative_group_create()`,
-`cooperative_group_read()` and `cooperative_group_update()`. The update callback
-is
-trusted internal orchestration and should use only the documented reducers.
-Never deserialize a remote snapshot and save it as local state. A
-compare-and-set
-conflict requires reload and revalidation; do not blindly replay against changed
-state.
+Use `cooperative_group_create()`, `cooperative_group_read()` and
+`cooperative_group_update()` with trusted internal orchestration and documented
+reducers. JSON is local state, never import authority from a remote snapshot.
+On CAS conflict, reload and revalidate before retry.
 
 ## Pairing and credentials
 
@@ -266,79 +191,47 @@ must establish new trust rather than silently reusing old consent.
 
 ## Proposals and unanimous approval
 
-Reducers take trusted local aggregate state and return new state without I/O:
+Trusted pure reducers:
+- `cooperative_group_propose()` admits initial membership, one-member expansion
+  or exact renewal. At most one pending proposal; active grants stay unchanged.
+- `cooperative_group_approve()` records one independently authenticated actor's
+  exact digest approval, idempotently.
+- `cooperative_group_decline()` and `cooperative_group_expire()` discard pending
+  state without changing active membership.
+- `cooperative_group_activate()` requires all exact consents and current direct
+  friendships, then advances membership revision.
+- `cooperative_group_leave()` immediately removes one's own membership and its
+  pending proposal. Remaining members may continue if the coordinator remains.
+- `cooperative_group_suspend()` invalidates active sharing and pending state.
+  Resume with a new proposal and new consents.
 
-- `cooperative_group_propose()`: initial membership, one-member expansion, or
-  exact
-  membership renewal. At most one pending proposal. It never changes active
-  grants.
-- `cooperative_group_approve()`: one independently authenticated participant's
-  consent
-  to an exact proposal digest. Calling it twice with the same actor is
-  idempotent.
-- `cooperative_group_decline()` and `cooperative_group_expire()`: discard the
-  pending
-  proposal without changing existing active membership.
-- `cooperative_group_activate()`: require all exact consents and verified
-  current
-  direct friendships, then advance membership revision.
-- `cooperative_group_leave()`: immediately remove one's own membership and
-  pending
-  proposal. The remaining group can continue when its coordinator remains.
-- `cooperative_group_suspend()`: invalidate active sharing and pending
-  proposals.
-  Resuming requires a new proposal and new consents.
+The digest binds protocol, proposal/group/coordinator IDs, base membership
+revision, public audience, validity, each member/album and each scope. Sort
+participants and scopes, reject duplicate/unknown fields and allow only public
+audience. Existing albums/scopes stay unchanged during expansion. A+B share
+while C waits; adding C needs all three exact consents and direct A–B, A–C,
+B–C evidence. UI may record the inviter's own authorized approval; a reducer
+never invents it. Scope/album replacement or excluding another member requires
+a future explicit consent workflow.
 
-A proposal digest binds protocol version, proposal ID, group/coordinator IDs,
-base
-membership revision, public audience, validity timestamps, every member/album
-and every
-scope. Canonicalization sorts participants and scopes, rejects duplicates and
-unknown
-fields, and accepts only public audience. Existing participants' albums/scopes
-cannot
-be changed as a side effect of inviting a new participant.
-
-A+B remain active while C waits. Neither C nor its album participates until A, B
-and C
-approve the same digest and Aâ€“B, Aâ€“C and Bâ€“C have current verified
-evidence.
-The invitation UI may automatically record the inviter's own authorized
-approval,
-but the reducer deliberately never forges that approval on their behalf.
-At present changing existing album/scope grants and excluding another member are
-not implemented; they must get explicit consent workflows.
-
-The friendship resolver returns a 64-character lowercase SHA-256 evidence stamp
-produced by `cooperative_friendship_stamp()` from BOTH directly verified current
-credential generations in canonical
-pair order. Unknown/inactive/expired evidence returns null or throws.
-A boolean true is not accepted. For nonlocal pairs the future adapter must
-obtain
-independent verified evidence; a coordinator assertion alone is insufficient.
-Active groups retain these stamps and compare them on every access decision.
-Renewed/rotated friendships therefore cannot reactivate an old grant
-automatically.
-A caller can propose the same membership again and collect fresh unanimous
-consent.
+The resolver returns a 64-character lowercase SHA-256
+`cooperative_friendship_stamp()` from both current verified credential
+generations in canonical pair order. Unknown/inactive/expired evidence returns
+null or throws; Boolean true is invalid. Nonlocal pairs require independently
+verified evidence, never coordinator assertion. Compare retained stamps at
+each access. Renewal/rotation cannot reactivate old sharing; propose unchanged
+membership with fresh unanimous consent.
 
 ## Read authorization boundary
 
-`cooperative_group_allows()` requires an active exact membership revision, a
-requester
-in that group, a locally owned album with the requested scope, current matching
-friendship evidence for the whole group, and a source-policy callback returning
-literal true. Unknown evidence and policy exceptions deny access.
-It refuses exporting another participant's album.
-
-The source-policy adapter remains mandatory. It must resolve the local album and
-enforce the existing visibility, NSFW and media authorization services,
-including
-available/missing/unknown behavior. The current foundation deliberately supplies
-no
-permissive production adapter. Authentication, group policy and source
-authorization
-must all succeed before any response bytes or media URLs are issued.
+`cooperative_group_allows()` requires exact active membership revision,
+requester membership, locally owned album and scope, and current matching
+whole-group friendship proof. Its mandatory source callback must return
+literal true after resolving the local album and checking existing visibility,
+NSFW/media and three-state schema policy. Unknown evidence, exceptions or
+re-export of another owner's album deny. The foundation has no permissive
+default adapter. Authenticate and authorize group/source before emitting any
+bytes or media URLs.
 
 ## Bilateral pairing backend
 
@@ -746,123 +639,62 @@ Admin workflow described above build on this authority.
 
 ## Fresh verification, activation and metadata authorization
 
-Each installation independently verifies every other participant over its
-directly
-paired origin. The coordinator cannot deliver a preassembled approval package or
-activate another server. Existing pending records remain compatible;
-verification
-fields are added to their JSON aggregate lazily. No new migration is required.
+Every installation independently queries other participants through direct
+pairings. A coordinator cannot submit prebuilt approval proof or activate
+another server. Existing pending aggregates gain verification fields lazily,
+without a migration.
 
-The existing Admin action route adds these explicit CSRF-protected operations:
+The Admin route requires CSRF and implements:
+1. `verify_start(group_id, revision)` requires effective local approval, clears
+   old authorization and sets `verification.round_id` and fixed deadline.
+   Renewal deliberately pauses local metadata until the full round succeeds.
+2. `verify_peer(group_id, revision, round_id, peer_id)` reserves a storage
+   revision and removes that peer's prior receipt before one outbound request
+   outside SQL transactions. A failure cannot retain old success and may
+   advance the revision; reload before retry.
+3. `activate(group_id, revision, round_id)` verifies all direct replies, local
+   consent, source policy and both endpoint generations per friendship edge.
+   The canonical reducer first publishes membership revision 1. Renewal
+   preserves revision and refuses graph changes. Repeating finalization with
+   the same current completed round never rewrites state or extends authority.
 
-1. `verify_start` takes `group_id` and local storage `revision`. It requires an
-   effective
-   local approval, clears any old local authorization lease, and returns a fresh
-   `verification.round_id` with a fixed deadline. Starting renewal intentionally
-   pauses
-   local metadata authority until the full round completes.
-2. `verify_peer` additionally takes `round_id` and one `peer_id`. Before network
-   work it
-   reserves a new storage revision and removes that peer's previous receipt.
-   Failures
-   therefore cannot leave an earlier successful check in place. A failed
-   operation may
-   have advanced the storage revision; reload local state before retrying. One
-   action
-   makes one remote request, outside SQL transactions.
-3. `activate` takes `group_id`, the current storage `revision` and `round_id`.
-   It checks
-   every direct response, the local consent snapshot, source policy and both
-   endpoint
-   generations for every friendship edge. Initial finalization uses the
-   canonical
-   reducer to create membership revision 1. Renewal preserves that membership
-   revision
-   and refuses any changed friendship graph. Retrying a completed finalization
-   with
-   the same current round does not rewrite state or extend its deadline.
+Peer `verify` binds the round nonce as required opaque `challenge` in the
+decision request/reply, alongside sender, recipient, group and digest. Reject
+old or malformed replies, absent challenge/edge and forwarded claims.
+Verification receipts stay separate from diagnostics. Each queried participant
+supplies only its own generations; combine both independently verified
+endpoints for each edge.
 
-Peer action `verify` adds a required opaque `challenge` to the normal decision
-request
-and reply. The challenge is the local round nonce; sender, recipient, group and
-digest
-remain bound as before. Old replies, missing challenge support, missing edges,
-forwarded
-claims and malformed responses fail closed. Verification receipts live
-separately from
-ordinary diagnostic observations. Only directly queried participants supply
-their own
-credential-generation maps; a complete graph combines both independently
-observed
-endpoints of every edge.
+`COOPERATIVE_VERIFICATION_TTL` is 120 seconds from the start of collection
+for both round and lease. Activation/last response cannot reset it. Slow
+or failed rounds expire; stale leases deny access even for stored `active`
+membership. CLI renewal and one-step Admin progress retain the same deadline
+and never imply consent.
 
-`COOPERATIVE_VERIFICATION_TTL` is 120 seconds. The round and its resulting
-authorization
-lease share the same expiry, measured from **the start of collection**, not from
-the
-last response or activation. Slow or failed rounds expire without authority.
-There is
-a bounded renewal CLI and a one-step Admin orchestration action (described
-below).
-They preserve the same fixed deadline and never accept consent on behalf of a
-user. A source with a stale lease denies
-metadata reads even though its stored membership remains `active`.
-
-Activation is local and may be partial across installations. An installation
-without
-its own verified active revision refuses source access. Every participant must
-activate
-before its initial pending proposal expires; already active participants can
-renew
-unchanged consent after that original deadline, but a still-pending expired
-participant
-cannot complete the old proposal. The original body/digest are archived locally
-after
-activation so direct decision replies and later renewal remain bound to the same
-intent.
+Activation is local and can be partial. Every participant needs its own
+active verified revision before the initial proposal expires. Active
+participants may renew unchanged intent after expiry; an expired pending
+participant may not complete the proposal. Archive exact original body and
+digest locally for direct decision replies and later renewal.
 
 `cooperative_activation_allows_metadata($groupId, $requester, $bearer, $albumId, $revision)`
-is the reusable source-side gate for **local album metadata only**. It
-authenticates the
-direct system credential, requires the exact locally active membership revision
-and
-unexpired complete-graph lease, and rechecks all current local friendship
-generations
-and the anonymous source policy. It cannot authorize a remote album for
-re-export,
-a nonmember, another album, a visitor/Admin session, or an
-image/preview/original.
-The metadata HTTP exporter below uses this gate and restricts the fields it
-exposes.
-Individual media still require additional image authorization.
+authenticates the direct system credential, checks exact active revision and
+unexpired complete graph, and rechecks local friendship generations and
+anonymous source authorization. It admits local album metadata only. Refuse
+re-export, other albums, nonmembers, visitor/Admin sessions and all image
+bytes; media has separate checks.
 
-Local active `decline` immediately clears verification/lease state and suspends
-local
-membership at the next revision before notification delivery. Replays cannot
-restore it.
-An ordinary direct refresh that learns a negative decision or changed verified
-credentials also clears the local lease and collected round. Revoking a local
-direct
-friendship, disabling the feature, or losing verified source/schema readiness
-blocks
-local metadata authorization immediately. A remote change not yet observed may
-remain
-unknown only until the existing lease expires: this is a bounded maximum delay,
-not
-instant global revocation. Direct invalidation notifications accelerate
-revocation
-at reachable peers without extending this limit.
+Local active `decline` clears round/lease and suspends the next membership
+revision before notifying. Replay cannot restore it. A negative decision or
+changed verified key in direct refresh also clears local round/lease.
+Local friendship revoke, feature OFF or unverified source/schema stops local
+authorization immediately. Unobserved remote changes are bounded by the
+existing lease. Notifications speed invalidation but cannot extend it.
 
-Credential-generation changes cannot renew an already active group's old graph
-even
-when pending peers explicitly approve new generations. A new proposal is
-required;
-successor proposals provide explicit re-consent with a separate group identity.
-Ordinary source visibility
-restoration can reuse unchanged consent only while all other lease and
-generation
-conditions still hold. Photographs are neither transferred nor rendered by this
-layer.
+A credential-generation change requires a new proposal even if other members
+would approve the changed graph. Use a separately identified successor for
+re-consent. Visibility restoration reuses consent only with all unchanged
+valid lease/generation conditions. This layer never transfers/renders photos.
 
 ## Automatic verification progress and scheduled renewal
 
@@ -1057,57 +889,32 @@ remain.
 
 ## Public album metadata endpoint
 
-`POST cooperative_metadata_api` accepts a bounded JSON object with exactly
-`protocol`
-(integer 1), `sender_id`, `recipient_id`, `group_id`, `album_id` (opaque IDs),
-and
-`revision` (positive integer). Authentication is exclusively the direct system
-token
-in `Authorization: Bearer ...`; browser/Admin sessions and query, form or cookie
-tokens
-never substitute for that credential. GET is rejected. The existing JSON reader
-enforces
-the content type and 16 KiB input bound. The route belongs to
-`cooperative_galleries`.
+`POST cooperative_metadata_api` belongs to `cooperative_galleries`. Its JSON
+reader requires the content type, 16 KiB bound and exactly `protocol` (integer
+1), opaque `sender_id`, `recipient_id`, `group_id`, `album_id` and positive
+integer `revision`. Only the direct system token in
+`Authorization: Bearer ...` authenticates. Reject GET; browser/Admin
+sessions and query/form/cookie credentials never substitute.
 
-The source requires the exact active grant and nonexpired verification lease. It
-also
-requires its current anonymous public export policy, including every ancestor:
-private,
-unlisted, password-protected and NSFW sources are refused, as are unknown schema
-states.
-Local source policy and credential authority are checked before and after
-reading the
-label; a changed group storage revision during the read refuses the response.
-This
-endpoint does not initiate peer requests, renew a lease or write any records.
+Require exact active grant, unexpired lease and anonymous export for source
+plus ancestors. Private, unlisted, password-protected, NSFW and unknown
+schema refuse. Check source policy and credential before and after the
+label read; changed storage revision refuses. Never contact peers, renew
+leases or write records.
 
-A successful response contains `ok`, `protocol`, reversed
-`sender_id`/`recipient_id`,
-`group_id`, exact membership `revision`, `album: {album_id, title}`, and
-`authorization_expires_at` from the already checked lease. The title is bounded
-to 512
-Unicode characters. There are no numeric database IDs, raw model fields, folder
-paths,
-password fields, descriptions, photograph lists, image addresses or credentials
-in the
-response. Clients must treat the title as untrusted text and must not infer
-media access
-from a successful metadata read. No peer metadata consumer or public rendering
-is added
-in this stage.
+Return `ok`, `protocol`, reversed `sender_id`/`recipient_id`, `group_id`,
+exact membership `revision`, `album: {album_id, title}` and the checked
+`authorization_expires_at`. Limit title to 512 Unicode characters and treat
+it as untrusted text. Exclude numeric local IDs, model data, paths, passwords,
+descriptions, photo lists/URLs and credentials. Success authorizes no media.
+This metadata adapter adds no public renderer or peer metadata consumer.
 
-Replies use the shared private/no-store JSON, noindex and nosniff headers.
-Missing or
-invalid authority (including expired grants, wrong membership/album or withdrawn
-access)
-returns a bounded 403 `metadata_unauthorized`; invalid protocol is a bounded
-client error,
-while unavailable export data returns 503 `metadata_unavailable`. Raw exceptions
-are
-never returned. No production peer is contacted or endpoint deployment performed
-by the
-source implementation or its isolated tests.
+Use private/no-store JSON, noindex and nosniff. Invalid/missing/expired
+authority, wrong membership/album or withdrawal returns bounded
+403 `metadata_unauthorized`. Reject invalid protocol with a bounded client
+error; unavailable export returns 503 `metadata_unavailable`. Never leak
+exceptions. Source work and isolated tests perform no live deployment or
+production peer calls.
 
 ## Optional future extensions
 
@@ -1124,128 +931,43 @@ When deployed, use the existing migration lifecycle.
 
 ## Verification
 
-`cooperative_galleries_foundations_test.php` covers A+B+C unanimity, missing
-edges,
-pending isolation, expiry, replay, digest tampering, revision mismatch,
-source-policy
-refusal, departures, generation binding and authenticated encryption.
+Run the centrally discovered cooperative tests through the approved audit
+profiles. Keep service/controller and native browser tests distinct from
+disposable SQLite and substituted transport evidence. None establishes live
+HTTPS/DNS, SMTP, shared-host limits or real MySQL migration/locking behavior.
 
-`cooperative_galleries_storage_test.php` executes the migration's table
-definitions
-with MySQL-specific syntax adapted only for an isolated in-memory SQLite
-fixture.
-It tests durable IDs, peer isolation/rotation/revocation, stale writes, schema
-refusal,
-narrow revocation and deleted-gallery identity reuse. This is not a live MySQL
-migration/concurrency qualification.
+| Owner | Required evidence |
+| --- | --- |
+| `cooperative_galleries_foundations_test.php` | A/B/C unanimity, missing edges, pending isolation, expiry/replay, digest, revision, source policy, departure, generation binding and authenticated encryption. |
+| `cooperative_galleries_storage_test.php` | Real migration definitions adapted only for in-memory SQLite. Durable/reused-deleted-gallery identity, peer isolation/rotation/revocation, stale write, readiness refusal and narrow revocation. |
+| `cooperative_pairing_workflow_test.php`, `outbound_http_transport_test.php` | Real independent services, substituted transport, consent, hostile bootstrap, lost accept/confirm/revoke replies, expiry, concurrent revocation, re-pairing generations, OFF/schema refusal, exact Admin/CSRF/envelope. Controlled DNS/cURL decisions without external requests. |
+| `admin_cooperative_galleries_browser_test.mjs`, `admin_cooperative_proposals_browser_test.mjs` | Production shared modules in isolated Chromium. Friendship and all five proposal actions preserve URL/drawer/input, rebind after replacement, block duplicates and reject late reopened-drawer replies. Exercise source pagination, unrelated reference creation and successful draft reset. |
+| `cooperative_album_sources_test.php` | Actual source policy, model, preparation/controller on disposable SQLite. Inherited access, changed/deleted/cyclic/orphan sources, typed schema refusal before writes, exact scope, paging, projection, OFF, method and Admin. |
+| `cooperative_proposals_exchange_test.php` | Independent SQLite A/B/C and unrelated D, real services/controllers with in-process transport. Missing edges, lost delivery, exact retries, separate decisions, forged/forwarded claims, decline/concurrent decline, changed source, credential generations, unsupported expansion, expiry and OFF/missing/unknown refusal. |
+| `cooperative_activation_test.php` | Shared isolated exchange fixture without rerunning proposal suite. Nonce/edge, incomplete/failed rounds, independent active A/B/C, exact metadata, expiry and unchanged membership renewal, completion retry, source protection, local/remote/concurrent decline, changed B–C generation and OFF/schema refusal. Control expiry without sleeps. |
+| `cooperative_maintenance_test.php` | One-request progress, explicit consent, active-only renewal, fresh no-op, fixed window, lost reply, negative backoff, expired round, concurrent decline, Admin envelope and OFF/no storage. |
+| `admin_cooperative_proposals_test.php`, `cooperative_composition_test.php` | Real review HTML, escaping, exact consent fields, read-only/empty/stale/OFF, native fallback, mutation envelopes, parsed references and scope, duplicate/missing friendship, protection, immutable retry and retained draft. |
+| `cooperative_metadata_test.php` | Real approved disposable A/B/C export: exact allowlist, directed credentials, pending/expired/wrong grant, protection, Unicode, unknown schema, local revoke, OFF without query, read-only and controller method/header/content refusal. |
 
-`cooperative_pairing_workflow_test.php` runs both real pairing services on
-independent
-in-memory databases with an in-process transport. It covers consent, hostile
-bootstrap
-use, retries after lost accept/confirm/revoke replies, expiry, simultaneous
-revocation,
-re-pairing generations, narrow revocation, OFF/schema refusal and real
-controller
-Admin/CSRF/envelope behavior. `outbound_http_transport_test.php` exercises
-production
-transport decisions through controlled DNS/cURL responses with no external
-networking.
-`admin_cooperative_galleries_browser_test.mjs` uses the shared isolated Chromium
-runner
-to exercise production drawer and friendship modules: all actions preserve the
-URL and
-open panel, dynamic replacements stay intercepted, duplicate submits are
-blocked, errors
-and refresh retain input, and late responses cannot overwrite a reopened drawer.
-The PHP
-workflow also verifies actual rendered fragments, explicit acceptance, escaping
-and the
-non-JavaScript fallback. These tests do not qualify live HTTPS or MySQL locking.
+Network verification and remote catalogs persist finite nonce-bound aggregate
+ownership before network I/O. Concurrent requests wait. Failure/crash retains a
+30-second cooldown; successful remote catalogs are spaced one second per group.
+Never extend the verification/media deadlines or let a late response clear a
+newer owner or restore consent. Local reads consume no remote admission and
+remote catalogs are not cached.
 
-`cooperative_album_sources_test.php` exercises actual source policy, local
-model,
-member preparation and Admin controller on disposable SQLite: inherited
-restrictions,
-changed/deleted sources, cycles/orphans, typed schema refusal before writes,
-exact scopes,
-pagination, projection, capability OFF, method and administrator boundaries.
-
-`cooperative_proposals_exchange_test.php` uses independent SQLite databases for
-A/B/C
-and an unrelated peer D, real source/credential/proposal services and actual
-Admin
-controllers. It covers missing direct edges, lost delivery responses, exact
-retries,
-independent decisions, forged/forwarded claims, terminal decline, changed
-protection,
-credential generations, concurrent decline, unsupported expansion, expiry, OFF
-and
-missing/unknown schema refusal. Transport is an in-process substitute: live
-HTTPS and
-MySQL concurrency are not qualified by this fixture.
-
-`cooperative_activation_test.php` reuses the shared isolated exchange fixture
-without
-rerunning the proposal suite. It verifies nonce/edge rejection, incomplete and
-failed
-rounds, independently activated A/B/C, exact metadata authority, expired lease
-denial,
-renewal without membership changes, completed retry identity, source protection,
-local/observed remote decline, concurrent local decisions, changed B-C
-generations and
-feature/schema refusal. Expiry scenarios use controlled fixture state without
-sleeps.
-Live HTTPS and MySQL locking still require deployment qualification.
-
-All tests are discovered by the central audit. Run the audit profiles prescribed
-in AGENTS.md; do not substitute individual test loops.
-
-Network verification and public remote catalog reads reserve finite nonce-bound
-ownership in the existing group aggregate before contacting peers. Concurrent
-requests wait; failed/crashed operations retain a finite thirty-second cooldown.
-Successful remote catalogs have one-second admission spacing per group. These
-reservations cannot extend the fixed verification or media-ticket deadline, and
-late replies cannot clear a newer owner or restore withdrawn consent. Local
-catalog
-reads do not consume remote admission. No remote catalog cache is used.
-
-`cooperative_maintenance_test.php` verifies one-request progress steps,
-explicit-consent
-boundaries, active-only renewal, no-op fresh leases, fixed renewal windows,
-restart after
-lost responses, negative-consent backoff, expired round replacement and
-concurrent decline.
-It also exercises the actual Admin action envelope and capability-OFF no-storage
-behavior.
-
-`admin_cooperative_proposals_test.php` covers real review HTML, escaping, exact
-consent
-fields, read-only/empty rendering, UI mutation envelopes, stale submissions,
-capability
-OFF and the no-JavaScript fallback.
-`admin_cooperative_proposals_browser_test.mjs` exercises
-all five proposal action types, repeated dynamic controls, unchanged URL/open
-drawer,
-errors and stale completion after reopening with the real shared browser
-modules.
-
-`cooperative_composition_test.php` covers reference parsing, scopes,
-duplicate/missing
-friendships, protected sources, immutable retries, canonical UI responses and
-retained
-HTML drafts. The cooperative browser fixture covers reference/compose actions
-and draft
-preservation across source pagination, unrelated reference creation and
-successful reset.
-
-`cooperative_metadata_test.php` exercises real metadata export from disposable
-approved
-A/B/C installations: exact response allowlist, directed credentials,
-pending/expired and
-wrong grants, protected source refusal, Unicode bounds, unknown schema, local
-revocation,
-OFF-path query avoidance, read-only behavior and actual controller
-method/header/content
-refusals. Success-path transport remains a service-level fixture, not live HTTPS
-qualification.
+For cooperative media acceptance, `cooperative_content_admission_test.php`
+covers finite catalog ownership, success spacing, expired/failed owner recovery,
+concurrent readers, and stale responses after withdrawal. The content,
+completion and public Chromium owners cover independent source attribution,
+pagination, isolated refusal/retry, exact one-day captured-mail expiry and
+A+B to A+B+C requiring new consent and A–C trust. The derivative-bytes owner
+checks JPEG/WebP metadata stripping, progressive scans, malformed/oversize/
+animated/trailing refusal, supported path/extension collision handling and
+exclusive cache identity before rename/delete. Shared thumbnail identity-budget
+tests retain 10,000 unrelated rows, bounded candidates and literal wildcard/
+Unicode checks. Picture Manager copy retains owned encoded bytes under new
+names without regeneration. Both renderer modes and current Lightbox are
+separate registered coverage. Deployment uses separately provisioned HTTPS
+installations, actual migrations/derivatives and configured email; isolated
+fixtures cannot prove cross-server concurrent MySQL/HTTPS or inbox delivery.
