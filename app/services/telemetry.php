@@ -467,6 +467,7 @@ function telemetry_record_browser_events(array $events): array
         );
         telemetry_persist_browser_events($accepted, $references, $receivedAt);
         $receipt['stored'] = $receipt['accepted'];
+        telemetry_log_collection_recovery('client');
     } catch (Throwable) {
         telemetry_log_collection_failure('client');
         $receipt['stored'] = null;
@@ -517,10 +518,75 @@ function telemetry_persist_browser_events(array $accepted, array $references, st
         unset($delta);
     }
     ksort($sessions, SORT_STRING);
+    $hourly = telemetry_coalesce_browser_hourly_rows($hourly);
     // The first fourteen ordered values form the hourly unique key.
     usort($hourly, static fn(array $left, array $right): int =>
         array_slice($left, 0, 14) <=> array_slice($right, 0, 14));
     telemetry_model_store_collection($raw, array_values($sessions), $hourly);
+}
+
+/**
+ * Coalesce normalized hourly keys without changing per-sample DECIMAL conversion.
+ *
+ * This only handles the nonnegative values in accepted browser events. Values
+ * whose PDO string representation is not a plain decimal retain their original
+ * independent SQL rows. Bounded browser inputs keep scaled sums within int64.
+ *
+ * @param list<list<int|float|string>> $rows Hourly browser rows, one sample per row.
+ * @return list<list<int|float|string>> Hourly rows with compatible contributions combined.
+ */
+function telemetry_coalesce_browser_hourly_rows(array $rows): array
+{
+    if (PHP_INT_SIZE < 8 || count($rows) < 2) {
+        return $rows;
+    }
+
+    $aggregates = [];
+    $unmerged = [];
+    foreach ($rows as $row) {
+        if (preg_match('/\A([0-9]{1,10})(?:\.([0-9]+))?\z/', (string) $row[16], $parts) !== 1) {
+            $unmerged[] = $row;
+            continue;
+        }
+        // PDO binds these values as decimal strings. Round each contribution to
+        // the column's four decimal places before performing exact integer addition.
+        $fraction = str_pad($parts[2] ?? '', 5, '0');
+        $units = (int) $parts[1] * 10000 + (int) substr($fraction, 0, 4)
+            + (int) ($fraction[4] >= '5');
+        $key = serialize(array_slice($row, 0, 14));
+        if (!isset($aggregates[$key])) {
+            $row[16] = $row[17] = $row[18] = $units;
+            $aggregates[$key] = $row;
+            continue;
+        }
+        $aggregate = &$aggregates[$key];
+        $aggregate[14] += $row[14];
+        $aggregate[15] += $row[15];
+        $aggregate[16] += $units;
+        $aggregate[17] = min($aggregate[17], $units);
+        $aggregate[18] = max($aggregate[18], $units);
+        $aggregate[19] = max($aggregate[19], $row[19]);
+        unset($aggregate);
+    }
+
+    foreach ($aggregates as $row) {
+        $row[16] = telemetry_format_hourly_decimal($row[16]);
+        $row[17] = telemetry_format_hourly_decimal($row[17]);
+        $row[18] = telemetry_format_hourly_decimal($row[18]);
+        $unmerged[] = $row;
+    }
+    return $unmerged;
+}
+
+/**
+ * Format a nonnegative scaled DECIMAL(20,4) without using floating point.
+ *
+ * @param int $units Count of ten-thousandths.
+ * @return string Plain decimal text for PDO binding.
+ */
+function telemetry_format_hourly_decimal(int $units): string
+{
+    return intdiv($units, 10000) . '.' . str_pad((string) ($units % 10000), 4, '0', STR_PAD_LEFT);
 }
 
 /**
@@ -532,6 +598,13 @@ function telemetry_persist_browser_events(array $accepted, array $references, st
 function telemetry_log_collection_failure(string $source): void
 {
     try {
+        if (function_exists('Gallery\\Core\\admin_log_incident_load')) {
+            \Gallery\Core\admin_log_incident_load();
+        }
+        if (function_exists(__NAMESPACE__ . '\\admin_log_incident_observe')) {
+            admin_log_incident_observe('telemetry.ingest_failed', 'write_failed', [], 'warning', $source);
+            return;
+        }
         admin_log_event(
             'warning',
             'telemetry.ingest_failed',
@@ -545,6 +618,26 @@ function telemetry_log_collection_failure(string $source): void
         );
     } catch (Throwable) {
         // Telemetry and its diagnostics cannot interrupt delivery or its HTTP receipt.
+    }
+}
+
+/**
+ * Confirm a successful collection write for this independently recoverable producer.
+ *
+ * @param 'client'|'server' $source Trusted caller category.
+ * @return void Records recovery when a prior incident is present.
+ */
+function telemetry_log_collection_recovery(string $source): void
+{
+    try {
+        if (function_exists('Gallery\\Core\\admin_log_incident_load_if_present')) {
+            \Gallery\Core\admin_log_incident_load_if_present('telemetry.ingest_failed', $source);
+        }
+        if (function_exists(__NAMESPACE__ . '\\admin_log_incident_recover')) {
+            admin_log_incident_recover('telemetry.ingest_failed', $source);
+        }
+    } catch (Throwable) {
+        // A recovery diagnostic cannot change the confirmed collection receipt.
     }
 }
 
@@ -963,6 +1056,7 @@ function telemetry_record_media_served_event(
         } else {
             telemetry_model_store_collection([$rows['raw']], [], [$rows['hourly']]);
         }
+        telemetry_log_collection_recovery('server');
         telemetry_ensure_current_semantics_marker();
     } catch (Throwable) {
         telemetry_log_collection_failure('server');

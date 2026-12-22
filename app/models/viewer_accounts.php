@@ -100,15 +100,20 @@ function viewer_account_model_capacity_lock(string $stateKey, string $now): int
  *
  * @param string $stateKey Stable singleton capacity-state key.
  * @param string $now Shared SQL timestamp for the updated count.
+ * @param ?int $lockedCount Previously observed counter value under the current lock, when available.
  * @return int Current number of viewer accounts.
  */
 function viewer_account_model_capacity_recount_locked(
     string $stateKey,
     string $now,
+    ?int $lockedCount = null,
 ): int {
     $count = (int) db()
         ->query('SELECT COUNT(*) FROM viewer_accounts')
         ->fetchColumn();
+    if ($count === $lockedCount) {
+        return $count;
+    }
     db()
         ->prepare(
             'UPDATE viewer_account_state SET account_count = ?, updated_at = ? WHERE state_key = ?',

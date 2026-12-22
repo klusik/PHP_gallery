@@ -57,6 +57,10 @@ const ADMIN_LOG_INCIDENT_SLOT_SCOPES = [
     'auth.schema_inspection_unavailable' => ['default', 'other'],
     'seo.request_guard_rejected' => ['default'],
     'telemetry.database_observer_flush_failed' => ['default'],
+    'telemetry.ingest_failed' => ['client', 'server'],
+    'thumbnail_warmup.disabled' => ['default'],
+    'thumbnail_warmup.busy' => ['default'],
+    'thumbnail_warmup.empty' => ['default'],
     'admin_log.archive_maintenance_failed' => ['default'],
 ];
 

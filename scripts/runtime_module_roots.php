@@ -402,6 +402,18 @@ return [
             'Gallery\\Services\\admin_log_incident_observe',
             'Gallery\\Services\\admin_log_incident_recover',
         ],
+        'Gallery\\Services\\telemetry_log_collection_failure' => [
+            'Gallery\\Core\\admin_log_incident_load',
+            'Gallery\\Services\\admin_log_incident_observe',
+        ],
+        'Gallery\\Services\\telemetry_log_collection_recovery' => [
+            'Gallery\\Core\\admin_log_incident_load_if_present',
+            'Gallery\\Services\\admin_log_incident_recover',
+        ],
+        'Gallery\\Services\\thumbnail_warmup_log_refusal' => [
+            'Gallery\\Core\\admin_log_incident_load',
+            'Gallery\\Services\\admin_log_incident_observe',
+        ],
         'Gallery\\Services\\seo_request_guard_status' => [
             'Gallery\\Core\\admin_log_incident_load_if_present',
             'Gallery\\Services\\admin_log_incident_buffer',

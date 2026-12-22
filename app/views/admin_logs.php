@@ -267,6 +267,9 @@ function view_render_admin_logs_live(array $viewModel): void
     );
     $category = (string) ($viewModel['category'] ?? '');
     $timeSort = (string) ($viewModel['time_sort'] ?? 'desc');
+    $rangeInput = (array) ($viewModel['range_input'] ?? ['time_range' => 'all']);
+    $rangeError = (string) ($viewModel['range_error'] ?? '');
+    $customRange = ($rangeInput['time_range'] ?? '') === 'custom';
     $grouped = !empty($viewModel['grouped']);
     $pageSize = (int) ($viewModel['page_size'] ?? 150);
     $currentPage = (int) ($viewModel['current_page'] ?? 1);
@@ -333,11 +336,14 @@ function view_render_admin_logs_live(array $viewModel): void
                 . '<span data-export-job-error role="status">' . e((string) ($job['error_code'] ?? '')) . '</span>'
                 . '<button type="button" class="ui-button ui-button--quiet" data-export-job-toggle hidden>'
                 . e((string) ($labels['job_pause'] ?? 'Pause')) . '</button>'
-                . '<a class="ui-button ui-button--secondary" data-export-job-download href="' . e($downloadUrl) . '"'
+                . '<a class="ui-button ui-button--secondary" data-export-job-download href="'
+                . e($downloadUrl . ($zip ? '&bundle=1' : '')) . '"'
                 . (empty($job['download_ready']) ? ' hidden' : '') . '>'
-                . e((string) ($zip ? ($labels['job_manifest'] ?? 'Download manifest') : ($labels['job_download'] ?? 'Download')))
-                . '</a><details data-export-job-parts' . (empty($job['parts']) ? ' hidden' : '') . '><summary>'
-                . e((string) ($labels['job_parts'] ?? 'ZIP parts')) . '</summary><div>';
+                . e((string) ($zip ? ($labels['job_bundle'] ?? 'Download complete ZIP') : ($labels['job_download'] ?? 'Download')))
+                . '</a><details data-export-job-parts' . (!$zip || empty($job['download_ready']) ? ' hidden' : '') . '><summary>'
+                . e((string) ($labels['job_parts'] ?? 'ZIP parts')) . '</summary>'
+                . '<a href="' . e($downloadUrl) . '">'
+                . e((string) ($labels['job_manifest'] ?? 'Download manifest')) . '</a><div>';
             for ($part = 1; $part <= (int) ($job['parts'] ?? 0); $part++) {
                 echo '<a href="' . e($downloadUrl . '&part=' . $part) . '">' . e((string) $part) . '</a> ';
             }
@@ -364,11 +370,13 @@ function view_render_admin_logs_live(array $viewModel): void
             . e($exportUrl) . '">' . $csrfHtml
             . '<button type="submit" name="export_all_zip" value="1" class="ui-button ui-button--secondary">'
             . e((string) ($labels['export_all_zip'] ?? 'Export all logs ZIP'))
-            . '</button></form><a class="ui-button ui-button--secondary" href="'
+            . '</button></form><a class="ui-button ui-button--secondary" data-admin-log-diagnostic-export href="'
             . e((string) ($urls['export_diagnostic'] ?? ''))
             . '">'
             . e((string) ($labels['export_diagnostic'] ?? 'Download diagnostic summary'))
-            . '</a><span class="ui-feedback admin-log-filter-state" data-ui-state="info" data-admin-log-live-state aria-live="polite"></span></div></div><form method="get" action="'
+            . '</a><span class="ui-feedback admin-log-filter-state" data-ui-state="'
+            . ($rangeError === '' ? 'info' : 'error')
+            . '" data-admin-log-live-state aria-live="polite">' . e($rangeError) . '</span></div></div><form method="get" action="'
             . e((string) ($urls['index'] ?? ''))
             . '" class="admin-log-filter-grid" data-admin-log-filter-form data-admin-log-live-url="'
             . e((string) ($urls['live'] ?? ''))
@@ -412,6 +420,16 @@ function view_render_admin_logs_live(array $viewModel): void
                 . '>'
                 . e((string) $label)
                 . '</option>';
+    }
+    echo '</select></div>';
+    echo '<div class="ui-field admin-log-filter-control"><label class="ui-field__label" for="admin-log-time-range">'
+        . e((string) ($labels['time_range'] ?? 'Time range'))
+        . '</label><select class="ui-field__control" id="admin-log-time-range" name="time_range"'
+        . ' aria-controls="admin-log-custom-range" data-admin-log-live-filter>';
+    foreach ((array) ($viewModel['range_options'] ?? ['all' => 'All time']) as $value => $label) {
+        echo '<option value="' . e((string) $value) . '"'
+            . ($value === ($rangeInput['time_range'] ?? '') ? ' selected' : '')
+            . '>' . e((string) $label) . '</option>';
     }
     echo '</select></div>';
     echo
@@ -524,7 +542,23 @@ function view_render_admin_logs_live(array $viewModel): void
         '<div class="admin-log-filter-actions"><button type="submit" class="ui-button">'
             . e((string) ($labels['apply_filters'] ?? 'Apply filters'))
             . '</button></div>';
-    echo '</form></section>';
+    echo '<a class="ui-button ui-button--quiet" href="'
+        . e((string) ($urls['reset_severity'] ?? '')) . '">'
+        . e((string) ($labels['reset_filters'] ?? 'Reset filters')) . '</a>';
+    echo '<fieldset class="admin-log-custom-range" id="admin-log-custom-range"'
+        . ($customRange ? '' : ' hidden disabled') . '><legend>'
+        . e((string) ($viewModel['range_timezone'] ?? '')) . '</legend>';
+    foreach ([
+        'time_from_date' => 'date', 'time_from_clock' => 'time',
+        'time_to_date' => 'date', 'time_to_clock' => 'time',
+    ] as $name => $type) {
+        echo '<div class="ui-field"><label class="ui-field__label" for="admin-log-' . e($name) . '">'
+            . e((string) ($labels[$name] ?? $name))
+            . '</label><input class="ui-field__control" id="admin-log-' . e($name)
+            . '" type="' . $type . '" name="' . e($name)
+            . '" value="' . e((string) ($rangeInput[$name] ?? '')) . '" data-admin-log-live-filter></div>';
+    }
+    echo '</fieldset></form></section>';
 
     echo
         '<section class="ui-surface" data-admin-log-results><div class="admin-log-results-header"><h2>'
@@ -584,6 +618,10 @@ function view_render_admin_logs_live(array $viewModel): void
             . '">'
             . e((string) ($labels['complete_export'] ?? 'Queue complete TXT export'))
             . '</button>';
+    echo '<button type="submit" name="complete_export" value="zip" form="admin-log-bulk-form" formaction="'
+        . e((string) ($urls['export_text'] ?? ''))
+        . '" class="ui-button ui-button--secondary" data-admin-log-save-selection>'
+        . e((string) ($labels['filtered_zip'] ?? 'Queue ZIP for scope')) . '</button>';
     if (in_array('completed', array_column($exportJobs, 'status'), true)) {
         echo '<label class="admin-log-export-replacement"><input type="checkbox" '
             . 'name="replace_oldest_export" value="1" form="admin-log-bulk-form"> '
@@ -609,7 +647,7 @@ function view_render_admin_logs_live(array $viewModel): void
         'grouped' => $grouped ? '1' : '0',
         'per_page' => (string) $pageSize,
         'log_page' => (string) ($viewModel['current_page'] ?? 1),
-    ] as $name => $value) {
+    ] + $rangeInput as $name => $value) {
         echo
             '<input type="hidden" name="'
                 . $name

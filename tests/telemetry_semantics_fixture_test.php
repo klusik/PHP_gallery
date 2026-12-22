@@ -216,5 +216,25 @@ namespace {
         'Missing session.started must not erase the observed page view or session.',
     );
 
+    if (PHP_INT_SIZE >= 8) {
+        $key = ['2026-09-19 08:00:00', 'page.load', 'gallery', 'gallery', 1, 0,
+            'chrome', 'linux', 'desktop', 'lg', '', 'direct', 'unknown', 'unknown'];
+        $secondImage = $key;
+        $secondImage[5] = 2;
+        $contributions = \Gallery\Services\telemetry_coalesce_browser_hourly_rows([
+            [...$key, 1, 1, 1.23445, 1.23445, 1.23445, '2026-09-19 08:00:01'],
+            [...$key, 1, 1, 1.23444, 1.23444, 1.23444, '2026-09-19 08:00:02'],
+            [...$secondImage, 1, 1, 1.0, 1.0, 1.0, '2026-09-19 08:00:03'],
+        ]);
+        telemetry_semantics_fixture_assert(
+            count($contributions) === 2
+                && array_slice($contributions[0], 14) === [
+                    2, 2, '2.4689', '1.2344', '1.2345', '2026-09-19 08:00:02',
+                ]
+                && array_slice($contributions[1], 0, 14) === $secondImage,
+            'Coalescing must preserve per-sample decimal rounding, receipt time and distinct keys.',
+        );
+    }
+
     echo "telemetry_semantics_fixture_test: ok\n";
 }

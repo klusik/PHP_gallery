@@ -41,6 +41,7 @@ use function Gallery\Core\request_method;
 use function Gallery\Services\thumbnail_warmup_enabled;
 use function Gallery\Services\thumbnail_warmup_log_candidate_summary;
 use function Gallery\Services\thumbnail_warmup_log_event;
+use function Gallery\Services\thumbnail_warmup_log_refusal;
 use function Gallery\Services\thumbnail_warmup_log_request_context;
 use function Gallery\Services\thumbnail_warmup_normalize_items;
 use function Gallery\Services\thumbnail_warmup_process_items;
@@ -88,15 +89,10 @@ function cms_thumbnail_warmup(): void
             'busy' => false,
         ];
         if ($rawItemsJson !== '') {
-            thumbnail_warmup_log_event(
-                'info',
-                'thumbnail_warmup.empty',
+            thumbnail_warmup_log_refusal(
+                'empty',
                 'Background thumbnail warmup endpoint was triggered without usable candidates.',
-                array_merge(thumbnail_warmup_log_request_context(), $response, [
-                    'raw_items_json_length' => strlen($rawItemsJson),
-                    'json_error' => json_last_error_msg(),
-                ]),
-                ['severity' => 'notice'],
+                0,
             );
         }
         echo json_encode(

@@ -34,6 +34,7 @@ const css = await readFile(new URL('../public/assets/styles/admin-logs.css', imp
 const labels = {
     job_building: 'Exporting', job_completed: 'Completed', job_pause: 'Pause',
     job_resume: 'Resume', job_estimate: '{rate} records/s · about {seconds} s left',
+    job_storage: '{retained}/{limit} retained · {active} active · {used}/{quota} MiB',
     export_failed: 'Unable to export logs.',
 };
 let checkpoints = 0;
@@ -48,7 +49,8 @@ const server = createServer(async (request, response) => {
         case '/':
             response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(`<!doctype html>
                 <meta name="viewport" content="width=device-width, initial-scale=1">
-                <style>${css}</style><details class="admin-log-export-jobs" open><summary>Export jobs</summary>
+                <style>${css}</style><details class="admin-log-export-jobs" open><summary>Export jobs
+                <span data-export-job-storage>0/2 retained · 1 active · 0.0/448 MiB</span></summary>
                 <form method="post" class="admin-log-export-job" data-export-job data-active="1" action="/batch"
                     data-labels='${JSON.stringify(labels)}'>
                     <input type="hidden" name="process_export_job" value="owned">
@@ -58,13 +60,23 @@ const server = createServer(async (request, response) => {
                     <progress data-export-job-progress aria-label="Export progress" max="100" value="0"></progress>
                     <span data-export-job-estimate></span><span data-export-job-error role="status"></span>
                     <button type="button" data-export-job-toggle hidden>Pause</button>
-                    <a data-export-job-download href="/result" hidden>Download</a>
-                    <details data-export-job-parts hidden><summary>ZIP parts</summary><div></div></details>
+                    <a data-export-job-download href="/result?bundle=1" hidden>Download complete ZIP</a>
+                    <details data-export-job-parts hidden><summary>ZIP parts</summary>
+                        <a href="/result">Download manifest</a><div></div>
+                    </details>
                     <button type="submit" value="cancel">Cancel</button>
                     <button type="submit" value="delete" hidden>Delete</button>
                 </form></details><div id="results"></div><script>${script}
                 setupAdminLogStatusForms();</script>`);
             return;
+        case '/batch?export_storage=1': {
+            assert.equal(request.method, 'GET');
+            response.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify({
+                retained: deleted ? 0 : 1, active: 0, max_retained: 2,
+                bytes: deleted ? 0 : 1048576, max_bytes: 448 * 1048576,
+            }));
+            return;
+        }
         case '/batch': {
             let body = '';
             for await (const chunk of request) body += chunk;
@@ -87,12 +99,13 @@ const server = createServer(async (request, response) => {
                 status: done ? 'completed' : 'building', busy,
                 written_rows: checkpoints, expected_rows: 3, output_bytes: 500,
                 download_ready: done, rows_per_second: 2, next_batch_rows: 100,
+                format: 'zip', parts: done ? 2 : 0,
                 progress_percent: done ? 100 : checkpoints * 20,
             }));
             inFlight--;
             return;
         }
-        case '/result':
+        case '/result?bundle=1':
             response.writeHead(deleted ? 404 : 200, {'Content-Type': 'text/plain'}).end(deleted ? '' : 'Verified export');
             return;
         default:
@@ -127,8 +140,11 @@ try {
                 permittedCheckpoints = 3;
                 await evaluate('setTimeout(() => location.reload(), 0)');
                 await waitFor("document.querySelector('[data-export-job-phase]')?.textContent === 'Completed'");
+                await waitFor("document.querySelector('[data-export-job-storage]')?.textContent === '1/2 retained · 0 active · 1.0/448 MiB'");
                 assert.equal(await evaluate("document.querySelector('progress').value"), 100);
                 assert.equal(await evaluate("document.querySelector('[value=cancel]').hidden"), true);
+                assert.equal(await evaluate("document.querySelector('[data-export-job-parts] div a').search"), '?part=1');
+                assert.equal(await evaluate("document.querySelector('[data-export-job-parts] > a').search"), '');
                 assert.equal(await evaluate("(async () => (await fetch(document.querySelector('[data-export-job-download]').href)).text())()"),
                     'Verified export');
                 await evaluate("document.querySelector('[value=delete]').click()");
@@ -136,6 +152,7 @@ try {
                 allowDelete = true;
                 await evaluate("document.querySelector('[value=delete]').click()");
                 await waitFor("!document.querySelector('[data-export-job]')");
+                await waitFor("document.querySelector('[data-export-job-storage]')?.textContent === '0/2 retained · 0 active · 0.0/448 MiB'");
                 assert.equal(deleted, true);
                 assert.equal(maxInFlight, 1);
                 await evaluate("document.querySelector('#results').textContent = 'PASS Admin export jobs browser'");

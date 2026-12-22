@@ -158,12 +158,23 @@ function cms_thumbnail_file_has_valid_geometry(
 }
 
 /**
+ * Allow inline derivative repair only for authorized administrator browsing.
+ *
+ * @return bool Whether a GET may use the legacy request-time repair path.
+ */
+function cms_public_media_can_repair(): bool
+{
+    return request_method() === 'GET'
+        && !public_visual_preview_is_active($_GET)
+        && current_user() !== null;
+}
+
+/**
  * Resolve a thumbnail response file, preserving exact read-only editor preload and visual preview.
  *
- * Public thumbnail URLs may touch the filesystem because the browser is asking
- * for a specific derivative. Invalid aspect-ratio variants are deleted and are
- * never streamed in ordinary requests; visual preview returns only an existing
- * valid derivative and never repairs it.
+ * The legacy URL serves a concrete derivative and keeps the existing geometry
+ * checks. Inline repair is available to authorized administrator GET requests.
+ * Public requests, probes and visual preview use existing derivatives.
  *
  * @param array{id:int|string,gallery_id:int|string,relative_path:string,filename?:string,thumbnail_source_identity_version?:int|string|null,width?:int|string|null,height?:int|string|null} $image Persisted thumbnail source identity and optional fallback geometry.
  * @param array{folder_path:string} $gallery Owning gallery folder used to constrain source and derivative paths.
@@ -204,6 +215,7 @@ function cms_resolve_thumbnail_response_file(
             $gallery,
             $size,
             $format,
+            cms_public_media_can_repair(),
         );
     }
 
@@ -328,6 +340,15 @@ function cms_thumb(): void
     ]);
     send_conditional_file_headers($path, $cacheControl);
     header('Content-Length: ' . $bytes);
+    if (request_method() === 'HEAD') {
+        gallery_benchmark_media_request_finish($benchmarkMediaRequest, [
+            'finish_reason' => 'head',
+            'expected_bytes' => 0,
+            'readfile_bytes' => 0,
+            'http_status' => http_response_code() ?: 200,
+        ]);
+        return;
+    }
     gallery_benchmark_media_request_mark(
         $benchmarkMediaRequest,
         'stream_begin',
@@ -482,6 +503,15 @@ function cms_public_thumb(): void
     ]);
     send_conditional_file_headers($path, $cacheControl);
     header('Content-Length: ' . $bytes);
+    if (request_method() === 'HEAD') {
+        gallery_benchmark_media_request_finish($benchmarkMediaRequest, [
+            'finish_reason' => 'head',
+            'expected_bytes' => 0,
+            'readfile_bytes' => 0,
+            'http_status' => http_response_code() ?: 200,
+        ]);
+        return;
+    }
     gallery_benchmark_media_request_mark(
         $benchmarkMediaRequest,
         'stream_begin',
@@ -581,7 +611,7 @@ function cms_public_media(): void
         'session_release_end',
     );
     // $displayFile stores the browser-displayable file selected for public viewing.
-    $displayFile = image_public_display_file($image, $gallery, true);
+    $displayFile = image_public_display_file($image, $gallery, cms_public_media_can_repair());
     if ($displayFile === null) {
         cms_not_found();
         return;
@@ -615,6 +645,15 @@ function cms_public_media(): void
     ]);
     send_conditional_file_headers($path, $cacheControl);
     header('Content-Length: ' . $bytes);
+    if (request_method() === 'HEAD') {
+        gallery_benchmark_media_request_finish($benchmarkMediaRequest, [
+            'finish_reason' => 'head',
+            'expected_bytes' => 0,
+            'readfile_bytes' => 0,
+            'http_status' => http_response_code() ?: 200,
+        ]);
+        return;
+    }
     gallery_benchmark_media_request_mark(
         $benchmarkMediaRequest,
         'stream_begin',
@@ -837,7 +876,9 @@ function cms_gallery_branding_asset(): void
     cms_release_public_media_session_lock();
     send_conditional_file_headers($path, $cacheControl);
     header('Content-Length: ' . (string) filesize($path));
-    readfile($path);
+    if (request_method() !== 'HEAD') {
+        readfile($path);
+    }
 }
 
 /**
@@ -1037,7 +1078,7 @@ function cms_media(): void
         'session_release_end',
     );
     // Variable $displayFile stores the browser-displayable file selected for public viewing.
-    $displayFile = image_public_display_file($image, $gallery, true);
+    $displayFile = image_public_display_file($image, $gallery, cms_public_media_can_repair());
     if ($displayFile === null) {
         cms_not_found();
         return;
@@ -1070,6 +1111,15 @@ function cms_media(): void
     ]);
     send_conditional_file_headers($path, $cacheControl);
     header('Content-Length: ' . $bytes);
+    if (request_method() === 'HEAD') {
+        gallery_benchmark_media_request_finish($benchmarkMediaRequest, [
+            'finish_reason' => 'head',
+            'expected_bytes' => 0,
+            'readfile_bytes' => 0,
+            'http_status' => http_response_code() ?: 200,
+        ]);
+        return;
+    }
     gallery_benchmark_media_request_mark(
         $benchmarkMediaRequest,
         'stream_begin',

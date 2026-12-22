@@ -180,7 +180,7 @@ retain the resulting visibility and existing access settings, rather than
 silently importing an old pending deadline into a different installation.
 
 This document describes the database schema used by PHP Gallery as of
-application version 1.15.5. Version 0.97 adds the recoverable gallery-trash
+application version 1.15.6. Version 0.97 adds the recoverable gallery-trash
 state machine through migrations `202609070001_gallery_trash_bin.php` and
 `202609070002_gallery_trash_state_machine.php`; Versions 0.96.1 through 0.96.6
 introduced no schema changes. The source of truth remains the migration files in
@@ -1525,6 +1525,13 @@ geometry/status columns `images.display_width`, `display_height`,
 fields
 are omitted from writes; unknown fields block the derivative mutation before a
 thumbnail is generated, replaced, or deleted.
+
+On variant reconciliation, `checked_at` records the last persisted filesystem
+observation and `updated_at` the last persisted variant metadata change.
+`created_at` records the first insertion in the row's lifetime. Observing an
+unchanged variant leaves all three fields alone. Use maintenance cycle
+coverage and failure counters to determine when the inventory was checked.
+Historical timestamps can reflect the earlier routine refresh behavior.
 
 Upload-token revocation uses narrower capabilities than token issuance:
 
@@ -2886,6 +2893,11 @@ existing foreign-key cascades, but collection deletion never cascades into
 share-link tables.
 
 ## Phase 2.5 Admin Viewer Security Controls
+
+Scheduled viewer maintenance compares each authoritative recount with the value
+read under its capacity or rate-limit bucket lock. An unchanged counter keeps
+its stored timestamp. Singleton creation retains the existing atomic bootstrap,
+and cleanup still deletes eligible expired rows before recounting.
 
 Phase 2.5 adds no migration. Suspend and Restore reuse the existing
 `viewer_accounts.status`, `security_version`, `suspended_at`, and the

@@ -505,12 +505,14 @@ function cache_lifecycle_registry_slice(
             $state = cache_lifecycle_cleanup_start((string) $state['id']);
         elseif ($state['phase'] === 'cleanup')
             $state = cache_lifecycle_cleanup_slice('', $seconds);
-        cache_lifecycle_with_lock(static function (): array {
+        cache_lifecycle_with_lock(static function () use ($row): array {
             $current = cache_lifecycle_registry_checkpoint();
-            $current['turn'] = ($current['turn'] ?? 'scan') === 'scan'
-                ? 'cleanup'
-                : 'scan';
-            cache_lifecycle_registry_store($current);
+            if ($current !== []) {
+                \Gallery\Models\cache_registry_model_set_turn(
+                    (string) $row['region_key'],
+                    ($current['turn'] ?? 'scan') === 'scan' ? 'cleanup' : 'scan',
+                );
+            }
             return ['ok' => true];
         });
         cache_lifecycle_with_lock(static function (): array {
@@ -565,22 +567,12 @@ function cache_lifecycle_registry_slice(
         );
         // Preserve the exact checkpoint and apply retry metadata without interpreting corruption as completion.
         cache_lifecycle_with_lock(static function () use ($row): array {
-            $current = \Gallery\Models\cache_registry_model_find(
+            $now = cache_lifecycle_now();
+            \Gallery\Models\cache_registry_model_mark_retry(
                 (string) $row['region_key'],
+                $now,
+                $now + CACHE_REGISTRY_RETRY_SECONDS,
             );
-            if ($current !== null)
-                \Gallery\Models\cache_registry_model_save((string) $row['region_key'], [
-                    'checkpoint_json' => (string) $current['checkpoint_json'],
-                    'finding_json' => (string) $current['finding_json'],
-                    'completed_json' => (string) $current['completed_json'],
-                    'last_serviced_at' => cache_lifecycle_now(),
-                    'last_completed_at' => (int) $current['last_completed_at'],
-                    'next_due_at' => (int) $current['next_due_at'],
-                    'retry_at' =>
-                        cache_lifecycle_now() + CACHE_REGISTRY_RETRY_SECONDS,
-                    'failures' => (int) $current['failures'] + 1,
-                    'drained' => (int) $current['drained'],
-                ]);
             return ['ok' => true];
         });
         return [

@@ -37,7 +37,7 @@ export { setupGalleryUploadProgress, setupAdminGallerySidePanel, completeCoreGal
 export { setupThumbnailProgress } from './admin-thumbnail-progress.js?v=20261214-stage5b-qualification-r3';
 export { setupAdminNavdataUpdateFeedback } from './admin-navdata-update.js?v=20261220-stage5-adoption-v1';
 export { setupPictureGame } from './admin-picture-game.js?v=20260512-modular-admin-v1-20261203-r1';
-export { setupAdminLogStatusForms, setupAdminLogLiveFilters } from './admin-logs.js?v=20261221-log-export-jobs';
+export { setupAdminLogStatusForms, setupAdminLogLiveFilters } from './admin-logs.js?v=20261222-log-time-range';
 export { setupAdminGalleryFilters, setupAdminGalleryTree, setupAdminGalleryReordering, setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=20261214-stage5b-qualification-r3';
 export { setupAdminImageReordering } from './admin-image-reordering.js?v=20261214-stage5b-qualification-r3';
 export { setupAdminMediaRenamer } from './admin-media-renamer.js?v=20261214-stage5b-qualification-r3';

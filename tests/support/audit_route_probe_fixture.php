@@ -146,7 +146,7 @@ function audit_route_probe_fixture_run(
         'Disposable public gallery identity is unavailable.',
     );
     $imageStatement = $pdo->prepare(
-        'SELECT url_slug FROM images WHERE gallery_id = ? AND filename = ? LIMIT 1',
+        'SELECT id, url_slug FROM images WHERE gallery_id = ? AND filename = ? LIMIT 1',
     );
     $imageStatement->execute([(int) $gallery['id'], 'sample-1.jpg']);
     $image = $imageStatement->fetch(\PDO::FETCH_ASSOC);
@@ -210,6 +210,16 @@ function audit_route_probe_fixture_run(
                 && preg_match('/^[A-Za-z0-9,-]{16,128}$/D', $sessionId) === 1,
             'Disposable administrator session cookie is unavailable.',
         );
+        if (isset($definitions['thumb'])) {
+            // Prepare the derivative before measuring anonymous read-only delivery.
+            $thumbnail = $client->request(
+                '/index.php?page=thumb&id=' . (int) $image['id'] . '&size=300&format=webp',
+            );
+            check(
+                $thumbnail['status'] === 200,
+                'Disposable administrator could not prepare the route probe thumbnail.',
+            );
+        }
         check(
             file_put_contents($sessionPath, $sessionId, LOCK_EX) !== false,
             'Could not prepare the private disposable session reference.',

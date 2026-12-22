@@ -885,11 +885,13 @@ function thumbnail_metadata_has_renderable_variant(
  *
  * @param array<string,mixed> $image Master image row whose source metadata may be synchronized.
  * @param array{width:int,height:int,mime_type:?string,file_size:int,modified_at:?string,checksum_sha256:?string,exif_orientation:int} $source Source metadata generated from the current image file.
+ * @param bool $reconcile Whether to protect the write with the observed source identity.
  * @return bool True when the master row was updated.
  */
 function thumbnail_metadata_sync_image_source_payload(
     array $image,
     array $source,
+    bool $reconcile = false,
 ): bool {
     static $synced = [];
     $imageId = (int) ($image['id'] ?? 0);
@@ -953,8 +955,55 @@ function thumbnail_metadata_sync_image_source_payload(
         return false;
     }
 
-    thumbnail_metadata_model_update_image_source($imageId, $available);
+    $written = thumbnail_metadata_model_update_image_source($imageId, $available, $reconcile ? $image : null);
     $synced[$imageId] = $signature;
+    return $written;
+}
+
+/**
+ * Load raw persisted variant metadata once for a bounded set of sizes on one image.
+ *
+ * @param array<string,mixed> $image Persisted source image being reconciled.
+ * @param list<int> $sizes Requested variant sizes.
+ * @param list<string> $formats Requested variant formats.
+ * @return array<int,array<string,array<string,mixed>>> Rows by size and format. An unavailable comparison falls back to existing persistence.
+ */
+function thumbnail_metadata_raw_variants_for_image(array $image, array $sizes, array $formats): array
+{
+    $imageId = (int) ($image['id'] ?? 0);
+    if ($imageId <= 0 || !thumbnail_metadata_schema_ready()) {
+        return [];
+    }
+
+    try {
+        $rows = thumbnail_metadata_model_renderable_rows([$imageId], $sizes, $formats);
+    } catch (Throwable) {
+        return [];
+    }
+    $variants = [];
+    foreach ($rows as $row) {
+        $variants[(int) $row['size_px']][(string) $row['format']] = $row;
+    }
+    return $variants;
+}
+
+/**
+ * Compare the exact persisted variant payload, excluding observation and insert timestamps.
+ *
+ * @param array<string,mixed> $existing Raw row from the bounded variant read.
+ * @param array<string,mixed> $wanted Semantic columns and timestamp values prepared for persistence.
+ * @return bool Whether all supported semantic columns have the intended values.
+ */
+function thumbnail_metadata_variant_payload_matches(array $existing, array $wanted): bool
+{
+    unset($wanted['checked_at'], $wanted['created_at'], $wanted['updated_at']);
+    foreach ($wanted as $column => $value) {
+        if (!array_key_exists($column, $existing)
+            || ($value === null) !== ($existing[$column] === null)
+            || (string) $value !== (string) $existing[$column]) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -968,6 +1017,7 @@ function thumbnail_metadata_sync_image_source_payload(
  * @param string $thumbnailPath thumbnailPath input for this operation.
  * @param ?string $sourcePath sourcePath input for this operation.
  * @param bool $deleteInvalid deleteInvalid input for this operation.
+ * @param array<string,mixed>|null $existingVariant Raw comparison row, empty when none is available, or null for a direct writer.
  * @return array<string,mixed> Result produced by this operation.
  */
 function thumbnail_metadata_record_file(
@@ -978,6 +1028,7 @@ function thumbnail_metadata_record_file(
     string $thumbnailPath,
     ?string $sourcePath = null,
     bool $deleteInvalid = false,
+    ?array $existingVariant = null,
 ): array {
     $schemaStatus = thumbnail_metadata_mutation_schema_status();
     if (schema_inspection_is_missing($schemaStatus)) {
@@ -1056,6 +1107,7 @@ function thumbnail_metadata_record_file(
         $sourceSynced = thumbnail_metadata_sync_image_source_payload(
             $image,
             $source,
+            $existingVariant !== null,
         );
     } catch (MutationSchemaUnavailableException $exception) {
         throw $exception;
@@ -1183,8 +1235,16 @@ function thumbnail_metadata_record_file(
         );
     }
 
+    $unchanged = $existingVariant !== null
+        && thumbnail_metadata_variant_payload_matches($existingVariant, $variantColumns);
+    $metadataWritten = false;
     try {
-        thumbnail_metadata_model_upsert_variant($variantColumns);
+        if (!$unchanged) {
+            $metadataWritten = thumbnail_metadata_model_upsert_variant(
+                $variantColumns,
+                $existingVariant === null ? null : $image,
+            );
+        }
     } catch (Throwable $exception) {
         return [
             'status' => $status,
@@ -1202,7 +1262,8 @@ function thumbnail_metadata_record_file(
         'valid' => $valid,
         'deleted' => false,
         'reason' => $reason,
-        'metadata_written' => true,
+        'metadata_written' => $metadataWritten,
+        'metadata_unchanged' => $unchanged && $metadataError === null,
         'source_synced' => $sourceSynced,
     ];
     if ($metadataError !== null) {

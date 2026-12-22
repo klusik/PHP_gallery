@@ -85,7 +85,7 @@ assert_admin_log_scaling(
     php_source_contains($serviceSource, 'function admin_log_group_member_page(')
         && php_source_contains(
             $serviceSource,
-            'admin_log_model_group_member_page($entry, $limit, $offset)',
+            'admin_log_model_group_member_page($entry, $limit, $offset, $filters, array_keys(admin_log_category_options()), array_keys(admin_log_severity_options()),)',
         )
         && php_source_contains(
             $modelSource,
@@ -94,6 +94,10 @@ assert_admin_log_scaling(
         && php_source_contains(
             $modelSource,
             "' LIMIT ' . max(1, min(500, \$limit)) . ' OFFSET ' . max(0, \$offset)",
+        )
+        && php_source_contains(
+            $modelSource,
+            'admin_log_model_group_export_filter($entry, $filters, $categories, $severities)',
         ),
     'Grouped raw-instance browsing must use a bounded SQL page in the model layer.',
 );
@@ -106,6 +110,7 @@ assert_admin_log_scaling(
             $controllerSource,
             'ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE + 1',
         )
+        && php_source_contains($controllerSource, 'admin_log_export_request_filters($_GET)')
         && php_source_contains($bootstrapSource, "'admin_log_group_members' =>"),
     'Lazy grouped-instance loading must have a routed, bounded controller endpoint.',
 );

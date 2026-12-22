@@ -162,6 +162,28 @@ try {
     $retry->flush(time() + INCIDENT_FIXTURE_ELAPSED_SECONDS);
     $retry->flush(time() + 2 * INCIDENT_FIXTURE_ELAPSED_SECONDS);
     incident_fixture_assert($failureAttempts === 2 && $writes === 3, 'Lost receipt was not recovered exactly once after confirmation.');
+
+    $failureEvent = 'telemetry.ingest_failed';
+    $incidents->observe($failureEvent, 'write_failed', [], 'warning', 'client');
+    $incidents->observe($failureEvent, 'write_failed', [], 'warning', 'server');
+    $incidents->observe('thumbnail_warmup.busy', 'busy', ['batch_count' => 3], 'info', 'default');
+    $incidents->checkpoint();
+    $incidents->recover($failureEvent, 'client');
+    $collection = [];
+    $expectedBusy = false;
+    foreach ($incidents->snapshots() as $incident) {
+        if ($incident['event_key'] === $failureEvent) {
+            $collection[$incident['scope']] = $incident['state'];
+        }
+        if ($incident['event_key'] === 'thumbnail_warmup.busy') {
+            $expectedBusy = $incident['state'] === 'observed';
+        }
+    }
+    incident_fixture_assert(
+        ($collection['client'] ?? '') === 'recovered' && ($collection['server'] ?? '') === 'active' && $expectedBusy,
+        'Recovery must be producer-specific and busy warmup attempts must be expected observations.',
+    );
+
     $persisted = (int) $pdo->query('SELECT COUNT(*) FROM incident_fixture')->fetchColumn();
     incident_fixture_assert($persisted === $writes, 'SQL receipt count differs from successful inserts.');
 

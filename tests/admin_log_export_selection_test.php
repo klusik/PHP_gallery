@@ -1091,6 +1091,55 @@ namespace {
         }
         $expectedIds = array_map('intval', $database->query('SELECT id FROM admin_logs ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
         assert_log_export($actualIds === $expectedIds, 'ZIP parts must jointly contain every source ID exactly once.');
+
+        $bundlePath = $jobRoot . '/complete.zip';
+        $zipLease = \Gallery\Services\admin_log_export_job_lock($zipId);
+        assert_log_export(is_resource($zipLease), 'Complete ZIP fixture must hold the download lease.');
+        try {
+            $foreignDenied = false;
+            try {
+                \Gallery\Services\admin_log_export_job_bundle_descriptor($zipId, 8);
+            } catch (\RuntimeException) {
+                $foreignDenied = true;
+            }
+            assert_log_export($foreignDenied, 'Only the owner may download a complete ZIP.');
+            $bundle = \Gallery\Services\admin_log_export_job_bundle_descriptor($zipId, 7);
+            $bundleStream = fopen($bundlePath, 'wb');
+            foreach ($bundle['files'] as $entry) {
+                fwrite($bundleStream, $entry['header']);
+                $partStream = fopen($entry['path'], 'rb');
+                stream_copy_to_stream($partStream, $bundleStream);
+                fclose($partStream);
+            }
+            fwrite($bundleStream, $bundle['directory']);
+            fclose($bundleStream);
+            $completeArchive = new \ZipArchive();
+            assert_log_export(
+                filesize($bundlePath) === $bundle['size']
+                    && $completeArchive->open($bundlePath, \ZipArchive::CHECKCONS) === true
+                    && $completeArchive->numFiles === count($index['parts']) + 1
+                    && $completeArchive->getFromIndex(0) === file_get_contents($manifest['path']),
+                'The complete ZIP must contain the retained manifest and every part.',
+            );
+            foreach ($index['parts'] as $partRecord) {
+                $ordinal = $partRecord['number'];
+                assert_log_export(
+                    $completeArchive->getNameIndex($ordinal) === $partRecord['filename']
+                        && $completeArchive->statIndex($ordinal)['comp_method'] === \ZipArchive::CM_STORE
+                        && hash('sha256', $completeArchive->getFromIndex($ordinal)) === $partRecord['sha256'],
+                    'The complete archive must preserve numbered part order and identical bytes.',
+                );
+            }
+            $completeArchive->close();
+            assert_log_export(
+                \Gallery\Services\admin_log_export_job_mutate($zipId, 7, 'delete') === 'busy',
+                'The download lease must pin the ZIP bundle parts under deletion.',
+            );
+        } finally {
+            fclose($zipLease);
+            @unlink($bundlePath);
+        }
+
         assert_log_export(
             \Gallery\Services\admin_log_export_job_mutate($zipId, 7, 'delete') === 'ok'
                 && (int) $database->query('SELECT COUNT(*) FROM admin_logs')->fetchColumn() === $recordsBefore,
@@ -1200,6 +1249,78 @@ namespace {
     foreach ([$completeJobId, (string) $groupJob['id']] as $jobId) {
         \Gallery\Services\admin_log_export_job_remove_tree($jobId);
     }
+
+    $pragueClock = new DateTimeImmutable('2026-03-29 12:00:00', new DateTimeZone('Europe/Prague'));
+    assert_log_export(
+        \Gallery\Services\admin_log_resolve_time_range(['time_range' => 'today'], $pragueClock) === [
+            'created_from' => '2026-03-29 00:00:00',
+            'created_before' => '2026-03-30 00:00:00',
+        ]
+            && \Gallery\Services\admin_log_resolve_time_range(['time_range' => 'day'], $pragueClock)['created_from']
+                === '2026-03-28 11:00:00'
+            && \Gallery\Services\admin_log_resolve_time_range([
+                'time_range' => 'custom', 'time_from_date' => '2026-03-29',
+                'time_from_clock' => '02:30', 'time_to_date' => '2026-03-29',
+            ], $pragueClock) === ['invalid_time_range' => true],
+        'Calendar days must retain midnight boundaries and rolling hours must respect the spring time change.',
+    );
+    $springRange = \Gallery\Services\admin_log_resolve_time_range(['time_range' => 'day'], $pragueClock);
+    $fallClock = (new DateTimeImmutable('2026-10-25 01:15:00 UTC'))->setTimezone($pragueClock->getTimezone());
+    assert_log_export(
+        count($springRange['created_intervals']) === 2
+            && !\Gallery\Services\admin_log_entry_matches_time_range(['created_at' => '2026-03-29 02:15:00'], $springRange)
+            && \Gallery\Services\admin_log_resolve_time_range(['time_range' => 'hour'], $fallClock) === [
+                'created_from' => '2026-10-25 02:00:00',
+                'created_before' => '2026-10-25 03:00:00',
+            ],
+        'Rolling intervals must exclude skipped wall times and cover both possible occurrences of repeated times.',
+    );
+    $rangeRequest = [
+        'time_range' => 'custom',
+        'time_from_date' => '2026-10-15', 'time_from_clock' => '01:10',
+        'time_to_date' => '2026-10-15', 'time_to_clock' => '01:11',
+    ];
+    $updateTime = $database->prepare('UPDATE admin_logs SET created_at = ? WHERE id = ?');
+    $updateTime->execute(['2026-10-15 01:10:00', 1]);
+    $updateTime->execute(['2026-10-15 01:11:00', 2]);
+    $updateTime->execute(['2026-10-15 01:10:01', 520]);
+    $timedFilters = \Gallery\Controllers\admin_log_export_request_filters($rangeRequest + ['category' => 'system']);
+    $groupRows = \Gallery\Services\admin_log_grouped_list(null, 10, $timedFilters);
+    $members = \Gallery\Services\admin_log_group_member_page($groupRows[0], 10, 0, $timedFilters);
+    assert_log_export(
+        \Gallery\Services\admin_log_count(null, $timedFilters) === 1
+            && \Gallery\Services\admin_log_grouped_count(null, $timedFilters) === 1
+            && (int) $groupRows[0]['group_count'] === 1
+            && array_map('intval', array_column($members, 'id')) === [1],
+        'Time and category filters must apply before grouped and ungrouped counts and member expansion.',
+    );
+    $timedSelection = \Gallery\Services\admin_log_export_selection(['260:' . $hash, '520']);
+    $clipboard = \Gallery\Services\admin_log_prepare_clipboard_export($timedFilters, $timedSelection);
+    assert_log_export(
+        log_export_ids(stream_get_contents($clipboard['stream'])) === [1, 520],
+        'Clipboard must intersect group filters and time bounds while preserving exact explicit IDs.',
+    );
+    fclose($clipboard['stream']);
+    if (class_exists(\ZipArchive::class)) {
+        $_SERVER['HTTP_ACCEPT'] = 'application/json';
+        $_POST = $rangeRequest + [
+            'csrf_token' => 'fixture-csrf', 'export_scope' => 'filtered',
+            'complete_export' => 'zip', 'category' => 'system',
+        ];
+        ob_start();
+        \Gallery\Controllers\cms_admin_log_export();
+        $receipt = json_decode((string) ob_get_clean(), true, flags: JSON_THROW_ON_ERROR);
+        $timedZip = finish_admin_log_export_job($receipt['id']);
+        $timedState = \Gallery\Services\admin_log_export_job_read_state($receipt['id']);
+        assert_log_export(
+            $timedZip['download_ready'] && $timedZip['format'] === 'zip' && $timedZip['written_rows'] === 1
+                && $timedState['filters']['created_from'] === '2026-10-15 01:10:00'
+                && $timedState['filters']['created_before'] === '2026-10-15 01:11:00',
+            'A filtered ZIP must retain its admitted time bounds and export only matching rows.',
+        );
+        \Gallery\Services\admin_log_export_job_remove_tree($receipt['id']);
+    }
+
     @unlink($jobRoot . DIRECTORY_SEPARATOR . '.htaccess');
     @rmdir($jobRoot);
     fwrite(STDOUT, "Admin log scoped export tests passed.\n");

@@ -696,17 +696,168 @@ function admin_log_group_member_filter(
  * @param array<string,int|string|null> $entry Representative grouped admin-log row.
  * @param int $limit Maximum number of items.
  * @param int $offset Starting offset.
+ * @param array<string,mixed>|null $filters Active filters from the grouped listing.
  * @return list<array<string,int|string|null>> Descending raw log rows in the requested group page.
  */
 function admin_log_group_member_page(
     array $entry,
     int $limit = ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE,
     int $offset = 0,
+    ?array $filters = null,
 ): array {
     if (!admin_log_schema_ready()) {
         return [];
     }
-    return admin_log_model_group_member_page($entry, $limit, $offset);
+    return admin_log_model_group_member_page(
+        $entry,
+        $limit,
+        $offset,
+        $filters,
+        array_keys(admin_log_category_options()),
+        array_keys(admin_log_severity_options()),
+    );
+}
+
+/**
+ * Resolve a time range to the local DATETIME representation stored by Admin Logs.
+ *
+ * @param array<string,string> $input Filter form fields.
+ * @param ?\DateTimeImmutable $now Optional clock in the log storage timezone.
+ * @return array{created_from?:string,created_before?:string,created_intervals?:list<array{from:string,before:string}>,invalid_time_range?:true} Inclusive lower and exclusive upper bounds.
+ */
+function admin_log_resolve_time_range(array $input, ?\DateTimeImmutable $now = null): array
+{
+    $preset = $input['time_range'] ?? 'all';
+    if ($preset === 'all' || $preset === '') {
+        return [];
+    }
+
+    $now ??= new \DateTimeImmutable();
+    $today = $now->setTime(0, 0);
+    $month = $today->modify('first day of this month')->setTime(0, 0);
+    $exclusiveNow = $now->setTimestamp($now->getTimestamp() + 1);
+    [$from, $before] = match ($preset) {
+        'hour' => [$now->sub(new \DateInterval('PT1H')), $exclusiveNow],
+        'day' => [$now->sub(new \DateInterval('PT24H')), $exclusiveNow],
+        'week' => [$now->sub(new \DateInterval('PT168H')), $exclusiveNow],
+        'month_rolling' => [$now->sub(new \DateInterval('PT720H')), $exclusiveNow],
+        'today' => [$today, $today->modify('tomorrow')],
+        'yesterday' => [$today->modify('yesterday'), $today],
+        'month' => [$month, $month->modify('first day of next month')->setTime(0, 0)],
+        'previous_month' => [$month->modify('first day of previous month')->setTime(0, 0), $month],
+        'custom' => [
+            admin_log_custom_time_boundary($input['time_from_date'] ?? '', $input['time_from_clock'] ?? '', $now->getTimezone(), false),
+            admin_log_custom_time_boundary($input['time_to_date'] ?? '', $input['time_to_clock'] ?? '', $now->getTimezone(), true),
+        ],
+        default => [null, null],
+    };
+    if ($from === null || $before === null) {
+        return ['invalid_time_range' => true];
+    }
+    if (in_array($preset, ['hour', 'day', 'week', 'month_rolling'], true)) {
+        return admin_log_rolling_datetime_range($from, $before);
+    }
+    $fromSql = $from->format('Y-m-d H:i:s');
+    $beforeSql = $before->format('Y-m-d H:i:s');
+    if ($fromSql >= $beforeSql || strlen($fromSql) !== 19 || strlen($beforeSql) !== 19) {
+        return ['invalid_time_range' => true];
+    }
+    return ['created_from' => $fromSql, 'created_before' => $beforeSql];
+}
+
+/**
+ * Project an elapsed-time interval onto the local DATETIME stored in the log.
+ *
+ * A forward clock change creates a gap in wall time. A backward clock change
+ * overlaps wall times, so either occurrence may match the same stored value.
+ *
+ * @param \DateTimeImmutable $from Inclusive start in the storage timezone.
+ * @param \DateTimeImmutable $before Exclusive end in the same timezone.
+ * @return array{created_from:string,created_before:string,created_intervals?:list<array{from:string,before:string}>} Merged local wall-time intervals.
+ */
+function admin_log_rolling_datetime_range(\DateTimeImmutable $from, \DateTimeImmutable $before): array
+{
+    $end = $before->getTimestamp();
+    $transitions = $from->getTimezone()->getTransitions($from->getTimestamp(), $end);
+    if ($transitions === false || count($transitions) < 2) {
+        return ['created_from' => $from->format('Y-m-d H:i:s'), 'created_before' => $before->format('Y-m-d H:i:s')];
+    }
+
+    $segments = [];
+    foreach ($transitions as $index => $transition) {
+        $next = $transitions[$index + 1]['ts'] ?? $end;
+        if ($next <= $transition['ts']) {
+            continue;
+        }
+        $segments[] = [
+            'from' => gmdate('Y-m-d H:i:s', $transition['ts'] + $transition['offset']),
+            'before' => gmdate('Y-m-d H:i:s', $next + $transition['offset']),
+        ];
+    }
+    usort($segments, static fn(array $left, array $right): int => strcmp($left['from'], $right['from']));
+    $intervals = [];
+    foreach ($segments as $segment) {
+        $last = array_key_last($intervals);
+        if ($last !== null && $segment['from'] <= $intervals[$last]['before']) {
+            $intervals[$last]['before'] = max($intervals[$last]['before'], $segment['before']);
+        } else {
+            $intervals[] = $segment;
+        }
+    }
+    $range = ['created_from' => $intervals[0]['from'], 'created_before' => end($intervals)['before']];
+    return count($intervals) > 1 ? $range + ['created_intervals' => $intervals] : $range;
+}
+
+/**
+ * Parse a custom date and optional time without silently normalizing invalid inputs.
+ *
+ * @param string $day Calendar date.
+ * @param string $clock Optional local time at minute precision.
+ * @param \DateTimeZone $timezone Timezone used by stored log timestamps.
+ * @param bool $end Whether a date-only value ends after the entire selected calendar day.
+ * @return ?\DateTimeImmutable Local filter boundary, or null for a malformed date or time.
+ */
+function admin_log_custom_time_boundary(
+    string $day,
+    string $clock,
+    \DateTimeZone $timezone,
+    bool $end,
+): ?\DateTimeImmutable {
+    $input = $day . ' ' . ($clock === '' ? '00:00' : $clock);
+    if (preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\z/', $input) !== 1) {
+        return null;
+    }
+    $boundary = \DateTimeImmutable::createFromFormat('!Y-m-d H:i', $input, $timezone);
+    if ($boundary === false
+        || $boundary->format($clock === '' ? 'Y-m-d' : 'Y-m-d H:i') !== ($clock === '' ? $day : $input)) {
+        return null;
+    }
+    return $end && $clock === '' ? $boundary->modify('tomorrow') : $boundary;
+}
+
+/**
+ * Check whether a directly selected row lies in the same time range as the listing.
+ *
+ * @param array<string,int|string|null> $entry Selected raw log row.
+ * @param array{created_from?:string,created_before?:string,created_intervals?:list<array{from:string,before:string}>,invalid_time_range?:bool}|null $filters Active semantic scope.
+ * @return bool Whether the row satisfies the stored time boundaries.
+ */
+function admin_log_entry_matches_time_range(array $entry, ?array $filters): bool
+{
+    if (!empty($filters['invalid_time_range'])) {
+        return false;
+    }
+    $time = (string) ($entry['created_at'] ?? '');
+    if (isset($filters['created_intervals'])) {
+        foreach ($filters['created_intervals'] as $interval) {
+            if ($time >= $interval['from'] && $time < $interval['before']) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return (!isset($filters['created_from']) || $time >= $filters['created_from'])
+        && (!isset($filters['created_before']) || $time < $filters['created_before']);
 }
 
 /**
@@ -1637,7 +1788,9 @@ function admin_log_selection_text_chunks(
     foreach ($selection as $item) {
         $entry = $item['entry'];
         if (!$item['group']) {
-            yield admin_log_export_text($entry) . "\n";
+            if (admin_log_entry_matches_time_range($entry, $filters)) {
+                yield admin_log_export_text($entry) . "\n";
+            }
             continue;
         }
         $summary = admin_log_group_member_summary($entry, $filters);

@@ -1937,7 +1937,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.15.5. Release verification uses the
+This guide applies to PHP Gallery Version 1.15.6. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2943,6 +2943,36 @@ exact-SHA deletion lease; failed integration, `qualify_only`, recovery and a
 failed record upload must never reach deletion. Cleanup failure leaves the
 completed develop integration and retained evidence intact. BASIC alone does
 not execute this final cleanup step.
+
+### Admin Logs and maintenance measurements
+
+Issue [#609](https://github.com/klusik/PHP_gallery/issues/609) compared the
+audited develop commit `9c03889b` with the implementation using disposable
+fixtures. Twenty unchanged source images with six variants each executed 120
+variant UPSERTs before reconciliation and zero afterward on both MariaDB 11.4
+and MySQL 8.4. The candidate performed 20 bulk variant SELECTs and both runs
+performed 120 geometry checks. A separate two-slice checkpoint fixture recorded
+six saves carrying 6,084 JSON bytes before and four saves carrying 3,960 bytes
+after. The required per-image execution and completion checkpoints remain
+separate so an interrupted run can distinguish the last durably completed
+image from the image it was processing.
+
+The complete ZIP fixture verified all 26,500 records across 173 retained parts
+in a 120,300,657-byte output. It compared each inner ZIP to the manifest digest
+and confirmed the CSV and JSON IDs for every part. The PHP 8.1.34 CLI download
+used approximately 4 MiB peak memory and took 1.5 seconds while writing to a
+local output file. HTTP transfer time depends on the hosting server and client.
+These fixtures measure application SQL calls, emitted bytes and local runtime.
+Database page writes, redo volume and production foreground latency require
+separate evidence.
+
+The browser telemetry fixture submitted nine aggregate contributions with
+duplicate keys and rounding edge cases. Five tuples produced identical values
+on both database engines. In a separate warm-state MariaDB observer fixture,
+100 SELECT calls took 14.3, 14.6 and 16.8 ms in OFF, Lightweight and Full runs.
+Observer capture took 0.28, 1.86 and 2.66 ms, respectively. Flush took less than
+0.01, 1.56 and 2.50 ms and persisted zero, one and three aggregate rows.
+Those are isolated single runs, independent of production configuration.
 
 ### Remote work checkpoints
 

@@ -483,15 +483,16 @@ function application_update_process_job(
                     && ($job['operation'] ?? '') === 'stable_update'
                     && function_exists(__NAMESPACE__ . '\\admin_log_event')) {
                     try {
+                        $failure = $job['last_failure_diagnostic'] ?? [];
+                        $recovery = ($failure['job_id'] ?? null) === $job['id']
+                            && !empty($failure['reference'])
+                            ? ['recovered_failure_reference' => (string) $failure['reference']]
+                            : [];
                         admin_log_event(
                             'info',
                             'update.autoupdate_completed',
-                            function_exists(__NAMESPACE__ . '\\t')
-                                ? t('admin.updates.log_autoupdate_completed',
-                                    'Automatic update completed: {version}.',
-                                    ['version' => (string) ($job['result']['version'] ?? '')])
-                                : 'Automatic update completed: '
-                                    . (string) ($job['result']['version'] ?? '') . '.',
+                            'Automatic update completed: '
+                                . (string) ($job['result']['version'] ?? '') . '.',
                             [
                                 'job_id' => $job['id'],
                                 'operation' => $job['operation'],
@@ -499,7 +500,7 @@ function application_update_process_job(
                                 'previous_version' => (string) ($job['installed_version_at_start'] ?? ''),
                                 'target_version' => (string) ($job['parameters']['target_version'] ?? ''),
                                 'files_copied' => (int) ($job['result']['files_copied'] ?? 0),
-                            ],
+                            ] + $recovery,
                             ['category' => 'update', 'severity' => 'notice'],
                         );
                     } catch (Throwable) {

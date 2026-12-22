@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.15.5}
+\newcommand{\version}{1.15.6}
 \newcommand{\manualdate}{22 December 2026}
 
 \hypersetup{
@@ -8369,8 +8369,16 @@ a time and admission reserves one of the two retained-result slots. Results
 expire after 24 hours. An inactive job fails after 24 hours without a saved
 checkpoint. Delete a previous export to free its slot and storage.
 \ui{Export all logs ZIP} downloads smaller histories immediately. For larger
-histories, download the manifest and all numbered ZIP parts after verification.
-Each contains corresponding \filepath{logs.csv} and \filepath{logs.json}.
+histories, choose \ui{Download complete ZIP} after verification. The archive
+contains the manifest and every numbered ZIP part. The parts and manifest are
+also available separately under \ui{ZIP parts}. Each numbered part contains
+the corresponding \filepath{logs.csv} and \filepath{logs.json}.
+Use \ui{Time range} to limit the entries, groups, and exports by time
+independently of their sort order. A custom end date includes the whole day
+when no end time is entered. An explicit end time excludes that minute and
+later records. Custom times use the displayed application timezone.
+\ui{Queue ZIP for scope} uses the current export scope, including all
+filtered records across pages when selected.
 
 Everyday administrative work creates a~useful history: uploads, gallery changes,
 security decisions, maintenance results, warnings, and~other operational events

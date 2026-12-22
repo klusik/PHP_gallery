@@ -219,11 +219,16 @@ try {
     $anonymous = new Http($origin);
     $admin = new Http($origin);
     $csrf = $admin->login($seed);
+    // Public delivery reads the prepared derivative without generating it.
+    $previewUrl = '/index.php?page=thumb&id=' . $images[1] . '&size=300&format=jpg';
+    $stage = 'administrator prepares the social preview derivative';
+    check(
+        $admin->request($previewUrl)['status'] === 200,
+        'The administrator could not prepare the social preview thumbnail.',
+    );
     $stage = 'authorized social preview thumbnail';
     check(
-        $anonymous->request(
-            '/index.php?page=thumb&id=' . $images[1] . '&size=300&format=jpg',
-        )['status'] === 200,
+        $anonymous->request($previewUrl)['status'] === 200,
         'Social preview thumbnail did not render.',
     );
     $stage = 'public home metadata and visitor cookie';

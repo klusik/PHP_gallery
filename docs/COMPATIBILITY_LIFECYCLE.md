@@ -4900,6 +4900,18 @@ package inventory for the removed file.
   empty and supported consumers demonstrate that JPEG derivative demand is
   absent. Keep explicit non-destructive inventory and cleanup until then.
 
+#### Legacy derivative URLs
+
+The public image and thumbnail controllers continue to resolve existing
+derivatives for supported legacy URLs, including opt-in JPEG. For #609, ordinary
+public GET and HEAD use existing files through the same visibility and geometry
+checks. Missing files use the existing unavailable response or display
+derivative fallback. Scheduled maintenance and admitted warmup own background
+generation. The administrator GET repair path remains for an already authorized
+legacy request. Usage of missing legacy variants on production installations is
+unknown. Keep the existing URL forms and access checks until supported clients
+and usage evidence justify retirement.
+
 ### MEDIA-3 — Header-first MIME detection with fileinfo compatibility fallback
 
 - **Reason / protected scenario:** Common JPEG, PNG, GIF, and WebP media is

@@ -385,6 +385,29 @@ try {
         'Persisted completion and terminal retries must emit one final diagnostic.',
     );
     $context = $completedLogs[0]['context'];
+    $checkpointPhases = [];
+    foreach ($GLOBALS['storage_refresh_logs'] as $row) {
+        if ($row['event'] !== 'storage.refresh_all.stage_completed') {
+            continue;
+        }
+        $checkpoint = $row['context'];
+        $checkpointPhases[] = $checkpoint['phase'];
+        storage_refresh_assert(
+            $checkpoint['diagnostic_version'] === 2
+                && $checkpoint['run_id'] === $context['run_id']
+                && $checkpoint['stage']['phase'] === $checkpoint['phase']
+                && $checkpoint['step_work_seconds'] >= 0
+                && $checkpoint['step_work_seconds'] <= $checkpoint['phase_work_seconds']
+                && !isset($checkpoint['stages'])
+                && !isset($checkpoint['diagnostics'])
+                && !isset($checkpoint['runtime']),
+            'A stage checkpoint must contain only correlated stage progress and timing.',
+        );
+    }
+    storage_refresh_assert(
+        $checkpointPhases === ['files', 'database', 'inspection'],
+        'Each phase must emit one stage checkpoint.',
+    );
     $diagnostics = $context['diagnostics'];
     storage_refresh_assert(
         $diagnostics['resume_count'] === 1

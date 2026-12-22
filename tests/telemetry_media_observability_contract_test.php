@@ -93,6 +93,13 @@ telemetry_media_observability_contract_assert(
     'Thumbnail and full-image PHP response branches must record actual positive readfile byte counts after streaming.',
 );
 telemetry_media_observability_contract_assert(
+    preg_match_all(
+        '/header\(\x27Content-Length: \x27 \. \$bytes\);\s+if \(request_method\(\) === \x27HEAD\x27\) \{[^}]+return;/',
+        $mediaControllerSource,
+    ) === 4,
+    'All four thumbnail and image handlers must end HEAD before streaming and transfer telemetry.',
+);
+telemetry_media_observability_contract_assert(
     php_source_contains(
         $downloadControllerSource,
         'use function Gallery\\Services\\telemetry_record_media_served_event;',

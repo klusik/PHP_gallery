@@ -43,14 +43,14 @@ use InvalidArgumentException;
 use function Gallery\Core\db;
 
 /**
- * Return thumbnail metadata rows for one bounded render batch.
+ * Return raw thumbnail metadata rows for one bounded batch.
  *
  * @param array<int,int> $imageIds Image identifiers.
  * @param array<int,int> $sizes Allowed thumbnail sizes.
  * @param array<int,string> $formats Allowed derivative formats.
  * @return array<int,array<string,mixed>> Thumbnail variant database rows for
- *     the requested image, size, and format combinations; empty when any input
- *     list is empty or no rows match.
+ *     the requested image, size, and format combinations, including invalid
+ *     and stale rows; empty when any input list is empty or no rows match.
  */
 function thumbnail_metadata_model_renderable_rows(
     array $imageIds,
@@ -150,12 +150,14 @@ function thumbnail_metadata_model_delete_image_variants(int $imageId): void
  *
  * @param int $imageId Source image identifier whose compact facts are updated.
  * @param array<string,mixed> $fields Field values keyed by column name.
- * @return void Update the allowlisted compact facts for the source image.
+ * @param array<string,mixed>|null $expectedSource Source identity observed by reconciliation, or null for a coordinated writer.
+ * @return bool Whether a row changed.
  */
 function thumbnail_metadata_model_update_image_source(
     int $imageId,
     array $fields,
-): void {
+    ?array $expectedSource = null,
+): bool {
     $allowedColumns = [
         'display_width',
         'display_height',
@@ -171,7 +173,7 @@ function thumbnail_metadata_model_update_image_source(
         $filtered[$column] = $value;
     }
     if ($filtered === []) {
-        return;
+        return false;
     }
 
     $assignments = [];
@@ -180,11 +182,37 @@ function thumbnail_metadata_model_update_image_source(
         $assignments[] = '`' . $column . '` = ?';
         $params[] = $value;
     }
-    $params[] = $imageId;
+    $match = thumbnail_metadata_model_source_match($imageId, $expectedSource);
     $stmt = db()->prepare(
-        'UPDATE images SET ' . implode(', ', $assignments) . ' WHERE id = ?',
+        'UPDATE images SET ' . implode(', ', $assignments) . ' WHERE ' . $match['sql'],
     );
-    $stmt->execute($params);
+    $stmt->execute(array_merge($params, $match['params']));
+    return $stmt->rowCount() > 0;
+}
+
+/**
+ * Bind current source coordinates for a reconciliation write.
+ *
+ * @param int $imageId Unique row identity.
+ * @param array<string,mixed>|null $source Observed owner, path and optional source versions.
+ * @return array{sql:string,params:list<int|string>} Current-source predicate and bound values.
+ */
+function thumbnail_metadata_model_source_match(int $imageId, ?array $source): array
+{
+    $sql = 'images.id = ?';
+    $params = [$imageId];
+    if ($source !== null) {
+        $sql .= ' AND images.gallery_id = ? AND BINARY images.relative_path = BINARY ?';
+        $params[] = (int) ($source['gallery_id'] ?? 0);
+        $params[] = (string) ($source['relative_path'] ?? $source['filename'] ?? '');
+        foreach (['thumbnail_derivative_version', 'thumbnail_source_identity_version'] as $column) {
+            if (isset($source[$column])) {
+                $sql .= ' AND images.`' . $column . '` = ?';
+                $params[] = (int) $source[$column];
+            }
+        }
+    }
+    return ['sql' => $sql, 'params' => $params];
 }
 
 /**
@@ -192,10 +220,10 @@ function thumbnail_metadata_model_update_image_source(
  *
  * @param array<string,mixed> $fields Allowed variant values keyed by column
  *     name; image_id, size_px, format, and created_at are required.
- * @return void No value is returned; invalid or incomplete fields throw
- *     InvalidArgumentException before the query runs.
+ * @param array<string,mixed>|null $expectedSource Source row observed by reconciliation, or null for a writer with its own coordination.
+ * @return bool Whether the database inserted or changed a row.
  */
-function thumbnail_metadata_model_upsert_variant(array $fields): void
+function thumbnail_metadata_model_upsert_variant(array $fields, ?array $expectedSource = null): bool
 {
     $allowedColumns = [
         'image_id',
@@ -249,16 +277,25 @@ function thumbnail_metadata_model_upsert_variant(array $fields): void
         $updateColumns,
     ));
 
+    $params = array_values($fields);
+    $values = 'VALUES (' . $placeholders . ')';
+    if ($expectedSource !== null) {
+        $match = thumbnail_metadata_model_source_match((int) $fields['image_id'], $expectedSource);
+        // Lock the source only when reconciling changed metadata, through the guarded mutation.
+        $values = 'SELECT ' . $placeholders . ' FROM images WHERE ' . $match['sql'] . ' FOR UPDATE';
+        $params = array_merge($params, $match['params']);
+    }
+
     $stmt = db()->prepare(
         'INSERT INTO image_thumbnail_variants ('
             . $insertColumns
-            . ') VALUES ('
-            . $placeholders
-            . ')'
+            . ') '
+            . $values
             . ' ON DUPLICATE KEY UPDATE '
             . $updates,
     );
-    $stmt->execute(array_values($fields));
+    $stmt->execute($params);
+    return $stmt->rowCount() > 0;
 }
 
 /**

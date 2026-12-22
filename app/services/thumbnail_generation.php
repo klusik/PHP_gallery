@@ -551,6 +551,7 @@ function create_image_thumbnails_result(
     }
     // Variable $targets stores this steps working value.
     $targets = [];
+    $existingVariants = null;
     foreach ($sizes as $size) {
         foreach ($formats as $format) {
             // Variable $targetPath stores this steps working value.
@@ -575,6 +576,9 @@ function create_image_thumbnails_result(
                     if (function_exists(
                         'Gallery\\Services\\thumbnail_metadata_record_file',
                     )) {
+                        $existingVariants ??= function_exists(__NAMESPACE__ . '\thumbnail_metadata_raw_variants_for_image')
+                            ? thumbnail_metadata_raw_variants_for_image($image, $sizes, $formats)
+                            : [];
                         thumbnail_metadata_record_file(
                             $image,
                             $gallery,
@@ -583,6 +587,7 @@ function create_image_thumbnails_result(
                             $targetPath,
                             $sourcePath,
                             false,
+                            $existingVariants[$size][$format] ?? [],
                         );
                     }
                     $skipped++;
@@ -994,6 +999,7 @@ function thumbnail_response_file_has_valid_geometry(
  * @param array<string,mixed> $gallery Owning gallery row used to bound the response file.
  * @param int $size Supported derivative maximum side in pixels.
  * @param string $format Supported derivative format.
+ * @param bool $allowRepair Whether the request may generate or reconcile the variant.
  * @return array{path:string,geometry_status:array<string,mixed>}|null Structured result data for the caller.
  */
 function thumbnail_ensure_image_thumbnail_variant_file(
@@ -1001,6 +1007,7 @@ function thumbnail_ensure_image_thumbnail_variant_file(
     array $gallery,
     int $size,
     string $format,
+    bool $allowRepair = true,
 ): ?array {
     if (!thumbnail_legacy_identity_owned($image)) {
         return null;
@@ -1025,6 +1032,16 @@ function thumbnail_ensure_image_thumbnail_variant_file(
         return null;
     }
 
+    if (!$allowRepair) {
+        if (!is_file($path)) {
+            return null;
+        }
+        $geometryStatus = thumbnail_response_file_geometry_status($image, $gallery, $size, $path);
+        return empty($geometryStatus['valid'])
+            ? null
+            : ['path' => $path, 'geometry_status' => $geometryStatus];
+    }
+
     if (
         !is_file($path)
         && function_exists(
@@ -1035,16 +1052,15 @@ function thumbnail_ensure_image_thumbnail_variant_file(
     }
 
     if (!is_file($path)) {
-        create_image_thumbnails_result($image, $gallery, [$size]);
-    }
-
-    if (!is_file($path)) {
-        if (function_exists(
-            'Gallery\\Services\\thumbnail_metadata_delete_variant',
-        )) {
-            thumbnail_metadata_delete_variant($image, $size, $format);
+        $generation = create_image_thumbnails_result($image, $gallery, [$size]);
+        if (!is_file($path)) {
+            // A second invalidation is needed only if generation published this variant.
+            if (in_array(basename($path), $generation['created_files'], true)
+                && function_exists('Gallery\\Services\\thumbnail_metadata_delete_variant')) {
+                thumbnail_metadata_delete_variant($image, $size, $format);
+            }
+            return null;
         }
-        return null;
     }
 
     // $geometryStatus stores whether the physical file matches the original image ratio.

@@ -96,6 +96,7 @@ function viewer_rate_limit_model_consume(
                 $bucket,
                 date('Y-m-d H:i:s', $nowTimestamp - 86400),
                 $now,
+                $entryCount,
             );
             if ($entryCount >= $subjectCap) {
                 if ($ownsTransaction) {
@@ -206,12 +207,14 @@ function viewer_rate_limit_model_consume(
  * @param string $bucket Application-owned rate-limit bucket identifier.
  * @param string $cutoff SQL timestamp before which unlocked subjects are stale.
  * @param string $now Current SQL timestamp for the bucket update.
+ * @param ?int $lockedCount Previously observed counter value under the current lock, when available.
  * @return int Recounted number of subjects remaining in the bucket.
  */
 function viewer_rate_limit_model_cleanup_bucket_locked(
     string $bucket,
     string $cutoff,
     string $now,
+    ?int $lockedCount = null,
 ): int {
     $pdo = db();
     $pdo->prepare(
@@ -223,6 +226,9 @@ function viewer_rate_limit_model_cleanup_bucket_locked(
     );
     $countStmt->execute([$bucket]);
     $count = (int) $countStmt->fetchColumn();
+    if ($count === $lockedCount) {
+        return $count;
+    }
     $pdo->prepare(
         'UPDATE viewer_rate_limit_buckets SET entry_count = ?, updated_at = ? WHERE bucket = ?',
     )
@@ -257,7 +263,8 @@ function viewer_rate_limit_model_cleanup_bucket(
             'SELECT entry_count FROM viewer_rate_limit_buckets WHERE bucket = ? LIMIT 1 FOR UPDATE',
         );
         $stmt->execute([$bucket]);
-        if ($stmt->fetchColumn() === false) {
+        $lockedCount = $stmt->fetchColumn();
+        if ($lockedCount === false) {
             throw new RuntimeException(
                 'Viewer rate-limit bucket could not be locked.',
             );
@@ -266,6 +273,7 @@ function viewer_rate_limit_model_cleanup_bucket(
             $bucket,
             $cutoff,
             $now,
+            (int) $lockedCount,
         );
         if ($ownsTransaction) {
             $pdo->commit();

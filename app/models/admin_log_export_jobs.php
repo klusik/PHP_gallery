@@ -56,11 +56,13 @@ function admin_log_export_job_model_selection_where(
         static fn(mixed $id): bool => is_int($id) && $id > 0,
     ));
     if ($rowIds !== []) {
-        $parts[] = 'l.id IN (' . implode(
+        $time = admin_log_model_time_range_predicates($filters);
+        $rowPredicate = 'l.id IN (' . implode(
             ', ',
             array_fill(0, count($rowIds), '?'),
         ) . ')';
-        array_push($params, ...$rowIds);
+        $parts[] = '(' . implode(' AND ', [$rowPredicate, ...$time['predicates']]) . ')';
+        array_push($params, ...$rowIds, ...$time['params']);
     }
     foreach ((array) ($selection['groups'] ?? []) as $group) {
         if (!is_array($group)) {
