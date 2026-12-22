@@ -58,7 +58,7 @@ a deadlock or an occurrence in production.
 | WLA-012 (P1) | [`manual_upload.py:265-285`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/imports/manual_upload.py#L265-L285) -> `JobStateStore.save_job`; bounded state read [`state_store.py:588-604`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/state_store.py#L588-L604). | Full-job durable persistence and size/identity refusal are existing ownership contracts. No change. | Growth/compaction is investigation only; no threshold breach or unsafe recovery is reproduced. Need crash/publication-boundary and restart fixtures before any storage redesign. |
 | WLA-013 (P1) | [`photos/tk/viewer/queue.py:148-252`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/photos/tk/viewer/queue.py#L148-L252), [`1538-1616`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/photos/tk/viewer/queue.py#L1538-L1616), [`catalogue.py:1964-2061`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/photos/tk/workspace/catalogue.py#L1964-L2061): Tk worker start/delivery paths. | Start exception and stale/closed-view behavior require owner-by-owner audit. No Tk Photos change in feature diff. | Tests must cover construction, start-before-entry, admitted start-then-raise, callback failure and disposal; current UI selector coverage is broader but does not prove each injected edge absent an authored fixture. |
 | WLA-014 (P1) | [`gallery_media_cache.py:907-1016`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/gallery_media_cache.py#L907-L1016) plus Tk/Qt consumers. | Optional cache lock spans filesystem work; cache is display metadata, not accepted upload state. No change. | Investigate lock-held I/O and exact pool sharing. Keep cache-miss authorization, pinning, eviction and publication semantics; do not delete data to pass a fixture. |
-| WLA-015 (P1) | [`gallery_catalogue_cache.py:551-618`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/gallery_catalogue_cache.py#L551-L618): optional cache writer is non-daemon. | No bounded shutdown policy change. | Held write/exit test outstanding. Need actual thread exit/atomic publication proof; cannot equate timeout with cancellation. |
+| WLA-015 (P1) | [`gallery_catalogue_cache.py:551-617`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/gallery_catalogue_cache.py#L551-L617): optional cache writer is non-daemon. | No bounded shutdown policy change. | Held write/exit test outstanding. Need actual thread exit/atomic publication proof; cannot equate timeout with cancellation. |
 | WLA-016 (P0) | [`shutdown.py:191-272`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/ui/settings/shutdown.py#L191-L272) -> [`updates.py:1076-1151`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/watcher/ui/settings/updates.py#L1076-L1151): GUI close/restart synchronously prepares checkpoint/stop before bounded joins. Qt updater [`qt_update.py:224-268`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/qt_update.py#L224-L268) also captures checkpoint before gate begin. | Batch 01/03 improve worker admission only; synchronous preparation has not been moved. | Held lease/file/vault/continuation barriers with GUI loop and no installer launch remain open. No restart-responsiveness claim. |
 | WLA-017 (P1) | [`self_update.py:1165-1260`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/self_update.py#L1165-L1260): updater download/handoff path. | Tk worker-entry fence implemented narrowly; download/cancel ownership unchanged. | Exact `.part` writer remains owner through physical completion; test held flush/cancel, hash/size/URL and no incomplete launch. Installed predecessor scenarios are not established by branch BASIC. |
 | WLA-018 (P1) | [`update_ui.py:519-576`](https://github.com/klusik/PHP_gallery/blob/9779d8a8e44a810109eab6fc78568d571bddfce6/winapp/uploader/update_ui.py#L519-L576): baseline busy flag preceded worker construction/start; lost pre-admission failure could strand UI/gate. | Narrow Tk updater and linked transport/Qt read-lane admission fixes in feature source. | `test_update_ui.py` construction/pre-start/post-admission cases and Qt/link transport cases are authored. Batch BASIC passed exact SHAs; no runtime qualification. Do not generalize to every Tk worker. |
@@ -242,73 +242,49 @@ scenarios or the UTC preference, Settings and Import regressions.
 
 ## First local follow-up
 
-- **UTC, WLA-001 and WLA-002.** The shared manager retains one physical
-  connection owner and the latest eligible capture demand. Stop revokes future
-  setter admission through a short critical section. An admitted native call
-  keeps ownership until return and close. Tk and Qt's lifecycle polls can
-  resume eligible demand after real exit. Fixtures hold native open, transmit
-  and close, send 100 rapid toggles across both physical barriers, and inject
-  failed startup. The held-transmit
-  fixture schedules the real Tk toggle and a Tcl heartbeat. A corresponding
-  Qt journey and real simulator evidence are still required.
-- **Linked transport, R-001.** A request now keeps the same fair-gate ticket
-  during cancellation polling within its total deadline. The existing physical
-  slot and request completion evidence remain in force. A virtual-clock
-  regression checks ticket identity across poll boundaries. Whether production
-  request admission ever starved remains unknown.
-- **Tk events, R-002.** A paused consumer previously accumulated one queue
-  projection for every producer publication. In the exact current capture,
-  a newer projection replaces the queued one. Explicit completions and log
-  events retain their order and are not size-limited by this change. A synthetic
-  paused-consumer fixture and a worker-rotation fixture exercise both paths.
-- **Tk checkpoint, WLA-016.** Updater and active ordinary close now prepare
-  the durable checkpoint off Tk, behind the corresponding command fence. The
-  helper still requires actual writer quiescence and the verified continuation.
-  Existing updater and continuation fixtures cover a held preparation and
-  refused worker start. Other synchronous close/admission work remains to be
-  inventoried and qualified. The Qt checkpoint callback already runs off GUI.
+- **WLA-001/002:** Keep one physical UTC owner and latest eligible demand.
+  Stop fences later setters; an admitted native call retains ownership through
+  return and close. Resume eligible demand only after real exit.
+- **R-001:** Linked cancellation polls retain one fair-gate ticket within the
+  total deadline. Physical slot and completion evidence still apply. The
+  virtual-clock fixture proves ticket continuity; production starvation is unknown.
+- **R-002:** Replace stale queue projections for the same capture. Preserve
+  ordered explicit completions and log events. This does not bound that backlog.
+- **WLA-016:** Prepare durable updater/ordinary-close checkpoints off the GUI
+  under the command fence. Require writer quiescence and verified continuation.
 
-See the issue for exact hosted workflow results for subsequent commits.
+[Pinned evidence and exact limits](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/WINAPP_STABILIZATION.md#first-local-follow-up) retains the pinned native hold, 100-toggle,
+Tcl, paused-consumer, worker-rotation and refused-start fixtures. The
+checkpoint needed a corresponding Qt transmit journey, additional synchronous
+close/admission inventory and real simulator evidence.
 
 ## Persistence, cache and legacy transport follow-up
 
-- **WLA-011.** The Activity writer holds an independent cooperative lock over
-  its bounded sidecar and leaves accepted work in the old ledger. Legacy
-  history is read-only seed and fallback. Snapshot corruption remains scoped
-  to Activity. A held publication fixture verifies that a real Import job can
-  commit and read back its original ledger while the sidecar writer remains held.
-- **WLA-005 and WLA-014.** Foreground linked full-photo reads in both toolkits
-  can bypass a contended local cache. Explicit preload, cache receipts, content
-  and permission proofs and the single physical linked slot retain their
-  ownership rules. The held thumbnail-fsync fixture covers the cache boundary.
-- **WLA-007.** Legacy metadata reads are bounded. Asset writes stream under
-  the Gallery file envelope. Bounded slices check a monotonic body deadline
-  and tighten a supported socket timeout. Legacy wrappers can still outlive the
-  deadline during a blocking read. A refused response can leave the mutation
-  outcome uncertain. AI claim and completion stop without assuming rollback
-  or submitting a contradictory completion after a lost reply.
-- **WLA-006, Qt explicit form save.** The Settings window delegates the exact
-  draft to its authoritative configuration owner. Only its completed, verified
-  result can close the form or continue a requested connection test. Tk Save,
-  Save and Test, and the Watcher settings sheet now persist through their
-  captured background owner. Tk marshals the result to the owning form and
-  fences update, close, restart and Watcher reset while the save is pending.
-  The Tk header credential editor submits its own form snapshot to the same
-  owner. Failure preserves the modal draft. Save & Test uses the exact verified
-  saved configuration. Secondary preference and bootstrap paths still need
-  held-owner coverage.
-- **WLA-006, Qt AI preferences.** Save and Start use the existing asynchronous
-  Settings owner for a fresh read and an exact changed-field write. Start
-  prepares its worker only after verified readback of an enabled configuration.
-  A failed save preserves the typed draft. The write owner keeps conflicting
-  settings, close, restart and update fenced until completion. No TeX manual
-  impact for this scheduling change to the existing settings workflow.
-- **WLA-015.** Optional catalogue persistence uses one process-wide daemon
-  writer, one pending latest snapshot and atomic replace. A provider stall can
-  leave the current staging file unused at exit. The last complete catalogue
-  remains available and a held optional write cannot retain process exit.
-  The isolated process fixture holds the writer during fsync and verifies its
-  prior committed catalogue after exit.
+- **WLA-011:** Bound Activity under its own cooperative sidecar owner. Preserve
+  legacy history as read-only seed/fallback. Corruption stays local to Activity;
+  Import can commit and verify its ledger while the sidecar writer is held.
+- **WLA-005/014:** Foreground full-photo reads can bypass a contended cache.
+  Keep explicit preload, cache receipts, content and permission proof, and the
+  single physical linked slot. The held thumbnail-fsync fixture covers this.
+- **WLA-007:** Bound legacy metadata reads and stream assets within the file
+  envelope. Check a monotonic body deadline in bounded slices and tighten
+  supported socket timeouts. A wrapper's blocking read can outlive that
+  deadline. Refusal can leave a mutation unknown. AI neither assumes rollback
+  nor submits a contradictory result after a lost reply.
+- **WLA-006:** The owning Settings form delegates its exact draft to the
+  asynchronous configuration owner. Only a verified save closes the form or
+  starts its requested connection test; failure retains the draft. Fence
+  conflicting writes, close, restart, update and applicable Watcher reset while
+  pending. AI Save/Start reads fresh state, writes exact changed fields and
+  prepares a worker only after an enabled configuration reads back. Secondary
+  preference and bootstrap holds still need coverage.
+- **WLA-015:** Optional catalogue persistence uses one process-wide daemon,
+  one latest pending snapshot and atomic replace. A provider stall can leave
+  staging unused. Preserve the last complete catalogue and do not let an
+  optional write retain process exit; the held-fsync process fixture checks it.
+
+[Pinned evidence and exact limits](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/WINAPP_STABILIZATION.md#persistence-cache-and-legacy-transport-follow-up) retains the
+original per-dialog and retired frontend observations.
 
 ## Safe recovery and provider follow-up
 
@@ -827,145 +803,29 @@ qualification evidence, not user-facing operation or architecture guidance.
 
 ## Hosted checkpoints
 
-The immutable comparison base is `9779d8a8e44a810109eab6fc78568d571bddfce6`.
-`83ea6072c5664ea65e8040e718f061bec2ed37bb` passed BASIC. Its focused pool
-reported 167/168 and identified a Qt navigation fixture that began already
-on the destination page. Broad Windows and Linux reports each found the
-same four failing or errored fixture IDs in catalogue and redirect tests.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46672270975),
-[focused](https://github.com/klusik/PHP_gallery/actions/runs/46672360942),
-[broad](https://github.com/klusik/PHP_gallery/actions/runs/46672361264).
+The historical comparison base is `9779d8a8e44a810109eab6fc78568d571bddfce6`.
+[Exact run, attempt, source, selector and artifact ledger](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/WINAPP_STABILIZATION.md#hosted-checkpoints)
+retains original successes, failures, retries, sample/fixture measurements and
+the status of each WinApp 2.0.8 checkpoint. In particular:
 
-`fd10f2d0c56230068b19cad06938471ff8a039a3` recorded 187 successful test
-callbacks with zero skips, errors or failures in the Windows Tk/Qt JSON.
-The central validator rejected the selector order, and BASIC and recovery
-source contracts found incomplete SimBrief fixture declarations. The
-checkpoint remains unqualified even though the fixture bodies ran.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46676052441),
-[focused and source contracts](https://github.com/klusik/PHP_gallery/actions/runs/46676086011).
+- `83ea6072`: 167/168 focused; Windows and Linux shared four fixture findings.
+- `fd10f2d0`: 187 native callbacks; rejected selector order and source findings.
+- `1c8909935`: 190/194 focused; installed profile comparison failed at the Activity sidecar.
+- `36c58a30`: 195/197 focused; 18/18 installed predecessor journeys passed.
+- `dc956c2a`: 201/202 focused; complete Linux broad, incomplete Windows broad.
+- `d1690369`: 203/203 focused; not a complete Windows partition report.
+- `29e53afd`: 204/204 focused; one Windows broad assertion failure.
+- `f59498d0`: 205/205 focused after same-SHA retry, completed broad partitions
+  for both OSes and 18/18 installed predecessor journeys.
+- `552c2726`: 209/209 focused; Linux broad identified missing translations.
+  Its opt-in capacity diagnostic is separate and scoped to synthetic workloads.
 
-`1c8909935a9efc9b367cd961e0a3e50f32689836` passed BASIC and recovery
-source contracts. The validated Windows Tk/Qt report contained 190 passes
-in 194 selections, including held UTC Stop in Qt and native recorder close.
-Four failing/error fixture IDs concern HTTP framing setup, two prepared
-updater-gate tests and the restarted workload. Broad Linux also caught a
-stale localized Settings command fixture. These runs do not qualify the SHA.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46678106378),
-[focused and source contracts](https://github.com/klusik/PHP_gallery/actions/runs/46678156721),
-[broad](https://github.com/klusik/PHP_gallery/actions/runs/46678154379).
-
-The same SHA built the frozen Windows installer. The installed-update report
-authenticated both predecessors and observed the active Tk-to-Qt restart in
-the same flight session with both source hashes and the exact queue preserved.
-It failed profile comparison at `roaming/upload_state.activity.json`, the new
-optional Activity sidecar. Later journeys in the installed matrix were not
-established by that run. [Installed update diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/46678156296).
-
-Stop linearizes at the UTC worker's write-admission fence. One setter
-admitted before Stop may still reach the native call while draining. This
-fence admits no later setter or competing physical writer. The Qt fixture
-observes the command worker's Stop, following the UI click. No TeX manual
-impact for the internal duplicate-close fence and fixture corrections.
-
-`36c58a30622b50dca11df6ca5c8681174463924d` passed BASIC and the recovery
-source contracts. The Windows Tk/Qt report contained 195 passes in 197
-selections. The restarted exact-Finish workload, held ordinary workspace
-lease, and sustained foreground/preload admission cases passed. The two
-exceptions were an incomplete updater progress fixture and a real late Qt
-Photos hide event after native disposal of its Music menu. The Photos close
-path now checks native popup liveness before acting. No TeX manual impact for
-the disposal guard because popup actions and presentation are unchanged.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46680671572),
-[focused and source contracts](https://github.com/klusik/PHP_gallery/actions/runs/46680714512).
-
-All 18 Windows installed journeys passed on this same SHA with a frozen
-2.0.8 candidate and authentic 1.7.1 and 2.0.0 predecessors. The report
-includes exact active Tk-to-Qt and Qt-to-Tk continuations, linked backend
-switching, profile preservation, installer refusal and recovery. The result
-covers this SHA and these predecessor versions. [Installed update diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/46680707493).
-
-That run's mixed discovery/transport workload covered 10,805.5 virtual
-seconds. It accepted 52 originals, confirmed 39 upload receipts, preserved
-all 52 originals byte-for-byte, recorded 52 terminal dispositions and zero
-duplicate dispatches, and persisted completion. The separate restart workload
-retained the original cutoff and one ambiguous dispatch. These fixtures use
-injected transport and do not count operator prompts or establish one combined
-restart-to-confirmed-upload journey on the live service.
-
-`dc956c2a27aeabb80638bb9c418549a091b94f5c` adds Qt ordinary startup Finish
-and the native popup guard. Linux broad regression reported 1,688 passes,
-309 skips and zero failures or errors. The focused Windows report recorded
-201 passes in 202 selections. Its only failure was the Qt startup test's
-cleanup calling a method absent from the capture view. BASIC and recovery
-source contracts found one incorrect constructor return annotation. The
-follow-up uses the actual view cleanup and restores the constructor annotation.
-In Windows broad discovery, the native Tk viewer partition timed out before
-publishing its report. The remaining partitions reported 1,745 passes and
-124 skips. Its child log identified a full-detail fixture which called a
-fake session lacking the authorized cache-bypass keyword. The native viewer
-fixtures now follow the production signature and retain their original
-assertions and partition budget. No TeX manual
-impact for the internal admission arbitration and fixture cleanup.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46684964669),
-[focused and source contracts](https://github.com/klusik/PHP_gallery/actions/runs/46685021653),
-[broad](https://github.com/klusik/PHP_gallery/actions/runs/46685019190).
-
-`d16903696642a0b591d3c36817462d40eb24edec` passed BASIC, the recovery source
-contracts and 203 of 203 focused native Tk/Qt regressions with zero skips.
-It adds the synchronized Qt Finish admission/cancel ordering and verifies
-the real Qt startup timer fixture. The issue's independently covered
-criteria A1.1, A3.5, A3.6, A3.7, A4.3, A4.5 and A5.1 have evidence links.
-The focused PASS cannot replace the complete Windows partition report.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46687163355),
-[focused and source contracts](https://github.com/klusik/PHP_gallery/actions/runs/46687204693).
-
-`29e53afd5dc1a94dcffe49b1c69cf5d0b8581319` passed BASIC, the recovery source
-contracts and 204 of 204 focused selections, including the previous Tk Photos
-timeout case. Both broad profiles reported all 1,998 expected IDs. Linux
-reported 1,689 passes and 309 skips. Windows reported 1,872 passes, 125 skips
-and one assertion failure. The pixel-limit fixture now expects cache bypass
-only for full detail and still compares every authorization and cancellation
-input between its full and thumbnail requests. No TeX manual impact for this
-test expectation correction. [BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46688513382),
-[focused and source contracts](https://github.com/klusik/PHP_gallery/actions/runs/46688552399),
-[broad](https://github.com/klusik/PHP_gallery/actions/runs/46688552209).
-
-The first native run on `f59498d09c439bb2ab977ad71d1254724a1b4a03` caught
-the Tk loopback server returning its own HTTP 504 while the test was still
-checking Activity, passive Review and durable retained Stop. The positive
-receipt fixture used an individual UI step's watchdog for the entire held
-server response. The Tk and Qt fixtures now release the response after the
-retained Stop and lease assertions, or during cleanup. Individual event-loop
-watchdogs and the production transport deadlines still apply. No TeX manual
-impact for the internal test synchronization change.
-[First native run](https://github.com/klusik/PHP_gallery/actions/runs/46690549713/attempts/1).
-
-A same-SHA retry of the native job passed all 205 selections with zero skips.
-BASIC and recovery source contracts passed. The broad reports contained all
-1,998 expected IDs on each OS, with 1,873 passes and 125 skips on Windows and
-1,689 passes and 309 skips on Linux. Both reported zero failures or errors.
-The frozen 2.0.8 installer passed 18 journeys with authentic 1.7.1 and 2.0.0
-predecessors. This checkpoint predates the subsequent fixture and runtime edits.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46690511882),
-[focused retry](https://github.com/klusik/PHP_gallery/actions/runs/46690549713/attempts/2),
-[broad](https://github.com/klusik/PHP_gallery/actions/runs/46690548193),
-[installed](https://github.com/klusik/PHP_gallery/actions/runs/46690549558).
-
-On `552c2726650b59d597120a4f7342214557dcfd1d`, BASIC, recovery source and
-all 209 focused tests passed. The complete Linux partition identified an
-untranslated credential draft message in all three catalogs. The correction
-adds those translations and localizes the stale connection refusal.
-No TeX manual impact for matching the existing localized dialog behavior.
-[BASIC](https://github.com/klusik/PHP_gallery/actions/runs/46696155497),
-[focused](https://github.com/klusik/PHP_gallery/actions/runs/46696197863),
-[partitions](https://github.com/klusik/PHP_gallery/actions/runs/46696201588).
-
-The separate hosted Watcher capacity case passed on the same SHA. It exercised
-1,000, 5,000, 10,000 and 19,900 synthetic source generations. At 19,900,
-the 17,747,062-byte journal restored in 5.96 s and replacement plus strict
-readback took 3.00 s on that runner. An isolated Tk timer observed a longest
-active gap of 635 ms. Long repeated Import history, application rendering and
-provider throughput need separate evidence. [Capacity run](https://github.com/klusik/PHP_gallery/actions/runs/46696378669).
+UTC Stop closes setter admission at the worker fence. A setter admitted before
+Stop may still reach the native call while draining. No later setter or
+competing physical writer may enter. The Qt fixture observes the command
+worker's Stop after the UI click. In held-response receipt tests, release the
+response after retained Stop and lease assertions, or during cleanup. Keep
+individual event-loop watchdogs and production transport deadlines.
 
 Watcher's snapshot burst is verified against the paused Tk consumer. Lossless
 control backlog remains unbounded. The existing tuple stream combines

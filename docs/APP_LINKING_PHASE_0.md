@@ -221,47 +221,47 @@ The first increment preserved legacy `pgu_`, ordinary Admin authentication and C
 
 ## Next review checkpoint
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#next-review-checkpoint).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#next-review-checkpoint).
 
 ## Phase 0 handoff
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-0-handoff).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-0-handoff).
 
 ## Phase 0.1: verified server-discovery design checkpoint (2026-11-03)
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-01-verified-server-discovery-design-checkpoint-2026-11-03).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-01-verified-server-discovery-design-checkpoint-2026-11-03).
 
 ### Source-level ownership findings
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#source-level-ownership-findings).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#source-level-ownership-findings).
 
 ### Earlier security design notes
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#earlier-security-design-notes).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#earlier-security-design-notes).
 
 ### Decision and implementation gate
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#decision-and-implementation-gate).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#decision-and-implementation-gate).
 
 ## Phase 0.2: runtime preparation blocker (2026-11-03)
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-02-runtime-preparation-blocker-2026-11-03).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-02-runtime-preparation-blocker-2026-11-03).
 
 ## Phase 0.2: implementation after preparation approval
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-02-implementation-after-preparation-approval).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-02-implementation-after-preparation-approval).
 
 ## Proposed next linking increment: security design only
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-next-linking-increment-security-design-only).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-next-linking-increment-security-design-only).
 
 ### Proposed client and callback registration
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-client-and-callback-registration).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-client-and-callback-registration).
 
 ### Consent, scope and code exchange
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#consent-scope-and-code-exchange).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#consent-scope-and-code-exchange).
 
 ### Implementation and verification gates
 
@@ -273,7 +273,7 @@ Cross-origin redirects can forward a fragment or a POST body before application 
 
 ### Pairing-code candidate under review
 
-Historical design or delivery checkpoint. Follow the implemented contract and installed qualification policy for current work. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#pairing-code-candidate-under-review).
+[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#pairing-code-candidate-under-review).
 
 ### Experimental linking implementation and operating prerequisites
 
@@ -1117,27 +1117,27 @@ A native or unit pass did not establish mutual exclusion with older clients, rea
 
 ### Evidence, exact candidates and diagnostic classification
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#evidence-exact-candidates-and-diagnostic-classification).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#evidence-exact-candidates-and-diagnostic-classification).
 
 ### Concurrent-process and mixed-version safety matrix
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#concurrent-process-and-mixed-version-safety-matrix).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#concurrent-process-and-mixed-version-safety-matrix).
 
 ### HTTP request lifetime and destination custody
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#http-request-lifetime-and-destination-custody).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#http-request-lifetime-and-destination-custody).
 
 ### Crash/restart and persistence matrix
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#crashrestart-and-persistence-matrix).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#crashrestart-and-persistence-matrix).
 
 ### Windows vault namespace and filesystem qualification
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-vault-namespace-and-filesystem-qualification).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-vault-namespace-and-filesystem-qualification).
 
 ### Minimum next security steps and activation conditions
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#minimum-next-security-steps-and-activation-conditions).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#minimum-next-security-steps-and-activation-conditions).
 
 ## Continuation 6: durable provenance and cross-process ownership qualification
 
@@ -1145,19 +1145,19 @@ The simulated HTTP 422 fixture proves one dispatch and source retention only. Wi
 
 ### Exact commits and platform-qualified results
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#exact-commits-and-platform-qualified-results).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#exact-commits-and-platform-qualified-results).
 
 ### Precisely narrowed protections and unresolved boundaries
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#precisely-narrowed-protections-and-unresolved-boundaries).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#precisely-narrowed-protections-and-unresolved-boundaries).
 
 ### Remote request identity: what a minimal solution would need
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#remote-request-identity-what-a-minimal-solution-would-need).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#remote-request-identity-what-a-minimal-solution-would-need).
 
 ### Diagnostic triage and next checkpoint
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#diagnostic-triage-and-next-checkpoint).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#diagnostic-triage-and-next-checkpoint).
 
 ## Continuation 7: cross-process accepted-work and image-operation identity
 
@@ -1165,23 +1165,23 @@ The protocol proposal did not implement authenticated per-image pre-effect claim
 
 ### Current transaction boundaries, with evidence and limits
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#current-transaction-boundaries-with-evidence-and-limits).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#current-transaction-boundaries-with-evidence-and-limits).
 
 ### Ten recovery cases: what can and cannot be concluded
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#ten-recovery-cases-what-can-and-cannot-be-concluded).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#ten-recovery-cases-what-can-and-cannot-be-concluded).
 
 ### Proposed minimal *image* operation protocol, NOT implemented
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-minimal-image-operation-protocol-not-implemented).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-minimal-image-operation-protocol-not-implemented).
 
 ### Cooperative cross-process transaction proposal, NOT implemented
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#cooperative-cross-process-transaction-proposal-not-implemented).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#cooperative-cross-process-transaction-proposal-not-implemented).
 
 ### Continuation 7 qualification ledger
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-7-qualification-ledger).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-7-qualification-ledger).
 
 ## Continuation 8: measured native lock and upload-operation boundaries
 
@@ -1189,19 +1189,19 @@ Cooperating owners and PHP commit steps are observations, not an atomic row-and-
 
 ### Actual local ownership topology and competing writers
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#actual-local-ownership-topology-and-competing-writers).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#actual-local-ownership-topology-and-competing-writers).
 
 ### Actual PHP image upload commit boundary
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#actual-php-image-upload-commit-boundary).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#actual-php-image-upload-commit-boundary).
 
 ### Mixed-version server fencing and cutover limits
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-server-fencing-and-cutover-limits).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-server-fencing-and-cutover-limits).
 
 ### Continuation 8 evidence and remaining qualification
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-8-evidence-and-remaining-qualification).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-8-evidence-and-remaining-qualification).
 
 ## Continuation 9: native diagnostic qualification and blocked transaction proof
 
@@ -1209,15 +1209,15 @@ Native diagnostics narrowed Windows namespace and ownership claims. Real linked 
 
 ### Windows evidence, corrections and limits
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-evidence-corrections-and-limits).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-evidence-corrections-and-limits).
 
 ### Additional local provenance and owner findings
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#additional-local-provenance-and-owner-findings).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#additional-local-provenance-and-owner-findings).
 
 ### Additional PHP image transaction findings
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#additional-php-image-transaction-findings).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#additional-php-image-transaction-findings).
 
 ## Continuation 10: implementation-first accepted-work owner and physical Windows profile identity
 
@@ -1225,11 +1225,11 @@ The accepted-work owner covers cooperating writers and observed physical profile
 
 ### Source-level changes, not yet runtime qualification
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#source-level-changes-not-yet-runtime-qualification).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#source-level-changes-not-yet-runtime-qualification).
 
 ### Explicit proof limitations and remaining blockers
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#explicit-proof-limitations-and-remaining-blockers).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#explicit-proof-limitations-and-remaining-blockers).
 
 ## Continuation 11: monotone accepted-work RMW, source preservation and mixed-version fencing design
 
@@ -1237,27 +1237,27 @@ Monotone state and retained source evidence do not make separate file commits at
 
 ### New source-level safeguards
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#new-source-level-safeguards).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#new-source-level-safeguards).
 
 ### Cross-file crash boundary and impossible local proofs
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#cross-file-crash-boundary-and-impossible-local-proofs).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#cross-file-crash-boundary-and-impossible-local-proofs).
 
 ### Windows physical ownership qualification still required
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-physical-ownership-qualification-still-required).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-physical-ownership-qualification-still-required).
 
 ### PHP per-image operation design: source-justified, not implemented
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-per-image-operation-design-source-justified-not-implemented).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-per-image-operation-design-source-justified-not-implemented).
 
 ### Mixed-version PHP and legacy `pgu_` fencing
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-php-and-legacy-pgu_-fencing).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-php-and-legacy-pgu_-fencing).
 
 ### Qualification and activation state
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#qualification-and-activation-state).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#qualification-and-activation-state).
 
 ## Continuation 12: immutable local provenance, retained sources and scoped-history RMW
 
@@ -1265,23 +1265,23 @@ Immutable local provenance and scoped-history RMW did not resolve jointly lost o
 
 ### Production changes implemented in this continuation
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#production-changes-implemented-in-this-continuation).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#production-changes-implemented-in-this-continuation).
 
 ### Local RMW, crash and rollback qualification boundaries
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#local-rmw-crash-and-rollback-qualification-boundaries).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#local-rmw-crash-and-rollback-qualification-boundaries).
 
 ### Windows physical ownership, not a blanket mutex guarantee
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-physical-ownership-not-a-blanket-mutex-guarantee).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-physical-ownership-not-a-blanket-mutex-guarantee).
 
 ### PHP source audit and unimplemented per-image operation protocol
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-source-audit-and-unimplemented-per-image-operation-protocol).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-source-audit-and-unimplemented-per-image-operation-protocol).
 
 ### Mixed-version deployment and activation blockers
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-deployment-and-activation-blockers).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-deployment-and-activation-blockers).
 
 ## Continuation 13: cooperating-history refusal, exact upload provenance and remaining transaction blockers
 
@@ -1289,23 +1289,23 @@ Cooperating-history refusal and exact upload provenance preserved narrow local g
 
 ### Changes implemented, with deliberately narrow guarantees
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#changes-implemented-with-deliberately-narrow-guarantees).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#changes-implemented-with-deliberately-narrow-guarantees).
 
 ### Local ledger crash, corruption and rollback matrix
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#local-ledger-crash-corruption-and-rollback-matrix).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#local-ledger-crash-corruption-and-rollback-matrix).
 
 ### Windows filesystem ownership: partial identity, not a path fence
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-filesystem-ownership-partial-identity-not-a-path-fence).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-filesystem-ownership-partial-identity-not-a-path-fence).
 
 ### PHP per-image idempotence: source findings and required server protocol
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-per-image-idempotence-source-findings-and-required-server-protocol).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-per-image-idempotence-source-findings-and-required-server-protocol).
 
 ### Mixed-version PHP deployment and legacy compatibility
 
-Historical evidence. The pinned section preserves exact identities, cases and limitations. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-php-deployment-and-legacy-compatibility).
+[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-php-deployment-and-legacy-compatibility).
 
 ### Source retention, activation and qualification
 

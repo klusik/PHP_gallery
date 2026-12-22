@@ -159,46 +159,22 @@ lifecycles. The existing public modal lifecycle still handles its own layers.
 
 ## Early migration checkpoints
 
-These records describe the initial pilots. The Stage 5 audit below records
-subsequent rendered consumers and current compatibility paths.
-
-| Surface | Migrated owners | Scope kept with the feature |
-| --- | --- | --- |
-| Admin Settings | `admin_settings.php` uses canonical fields, surfaces, inline drafts, validation and save receipts. The save bar uses shared buttons and surface. The receipt and validation use the active Theme. | `admin-settings-workspace.js` owns save, refresh, draft and popover positioning. The layout styles keep the section grid, save-bar placement and no-popover fallback. Mobile connection operations retain their specialized feedback. |
-| Gallery editor | `admin_gallery_edit_tabs.php` uses the shared identity surface and title/description/tags controls. `admin_gallery_forms.php` uses canonical translation fields and disclosure. `side-panel.css` keeps flow and translation column layout. | Side-panel mount, focus, mutation and scroll behavior are unchanged. `tag-suggestions.js` moves the same native tag entry into its dynamically created listbox and owns its pills. Date and media editors keep their specialized appearance and controls. |
-| Public viewer sign-in | `viewer_accounts.php` uses labelled email/password fields, a subtle panel, the native required controls and a switch with its existing description. | POST, CSRF, autofill, session handling and recovery stay with the viewer feature. Other viewer and authentication forms are future migration candidates. |
-| Download | `public_gallery_pages.php` renders the canonical native dialog, status, warning and measured progress. Shared styles replace its surface, track and action flex rules. | `gallery-download.js` owns manifest, save selection, archive lifecycle, stream and memory paths, cancellation and retry. File disclosure and contextual footer layout stay with the download. |
-| Browser-assisted gallery upload | `admin-side-panel.js` creates shared progress and feedback in a mounted Admin upload. `admin-browser-upload.js` presents measured transfer and keeps diagnostic counts from the existing feature. | The upload queue, preparation, session identity, acknowledgment, retry and alternate upload paths retain their existing owners. |
-| Viewer description | `public_gallery_lightbox.php` renders the shared native dialog, field, actions and feedback. | `lightbox.js` owns the current image, draft, scoped mutation, focus return and viewer position throughout fullscreen and scrolling. |
-| SimBrief review | `admin_gallery_edit_tabs.php` renders the native review template with shared dialog and field presentation. | `admin-simbrief-description.js` mounts the selected template, validates the review and retains consent and dispatch behavior. The wide review grid and native date geometry are feature layout. |
-
-Legacy consumers include the broad form and panel rules in `public.css`,
-`admin.css`, `admin-layout.css` and `admin-cinematic.css`. The guards protect the
-current opt-in pilots without retiring unrelated rules. `ui-feedback.css` gives
-legacy `.notice` a paired Theme surface and foreground. The old `.notice` and
-`.notice.is-alert` hardcoded colors in `public.css` are retired. Public tags in
-`public_tags.php` and editable tags in `tag-suggestions.js` have separate presentational scopes.
+[Original pilot inventory](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/UI_COMPONENT_CATALOG.md#L161-L181) records the first Settings, Gallery editor,
+viewer sign-in, download, upload, description and SimBrief migrations. The
+[Stage 5 audit](#stage-5-migration-audit) and current production census own
+current inventory. Keep native controls and existing authorization, save,
+retry, focus and download lifecycle owners during appearance migrations.
+Public and editable tags retain separate appearance scopes. Shared feedback
+owns the legacy notice palette; preserve compatibility for remaining users.
 
 ## Stage 3 inventory
 
-The baseline is `ce272bd945c5148fec1930f4fb87d75810c481eb`. Reproduce the
-source inventory with `rg -n 'notice|<progress|role="status"|role="alert"|<dialog|role="dialog"' app/views public/assets/gallery-modules`
-and locate each visual owner under `public/assets/styles`.
-
-| Baseline mechanism | Owners and remaining cases |
-| --- | --- |
-| Static notices and empty states | Public viewer registration and account flows, Admin auth/chrome/dashboard, editor, music, logs, Theme and setup use legacy `.notice` or plain contextual text. Keep empty states close to their container. |
-| Inline updates, save and recovery | `admin-settings-workspace.js` and `lightbox.js` own the migrated saves. `admin-dashboard-workspace.js`, Theme Appearance, search, smart filters, and mobile connections retain their own read, retry and autosave lifecycles. |
-| Loading and progress | `.thumbnail-progress-bar` in `public.css` remains for gallery discovery, dashboard, gallery migration, media renamer, metadata organizer, consistency, render profiling and alternate uploads. Classify each indicator by the measured scope before migrating it. |
-| Dialogs and confirmations | Download, photo description and SimBrief review use the shared native surface. Admin logs copy, Theme editor, browser confirmation prompts and specialized viewer/poster/PDF overlays retain their current owners. |
-| Drawers and contextual controls | `admin-side-panel.js` and `admin-panel-lifecycle.js` own the editing drawer and its mount/refresh/focus state. Tag selection, help, visit notifications, disclosures and menus use their own native or specialized interactions. |
-
-The initial Chromium capture showed `rgb(238, 244, 250)` inherited foreground
-against `rgb(255, 243, 205)` on the viewer registration notice in the dark
-palette. The same fixed fill was visible in the light palette. The download
-fixture checks focus, hidden actions, the ZIP transfer and both Theme palettes.
-The viewer and mounted upload fixtures exercise preserved editing and
-confirmation state with disposable data.
+[ce272bd9 baseline, findings and Chromium capture](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/UI_COMPONENT_CATALOG.md#L183-L202). Its fixed-color
+notice defect and then-current consumer list are historical. The current
+[census](#stage-5-migration-audit) classifies mounted and standalone consumers.
+Keep empty states local, classify progress by its measured scope, and retain
+native mount, refresh, focus, editing and confirmation behavior. Existing
+download, viewer and upload fixtures own the corresponding interaction proof.
 
 ## Stage 4 inventory
 

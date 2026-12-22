@@ -16,6 +16,22 @@ authentication features remain unavailable.
 The existing gallery and administrator behavior remains the authority for all
 current application functionality.
 
+## Locate an active boundary
+
+- [Identity separation](#non-negotiable-identity-boundary),
+  [gallery authorization](#object-authorization-and-idorbola-rules-for-later-phases)
+  and [collection permission](#collection-permission-invariant).
+- [Session](#viewer-session-model), [CSRF](#csrf) and [Viewer mail abuse](#viewer-email-abuse-authorization-boundary).
+- [Registration HTTP flow](#phase-41-public-verified-email-open-registration-http-flow),
+  [resend and recovery](#phase-42-first-party-verification-resend-and-recovery-hardening)
+  and [adaptive admission](#phase-43-first-party-adaptive-anti-automation-gate).
+- [Audience isolation](#browser-response-audience-separation-522-p1-a)
+  and [public payload](#public-viewer-payload-522-p2-b).
+
+Earlier phase exclusions describe their snapshots. Use the later reachable
+contracts for current behavior and the retained phase sections for implementation
+and verification provenance.
+
 ## Non-negotiable identity boundary
 
 The existing `users` table, `current_user()`, administrator session state,
@@ -1660,24 +1676,10 @@ are unchanged.
 
 ## Intentionally unavailable after Phase 1.0
 
-Phase 1.0 still does not implement:
-
-- open viewer registration or a public Register/Sign up entry point;
-- favourites or favourite APIs/UI;
-- viewer collection CRUD, ordering, rendering, or collection sharing;
-- public viewer profiles, discovery, usernames, avatars, biography, arbitrary
-  links, or social identity;
-- viewer comments or uploads;
-- CAPTCHA/Turnstile;
-- viewer OIDC/social login;
-- viewer TOTP/MFA enrollment;
-- WebAuthn/passkey ceremonies;
-- magic-link login;
-- Phase 0.7 change-password, staged email-change, or account-deletion HTTP UI in
-  this first slice;
-- device/session-management UI;
-- any rule that grants gallery access merely because `current_viewer()` is
-  non-null.
+[Phase 1.0 exclusions](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/VIEWER_SECURITY_FOUNDATIONS.md#L1662-L1681) describe that historical snapshot. Later phases
+below govern deployed functionality. Viewer identity alone grants no gallery
+access. For remaining unsupported functionality, see
+[Intentionally unavailable after Phase 4](#intentionally-unavailable-after-phase-4).
 
 ## Phase 1.1 reachable favourites boundary
 

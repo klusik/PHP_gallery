@@ -1135,47 +1135,32 @@ dimensions. Verify foreground detail/page requests and active music retain
 priority, while a changing viewport cannot indefinitely defer revision checks.
 These are acceptance requirements, not claims of installed performance results.
 
-For grid scrolling, send a burst of viewport signals before Tk dispatch and
-verify one scheduled update applies the final position. A small reversal must
-reuse the same nearby Tk images without redundant reads; a large jump must
-release images outside the bounded visible/adjacent band. Visible thumbnails
-retain priority and scrolling must never request full photos. Exercise width
-changes, appended pages, metadata refresh, closing and late worker replies.
-Pending viewport timers must be cancelled or invalidated during teardown and
-rebuild. Copy numeric render counters without replacing the last Photos error.
-Compare operation counts and image identity; avoid machine-speed pass limits.
-The existing Windows diagnostic owner additionally exercises a viewport with
-more than 48 visible tiles, its overscan, a lower-band visit and a return with
-no additional thumbnail reads. Independent public disk hits must fill available
-tiles while unrelated transport work is blocked, with disk/decode off Tk and
-image attachment on Tk. Exercise in-flight departure/re-admission, byte-bound
-eviction, speculative overscan refusal, proof expiry, changed validators,
-refresh/close and discarded-result I/O accounting. Deterministic observations
-are retained as `photos-viewer-measurement.json` in the existing audit artifacts.
-Its explicit 1800-by-1200 Tk window may exceed the runner's physical monitor;
-recorded canvas geometry establishes the functional viewport, not display FPS.
-Transport fixtures check sequential reuse, verifying context identity, server
-closure, incomplete body refusal, one stale-socket reconnect and old-control
-stop/finish after a new owner borrows the socket. Existing renewal, revocation,
-private cache, rejected 304, HTTP 429 and strict cursor/read-count assertions
-remain required. Simulated transport measurements are explicitly labelled in
-`photos-transport-measurement.json`; they do not prove real hosting keep-alive,
-TCP/TLS latency or installed performance.
-The real loopback measurement uses one disposable IPv4 HTTP/1.1 listener and
-native resolution constrained to that same numeric peer; it does not include
-external DNS or TLS. Deadlines and operation-count assertions remain unchanged.
-Thumbnail-only preload must issue no full-photo requests, yield to foreground
-demand, resume only current public data and retain its distinct completion scope.
-Actual Windows render coverage uses an isolated hosted Canvas/ttk grid and
-screen pixels before/after scroll. Unavailable desktop/capture is an explicit
-skip. A settled-pixel comparison cannot prove absence of transient strips during
-motion, identify the video build or establish application FPS.
-The isolated capture keeps pointer, hover, press and keyboard focus outside the
-tile states being compared. A mismatch retains synthetic before/after/diff PNGs
-and numeric geometry/state facts in the same audit artifact for inspection.
-Agree a live test
-before starting the user's app; verify process/runtime/source SHA and tray/mutex
-handoff, use the unchanged web 1.0.3, record cold and warm sources separately.
+The retired Tk grid captures retain exact native geometry, timing,
+pixel comparisons and viewport operation counts without qualifying current Qt
+or monitor scanout. Keep the behavioral contract on the current owner:
+coalesce viewport bursts to the latest position, reuse nearby decoded images,
+release those outside the bounded band, prioritize visible thumbnails and
+never request full photos during scroll. Exercise more than 48 visible tiles,
+overscan, lower-band return without new reads, resize, append, metadata refresh,
+close and late results. Cancel or invalidate old timers. Independent disk hits
+must fill tiles during unrelated blocked transport with decode off the UI
+thread. Preserve I/O accounting, proof expiry, changed validators, byte eviction,
+speculative refusal and re-admission. Keep numeric counters separate from the
+last Photos error. Compare settled pixels outside interactive tile states.
+Report unavailable capture as SKIP and retain synthetic before/after/diff
+PNGs and numeric facts on mismatch. Use no machine-speed PASS threshold.
+
+Retain sequential reuse and exact context, server close, incomplete body,
+one stale reconnect and old control fencing after a new socket borrower.
+Keep renewal, revocation, private cache, rejected 304, HTTP 429 and exact
+cursor/read counts. Separate simulated measurements from single-listener IPv4
+loopback HTTP/1.1 with numeric-peer resolution and no external DNS/TLS. Keep
+original operation/deadline limits. Thumbnail-only preload must not request full
+photos, must yield to foreground work and may resume only current public data
+with its own completion scope. Use the original measurement artifacts for
+historical evidence. Agree before starting a live user app; record exact
+process/runtime/source and tray/mutex handoff, separate cold/warm sources and
+keep the documented comparison web baseline pinned. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L1138-L1179)
 
 Photos selection acceptance must distinguish single-click metadata selection
 from double-click/Enter detail reads. Verify Control/Command toggling, anchored
@@ -2112,36 +2097,17 @@ remains authoritative; local visual review is separate evidence.
 
 ## Qualification lifecycle (#235)
 
-Feature pushes and the final squash use BASIC: PHP and
-JavaScript syntax plus complete documentation for named declarations only. BASIC
-does not run regression suites, Node runtime tests, browser tests, database/HTTP
-fixtures, WinApp, package qualification, debt inventories or functional checks.
-
-After feature work is reduced to one authored commit S on top of develop P, the
-maintainer selects main or the feature workflow ref and source branch with
-Actions
-**Integrate into develop**. The selected feature's actual tests execute without
-prior main installation. The action rejects unsquashed history. It runs the
-central
-FULL profile once on final candidate A; only a passing exact-A matrix allows its
-automatic fast-forward to develop. Agents do not write protected branches.
-
-Release preparation starts from A and produces B with notes, all four
-locked-toolchain manuals and PDFs, inventory and manifest. Protected develop is
-the qualification boundary: release does not rerun source audits or reopen older
-FULL/BASIC archives. Build integrity and a conditional WinApp installer remain
-assembly responsibilities. Human release-PR
-approval, protected main merge M, tag, draft and publication ownership remain
-unchanged. A pure post-release fast-forward to Q adds no source and needs no
-second FULL run because the release records its qualified develop source and
-completed assembly; parallel develop work still blocks it.
-
-Successful FULL is sealed before publication. Use `qualify_only` to retain it
-without a develop write, then `qualified_run` to integrate identical inputs/base
-without another FULL. Historical records keep their original readers.
-Installation
-and actual hosted acceptance remain separate from a green fixture. See the
-[current contract](docs/CI_COVERAGE_REUSE_CONTRACT.md).
+Use the [installed CI policy](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
+for source-only BASIC, [exact source admission](docs/CI_COVERAGE_REUSE_CONTRACT.md#exact-source-admission)
+for the owner-dispatched one-commit feature candidate and
+[sealed execution](docs/CI_COVERAGE_REUSE_CONTRACT.md#seal-execution-before-publication)
+for retained authorization and identical-input publication recovery. BASIC alone
+does not exercise functional, package, debt inventory or WinApp regressions.
+Only the publisher may fast-forward develop after complete exact-candidate PASS.
+Green fixture results do not prove installed policy or live hosted acceptance.
+Use [release assembly](docs/RELEASE_LIFECYCLE.md#qualification-boundary) for the
+qualified develop source, manual/asset integrity and separately authorized
+approval, tags, draft, publication and develop reconciliation. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L2115-L2145)
 
 ## Central Audit Runner
 
@@ -2345,53 +2311,25 @@ and advisory macOS source execution are reported separately. Issue 446
 documented the historical Tk-to-Qt transition; its cross-backend switch and fallback checks
 are retired with the removed Tk implementation. WinApp now has one supported
 Qt interface.
-Historical pre-2.2.0 benchmark and visual-parity record (not a current
-test invocation; the dual-toolkit drivers are retired):
-On the issue 445 feature branch, `[gui-compare]` at the start of the commit
-message requests all six paired Photos cells. `[445-bench]` selects the
-2,000-photo warm diagnostic. The paired driver verifies the stable Tk module
-roots and records newly visible thumbnail publications during each measured
-jump. The 2,000-photo warm cell also includes the paired durable synthetic
-Import workload, with 50 ms minimum spacing between item admissions and
-both durable transitions for each item. Native Import samples use the same
-90-second process cap and fail after 20 seconds without confirmed progress.
-A `[445-report]` run with the full comparison requires the six exact Photo
-cells, Import measurements and the native soak heartbeat.
-The native Settings case reads the effective accessibility names and checks
-the complete focus chain and Tab traversal on the visible form. The real Tab
-events follow the platform's keyboard-navigation policy, including the macOS
-text/list mode. The icon case compares the Qt raster and the shared artwork at
-twice the logical density.
+The retired pre-2.2.0 issue #445 preflight, paired Photos/Import, soak,
+P6 visuals and dual-workspace artifacts retain their exact paired workloads,
+commit gates, timeouts, source identities and platform observations in the
+original record. They are historical evidence. Current native Settings checks
+use actual accessibility names, full focus chain and Tab traversal under
+platform keyboard policy, including macOS text/list mode. Compare Qt icon
+rasters with shared artwork at twice logical density.
 
-The P6 visual lane starts native Tk and Qt windows in independent processes on
-the same runner and restores the same synthetic profile inputs. It records
-client geometry, display and DPI metadata, exact source identity, visible
-action geometry and paired workspace images. The English and Czech scenarios
-require the actual semantic state, displayed controls and valid profile seed.
-The Lightbox captures check the opened photo's grid selection. The existing
-native scene test opens with keypad Enter, preserves the
-selection during navigation and verifies the grid after Escape. Photos
-failure and Watcher recovery captures retain their sanitized activity context.
-On Windows the fixture positions the normal Tk client clear of the taskbar
-before capture so the complete footer remains available for comparison at the
-same requested size. Native maximize is still exercised separately.
-At standard Flight size, each backend also opens its real Saved Flights archive
-over the same seeded completed local session. The supplemental evidence records
-the visible session row and shared action-caption order alongside the unchanged
-Flight progress image; the fixture does not generate a PDF or upload a report.
-The pending Watcher pair uses its own identical durable seed on both frontends.
-The browser approval fixture holds its synthetic callback until the native
-Cancel action releases it. The Czech HTML includes paired images, individual
-findings and raw evidence. For visual opt-ins, macOS runs these captures on a
-fresh runner after downloading the exact ordinary audit artifact; the central
-audit binds its source SHA, runtime and delegated test IDs before running the
-visual children. The visual lane preserves macOS privacy settings and native
-system prompts. If an ordinary macOS native Qt child is still alive two
-seconds after its report appears, the harness samples its native stack within
-the same deadline. An overdue child still fails the partition.
-The shell benchmark also records CPU time and
-Qt scene signals in settled idle, inactive workspace, minimized and supported
-tray scenarios independently of the longer worker-event soak.
+Keep Lightbox keypad Enter, navigated selection and Escape return to grid.
+Retain sanitized failure/Watcher captures and verify visible action geometry,
+valid synthetic seed, locale and semantic state. Native maximize remains
+independent. Saved Flights capture verifies the session row, action order and
+unchanged Flight progress without PDF generation or upload. Hold approval
+callbacks until native Cancel. Bind delegated visual children to their ordinary
+artifact's SHA, runtime and exact test IDs. Preserve macOS privacy and native
+prompts. Sample an ordinary native Qt child still alive two seconds after its
+report within the existing deadline; an overdue child fails. Retain settled
+idle, inactive, minimized and supported tray CPU/scene evidence separately
+from worker-event soak. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L2348-L2395)
 
 The installed update lane also verifies a native linked profile. A disposable
 loopback owner grants the test account through the normal linking, credential
@@ -2477,58 +2415,20 @@ The restart requests stop once and retains the current window until the
 worker exits. The real worker's mode and request fences remain in the shared
 WinApp regressions.
 
-The same central frozen-installer suite builds the standard Windows setup
-from one spec with `winapp/requirements-build.txt`. The package evidence
-records the actual PyInstaller, Tcl/Tk and wheel versions. The suite installs
-the candidate to a disposable directory and
-verifies one executable and one Python runtime, a default visible Tk window,
-actual Settings switches in both directions, and first Qt frame and normal
-close. A byte-distinct ABI-compatible Qt Core DLL proves library replacement.
-Missing Qt DLL and platform plugin fixtures verify Tk fallback and repair
-through the same setup. The runtime lookup excludes externally installed
-Python and Qt paths. The suite checks Qt licenses and corresponding sources
-along with app-local VC runtime imports and provenance.
-Portable release fixtures verify the shared asset and descriptor. The native
-Qt updater fixture validates installer bytes, refuses installation during
-active work and closes only after the existing helper boundary is ready.
-Continuation admission also rejects a foreign helper nonce or wrong version
-and preserves the original queue bytes.
-The portable startup fixtures verify that the idle Qt updater saves its
-restart policy before launching the helper. A valid ticket from an older
-updater with an admitted idle profile reports Qt ready with Watcher idle.
-The native gallery fixture captures the Legacy Tk notice and action in
-desktop and narrow Photos layouts and exercises the coordinated restart
-callback.
-
-The same opt-in suite verifies installed updates using the published WinApp
-1.7.1 onefile setup and the published WinApp 2.0.0 onedir setup from Gallery
-release `v_1.8.0`, plus one hosted common onedir setup built from the exact
-candidate's tracked WinApp version. The PHP audit verifies the candidate setup
-descriptor and complete SHA-256 before passing that one artifact to the update
-harness. The harness obtains and authenticates both published predecessors
-itself, then runs the upgrade journeys and retains a sanitized per-scenario
-report. The installed journeys, native credential sentinel and active-Watcher
-continuation use disposable profiles and source folders.
-
-For the installed Tk-to-Qt Settings switch, the harness sends the real
-`Ctrl+Shift+B` shortcut and waits within the existing `INSTALLED_SMOKE_SECONDS`
-deadline for the exact-PID marker `Desktop backend picker focus ready; pid=<pid>`.
-The marker is emitted only after a one-shot post-idle check confirms the real
-Settings combobox is `root.focus_get()`; the harness then sends the selection
-keys and verifies both the saved choice and restart prompt. A fixed delay alone
-does not establish focus. The Qt-to-Tk switch path is unchanged.
-
-The same hosted workflow admits the paired Photos comparison for an
-explicit comparison checkpoint. The central `watcher-tk-performance`
-suite retains exact workload identity, raw child samples, runner/API facts
-and paired intervals. This diagnostic measures decoded data, provider
-publication and frame or idle-paint proxies for an equivalent viewport under
-synthetic transport. Its reports include actual dependency versions obtained
-through the same application manifests and constraints as the production build.
-`winapp/requirements-benchmark.txt` supplies the separate process sampler.
-The prepared qualifier checks that the Windows build, source and paired Photos
-use the same relevant versions. Physical frame rate and GPU memory require
-separate measurements.
+The former dual-runtime installer and backend-switch scenarios remain
+historical predecessor evidence, including the 1.7.1/2.0.0 setups, exact
+focus marker, Tcl/Tk fallback and comparison runs. Current packaging uses the
+standard spec and build manifest, authenticates the installer descriptor and
+exact bytes, retains app-local runtime/DLL provenance, checks Qt licenses
+and sources, and excludes external Python/Qt from runtime lookup. Prove real
+upgrade cleanup and retained profile/queue, not a retired Tk fallback.
+Keep native Qt updater byte validation, active-work refusal and close only
+after the helper is ready. Refuse foreign nonce/wrong version with untouched
+queue bytes. Save idle restart policy before launching the helper. Valid older
+idle tickets reach Qt ready with Watcher idle. Use only disposable profiles,
+directories and vault entries. Authentication, installer and exact installed
+outcomes remain separate. Historical paired comparisons document software
+idle/paint proxies rather than physical frame rate or GPU memory. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L2480-L2532)
 
 The central complete WinApp discovery covers gallery controls. The read-only
 `watcher-recovery` profile of **WinApp diagnostics** can run its serial
@@ -2550,46 +2450,25 @@ cancellation and retained-cursor resumption. Invalid pages publish no progress;
 observer exceptions cannot change a successful metadata read or its existing
 single safe header-timeout retry.
 
-`test_gallery_load_progress.py` exercises real Tk progress controls and the
-mounted viewer through the existing complete WinApp discovery. Held newest-first
-scans use 500, 2,000 and 5,000 descriptors with both renderers, observing count
-updates and native bar animation before releasing the request. During the
-existing animation window the observer checks every pumped Tk event turn, so
-a return to the original indeterminate value preserves the observed motion.
-Only presented visible thumbnails contribute a determinate fraction. Small
-oldest-first reads, cached reopen during a held refresh, manual quota Retry,
-safe header-timeout retry, transient thumbnail waits and viewer cancellation
-retain their owner behavior. The coalesced count slot stays outside the photo
-result queue, and stale generations cannot repaint the current indicator.
-Native captures check painted progress and its drop shadow within the mapped
-renderer at both widths. The held-metadata screenshot allows up to 0.5 seconds
-for Windows to compose the shadow, then asserts its painted pixels.
-Component checks cover elapsed/last-progress text, unknown delays and terminal
-cleanup.
+The retired Tk progress and retry fixtures retain their 500/2,000/5,000
+descriptor workloads, exact observer and screenshot boundaries, artifact
+paths and observed shadow evidence. Current progress owners keep a separate
+coalesced count slot and count only presented visible thumbnails. Verify
+motion during a held newest-first scan, oldest-first, cache reopen, quota
+Retry, safe header retry, transient waits and cancellation. Stale generations
+must not repaint. Keep elapsed/last-progress text, unknown waits and terminal
+cleanup. Native captures validate mapped pixels at both widths. Preserve the
+shell's header row/address/width across Photos and Watcher transitions, steady
+admission, localized Settings, centered modals, restored focus, and actual
+client/backdrop/shadow comparisons for updater progress. Distinguish software
+selection-to-mapped-idle from physical display latency, installed acceptance,
+live server recovery or statistical CPU/RAM evidence.
 
-The same discovery exercises retained panel switching with native notebook
-and scroll widgets, stable header geometry during Watcher transitions, steady batch
-admission, localized Settings persistence, centered modal bounds, focus
-restoration and updater progress. The Windows shell tests retain screenshots
-and selection-to-mapped-idle samples under
-`cache/test-audit/winapp-shell/`. The updater fixture compares client,
-dimmed backdrop and shadow pixels. The header fixtures check that switching
-Photos and Watcher keeps the link address, requested width and row placement
-stable with the compact gallery-picker and disconnect icons.
-The switch samples are software
-timings from a populated fixture, with repeated mutations checked separately.
-
-The `ui-regression` profile of **WinApp diagnostics** runs this feature on
-Windows and Linux/Xvfb, bound to the exact event SHA and its immutable
-`origin/main` merge base. Its artifact contains the actual Tk desktop/narrow
-phase screenshots under `cache/test-audit/gallery-load-progress/` alongside
-the complete central audit report. These synthetic fixtures and bounded
-widget/queue checks do not establish physical display latency, installed-client
-acceptance, live server recovery or a statistical CPU/RAM comparison.
-`test_gallery_retry_progress.py` joins the real thumbnail session, owned fake
-HTTP boundary and mounted Tk viewer for HTTP 502, HTTP 503 and response-header
-timeout recovery. The existing session regressions separately retain exact
-attempt counts, gate release, refusal/manual-wait cases and observer failures.
+Current `ui-regression` uses exact Windows/Linux-Xvfb source and immutable base
+evidence. HTTP 502/503 and header timeout recovery keep the actual thumbnail
+session, exact attempts, released gates, refusal/manual wait and observer
+failure assertions at owned boundaries. Preserve the complete central
+audit and native visual evidence when applicable. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L2553-L2593)
 
 The Watcher recovery owners also cover **Photo is OK — upload**. The actual
 coordinator and FIFO consumer retain exact-head/source/target validation,
@@ -3065,17 +2944,11 @@ Unavailable, changed or incomplete evidence runs the selected case again.
 Git, Chromium, PHP and Qt checks retain their current execution requirements.
 Hosted owners never consume this option.
 
-The #476 local-integration recovery trial was rejected on cost. In the Cloud
-sample the visit-progress and frontend operational-policy Node cases ran fresh
-in 0.169 s and 0.404 s. One complete checkout fingerprint took 0.316 s for
-2,870 files. One Node runtime and native-library fingerprint took 0.495 s
-after clearing the Cloud loader overrides in the diagnostic process. The
-proposed recovery needed before-and-after checks, which cost more than the
-two fresh cases, even before accounting for concurrent Node scheduling.
-The local-integration profile still executes these cases. No replay admission
-was established for PHP database fixtures, complete Node regression, or native
-WinApp partitions.
-
+The historical #476 complete-profile recovery trial did not admit replay.
+Local integration still executes the Node cases. PHP database fixtures, complete
+Node regression and native WinApp partitions did not gain replay admission.
+Keep the separate reviewed focused-case option and its exact matching inputs
+described above. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L3068-L3079)
 
 For a complete local run, use the existing fixture launcher.
 
@@ -6662,52 +6535,26 @@ consistency reports a mismatch or missing daily data.
 
 ### 2.1 Release preparation and handoff
 
-`RELEASE.md` owns the hosted release lifecycle. The ordinary coding agent must
-not invoke release publication, protected-branch promotion, or local release
-audits.
+Follow [release assembly](RELEASE.md#prepare-the-release) and the
+[installed qualification boundary](docs/RELEASE_LIFECYCLE.md#qualification-boundary).
+Agents do not publish, promote protected refs or run local release audits.
+On the working branch, finish source, tests, applicable Markdown and all four
+required TeX sources. The authorized maintainer reviews migrations, dependencies,
+assets, translations, packaging and source contracts against previous stable.
+Hosted assembly owns notes, source metadata, all four PDFs and canonical
+artifacts. Record immutable base, prepared SHA, workflow URL, required results,
+manual gaps and any recorded maintainer exception. Missing, skipped, blocked,
+cancelled, failed or stale required evidence cannot pass. Requalify changed
+required inputs, retain post-publication updater/application smoke checks and
+reserve local commands for explicitly requested offline/recovery diagnosis.
 
-1. Finish the source changes, regression fixtures, applicable Markdown
-   documents,
-   and all four TeX manual sources on the authorized working branch.
-2. A trusted maintainer prepares a `release/v_*` branch and reviews the diff
-   from
-   the previous stable release, including migrations, dependency/asset changes,
-   translations, packaging and source-contract changes.
-3. GitHub Actions performs the cheap source preflight before expensive release
-   work, prepares version metadata and reviewed patch notes, builds all four PDF
-   manuals together in one hosted batch, and generates canonical release
-   artifacts.
-4. Qualify the exact prepared release SHA with the centrally registered
-   `--profile=release` and mandatory platform, database, runtime and browser
-   jobs.
-   Do not add redundant local quick/full/release runs.
-5. Record the immutable comparison base, prepared SHA, workflow URL, every
-   required
-   job, manual acceptance gaps and any recorded maintainer override. Missing,
-   skipped, blocked, cancelled, failed or stale required results cannot be
-   green.
-6. Promotion, tagging and publication require the separately authorized
-   protected
-   workflow. Never reuse an earlier candidate's green result after source
-   changes.
-   Perform required post-publication updater and application smoke checks.
-
-Only for an explicitly requested offline/recovery procedure may the maintainer
-use
-the local commands documented in `RELEASE.md`; the resulting local evidence is
-not a substitute for GitHub-hosted candidate qualification.
-
-Release promotion fixtures also reject dispatch-only PR qualification
-eligibility,
-foreign/red/unavailable exact checks, auto-merge and a non-owner merger.
-GitHub's
-live PR evaluation remains separate: require push-triggered release
-qualification,
-the exact Actions integration binding, an owner-approved bot PR and its actual
-merge parents/tree. A manual-dispatch green run alone cannot prove merge
-eligibility.
-Fixtures also model GitHub's normalized check URL and require exact external
-kind/run/attempt/SHA identity; missing or substituted bindings are rejected.
+Historical release promotion fixtures cover exact prepared source and required
+checks: refuse dispatch-only PR eligibility, foreign/red/missing checks,
+auto-merge and non-owner merger. Preserve push-triggered release qualification,
+exact Actions binding, owner bot-PR approval and actual merge parents/tree in
+historical evidence readers. Fixtures retain canonical check URL and exact
+external kind/run/attempt/SHA identity; manual-dispatch PASS alone is not PR
+acceptance. Use the installed lifecycle for the actual current eligibility. [Pinned evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/TESTING.md#L6665-L6711)
 
 ### Version 0.94.2 thumbnail-policy regression
 
@@ -9245,24 +9092,20 @@ allows ordinary `.js` scripts to pass in explicit script mode.
 
 ### Whole-tree source contracts
 
-The required shared source owner for integration and release runs
-`source-contract-inventory` on the exact candidate. The central audit runs each
-analyzer once, retains `source-documentation.json` and `source-policy.json`,
-and records the zero-policy evaluation in `source-debt-ratchet.json`. Quick
-retains the focused policy regression and strict changed-source checks.
+The shared source owner runs `source-contract-inventory` once per exact
+candidate. Keep complete nonempty matching inventory reports
+`source-documentation.json` and `source-policy.json` with
+`source-debt-ratchet.json`. Every reliable category, including new categories
+and unchanged files, fails on any finding. Preserve ownership scope, extension,
+declaration kind, rule, exact path/line/symbol and parameter identity.
+Quick retains focused policy regression and strict changed-source checks.
 
-The two reports must cover the same complete, nonempty inventory. Every
-reliable finding fails the gate, including findings in unchanged files and in
-new reliable categories. Each failed category reports its exact paths, lines,
-symbols and rules. Ownership scope, extension, declaration kind and rule family
-organize evidence. The parameter name remains available in the detailed rule.
-
-`scripts/source_contract_debt_baseline.json` pins the reviewed classifier, Git
-provenance and original measurements. Historical counts serve as evidence.
-Every reliable cap must be integer zero. Unknown rules, inconsistent reports,
-coverage errors and altered policy evidence block verification. The compatibility
-command `php scripts/generate_source_debt_baseline.php --check` performs a
-read-only audit. It rejects initialization and refresh options.
+The immutable baseline pins classifier, Git provenance and original
+measurements in `scripts/source_contract_debt_baseline.json`. Every reliable
+cap is integer zero. Unknown rules, inconsistent evidence, coverage errors
+or baseline drift block. The read-only compatibility command
+`php scripts/generate_source_debt_baseline.php --check` rejects initialization
+and refresh.
 
 | Mechanism | Owner and verification |
 | --- | --- |
@@ -9308,56 +9151,36 @@ Preserve useful documentation when moving code; do not mass-generate comments.
 
 ### Documentation and declaration types across PHP, JavaScript and Python
 
-Authoring, the hosted source owner, full and release audits scan the complete
-admitted source tree through `source-contract-inventory`. Their changed-source
-task and `quick` strictly check
-added or materially changed
-named functions, methods, and classes (including interfaces, traits, and enums)
-through `source-documentation-changed`. Documentation-only regressions in those
-declarations also fail. Anonymous functions, closures, arrow functions, and
-callbacks
-have no docstring contract, including callbacks assigned to variables or object
-members. Variables, constants, and class properties also need no declaration
-docstring. Named functions or classes nested inside callbacks remain checked.
-File headers, native typing, operational-policy comments, and parser coverage
-are separate contracts. The complete inventory permanently requires zero
-reliable findings, including in unchanged source. Historic measurements serve
-as provenance. Keep descriptions grounded in the declaration and its consumers.
+Authoring, hosted source, full and release run the complete admitted
+`source-contract-inventory` with zero reliable findings, including unchanged
+files. Their changed-source task and quick use
+`source-documentation-changed` for added/materially changed named functions,
+methods and class-like declarations (including interfaces, traits and enums).
+Documentation-only regressions also fail. Anonymous callbacks, closures and
+arrows (including variable/member bindings) and variables/constants/properties
+need no declaration docstring. Named declarations nested inside them still
+qualify. File headers, native typing, policy and parser coverage are independent.
 
-The changed-source gate also recognizes ordinary brace-bodied Bash and
-PowerShell
-functions through a conservative, non-executing lexer. Added or changed
-functions
-need meaningful preceding hash comments or PowerShell comment-based help;
-removed
-comments fail even when the function body is unchanged. Quoted values, block
-comments and literal here-documents do not create declarations. Unsupported
-function
-forms, dynamic `eval`/`Invoke-Expression`, unterminated literals and unbalanced
-function boundaries remain `BLOCKED`. Native-script argument/result typing and
-execution semantics remain manual. The batch lexer fingerprints the entrypoint
-and standalone labels in files with commands or labels. Its fixture verifies
-that new batch programs count their entrypoint as added, that `call :name`
-labels require documentation, and that unsupported control targets block the
-comparison. Empty or comment-only sources yield no declaration snapshot.
-The whole-tree inventory retains its separate native header checks.
+Require the [declaration and type contract](docs/AGENT_AUTHORING.md#declaration-contracts).
+Enforce one meaningful summary, typed/described `@param` per explicit argument,
+and one typed return with description except `void`, `never` or `None`.
+Reject missing/extra/duplicate names, missing types/descriptions, duplicate
+returns and definite conflicts. Structured PHP arrays and JS arrays/objects
+need members via shapes, generics or an existing explicit opaque contract.
+Nested JSDoc fields bind real parameters. Keep docblocks out of argument
+lists and never add named helpers solely for documentation coverage.
 
-For named functions and methods, the shared contract is a meaningful summary,
-one typed and described `@param` for
-each explicit parameter, and one typed `@return`/`@returns`. Missing, extra or
-duplicate
-parameter names, missing types/descriptions, duplicate returns and definite type
-disagreements are findings. Non-void returns require a description; `void`,
-`never`
-and Python `None` may omit it. PHP arrays and JavaScript objects/arrays must
-describe
-their members through shapes, generics or an explicit existing opaque contract.
-Nested JSDoc field entries must refer to a real signature parameter. Class-like
-declarations require a meaningful summary. Put documentation above its
-declaration;
-do not insert docblocks inside argument lists or extract named helpers solely
-for
-documentation coverage.
+The conservative, non-executing Bash/PowerShell lexer checks changed ordinary
+brace-bodied functions, including removed comments on otherwise unchanged
+functions. Precede declarations with meaningful hash comments or PowerShell
+comment-based help. Quoted values, block comments and literal heredocs do not
+declare functions. Unsupported forms, dynamic eval/Invoke-Expression,
+unterminated literals and unbalanced boundaries block. Native command
+argument/result semantics and execution remain manual. The batch lexer
+fingerprints the entrypoint and standalone labels in programs with commands
+or labels. Callable labels require documentation; unsupported targets block.
+Empty/comment-only input has no snapshot. Whole-tree native headers remain
+independent. See [native declarations](docs/AGENT_AUTHORING.md#native-shell-and-windows-batch-declarations).
 
 Use native syntax with the same contract:
 
@@ -9389,55 +9212,29 @@ def preserve_count(count: int) -> int:
     return count
 ```
 
-Python also accepts typed Google-style sections (`Args: count (int): ...` and
-`Returns: int: ...`, on their usual indented lines). Braced tag types support
-spaces
-inside Python generic/union expressions. A bare prose docstring or an untyped
-Google
-argument does not satisfy the parameter/type contract.
-For generators, `Yields:` describes individual items and does not replace the
-returned iterator's typed `Returns:`/`@return` contract.
+Use native parameter/return types in PHP (no constructor/destructor return
+syntax) and Python (including `-> None`). Python AST scanning never imports
+source or evaluates annotations. It covers classes, nested/async functions,
+positional-/keyword-only args, variadics, class/static methods and implicit
+bound receivers; lambdas lack a typing/docstring syntax and are excluded.
+Static method arguments are explicit. JS uses braced JSDoc types. Python's
+typed Google-style sections and braced tag types accept spaced generic/unions;
+bare prose or untyped arguments fail. Generator item `Yields:` does not replace
+its typed iterator return.
 
-PHP signatures require native parameter and return declarations. Constructor and
-destructor return declarations are exempt because PHP forbids that syntax.
-Python
-requires parameter and return annotations, including `-> None`, without
-importing
-the scanned source or evaluating annotations. Python AST coverage includes
-classes,
-nested/async functions, positional-only and keyword-only arguments, `*args`,
-`**kwargs`,
-classmethods and staticmethods. Bound receivers are implicit; staticmethod
-arguments
-are explicit. Python lambdas are excluded because Python supplies no native
-docstring
-or annotation syntax for them. JavaScript has no native parameter type syntax,
-so
-its declaration type contract uses standard braced JSDoc types instead.
+Static agreement is not runtime type or factual-doc proof. PHP primitives
+and known Python builtin/generic conflicts are checked conservatively.
+Aliases, imports, subtyping and complex JS require review. Missing Python,
+invalid current syntax, unreadable Git or unsupported changed formats block.
+Keep discovery exclusions for configuration, runtime/generated data, vendor
+and agent state. Historical PHP is lexical, so unsupported old syntax does
+not block a current parse repair.
 
-This gate checks declarations and documentation agreement; it does not prove
-runtime
-type correctness or documentation truthfulness. PHP primitive conflicts and
-known
-Python builtin/generic conflicts are detected conservatively. Aliases, imported
-classes, subtyping and complex JavaScript syntax still require review. Missing
-Python,
-invalid Python source, unreadable Git history or unsupported changed source
-formats
-block coverage instead of passing silently. Discovery exclusions continue to
-protect
-installation configuration, runtime/generated data, vendor and agent state.
-Current PHP syntax must parse successfully. Historical PHP is compared
-lexically,
-so fixing old syntax unsupported by the current PHP version does not block its
-repair.
-
-Complete value-free findings are in the audit's `source-documentation.json` and
-`source-documentation-changed.json` artifacts. Hosted feature BASIC pins the
-merge-base with `origin/main`, and protected integration binds FULL to the
-observed develop parent of the prepared candidate. Release bootstrap pins the
-previous stable release base. The relevant hosted owner uploads its reports
-with the compact summary. An unavailable required base blocks coverage.
+Retain complete value-free `source-documentation.json` and
+`source-documentation-changed.json` with the hosted summary. BASIC pins the
+`origin/main` merge-base, FULL the observed develop parent, and historical or
+authorized release bootstrap the previous stable release base. A missing
+required base blocks coverage.
 
 For diagnosis or an explicit whole-tree migration check:
 

@@ -661,75 +661,27 @@ contract. The runner automatically creates the migration ledger when absent.
 For cache invalidation and preloaded-runtime callback tests, see the
 [schema policy](docs/AGENT_SCHEMA_POLICY.md#migration-cache-invalidation).
 
-Current migration sequence:
+Discover the complete installed migration sequence from
+[`database/migrations/`](database/migrations/) in lexical order. The
+[previous annotated inventory](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/DATABASE.md#migration-system)
+preserves historical migration purposes, compatibility changes and no-route/
+no-table-rebuild distinctions. It is an evidence snapshot; new migrations
+extend the source sequence. Use named contracts below for active table families.
 
-| Migration | Purpose |
-| --- | --- |
-| `202604270001_initial_schema.php` | Base users, galleries, images, tags, image votes, settings and ZIP archives. |
-| `202604270002_tags_and_theme.php` | Theme/tag seed settings. |
-| `202604280001_picture_game.php` | Picture game enable flag, admin logs, comparison votes. |
-| `202604280002_admin_logs_status.php` | Admin log status workflow. |
-| `202604280003_exif_gps_maps.php` | EXIF and GPS metadata. |
-| `202604290001_password_protected_galleries.php` | Gallery password protection and share tokens. |
-| `202604290002_persistent_share_links.php` | Persistent share token compatibility. |
-| `202604300001_gallery_voting.php` | Gallery voting flag compatibility. |
-| `202605010001_gallery_thumbnail_path.php` | Manual cover path. |
-| `202605010002_gallery_background_source.php` | Background source type. |
-| `202605010003_gallery_background_source_nullable.php` | Background source nullable compatibility. |
-| `202605020001_public_url_slugs.php` | Clean gallery/image URL slugs and paths. |
-| `202605020002_clean_public_paths.php` | Clean path compatibility. |
-| `202605040001_gallery_filename_display.php` | Filename display toggle. |
-| `202605050001_admin_log_observability.php` | Structured log category, severity, subject and request data. |
-| `202605050002_anonymous_telemetry.php` | Anonymous telemetry tables. |
-| `202605060001_gallery_grid_overrides.php` | Gallery grid overrides and inheritance. |
-| `202605060002_nsfw_guard.php` | Gallery/image NSFW flags. |
-| `202605060003_user_email_login.php` | User email login compatibility. |
-| `202605060004_password_reset_tokens.php` | Password reset tokens. |
-| `202605070001_gallery_visibility_model.php` | Gallery visibility enum compatibility. |
-| `202605070002_gallery_branding_assets.php` | Gallery banner/logo/separator assets. |
-| `202605070003_thumbnail_quality_bounds.php` | Thumbnail size bounds. |
-| `202605080001_telemetry_thumbnail_variants.php` | Telemetry media variant enum update. |
-| `202605110001_auth_rate_limits.php` | Authentication throttling. |
-| `202605110002_gallery_description_layout.php` | Gallery description layout option. |
-| `202605110003_gallery_manual_date.php` | Manual gallery date. |
-| `202605120001_gallery_count_badge_visibility.php` | Count badge visibility. |
-| `202605120002_tag_metadata.php` | Tag description compatibility. |
-| `202605120003_admin_log_diagnostics.php` | Log fingerprint, method and AJAX diagnostics. |
-| `202605160001_upload_automation_tokens.php` | Token-authenticated upload automation. |
-| `202605210001_gallery_flight_maps.php` | Flight maps and local nav points. |
-| `202605270001_navigation_data_cache.php` | Navigation lookup cache. |
-| `202605270002_navigation_data_accounts.php` | Navigation provider account tokens. |
-| `202605280001_ai_image_analysis_queue.php` | AI image metadata and worker jobs. |
-| `202605290001_user_openai_text_settings.php` | Per-user OpenAI text settings. |
-| `202605290002_user_openai_image_input_flag.php` | OpenAI image input permission flag. |
-| `202605310001_admin_persistent_auth_and_google_login.php` | Durable admin login and linked Google accounts. |
-| `202606010001_gallery_lightbox_browsing_mode.php` | Nullable per-gallery lightbox browsing-mode override. |
-| `202606010002_gallery_lightbox_browsing_mode_carousel.php` | Adds `picture_strip` and `3d_carousel`, and upgrades legacy `strip` values. |
-| `202606060001_exif_gps_default_display.php` | Makes EXIF/GPS display enabled by default globally and changes `galleries.gps_map_enabled` to nullable inherit/override storage. |
-| `202606070001_gallery_date_ranges.php` | Adds optional gallery date range end values. |
-| `202607250001_database_maintenance_schema_repair.php` | Creates the transactional cleanup audit table, conditionally repairs partial thumbnail metadata compaction, and removes only proven legacy objects after preserving source geometry. |
-| `202608080001_duplicate_photo_ledger.php` | Adds per-administrator reviewed duplicate-pair and exact-gallery ledger tables used by the Admin Duplicate Photo Detector. |
-| `202608100001_admin_log_scaling.php` | Adds age and grouping indexes for bounded Admin log retention and grouped browsing on large installations. |
-| `202608180001_viewer_security_foundations.php` | Adds dormant viewer identity, hashed security-token/session, bounded abuse-control, favourites/collection-reference, collection share-token, audit, and passkey-public-credential foundations. No viewer route is enabled. |
-| `202608180002_viewer_registration_foundations.php` | Adds dormant expiring pending-registration rows, administrator-issued hashed invitations, and a locked hard-cap counter. No account, route, form, or email sender is created. |
-| `202608180003_viewer_authentication_foundations.php` | Adds the lockable singleton `viewer_account_state` counter used to serialize the hard durable viewer-account installation cap. Replay-safe `CREATE TABLE IF NOT EXISTS`; no existing table is rebuilt. |
-| `202608180004_viewer_account_lifecycle_foundations.php` | Adds dormant staged verified-email-change state with hashed verification authority and security-version binding. Replay-safe `CREATE TABLE IF NOT EXISTS`; no route, form, sender, or existing table rebuild is introduced. |
-| `202608180005_viewer_invitation_admin_management.php` | Adds nullable administrator-visible `viewer_invitations.target_email` metadata while retaining the existing HMAC email fingerprint as invitation authorization authority. |
-| `202608180006_viewer_admin_account_management.php` | Adds `viewer_accounts.must_change_password` with a default of `0`, allowing administrator-provisioned temporary passwords to be replaced before a normal viewer principal is established while preserving existing account login behavior. |
-| `202608200001_viewer_registration_verification_tokens.php` | Adds bounded child verification authorities for explicit registration resend without replacing the existing Phase 4.1 primary verification token. Stores only token hashes and cascades with the owning staged registration request. |
-| `202608200002_public_thumbnail_progressive_default.php` | Makes `progressive` the effective selected-gallery thumbnail default while retaining `responsive` as a supported selectable renderer and advancing the public content revision. |
-| `202608300001_link_favicon_cache.php` | Adds hostname-keyed metadata for bounded gallery-description favicon discovery, including success/failure state, validated cached-file metadata, and retry timing. |
-| `202608310001_reconcile_updater_server_policy_files.php` | Reconciles application-owned web-server policy files during the first compatible updater transition; otherwise remains an idempotent no-op. |
-| `202609200001_gallery_image_move_journal.php` | Adds durable image-move intent, same-transaction database commit markers, private recovery manifests, and bounded pending/source/destination indexes. |
-| `202609200002_gallery_edit_revision.php` | Adds unsigned `galleries.edit_revision` with default `1` for application-owned edit conflict detection. Uses ordinary column DDL only. |
-| `202609200003_admin_operation_keys.php` | Adds the actor/key-bound replay ledger for gallery creation and classic upload, including payload/owner hashes, lifecycle state, bounded original response, and pending-state index. |
-| `202609250001_gallery_creation_preferences.php` | Adds one user-owned row for optional SimBrief Pilot ID/name and gallery source-language defaults, with a foreign key that removes preferences when the administrator account is deleted. |
-| `202610020001_gallery_description_layout_semantics.php` | Replay-safe data/sidecar orientation conversion preserving legacy appearance, inheritance, Smart Gallery JSON and Trash snapshots; adds no table or column. |
-| `202610200001_tag_media_types.php` | Adds image/music/reserved-PDF media categories without changing existing tag IDs, slugs or assignments. |
-| `202610200002_music_catalog.php` | Adds logical songs, stable physical links, albums, song tags, revision state and pending snapshot reconciliation. |
-| `202610200003_music_repository.php` | Adds immutable shared audio assets, direct asset references and derived live gallery/album usage links. |
-| `202610210001_admin_support_access.php` | Adds single-use, revocable, UTC-expiring temporary Admin grants with hashed invitation/session authority and owner/delegate lifecycle audit. |
-| `202611020001_gallery_newest_uploads_first.php` | Adds an opt-in gallery ordering preference with a non-disruptive off default. |
+Non-obvious transitions in that sequence:
+- Thumbnail metadata compaction preserves source geometry and removes only
+  verified legacy objects while introducing transactional cleanup audit.
+- Viewer foundations are dormant schema/storage work; activation remains in
+  the owner-gated Viewer HTTP and transactional security contracts.
+- Visibility, lightbox-mode and GPS defaults retain legacy semantics and
+  explicit fallbacks. Progressive thumbnail preference retains responsive as a
+  selectable renderer and advances the content revision on default migration.
+- Updater web-server policy reconciliation is idempotent and only runs on the
+  first compatible transition. Description layout conversion is replay-safe
+  across data, sidecars, Smart Gallery JSON and Trash snapshots without new
+  columns. Gallery ordering opt-in preserves the off default.
+- Shared audio adds typed tags, revisioned catalogues and immutable originals
+  without changing existing tag IDs, slugs or assignments.
 
 ## Entity Relationship Overview
 
@@ -2488,45 +2440,54 @@ candidates, reasons, confidence, and table-specific policies. Obsolete-column
 confidence is based on same-statement production SQL evidence, not a
 repository-wide word match.
 
-| Table | Category | Owner | Safe orphan rule | Retention rule | Duplicate rule | Protection and operation mode |
-| --- | --- | --- | --- | --- | --- | --- |
-| `galleries` | gallery/content data | Filesystem gallery folder and gallery metadata | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Valid gallery content is always protected. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `images` | gallery/content data | Gallery and source image | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Valid image content is always protected. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `duplicate_photo_ledger_pairs` | administrator workflow state | Per-administrator reviewed duplicate image relationships | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | No generic duplicate-cleanup rule is defined. | Ledger decisions are removed only by the Duplicate Photo Detector controls or foreign-key cascades. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `duplicate_photo_ledger_galleries` | administrator workflow state | Per-administrator exact-gallery duplicate suppression rules | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | No generic duplicate-cleanup rule is defined. | Ledger decisions are removed only by the Duplicate Photo Detector controls or foreign-key cascades. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `tags` | gallery/content data | Administrator-defined taxonomy | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Unused tags may be intentional and are not removed automatically. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `gallery_tags` | gallery/content data | Gallery and tag link | Remove only links whose gallery or tag parent is missing. | No retention rule. | Composite primary key defines one gallery/tag link. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `image_tags` | gallery/content data | Image and tag link | Remove only links whose image or tag parent is missing. | No retention rule. | Composite primary key defines one image/tag link. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `image_votes` | gallery/content data | Image vote | Remove only votes whose image parent is missing. | No retention rule. | Existing user/visitor unique keys define identity. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `picture_game_votes` | gallery/content data | Gallery picture-game vote | Remove only votes whose gallery or referenced image is missing. | No retention rule. | Gallery, voter, and image-pair unique key defines identity. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `zip_archives` | caches and temporary state | Generated ZIP metadata | Remove only gallery-scoped rows whose gallery parent is missing. Never delete ZIP files from this workflow. | No age-based deletion. | Content signature participates in lookup identity. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `gallery_upload_tokens` | authentication and accounts | Gallery upload credential | Remove only tokens whose gallery parent is missing. | Revoked tokens are preserved unless a separate credential policy removes them. | Token hash is unique. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `gallery_flight_maps` | external integration data | Gallery flight-map metadata | Remove only rows whose gallery parent is missing. | No retention rule. | One row per gallery primary key. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `image_ai_metadata` | gallery/content data | Image AI-derived metadata | Remove only rows whose image parent is missing. | No age-based deletion. | Image, model name, and model version define identity. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `image_ai_analysis_jobs` | caches and temporary state | Gallery image analysis queue | Remove only jobs whose gallery or image parent is missing. | Completed jobs are not deleted by age in this workflow. | Job key is unique. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `image_thumbnail_variants` | caches and temporary state | Generated thumbnail metadata only, never image bytes | Remove only rows whose image parent is missing. | Unsupported sizes and formats are reported, not deleted automatically. | Image, size, and format define identity; deterministic duplicate survivor is the lowest id. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `flight_map_nav_points` | external integration data | Imported navigation dataset | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Data lifecycle is owned by the navigation-data refresh workflow. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `navigation_data_accounts` | external integration data | User navigation provider credential | Remove only rows whose user parent is missing. | Token expiry does not imply account deletion. | User and provider define identity. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `navigation_data_cache` | caches and temporary state | Navigation lookup cache | No parent relationship. | Rows are eligible only when expires_at is explicitly in the past. | cache_key is unique; deterministic duplicate survivor is the lowest id. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `users` | authentication and accounts | Administrator account | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Accounts are never removed by database maintenance. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `admin_remember_tokens` | authentication and accounts | Administrator persistent login token | Remove only rows whose user parent is missing. | Expired or explicitly revoked credentials are eligible. | Selector is unique. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `password_reset_tokens` | authentication and accounts | One-time password reset credential | Remove only rows whose user parent is missing. | Expired or already-used credentials are eligible. | Selector is unique. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `auth_rate_limits` | authentication and accounts | Authentication throttle state | No parent relationship. | Use the application policy: inactive rows older than 24 hours and expired locks older than 24 hours. | Bucket and subject hash define identity. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `mobile_webdav_upload_tokens` | authentication and accounts | User and gallery WebDAV credential | Remove only rows whose user or gallery parent is missing. | Disabled credentials are preserved. | Path token is unique. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `user_google_accounts` | authentication and accounts | User Google account link | Remove only rows whose user parent is missing. | No retention rule. | User id and Google subject are unique identities. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `user_openai_text_settings` | settings | User OpenAI text profile | Remove only rows whose user parent is missing. | No retention rule. | One row per user. | Only rows matching a listed high-confidence rule may be removed. Cleanup: **automatic**. Physical optimization: **manual**. |
-| `app_settings` | settings | Application configuration | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Unknown and compatibility settings are retained. Dedicated migrations may remove proven obsolete keys. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `admin_logs` | audit logs | Administrator audit and diagnostics history | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Never deleted by generic database cleanup. Retention requires a separate explicit policy. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `database_maintenance_audit_log` | audit logs | Transactional database cleanup audit trail | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Immutable row-identifier audit records are never deleted by generic database cleanup. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `telemetry_settings` | telemetry/analytics | Telemetry configuration | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Never deleted by generic database cleanup. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `telemetry_sessions` | telemetry/analytics | Anonymous telemetry session data | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Retention is owned by the separate telemetry maintenance workflow. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `telemetry_events` | telemetry/analytics | Raw telemetry events | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Retention is owned by the separate telemetry maintenance workflow. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `telemetry_hourly_metrics` | telemetry/analytics | Hourly telemetry aggregates | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Retention is owned by the separate telemetry maintenance workflow. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `telemetry_daily_metrics` | telemetry/analytics | Daily telemetry aggregates | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Retention is owned by the separate telemetry maintenance workflow. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `telemetry_db_query_metrics` | telemetry/analytics | Database query aggregates | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Retention is owned by the separate telemetry maintenance workflow. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `telemetry_job_runs` | telemetry/analytics | Telemetry maintenance job history | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Never deleted by generic database cleanup. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `schema_migrations` | migration/system tables | Current migration audit trail | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Migration audit rows are immutable. Cleanup: **disabled**. Physical optimization: **manual**. |
-| `migrations` | migration/system tables | Legacy migration audit trail when present | Disabled. No generic deletion semantics are assumed. | No automatic retention deletion. | Report only unless a deterministic logical identity is explicitly defined. | Legacy audit rows are preserved for old installations. Cleanup: **disabled**. Physical optimization: **manual**. |
+Use the defaults below for every listed table:
+
+- Physical optimization is manual and separate from logical cleanup.
+- Cleanup is disabled unless the mode is **automatic**. Only listed,
+  high-confidence predicates admit automatic removal. No generic orphan
+  or age rule applies where the cell is empty.
+- Duplicate handling is report-only unless a deterministic identity/rule
+  is listed. An identity by itself does not authorize removal.
+
+| Table | Category and owner | Admitted orphan rule | Retention | Identity or duplicate rule | Mode and protection |
+| --- | --- | --- | --- | --- | --- |
+| `galleries` | gallery/content data · Filesystem gallery folder and gallery metadata | — | — | — | Valid gallery content is always protected. |
+| `images` | gallery/content data · Gallery and source image | — | — | — | Valid image content is always protected. |
+| `duplicate_photo_ledger_pairs` | administrator workflow state · Per-administrator reviewed duplicate image relationships | — | — | No generic duplicate-cleanup rule is defined. | Ledger decisions are removed only by the Duplicate Photo Detector controls or foreign-key cascades. |
+| `duplicate_photo_ledger_galleries` | administrator workflow state · Per-administrator exact-gallery duplicate suppression rules | — | — | No generic duplicate-cleanup rule is defined. | Ledger decisions are removed only by the Duplicate Photo Detector controls or foreign-key cascades. |
+| `tags` | gallery/content data · Administrator-defined taxonomy | — | — | — | Unused tags may be intentional and are not removed automatically. |
+| `gallery_tags` | gallery/content data · Gallery and tag link | Remove only links whose gallery or tag parent is missing. | — | Composite primary key defines one gallery/tag link. | **Automatic** |
+| `image_tags` | gallery/content data · Image and tag link | Remove only links whose image or tag parent is missing. | — | Composite primary key defines one image/tag link. | **Automatic** |
+| `image_votes` | gallery/content data · Image vote | Remove only votes whose image parent is missing. | — | Existing user/visitor unique keys define identity. | **Automatic** |
+| `picture_game_votes` | gallery/content data · Gallery picture-game vote | Remove only votes whose gallery or referenced image is missing. | — | Gallery, voter, and image-pair unique key defines identity. | **Automatic** |
+| `zip_archives` | caches and temporary state · Generated ZIP metadata | Remove only gallery-scoped rows whose gallery parent is missing. Never delete ZIP files from this workflow. | No age-based deletion. | Content signature participates in lookup identity. | **Automatic** |
+| `gallery_upload_tokens` | authentication and accounts · Gallery upload credential | Remove only tokens whose gallery parent is missing. | Revoked tokens are preserved unless a separate credential policy removes them. | Token hash is unique. | **Automatic** |
+| `gallery_flight_maps` | external integration data · Gallery flight-map metadata | Remove only rows whose gallery parent is missing. | — | One row per gallery primary key. | **Automatic** |
+| `image_ai_metadata` | gallery/content data · Image AI-derived metadata | Remove only rows whose image parent is missing. | No age-based deletion. | Image, model name, and model version define identity. | **Automatic** |
+| `image_ai_analysis_jobs` | caches and temporary state · Gallery image analysis queue | Remove only jobs whose gallery or image parent is missing. | Completed jobs are not deleted by age in this workflow. | Job key is unique. | **Automatic** |
+| `image_thumbnail_variants` | caches and temporary state · Generated thumbnail metadata only, never image bytes | Remove only rows whose image parent is missing. | Unsupported sizes and formats are reported, not deleted automatically. | Image, size, and format define identity; deterministic duplicate survivor is the lowest id. | **Automatic** |
+| `flight_map_nav_points` | external integration data · Imported navigation dataset | — | — | — | Data lifecycle is owned by the navigation-data refresh workflow. |
+| `navigation_data_accounts` | external integration data · User navigation provider credential | Remove only rows whose user parent is missing. | Token expiry does not imply account deletion. | User and provider define identity. | **Automatic** |
+| `navigation_data_cache` | caches and temporary state · Navigation lookup cache | No parent | Rows are eligible only when expires_at is explicitly in the past. | cache_key is unique; deterministic duplicate survivor is the lowest id. | **Automatic** |
+| `users` | authentication and accounts · Administrator account | — | — | — | Accounts are never removed by database maintenance. |
+| `admin_remember_tokens` | authentication and accounts · Administrator persistent login token | Remove only rows whose user parent is missing. | Expired or explicitly revoked credentials are eligible. | Selector is unique. | **Automatic** |
+| `password_reset_tokens` | authentication and accounts · One-time password reset credential | Remove only rows whose user parent is missing. | Expired or already-used credentials are eligible. | Selector is unique. | **Automatic** |
+| `auth_rate_limits` | authentication and accounts · Authentication throttle state | No parent | Use the application policy: inactive rows older than 24 hours and expired locks older than 24 hours. | Bucket and subject hash define identity. | **Automatic** |
+| `mobile_webdav_upload_tokens` | authentication and accounts · User and gallery WebDAV credential | Remove only rows whose user or gallery parent is missing. | Disabled credentials are preserved. | Path token is unique. | **Automatic** |
+| `user_google_accounts` | authentication and accounts · User Google account link | Remove only rows whose user parent is missing. | — | User id and Google subject are unique identities. | **Automatic** |
+| `user_openai_text_settings` | settings · User OpenAI text profile | Remove only rows whose user parent is missing. | — | One row per user. | **Automatic** |
+| `app_settings` | settings · Application configuration | — | — | — | Unknown and compatibility settings are retained. Dedicated migrations may remove proven obsolete keys. |
+| `admin_logs` | audit logs · Administrator audit and diagnostics history | — | — | — | Never deleted by generic database cleanup. Retention requires a separate explicit policy. |
+| `database_maintenance_audit_log` | audit logs · Transactional database cleanup audit trail | — | — | — | Immutable row-identifier audit records are never deleted by generic database cleanup. |
+| `telemetry_settings` | telemetry/analytics · Telemetry configuration | — | — | — | Never deleted by generic database cleanup. |
+| `telemetry_sessions` | telemetry/analytics · Anonymous telemetry session data | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
+| `telemetry_events` | telemetry/analytics · Raw telemetry events | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
+| `telemetry_hourly_metrics` | telemetry/analytics · Hourly telemetry aggregates | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
+| `telemetry_daily_metrics` | telemetry/analytics · Daily telemetry aggregates | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
+| `telemetry_db_query_metrics` | telemetry/analytics · Database query aggregates | — | — | — | Retention is owned by the separate telemetry maintenance workflow. |
+| `telemetry_job_runs` | telemetry/analytics · Telemetry maintenance job history | — | — | — | Never deleted by generic database cleanup. |
+| `schema_migrations` | migration/system tables · Current migration audit trail | — | — | — | Migration audit rows are immutable. |
+| `migrations` | migration/system tables · Legacy migration audit trail when present | — | — | — | Legacy audit rows are preserved for old installations. |
 
 ### Cleanup confidence and execution
 

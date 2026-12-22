@@ -426,20 +426,38 @@ supported.
 
 ## Stage gates and required evidence
 
-Stages are implemented as separate reviewable batches on the authorized feature
-branch. A later edit invalidates earlier CI qualification. Do not close issue
-#127 until every stage and final acceptance item is complete.
+Review separate stages on the authorized feature branch. After any edit,
+qualify the new exact candidate. Close #127 only after every stage and final
+acceptance item completes. [Original stage-by-stage ledger](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/LIVE_VISUAL_CSS_EDITOR.md#stage-gates-and-required-evidence).
 
-| Stage | Scope | Exit evidence |
-| --- | --- | --- |
-| 0. Architecture and contracts | Confirm #125 baseline, public routes and selectors, CSS save/dirty behavior, Theme width/background owners, state model, route isolation, and test ownership. | This document reflects the actual branch contracts; unresolved audience, attachment, read-only asset, and failure semantics are settled before dependent implementation. |
-| 1. Real preview and HUD | Launch from the existing editor; render the genuine homepage and current unsaved CSS; add parent-owned Home/Back, title, audience, viewport, exit, and draft controls. | Authenticated signed-in and anonymous views render the actual site; anonymous access and private media remain gated; when an anonymous audience cannot access the current gallery, preview redirects to the nearest accessible ancestor or Home with a generic notice while preserving the draft; ordinary visitor gates remain unchanged; HUD stays available while scrolling and resizing; no mutation occurs. |
-| 2. Inspection and navigation | Hover/click selection, small anchored Style/Follow tooltip, ancestor selection, stable selector/match count, background hit testing, and public route history. | A linked gallery card can be deliberately followed inside the frame; unlinked items have no Follow action; Back/Home preserve draft state; accidental actions and mutations are blocked. |
-| 3. Styling and CSS round trip | Context profiles, effective property controls, CSS conflict reporting, per-property reset, the immutable managed-block model, Apply/Cancel, and initial Undo/Redo. | Hero alpha/radius and standard/WebKit backdrop filters, card presentation, links/buttons, and heading/paragraph text decoration produce stable reusable CSS; model regression covers exact bytes, safe values, round trips, scopes, and history; Apply never saves; Cancel restores exact pre-entry bytes. The real Admin/PHP browser journey then applies the reviewed CSS, saves through the existing form, reloads an unmarked public homepage at the same viewport, and compares computed main width, image opacity, manual CSS, and the normally delivered Theme image while requiring no editor-only draft style. |
-| 4. Resize handles | Profile-approved pointer handles, layout constraints, bounded values, drag cancel, and one history operation per completed drag. | Hero supports vertical resize only; inline text and constrained axes have no misleading handles; eligible cards/media resize without breaking their layout. |
-| 5. Width and backgrounds | HUD width modes and full-page reflow; server-reported background owner/mode; explicit global Theme Keep/Replace/Remove draft operations; disabled gallery-specific mutation; safe save/rollback integration. | Width mode and the last custom pixel value are visual-history state while the workspace is open; preset changes retain that custom value, Undo/Redo restore both, Reset visual session restores the entry CSS and controls, and Reset page width reveals the underlying Theme/CSS draft value. An unsaved managed width takes precedence over saved Theme Appearance width in the preview. Explicitly saving the CSS publishes that rule to public pages too; neither the draft nor saved CSS changes the Theme setting. Width edits serialize to CSS on Apply. Background operations remain pending until explicit Save; Remove changes only the global Theme image and preserves fallback/gallery sources; failed save preserves the live CSS and image. |
-| 6. Lifecycle and resilience | Reset session, Restore saved CSS, Clear draft, exit choices, focus restoration, accessibility, malformed CSS, conflicts, and recovery. | Every action preserves pre-existing unsaved work; concurrent saves, selector misses, attachment failures, and navigation changes cannot silently drop edits or publish. |
-| 7. Localization and qualification | Regression tests, browser matrix, translations, all four maintained TeX manuals, and hosted exact-candidate qualification. | Final tested candidate has complete required CI results and honest manual/browser gaps; no later edit is presented as qualified. |
+- **Boundary:** Reconcile #125, route/selector and Theme owners, draft saving,
+  audiences, attachments and read-only resources before dependent changes.
+- **Preview/inspection:** Launch genuine signed-in and anonymous previews
+  from the existing editor with unsaved CSS. Keep Home/Back, audience, viewport,
+  title, draft and Exit controls available during scroll/resize. On anonymous
+  denial route to nearest accessible ancestor or Home with generic notice and
+  draft intact. Preserve ordinary visitor/private-media gates. Support
+  hover/click, anchored Style/Follow, deliberate link navigation, ancestor,
+  stable selector/count and background picking without accidental mutation.
+- **Style/resize:** Preserve conflict reports, context profiles, safe property
+  reset, exact-byte Cancel, non-saving Apply and immutable Undo/Redo. Cover hero
+  alpha/radius and standard/WebKit backdrop filters, cards, links/buttons and
+  headings/paragraphs. Use profile-approved bounded handles, no handles for
+  ineligible axes/inline text, vertical-only hero and one operation per
+  completed drag. After explicit save, compare the ordinary homepage's
+  computed width, opacity, manual CSS and authorized image at the same viewport.
+- **Width/background:** Keep width mode and last custom pixels in history.
+  Reset session restores entry CSS and controls. Reset page width reveals the
+  underlying draft value. Apply serializes CSS precedence without changing the
+  Theme setting. Keep/Replace/Remove affects only the global image and only
+  on explicit Save. Preserve fallback/gallery sources and live CSS/image on
+  failed save.
+- **Resilience/exit:** Prove reset, restore, clear, exit choice and focus behavior.
+  Concurrent saves, selector misses, attachment failures, malformed CSS and
+  navigation cannot discard pre-existing unsaved work or publish silently.
+- **Qualification:** Keep real browser/app and model regressions, localization,
+  all four TeX editions where affected, exact hosted CI and explicit remaining
+  device/manual gaps.
 
 Within one workspace, the last Custom pixel value is independent of the selected
 preset and travels with grouped Undo/Redo history. The preset and custom

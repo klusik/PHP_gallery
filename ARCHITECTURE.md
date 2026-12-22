@@ -180,25 +180,15 @@ methods return 405. Responses omit identities, credentials, galleries,
 database settings and internal capability details. The route bypasses visitor
 maintenance scheduling; legacy gallery-scoped `pgu_` uploads remain separate.
 
-The route reuses the existing `public-robots` module and its public HTTP
-controller closure. The existing public robots discovery call lazily loads
-the app-linking domain owner through its recorded deferred call; other public,
-media and robots routes do not load linking eagerly. Native presentation and
-track requests load the existing `gallery-pdf-documents` attachment owner only
-after live bearer scope and public gallery policy pass. The linking plan adds
-no music catalog dependency; older ZIP code can load playlist helpers
-independently of the native music stream controller.
-Admin authentication composes the existing public-access policy closure
-already present in its plan. Native typeahead reuses the public query parser
-and matches literal gallery metadata inside its existing authorized SQL model.
-Hosted preparation regenerates the plan and manifest; the runtime checks that
-the prepared plan covers every registered route before processing requests.
-This includes optional routes whose capability is disabled. Preparation in a
-temporary CI checkout does not update the developer's checkout: the complete
-canonical plan, production inventory and integrity manifest must be persisted
-on the feature branch and reproduced by final-SHA hosted preparation. When a
-local smoke check is requested, it follows that persistence; a visible error
-reference is correlated with the PHP emergency log before claiming recovery.
+Discovery reuses the `public-robots` HTTP closure and lazily loads the linking
+owner via its recorded deferred call; other robots/public/media routes do not
+eager-load it. Authorized presentation and track reads load
+`gallery-pdf-documents` after live scope and public policy checks. Linking adds
+no music catalogue dependency; ZIP can load playlist helpers separately.
+Admin authentication reuses its public-access closure. Native typeahead uses
+the public query parser and authorized SQL metadata matching. Follow
+[runnable checkout handoff](#runnable-checkout-handoff) for generated routes,
+including disabled capabilities, hosted exact-SHA output and localhost smoke.
 
 The optional `galleries:tree-v1` capability extends the existing
 `app_linking_galleries` GET route with exclusive `tree=1` and an optional
@@ -386,212 +376,126 @@ matching checkpoint. Verified unfinished Import remains available for review
 on the same saved binding.
 [WinApp Qt-only ownership](docs/WINAPP_GUI_BACKENDS.md).
 
-The normal WinApp launch selects Photos in the main window. Its workspace
-mounts optional last-complete metadata through `gallery_catalogue_cache.py`
-before refreshing the live link's hierarchy. That persistence owner validates
-bounded IDs/parent IDs/titles/revision, isolates verified issuer/account/scope,
-uses user-scoped Windows DPAPI or private POSIX files, and publishes complete
-snapshots atomically. Photos performs file reads and serialized writes on
-workers. An immediate cache-status probe cancels its coalesced delayed callback
-before releasing the timer reference, so widget teardown retains no orphaned
-Tcl command. Cached rows confer no authorization: media always uses its current
-server owner, while new upload/create actions require fresh gallery rows.
-The current session's confirmed create and recovered-status receipts also
-admit their exact gallery rows before rendering and selection. The Watcher
-action checks that same current descriptor, session and upload permission;
-an equal immutable replacement row remains eligible during catalogue renewal.
-A refusal stays visible in its anchored Photos context. Stale-session receipts
-cannot populate the current catalogue. Receipt acknowledgement alone does not
-select an upload target; the existing host still verifies it independently.
-An advertised `galleries:tree-v1` enables a complete JSON/revision read;
-unsupported or invalid optional data retains the snapshot and falls back to
-existing paged reads. Authentication/cancellation/throttling stop instead.
-Only a complete current result prunes old rows and replaces the saved snapshot.
-Short Tk batches apply changed rows without rebuilding unchanged widgets.
-The account's last explicitly selected gallery opens in the adjacent grid,
-falling back to the initial-gallery policy. The left tree selects a photo
-gallery independently of the upload target chosen in Watcher or Import.
-WinApp restores an approved rolling link from macOS Keychain or Windows
-Credential Manager by rotating the refresh credential and verifying the same
-issuer, scope and Admin identity. macOS can also restore a legacy temporary
-listing grant before its original expiry.
-An explicitly approved Admin Photos upgrade for the same installation and
-account replaces the matching saved rolling binding and activates its new
-session. The Photos workspace reloads permissions and gallery data from that
-session.
-When disconnected, the Photos pane offers the existing address and browser
-link flow. The `--startup` path stays in the system tray until restored.
+Photos opens by default (`--startup` stays in the tray). Keep the photo
+selection separate from Watcher/Import upload targets. Use the last explicit
+account gallery or the initial-gallery policy. On disconnect use the existing
+address/browser flow. Restore rolling grants by rotation from macOS Keychain
+or Windows Credential Manager, binding verified issuer, account and scope.
+macOS also accepts a legacy temporary listing grant until expiry. An explicitly
+approved Admin Photos upgrade replaces only its matching binding and reloads
+permissions/data.
 
-The embedded reader binds work to the exact live session and gallery and
-cancels it when that selection is replaced. The default-on Subgalleries switch
-adds direct child folder cards above the photo grid. Each cover is the first
-authorized direct thumbnail, with a neutral folder fallback. Photos keeps
-listings in memory and uses the current link grant. Internal cursor pages
-append to a continuously scrolling grid. Scroll and layout signals share one
-scheduled viewport update. Visible thumbnails lead a bounded adjacent-row
-render band, so small scroll reversals can reuse existing Tk images. Image
-decode stays in the worker; Tk image creation stays on the GUI thread.
-One thumbnail worker publishes each ready result within a bounded serial
-batch, avoiding a GUI polling round trip between its items. Bounded GUI slices
-apply ready rasters and decoded-memory hits independently of in-flight I/O.
-Foreground requests and viewport changes interrupt remaining thumbnail work;
-generation, descriptor and gallery identity fence stale results and teardown.
-The session request gate retains credential renewal and transport ownership.
-One persistent disk-only lane independently verifies and decodes current public
-cache hits. It never takes the transport gate or returns private Admin bytes;
-misses go back to the original serialized worker. Its four-result queue and
-one in-flight decode are bounded independently of network waiting. Identity
-reservations survive an in-flight scroll reversal and metadata generations fence
-replacement/close. The decoded LRU accounts four bytes per pixel within 16 MiB
-and at most 256 entries. Eviction prefers non-visible entries; full-cache
-overscan admission cannot evict recent history. Tk retains only the admitted
-viewport/adjacent-row band.
-`LinkingSession` owns one idle media HTTP/1.1 connection and one lazy verified
-SSLContext. A completed validated response transfers its socket out of that
-request's cancellation control before reuse. Old stop/finish calls cannot close
-the next owner's socket. Both serialization gates remain unchanged. Pool leases
-are revoked on uncertainty, renewal or closure; server close and incomplete
-responses cannot be pooled. Only a stale borrowed GET failing before response
-headers can reconnect once within its original deadline. Uploads and mutations
-retain their original transport. Connection reuse does not authorize cache data.
-Caller-owned `MediaReadTimings` records observe cache lookup/publication,
-session admission, renewal and media transport without influencing policy.
-Copied Photos diagnostics aggregate those phases with decode, queue wait and
-Tk application, numeric render counters and callback duration, without photo
-titles or paths. Manual navigation and the slideshow use the same
-looping album order and prepare adjacent details in bounded memory. A per-user
-cache stores server-opted-in bytes with content digests: ordinary thumbnails have
-their own 262,144-entry pool with a shared configurable 4-GiB default,
-independent of the 4,096-entry/1-GiB
-detail/audio pool. The same lock and explicit gallery retention span both pools.
-An authorized matching ETag revalidates the stored
-photo bytes after their 60-second fresh interval. Authorized playlist
-descriptors bind reused track bytes by SHA-256, size and MIME type. The
-native player consumes local files and prepares the next track for handoff.
-The initial authorized photo page reaches Tk before optional presentation
-settings. That later request retains the same worker and transport gates;
-foreground detail/page/audio precede it and thumbnails get a bounded first
-turn. JPEG/MPO details request decoder reduction above the display target,
-including sources below the allocation ceiling, before RGB conversion.
-The post-draft pixel, transfer and display limits are unchanged. Disk preload
-does not retain every gallery's decoded images or remove private revalidation.
-`gallery_preload.py` prepares direct-photo renditions off the Tk thread.
-Its explicit thumbnail-only mode covers only the selected direct gallery,
-uses current authorized disk proofs to resume, yields to GUI-published foreground
-demand and retains server throttling. Thumbnail completion cannot publish full
-gallery cache counts/state; the existing two-rendition mode remains the owner
-of full preload completeness. Private cache display still requires live checks.
-Saved-key Finish owns a captured `legacy_revoke` lifetime through server
-confirmation and operation-bound GUI acknowledgement. ModeAdmission atomically
-exchanges its sole current ticket for the existing ConfigStore save reservation;
-operation/config-generation checks reject stale callbacks. Ordinary Stop uses
-legacy work, retains the credential and cannot be upgraded while running.
-`thumbnail_cache_index.py` owns SQLite accounting under the canonical media
-lock: O(1) totals, indexed eviction, dirty-before-mutation recovery and bounded
-off-Tk reconciliation. It never authorizes media or substitutes for a body
-hash. Same-operation receipts avoid repeated hashes only for the exact safe,
-unchanged file. Shared quota settings use `config.py`; Photos publishes physical
-ordinary count/bytes separately from coverage, pins and decoded/Tk memory.
-`process_memory.py` measures current-process Windows working set or macOS RSS;
-unsupported RAM/VRAM remains unknown. FIFO request gates retain existing
-serial transport ownership. Cancelled session-gate tickets withdraw while the
-active request still owns its slot. Superseded detail/prefetch reads cancel their
-own operation event; current detail/page dispatch precedes refresh, and adjacent
-lightbox preparation precedes grid thumbnails. No transport lane is added.
-Speculative disk/warm queues do not indefinitely
-yield explicit preload. Right inspector width is a separate desired width in
-the existing version-1 UI-layout owner, preserved through temporary clamps.
-Keep preloaded uses hashed retained-gallery directories outside ordinary LRU
-limits. Explicit Admin preload adds an issuer/account-bound private namespace
-and saved intent. Fresh, session-generation-bound Admin catalogue proofs admit
-same-account thumbnail disk/decoded reuse for at most 60 seconds with an exact
-strong ETag. Full bodies require their own digest and fresh response age for
-ordinary HTTP/cache reads and explicit preload. Full viewer reads may
-separately request an explicitly downloaded saved snapshot: a
-hash-verified file is reusable when a fresh live catalogue proof matches its
-issuer, verified account, gallery and photo, regardless of that file's original
-response age. Expired catalogue proof refreshes the metadata page for its photo
-group, not the full binary. Missing/corrupt files use the normal server path;
-account/authentication changes, cancellation, known refusal and saved-intent
-opt-out still block reuse. This viewer-only mode is off by default and changes
-neither HTTP freshness metadata nor `stored_at`. It uses the existing linking
-grant and API, without offline access or a new capability. Stale/unknown proof
-requires fresh catalogue authorization before any saved-version display.
-An actual newer ledger observation for the same account/photo/validator may
-supersede a mounted descriptor's age. Caller timestamps never refresh authority.
-Eligible interactive Admin reads negotiate the existing verified binary lane;
-full private persistence remains conditional on explicit saved intent. Viewed
-eligible thumbnails persist automatically under issuer/account keys in the
-ordinary thumbnail pool; absent that account's opt-in, gallery pins are ignored
-for these reads/writes so the shared thumbnail quota still applies. Full
-preload skips only current authorized bytes, revalidating existing stale bodies.
-Both full and thumbnail-only preload yield to current GUI-published demand
-before catalogue pages and image reads.
-Full preload publishes confirmed complete-photo counts during transfer and
-reconciles them at final verification. Cache events refresh authoritative
-storage observations through the existing worker, publishing indexed totals
-before slower retained/RAM observations. A selected photo adopts its matching
-active prefetch; it does not cancel and download that same image again.
-The server retains ordinary no-store browsing and
-verifies the photo and complete gallery ancestry as non-NSFW for this separate
-opt-in.
-Bounded server retry delays publish cancelable progress without raising quotas.
-The workspace retains a bounded decoded thumbnail cache across album
-selections under the current authorized session. The live session additionally retains up to
-16 first-page metadata snapshots for at most the existing 60-second freshness
-interval, without filtering rows or changing proof timestamps. A return can
-render that page immediately while the same worker fetches fresh metadata.
-Equal refreshed rows update proof ages while keeping their existing Tk tiles.
-Larger JPEG preview variants use decoder reduction before RGB preparation.
-The shared header control sits immediately left of Watcher status and exposes
-all typed thumbnail count/bytes. Its anchored detail separates ordinary quota
-and retained Keep preloaded storage. The latter uses bounded generation-keyed
-metadata totals without body reads or holding the image lock during inventory.
-RAM describes the current Windows working set or macOS resident set only.
-Viewport changes share one in-flight request per thumbnail. Contextual album and photo
-panels show indexed server metadata and local cache coverage. Detailed Admin
-metadata is fetched on demand for the exact gallery or direct photo. Album
-creation and visibility changes go through the same server-owned mutations as
-the corresponding linked management actions. Native photo deletion uses the
-saved Admin Photos `media:admin` grant, including existing links with the
-historical `media:delete` bundle. It rechecks the live bearer and every direct
-image under the gallery writer lease, then delegates to the web Admin
-deletion owner. The bulk runtime
-loads only for the authorized POST. A visible Admin album can check a small
-indexed revision and reconcile loaded photo descriptors with its thumbnail
-cache. Tree expansion is a local preference scoped to site and Admin account.
-The launcher stores bounded window geometry and the Photos divider width in
-separate atomic view state; hidden or restoring panes cannot replace a saved
-width with their temporary default. The shared theme selects an installed UI
-font and supersamples generated icons. The Windows display bootstrap respects
-existing DPI awareness and runs before Tk. Activity persistence batches history
-events on its own worker rather than blocking the Tk event drain.
-The contextual Watcher action
-verifies the gallery through the existing upload mode owner, then gives the
-capture a temporary key bound to its live link and physical gallery. The
-existing finish workflow drains uploads and flight reports before revoking
-that key. Photos retains the site session independently.
-The grid, lightbox, fullscreen and contextual controls
-share the main WinApp window. The lightbox temporarily unmaps the main content
-frame and restores its geometry and focus on dismissal, including after an
-image load error. F and F11 toggle fullscreen. Pointer motion reveals the
-controls briefly, including music transport for an authorized playlist.
-Explicit slideshow launch enters fullscreen, advances through the album and
-starts the configured soundtrack when permitted. The wheel or trackpad zooms
-in either view. Both windowed and fullscreen geometry contain the current
-frame. The default content fit removes detected black bands for display and
-the toggle restores the original frame. Grid tile
-placement changes at column breakpoints. The lightbox coalesces resize work
-into lightweight previews followed by a full-quality render. A photo's location
-action is available when the server supplies authorized coordinates. Installed
-Windows acceptance and audible playback require separate evidence. Native
-photo display uses 8-bit RGB on the Pillow/Tk path. On macOS, an available
-AppKit bridge can decode compatible detail source bytes through Core Image
-and present a 10-bit PQ raster in the same window. Admission checks the
-current display's EDR capability. Core Animation tone maps the raster in a
-floating-point layer using the available display headroom. The bounded
-Pillow/Tk fallback covers Windows, SDR
-displays, older Tk builds and images without usable HDR data.
+`gallery_catalogue_cache.py` validates bounded IDs, parent IDs, titles and revision.
+It isolates exact issuer/account/scope, atomically writes complete snapshots
+using user-scoped DPAPI or private POSIX files, and uses worker I/O. Cached
+metadata confers no authority. Create/recovered receipts admit only exact rows
+in the current session; a stale session cannot populate the catalogue. Receipt
+acknowledgment never selects an upload destination. The host checks fresh rows,
+same immutable descriptor and upload permission independently; refusal stays
+visible in the Photos context. Tree responses use exact revision, with paged
+fallback for invalid/unsupported optional data. Authentication, cancellation and
+throttling stop instead. Prune and persist only a complete current catalogue.
+
+Current Photos binds work to live session/gallery and cancels superseded
+generations. Default Subgalleries shows direct child folders with the first
+authorized direct thumbnail or neutral fallback. Cursor pages append; scroll
+and layout coalesce, visible work precedes bounded adjacent renders, decoding
+runs off GUI and generation/descriptor/gallery fences reject stale results.
+Session gates retain renewal and serialized transport. A bounded disk-only
+hit worker independently verifies public bytes; misses return to serialized
+network work and the disk lane serves no private bytes. Decode/identity limits
+belong to the [Qt and shared policy owners](docs/WINAPP_GUI_BACKENDS.md#composition).
+
+`LinkingSession` owns one idle HTTP/1.1 media connection and one lazy verified
+SSLContext. Transfer completed validated sockets out of cancellation ownership
+before reuse. Revoke leases on uncertainty/renewal/close; never pool incomplete
+responses or server-closed connections. A stale borrowed GET may reconnect
+once before headers within its initial deadline. Upload and mutation transports
+stay independent. Cancelled waiting tickets withdraw without interrupting
+active owners. Current detail/page work leads refresh; adjacent Lightbox
+preparation leads grid thumbnails. `MediaReadTimings` observes cache,
+admission/renewal, transport, decode, queue and rendering without authority
+or photo titles/paths.
+
+Keep content digests for server-opted-in cached bytes. `gallery_media_cache.py`
+owns the 262,144-entry/4-GiB default thumbnail pool and separate 4,096-entry/
+1-GiB detail/audio pool under a shared lock and explicit retention. Matching
+authorized ETags revalidate after 60 seconds. Tracks reuse bytes only against
+authorized SHA-256, size and MIME. Native playback uses local files, prepares
+the next track and shares bounded album order with slideshow/manual navigation.
+The first authorized photo page precedes optional presentation; foreground
+detail/page/audio and a bounded thumbnail turn lead that request. JPEG/MPO
+decoder reduction precedes RGB conversion without weakening transfer, pixel
+or display bounds.
+
+`gallery_preload.py` prepares direct-photo renditions off GUI. Thumbnail-only
+covers the selected direct gallery, resumes from currently authorized disk
+proofs and retains throttle. It never asserts full cache completeness. Full
+preload owns two-rendition completeness, publishes confirmed counts and
+reconciles at final verification. Both modes yield to active GUI demand
+before catalogue pages and image reads, revalidate stale bodies and preserve
+private live checks. Speculative queues must not indefinitely yield explicit
+preload. A selection adopts its matching in-flight prefetch instead of reading
+the same body again.
+
+`thumbnail_cache_index.py` owns SQLite totals, indexed eviction and dirty-
+before-mutation bounded reconciliation under the media lock. It confers no
+authorization or substitute for hashing. Same-operation receipts skip repeated
+hashes only for the exact safe unchanged file. Report indexed count/bytes
+before slower retained/RAM totals; keep coverage, pins and decoded memory
+distinct. `process_memory.py` reports process Windows working set/macOS RSS;
+unsupported RAM/VRAM is unknown. Inventory of retained bytes uses bounded
+generation-keyed metadata, without body reads or holding the image lock.
+Keep saved inspector/divider widths through temporary clamps and restore;
+store bounded view geometry atomically.
+
+Keep preloaded uses hashed retained directories outside ordinary LRU limits.
+Explicit Admin preload is issuer/account-bound and requires saved intent.
+Fresh session-bound catalogue proof plus exact strong ETag admits same-account
+thumbnail cache reuse for at most 60 seconds. Normal HTTP/cache reads and
+preload require full body digest and fresh response age. In the optional
+default-OFF saved-snapshot viewer path, a hash-verified body can be displayed
+regardless of original response age only with fresh live catalogue proof for
+the same issuer, account, gallery and photo. Refresh stale proof by requesting
+its metadata group, not automatically the binary. Missing/corrupt files use
+normal transport. Auth/account changes, cancellation, refusal or opt-out block
+reuse. No new capability or offline grant; `stored_at` and HTTP freshness are
+unchanged. Only a newer matching ledger observation can supersede mounted
+descriptor age; caller timestamps cannot extend authority.
+
+Eligible interactive Admin reads use the verified binary lane. Full private
+persistence needs explicit intent; eligible viewed thumbnails use the ordinary
+issuer/account pool, ignoring retained pins absent that user's opt-in.
+The server retains ordinary no-store; the separate opt-in checks the photo
+and full ancestry are non-NSFW. Retry delays stay bounded/cancellable without
+raising quotas. Live session cache may reuse up to 16 first-page metadata
+snapshots for 60 seconds while revalidating; preserve rows and proof timestamps,
+and update equal rows without rebuilding their view. One request per viewport
+thumbnail. Context panels fetch exact gallery/photo Admin details on demand;
+an authorized lightweight album revision can reconcile loaded descriptors and
+cache. Persist expansion locally per site/account.
+
+Native creation/visibility use normal server mutation owners. Deletion uses
+saved `media:admin` (including historical `media:delete` links), rechecks live
+authority and every direct image under the gallery writer lease and uses the
+web Admin deletion owner. Load bulk code only for that authorized POST. A
+contextual Watcher action verifies the existing upload mode and binds its
+temporary key to the live link and physical gallery. Finish drains uploads and
+reports before revocation without ending the separate Photos session. Saved-key
+Finish keeps `legacy_revoke` through server confirmation and operation-bound UI
+acknowledgment. ModeAdmission exchanges its only current ticket for a
+ConfigStore save reservation; operation/config generation rejects stale
+callbacks. Ordinary Stop keeps the legacy credential and cannot be upgraded
+during execution.
+
+Qt owns current grid/Lightbox, fullscreen, focus restoration, decoded media
+state and native EDR. Preserve direct-source authorization and bounded view
+preparation, local window/display bootstrap, and independent Activity
+persistence. [Historical Tk implementation and measurements](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/ARCHITECTURE.md#public-native-client-discovery)
+retain earlier rendering lanes, memory limits, WinMM/AppKit integration and
+unqualified installed Windows/audio observations for provenance. Apply current
+[Qt owner contracts](docs/WINAPP_GUI_BACKENDS.md) and qualify actual installed
+platform behavior.
 
 Visibility changes use the existing gallery edit revision and writer lease;
 they add no schema. A v2 filesystem marker binds unchanged gallery columns and
@@ -2858,135 +2762,62 @@ that may not yet have all migrations.
 
 ### Schema readiness inspection reliability
 
-The legacy boolean helpers remain for narrow compatibility code, but they are
-not
-policy evidence at a boundary that must distinguish confirmed absence from an
-inspection failure. The completed reliability architecture uses
-`app/services/schema_inspection.php` for structured observation and three
-separate policy layers according to risk: security/access policy,
-`app/services/mutation_schema_policy.php` for destructive and ingestion work,
-and
-`app/services/presentation_schema_policy.php` for optional
-presentation/reporting
-features. The implementation keeps schema observation separate from feature
-policy:
+[Schema policy](docs/AGENT_SCHEMA_POLICY.md#schema-inspection-reliability-guidelines)
+owns risk boundaries: security/access, destructive/ingestion mutations and
+optional presentation/reporting. Legacy boolean helpers are unsuitable where
+absence and inspection failure change policy. Confirmed absence permits only
+documented compatibility or migration guidance. Unknown security and destructive
+state stops safely; optional reads may omit only when access and writes remain
+protected. Preserve partial diagnostic results and distinguish pending migration
+from inspection outage.
 
-- confirmed missing objects may use a migration-required response or a proven
-  compatibility path;
-- unknown access, privacy, authentication, ingestion, and destructive-mutation
-  state must stop safely;
-- optional presentation may use a safe display fallback when omission cannot
-  weaken authorization or authorize a write;
-- Admin diagnostics should preserve partial results while reporting inspection
-  failure separately from pending migrations;
-- request-local caching retains structured state and must be reset after DDL
-  when migration validation occurs in the same process.
+`schema_inspection.php` validates identifiers and binds queries against
+`information_schema.TABLES`, `COLUMNS` and `STATISTICS`. Cache structured
+observations, column-definition tokens and nullability per request. Preserve
+individual requirements and aggregate `unknown > missing > available`.
+`schema_inspection_query_definition()` owns SQL and bound database scope;
+focused tests cover query definition, registration order, cache identity/reset,
+predicate exclusivity and redaction. Failures contain only safe SQLSTATE or
+`inspection_failed`, never exception messages.
 
-The service validates identifiers and executes bound queries against
-`information_schema.TABLES`, `COLUMNS`, and `STATISTICS`. It also exposes cached
-column-definition token and nullability inspection for compatibility decisions
-such
-as historical visibility vocabulary and nullable per-gallery presentation
-overrides. Query failures produce
-bounded `unknown` results with a safe SQLSTATE or `inspection_failed` category;
-raw exception messages never enter the result. Feature aggregation preserves
-individual requirements and applies `unknown > missing > available` precedence.
-The pure `schema_inspection_query_definition()` boundary owns the production SQL
-and bound-parameter mapping, allowing focused tests to verify active-database
-scoping without opening a live connection. The same tests protect registration
-order, cache identity, cache reset, predicate exclusivity, and diagnostic
-redaction.
-The first caller conversion is the security-sensitive NSFW Guard. Its feature
-status aggregates `galleries.nsfw_enabled` and `images.nsfw_enabled`. A complete
-schema preserves the established inherited-gallery and image-level policy. A
-confirmed pre-feature schema retains the historical compatibility path because
-that schema could not store NSFW flags. An `unknown` inspection result raises a
-dedicated policy exception before protected gallery, media, thumbnail,
-lightbox, map, or metadata output can continue.
+NSFW Guard needs `galleries.nsfw_enabled` and `images.nsfw_enabled`. Complete
+schema retains inherited gallery/image policy. Confirmed pre-feature schema
+uses legacy behavior; unknown refuses protected gallery, media, thumbnail,
+lightbox, map and metadata output before handler work. Explicit NSFW form/bulk
+writes need verified schema.
 
-`app/bootstrap/dispatch.php` catches the shared
-`PublicSchemaPolicyUnavailableException`
-boundary and delegates to a focused response helper. Feature-specific exceptions
-carry only bounded policy metadata: a validated capability key such as
-`gallery_access`, `gallery_visibility`, or `nsfw_guard`, a normalized schema
-state, and a stable error code. Human pages receive minimal translated HTML,
-structured endpoints receive JSON, and media or crawler endpoints receive
-plain text. Every representation uses HTTP 503, private no-store caching, a
-retry hint, and an optional safe request identifier. Normal layouts are skipped
-to avoid recursively requesting protected gallery metadata.
+The dispatcher catches `PublicSchemaPolicyUnavailableException` and delegates
+to [the public schema response policy](docs/AGENT_SCHEMA_POLICY.md#schema-inspection-reliability-guidelines).
+Carry only capability, state and stable code. Minimal translated HTML, JSON or
+plain text according to route uses 503/no-store/retry/noindex without normal
+layouts. Keep optional safe request correlation and best-effort Admin events:
+`security.nsfw_schema_inspection_unavailable` for NSFW or
+`security.public_schema_inspection_unavailable` for other capabilities.
+Log normalized route/representation and `unknown/inspection_failed` or
+`missing/partial_schema` as appropriate; never leak SQL, exceptions or secrets.
+Log storage failure cannot replace or delay refusal.
 
-Before writing the response, the helper records a bounded security event through
-the existing Admin log service. NSFW keeps its established
-`security.nsfw_schema_inspection_unavailable` event key; the converted Phase 9
-policies use `security.public_schema_inspection_unavailable`. A genuine metadata
-inspection failure is logged as `unknown` / `inspection_failed`, while a
-confirmed partially applied gallery-access migration is logged as
-`missing` / `partial_schema`. Context is otherwise restricted to the validated
-feature key, normalized route, response representation, and safe request
-correlation. Raw SQL, database exception text, credentials, DSNs, session
-values,
-CSRF values, passwords, and access/reset/share tokens are excluded. Admin
-logging
-is best-effort and already isolates storage failures, so an unavailable or
-partially migrated log table cannot replace or delay the public 503 response.
-
-Admin System Health reports available, confirmed missing, and unknown states
-separately. Gallery and image controls distinguish migration guidance from an
-inspection outage, while explicit NSFW form and bulk mutations are refused
-unless the complete schema is verified. The shared inspection service still
-owns observation only; NSFW access and mutation decisions remain in the feature
-service and controller layers.
-
-`admin_schema_health_model()` is the shared Admin interpretation boundary.
-`admin_nsfw_schema_health_model()` remains a focused compatibility wrapper. The
-generic model contains state, validated affected table/column identities, safe
-suggested-check keys, and a request identifier only for unknown state. It also
-supports a configuration-disabled state for feature policies where a real
-opt-out
-exists. NSFW Guard is core access policy and currently has no feature flag.
-
-`admin_security_schema_health_statuses()` registers all converted security and
-authentication capabilities. The deferred System Health card and
-`admin_diagnostics` consume this same model.
-Missing or unknown state adds an Action badge to both the main Maintenance tab
-and nested System Health tab. Available and intentionally disabled states are
-non-warning health outcomes. Runtime Diagnostics includes the state in its
-visible panel and copyable report; unknown state provides connection, selected-
-database, and schema-permission guidance plus the request reference. Raw
-exception diagnostics and unvalidated object names never enter the model.
+`admin_schema_health_model()` supplies state, validated object identities, safe
+suggested-check keys and request IDs for unknown. Keep the NSFW compatibility
+wrapper. `admin_security_schema_health_statuses()` feeds both deferred System
+Health and `admin_diagnostics`. Missing/unknown adds Action badges to Maintenance
+and System Health. Unknown exposes only safe connection, database and permission
+guidance and request reference in visible/copyable output. Disabled is distinct
+and requires a real opt-out; NSFW has none.
 
 ### NSFW pilot validation before wider conversion
 
-The NSFW pilot established the current result contract. Object inspections expose `state`, `object_type`, `table`,
-`object`, `error_code`, and `diagnostic`; feature aggregates expose `state`,
-`feature`, and `requirements`. Policy callers normally use
-`schema_inspection_is_available()`, `schema_inspection_is_missing()`, and
-`schema_inspection_is_unknown()` rather than indexing `state` repeatedly. The
-Admin health normalizer is the deliberate exception because it transforms
-individual requirements into a bounded diagnostic model.
-
-The request-local cache also defines the query budget. NSFW Guard requires two
-columns, so the first capability check performs at most two
-`information_schema.COLUMNS` queries in one PHP request. Repeated calls through
-gallery inheritance checks, image policy checks, readiness predicates, and
-other NSFW helpers reuse those two structured results. A later HTTP request gets
-a fresh cache by design.
-
-See [migration cache invalidation](docs/AGENT_SCHEMA_POLICY.md#migration-cache-invalidation).
-
-See [NSFW response and diagnostic policy](docs/AGENT_SCHEMA_POLICY.md#schema-inspection-reliability-guidelines).
-The pilot decision and historical rollout wording are preserved in
-[the pre-consolidation commit](https://github.com/klusik/PHP_gallery/blob/5cba6f71b21b66b62e0508002e09c2ff7f3dea6a/ARCHITECTURE.md#nsfw-pilot-validation-before-wider-conversion).
+Object results expose `state`, `object_type`, `table`, `object`, `error_code`,
+`diagnostic`; aggregates expose `state`, `feature`, `requirements`. Use the
+`schema_inspection_is_*()` predicates except the Admin normalizer's bounded
+diagnostic transformation. Two first-use column queries cover NSFW; all
+subsequent checks in that request share those results. See [migration invalidation](docs/AGENT_SCHEMA_POLICY.md#migration-cache-invalidation)
+and [immutable pilot history](https://github.com/klusik/PHP_gallery/blob/5cba6f71b21b66b62e0508002e09c2ff7f3dea6a/ARCHITECTURE.md#nsfw-pilot-validation-before-wider-conversion).
 
 ### Phase 9 security and authentication capability conversion
 
-Phase 9 extends the validated pilot contract across the security boundary while
-keeping schema observation separate from authorization policy. The conversion is
-intentionally capability-based rather than a repository-wide replacement of
-every
-legacy boolean helper.
-
-The converted capability map is:
+Apply three-state observation at authorization boundaries only; retain legacy
+boolean helpers in compatible use. See [security rules](docs/AGENT_SCHEMA_POLICY.md#gallery-access-and-administrator-authentication).
 
 | Capability | Structured status | Required schema | Missing policy | Unknown policy |
 |---|---|---|---|---|
@@ -3000,135 +2831,55 @@ The converted capability map is:
 
 #### Gallery access and visibility rules
 
-`gallery_access_schema_is_confirmed_legacy()` is deliberately stricter than a
-feature-level `missing` result. Every required access column must be confirmed
-absent before the old unprotected/listed compatibility model may be used. If one
-column exists and another does not, the installation is considered partially
-migrated. Public policy fails closed because existing rows may already carry a
-password mode, unlisted flag, or token hash that would be lost by substituting
-legacy defaults.
+`gallery_access_schema_is_confirmed_legacy()` requires all core access columns
+confirmed absent. Partial schema fails closed rather than discarding stored
+access restrictions. Only a successful definition check proving absent
+`unpublished` support permits historical `draft`; unknown chooses neither.
 
-Visibility compatibility is based on the column definition rather than a broad
-query failure catch. `schema_inspection_column_definition_contains()` first
-verifies the column and then checks whether its trusted definition contains the
-canonical `unpublished` token. A successful negative answer proves the
-historical
-`draft` vocabulary. An inspection failure is `unknown` and may not choose either
-vocabulary on the application's behalf.
-
-Sensitive public routes run the three access/privacy preflights in the
-dispatcher
-before calling the route controller: visibility, gallery access, and NSFW Guard.
-The protected set includes gallery/home/tag/share flows, media and thumbnail
-routes, lightbox/map/search metadata, sitemap output, branding/cover assets,
-voting/game flows that can reveal gallery state, and gallery downloads. This
-prevents partial HTML, JSON, archive data, or image bytes from being emitted
-before
-the policy decision is known. Service-layer callers such as sitemap/listing,
-favorite galleries, and gallery sidecars also assert the capability where they
-choose between current and historical schema shapes.
-
-`cms_public_schema_unavailable()` is the generic public boundary. It keeps the
-Phase 8 route representations, HTTP 503 status, no-store/retry/noindex behavior,
-translation, and request correlation. `public_schema_log_unavailable()` emits
-the
-stable generic event `security.public_schema_inspection_unavailable` for
-converted
-capabilities, while the established NSFW event name is preserved for NSFW Guard.
-No raw exception message crosses this boundary.
+Dispatcher visibility/access/NSFW preflights precede gallery/home/tag/share,
+media/thumbnail, lightbox/map/search metadata, sitemap, branding/cover,
+voting/game and download output. Sitemap/listing, favourites and sidecars
+assert capability when choosing current/legacy shape. Keep
+`cms_public_schema_unavailable()` and `public_schema_log_unavailable()` as the
+shared response/log owners with the protections above.
 
 #### Authentication rules
 
-Authentication preserves the distinction between the primary PHP session and
-optional database-backed conveniences. A confirmed missing
-`admin_remember_tokens` table disables only persistent browser login. Password
-or
-Google authentication can still establish the ordinary session. Unknown metadata
-state does not authorize token issuance or use. Restore/revoke paths remove or
-ignore the cookie safely, and login/account flows catch the bounded schema
-exception so the successfully established session is not discarded merely
-because
-remember-login persistence is temporarily unavailable.
+Confirmed missing `admin_remember_tokens` disables durable login only. Password
+or Google authentication may establish the normal PHP session. Unknown refuses
+persistent token issue/use; safely clear/ignore the cookie on restore/revoke.
+Handle bounded schema exceptions without discarding successful session login.
 
-`users.email` has its own capability because older installations can still
-support
-username/password authentication without recovery email. Password reset is a
-separate aggregate capability requiring both `users.email` and
-`password_reset_tokens`. Identity lookup may use email only after the column is
-verified. Unknown email metadata is never reported as an invalid
-username/password
-attempt, and password-reset request/consume flows report an operational schema
-problem instead of pretending the token/account is invalid.
-
-Google OAuth configuration readiness and identity-link schema readiness are
-separate. Client configuration can be complete while `user_google_accounts` is
-missing or unknown. Linked-account operations therefore use
-`google_auth_schema_operation_available()` rather than a single boolean
-readiness
-check. Password login remains independent. Callback logs record bounded
-operation
-and exception class/category information only, not OAuth errors, client secrets,
-tokens, DSNs, or raw database exception text.
+Old schemas keep username/password login. Use email only with verified
+`users.email`; password reset requires both email and verified reset-token
+storage. Unknown returns an operational error, never an invalid-credential or
+invalid-token result. Google configuration and identity-link readiness are
+separate. Use `google_auth_schema_operation_available()` for link operations;
+password login stays independent. Callback logs carry only bounded operation
+and exception category, never provider errors, secrets or raw DB exceptions.
 
 #### Share-token revocation exception
 
-Token generation and use are authorization-producing operations and require
-verified
-storage. Revocation is security-tightening and follows a narrower rule. Once the
-core access columns containing `access_token_hash` and expiry are verified, the
-application always permits clearing that validating hash. If the optional
-encrypted
-`access_share_token` display column is available it is cleared too. If that
-optional
-column is missing or unknown, clearing the hash still invalidates every external
-copy. This asymmetry prevents an inspection problem from making an existing
-share
-link impossible to revoke.
+Issue/use requires verified storage. Clear the validating hash once core access
+columns including expiry are verified, even if encrypted display-token storage
+is missing/unknown. Clear optional display bytes only when their column is
+available. Revocation invalidates all external copies.
 
 #### System Health and diagnostics
 
-`admin_security_schema_health_statuses()` normalizes all Phase 9 capability
-states
-through `admin_schema_health_model()`. Missing and unknown states raise the
-Admin
-Maintenance/System Health action signal. A configuration-disabled
-persistent-login
-or Google integration may be shown as `disabled` where the capability is
-genuinely
-not in use. Runtime Diagnostics uses the same complete capability set and places
-only bounded object names, safe suggested-check identifiers, and optional
-request
-references in its visible and copyable report.
-
-The Phase 9 tests exercise current, confirmed legacy, partial migration, and
-unknown
-states; real dispatcher refusal before protected handlers; route-specific
-response
-formats; bounded log redaction; authentication compatibility; request-cache
-reuse;
-and the full System Health registry. Phase 10 destructive/ingestion conversion
-is
-not part of this architecture change.
+Use the shared bounded model described above. Report disabled persistent login
+or Google integration only with genuine opt-out. Keep the same capabilities in
+the visible and copyable reports. Regression covers current/legacy/partial/
+unknown state, actual dispatcher short-circuit and response shapes, redaction,
+auth compatibility, request-cache reuse and the complete health registry.
 
 ### Phase 10 destructive and ingestion mutation policy
 
-Phase 10 applies the same three-state inspection vocabulary to operations that
-can
-delete, move, import, generate, repair, revoke, or replace persistent state. The
-policy layer is `app/services/mutation_schema_policy.php`. It does not discover
-schema independently. It composes results from `schema_inspection.php`, applies
-mutation-specific compatibility rules, emits bounded refusal diagnostics, and
-raises `MutationSchemaUnavailableException` before an unsafe mutation begins.
-
-The default decision is intentionally stricter than read-only presentation:
-
-| State | Mutation decision |
-|---|---|
-| `available` | Preserve the existing mutation behavior. |
-| `missing` | Require the migration, or enter only an explicitly proven compatibility/bootstrap path. |
-| `unknown` | Refuse or pause before irreversible target state is changed. |
-
-The converted capability map is:
+`mutation_schema_policy.php` composes structured inspection, applies the
+[mutation contract](docs/AGENT_SCHEMA_POLICY.md#destructive-and-ingestion-workflows)
+and raises `MutationSchemaUnavailableException` before unsafe writes. Available
+preserves operation; missing permits only proven compatibility/bootstrap;
+unknown refuses or pauses before the first irreversible change.
 
 | Capability | Structured status | Main requirements | Confirmed missing policy | Unknown policy |
 |---|---|---|---|---|
@@ -3145,300 +2896,138 @@ The converted capability map is:
 
 #### Preflight ordering and recoverability
 
-The important Phase 10 boundary is not merely whether a schema check exists, but
-**where it runs**. Each converted workflow performs its required inspection
-before
-the first target-side irreversible change:
+Check registration and thumbnail-write schema before moving classic/browser-ZIP
+sources into galleries. WebDAV also verifies credential storage before target
+PUT. Gallery migration checks before job preparation, target metadata/original/
+derivative writes and completion; keep the resumable job on refusal. Thumbnail
+generation checks core and optional write columns before creating derivative
+directories or files. Deletion or move/copy checks ownership and paths first,
+then explicit optional dependencies, before filesystem or DB mutation. Database
+maintenance needs conclusive schema before cleanup/repair. An installer may
+stage first but runs `application_update_assert_activation_schema_known()`
+before `application_update_copy_files()` touches active files.
 
-- classic upload and prepared browser ZIP upload verify image registration plus
-  thumbnail-write compatibility before moving/writing originals into the
-  gallery;
-- WebDAV verifies credential storage and ingestion schema before consuming a PUT
-  into the gallery target;
-- gallery migration verifies target schema before job preparation, metadata
-  writes,
-  original registration, thumbnail installation, and completion. The resumable
-  job
-  record remains available when a schema check refuses progress;
-- thumbnail generation preflights the core metadata table **and optional
-  write-shape
-  columns** before creating derivative directories or files. This prevents a
-  later
-  optional-column inspection failure from occurring only after a derivative was
-  already replaced;
-- gallery deletion and move/copy inspect core ownership/path schema before
-  database
-  or filesystem mutation, then inspect optional cleanup dependencies explicitly;
-- database maintenance requires conclusive inspection before live cleanup or
-  repair;
-- updater installers may download and extract staging content first, but call
-  `application_update_assert_activation_schema_known()` immediately before
-  `application_update_copy_files()` touches the active installation.
-
-This ordering is what makes a refusal recoverable. Uploaded files can remain in
-PHP
-temporary storage or the prepared ZIP, resumable migration job state remains on
-disk, source gallery files remain untouched, credentials remain unchanged, and
-an
-update archive can remain staged without partially replacing the running
-program.
+Refusal retains PHP temp uploads/prepared ZIPs, resumable migration checkpoints,
+original gallery files, credentials and staged packages.
 
 #### Optional compatibility dependencies
 
-`mutation_schema_optional_table_column_available()`,
-`mutation_schema_optional_table_columns_available()`, and
-`mutation_schema_optional_column_available()` encode the only acceptable legacy
-skip rule: a successful metadata query must prove the dependency is absent. An
-inspection exception is never converted to `false`. It is normalized to
-`unknown`
-and aborts the mutation. This removes the destructive ambiguity of the legacy
-`db_table_exists()` and `db_column_exists()` wrappers, which still return
-boolean
-`false` for both absence and inspection failure and therefore remain unsuitable
-for
-new mutation policy.
+Use `mutation_schema_optional_table_column_available()`,
+`mutation_schema_optional_table_columns_available()` or
+`mutation_schema_optional_column_available()` to prove absence before skipping.
+An inspection exception becomes unknown and aborts; legacy boolean existence
+helpers cannot authorize a skip.
 
-Thumbnail metadata has an additional compatibility preflight in
-`thumbnail_metadata_preflight_write_schema()`. If the complete metadata table is
-confirmed absent, file-only derivative behavior remains available. If the table
-is
-present, optional variant columns (`derivative_version`, `gallery_id`,
-`thumbnail_rel_path`) and optional source-geometry fields on `images` are
-inspected
-before file mutation. Confirmed missing fields are omitted from the write shape;
-unknown fields stop the write.
+`thumbnail_metadata_preflight_write_schema()` admits file-only derivative
+compatibility only for confirmed absence of the complete table. Otherwise
+verify optional `derivative_version`, `gallery_id`, `thumbnail_rel_path` and
+image source-geometry fields before writes. Omit confirmed-missing columns;
+unknown stops the operation.
 
 #### Credential revocation uses a narrower capability
 
-Issuing or trusting an upload credential requires the complete authentication
-schema. Revocation is security-tightening, so it uses the smallest verified
-column
-set needed to disable/delete the credential:
-
-- `upload_automation_revocation_schema_status()` needs token identity, gallery
-  ownership, `active`, and `revoked_at`, not `token_hash` or descriptive fields;
-- `mobile_webdav_revocation_schema_status()` needs the row `id` required for the
-  existing delete operation.
-
-This deliberately allows an administrator to shut off a credential even if an
-unrelated column is missing. An inspection failure of the revocation columns
-still
-refuses the mutation.
+Use complete schema for issue/authentication. Revocation can use the minimum
+verified identity and disabling columns: `upload_automation_revocation_schema_status()`
+needs token identity, gallery ownership, `active` and `revoked_at`, without
+hash/description. `mobile_webdav_revocation_schema_status()` needs the row
+`id` for deletion. Unknown required revocation schema still refuses.
 
 #### Mutation diagnostics and System Health
 
-`database.mutation_schema_refused` is the shared bounded refusal event. Context
-is
-limited to the validated feature identifier, normalized `missing`/`unknown`
-state,
-stable operation identifier, and validated affected table/column names. Raw PDO
-messages, SQL, credentials, API keys, WebDAV passwords, filesystem paths,
-migration
-source paths, and updater staging paths never belong in this event.
+`database.mutation_schema_refused` records validated feature, normalized
+missing/unknown, stable operation and validated table/column names. Exclude
+SQL/PDO messages, credentials, API/WebDAV secrets, and filesystem, migration or
+staging paths. `admin_mutation_schema_health_statuses()` and the shared bounded
+model feed the same ten capabilities to Maintenance and Runtime Diagnostics.
+Missing/unknown raises Action. Unknown allows safe request correlation and
+bounded connectivity/database/metadata-permission checks only.
 
-`admin_mutation_schema_health_statuses()` registers the ten Phase 10
-capabilities
-through the same `admin_schema_health_model()` used by Phase 9. Dashboard
-Maintenance
-and Runtime Diagnostics therefore report the exact shared state. Missing or
-unknown
-capabilities raise the System Health Action signal. Unknown state may expose a
-safe
-request reference and bounded checks for database connectivity, selected
-database,
-and metadata-inspection permission.
-
-`tests/mutation_schema_policy_test.php` protects state precedence, optional
-compatibility, narrow revocation, query-cache budgets, removal of legacy boolean
-helpers from the converted mutation paths, health/diagnostics registration,
-preflight ordering, and updater source-package requirements. Optional
-presentation/reporting policy remains separate because safe read omission and
-destructive mutation refusal are different decisions.
+`tests/mutation_schema_policy_test.php` protects precedence, compatibility,
+narrow revoke, cache budget, absence of legacy boolean mutation probes,
+health registration, preflight ordering and updater source-package contracts.
+Read omission remains distinct from write refusal.
 
 ### Phase 11 optional presentation and reporting policy
 
-`app/services/presentation_schema_policy.php` completes the three-state
-conversion
-for optional UI, reporting, maps, AI assistance, navigation integrations, and
-telemetry. It composes the same structured inspection results as the security
-and
-mutation layers but applies a different read policy:
+`presentation_schema_policy.php` composes structured inspection under the
+[optional presentation contract](docs/AGENT_SCHEMA_POLICY.md#optional-presentation-and-reporting).
+Available operates normally. Missing may omit reads or show migration guidance;
+writes need feature readiness except audited no-persistence compatibility.
+Unknown may omit a read only when safe for access and privacy, emits bounded
+degradation and cannot authorize a write. An incidental optional persistence
+step may be skipped only with an independent primary operation. Disabled
+reports configured OFF without inspection or feature writes.
 
-| State | Optional read/render | Dependent write |
-|---|---|---|
-| `available` | Render or query normally. | Preserve the existing write. |
-| `missing` | Omit the optional feature or show migration guidance. | Refuse when the write requires the feature; an audited legacy path may intentionally omit optional persistence. |
-| `unknown` | The core page may continue only when omission cannot expose protected data or weaken authorization. Log bounded degraded state and surface it in System Health. | Never treat as absence. Refuse the write, or skip only an incidental optional side effect while leaving the primary non-database operation independent. |
-| `disabled` | System Health reports the configured feature as disabled without probing its schema. | The disabled feature does not initiate its write workflow. |
-
-The named Phase 11 capability registry covers:
-
-- GPS/EXIF metadata and nullable per-gallery GPS override storage;
-- flight-route persistence and local flight-map navigation data;
-- image voting and Picture Game storage;
-- lightbox browsing-mode overrides, including definition-token validation for
-  the
-  supported mode vocabulary;
-- OpenAI text-assistance settings and the optional image-input setting column;
-- local AI image-analysis metadata and queue tables;
-- SimBrief route-map persistence independently of remote OFP/draft generation;
-- navigation-data cache and persistent navigation account/token storage, plus a
-  narrow account-deletion capability for disconnect/revocation;
-- telemetry settings and the complete telemetry reporting/rollup table set;
-- the Complete Admin Gallery Report dependency set.
-
-Metadata-organizer capture-date grouping uses a narrow internal structured
-capability
-for `images.exif_taken_at`. It intentionally does not add a sixteenth System
-Health
-card because it is a derivative EXIF consumer rather than an independently
-configured
-feature.
+Named capabilities cover GPS/EXIF and nullable gallery overrides, flight-route
+and local nav/map data, voting and Picture Game, verified lightbox vocabulary,
+OpenAI settings and optional image input, AI metadata/jobs, optional SimBrief
+route persistence, navigation cache/account/token storage and narrower revoke,
+telemetry settings/reporting/rollups and the complete Admin report.
+Metadata-organizer capture dates inspect `images.exif_taken_at` without a new
+System Health card because they derive from EXIF rather than feature settings.
 
 #### Read degradation versus write authorization
 
-Read-only helpers such as `exif_gps_schema_ready()`,
-`flight_map_schema_ready()`,
-`gallery_lightbox_browsing_mode_schema_ready()`, navigation-cache readers, and
-AI
-presentation checks now delegate to `presentation_schema_render_available()`. A
-confirmed absent optional feature is omitted. An inspection failure is also
-omitted
-from the base page only when that omission is safe, and
-`database.presentation_schema_degraded` records a bounded
-feature/state/operation
-entry. The log contains validated database-object names only and never raw PDO
-messages, SQL, DSNs, credentials, OAuth/API tokens, cookies, reset/share tokens,
-CSRF values, or filesystem paths.
+Read helpers (`exif_gps_schema_ready()`, `flight_map_schema_ready()`,
+`gallery_lightbox_browsing_mode_schema_ready()`, navigation-cache and AI
+presentation) use `presentation_schema_render_available()`. Safe unknown
+omission logs `database.presentation_schema_degraded` with bounded
+feature/state/operation and validated object names only; exclude SQL/PDO
+messages, DSNs, all credentials/cookies/tokens, CSRF and paths.
 
-State-changing entry points do not rely on those boolean presentation wrappers.
-Voting and Picture Game writes, voting-enabled gallery creation/import, explicit
-or
-inherited lightbox override persistence during gallery creation/import/metadata
-organization, per-gallery presentation setting changes, OpenAI profile settings,
-AI
-queue state transitions, navigation account persistence, telemetry
-settings/maintenance, flight-map persistence, and related mutations use
-`presentation_schema_assert_write_available()` or the narrower
-`presentation_schema_assert_known()` compatibility boundary. Picture Game pair
-selection is treated as a write because rendering a new pair records the
-displayed
-images before the visitor votes.
-
-Two intentional split-workflow cases preserve useful primary behavior without
-claiming a database write succeeded. Navigraph/OAuth can keep session-only state
-on
-a schema positively confirmed to predate persistent account storage, but an
-`unknown` account schema cannot be treated as legacy. SimBrief may still fetch
-and
-render a description draft when route-map persistence is missing or temporarily
-uninspectable; only the optional route-map database write is omitted.
+Use `presentation_schema_assert_write_available()` or the narrower
+`presentation_schema_assert_known()` compatibility boundary for derived
+writes. This covers voting/game (pair rendering writes), voting-enabled
+gallery creation/import, explicit/inherited lightbox overrides in gallery
+creation/import/metadata organizing, gallery settings, OpenAI profiles, AI
+queues, nav-account persistence, telemetry settings/maintenance and map writes.
+Navigraph session-only mode requires confirmed pre-account schema. SimBrief
+draft fetch/render stays available when only its optional map write is
+unavailable.
 
 #### Reporting and telemetry
 
-The Complete Admin Gallery Report now uses structured inspection for every known
-optional table/column dependency and emits generic unavailable text instead of
-raw
-database exception messages. Its direct query of `information_schema.TABLES` is
-intentional: the report must enumerate the current database's complete set of
-base
-tables dynamically, so a named-object existence helper cannot replace that
-query.
-The Picture Game report groups `winner_image_id` into completed selections
-versus
-displayed-without-selection rows instead of referencing a nonexistent `vote`
-column.
+The Complete Admin Gallery Report uses structured inspection for every known
+optional dependency and generic unavailable errors. Keep its explicit
+`information_schema.TABLES` query for dynamic base-table enumeration. Picture
+Game reporting separates completed `winner_image_id` selections from displayed
+pairs without selection. Telemetry uses distinct settings/reporting schema:
+verified settings for writes, reporting capability for dashboard/export.
+Rollup/purge may no-op only with confirmed pre-telemetry schema; unknown refuses.
 
-Telemetry distinguishes the settings table from the complete report/maintenance
-shape. Dashboard/export reads require the reporting capability. Setting saves
-require verified settings storage. Daily rollup and retention purge may no-op
-for a
-confirmed pre-telemetry schema, but an `unknown` reporting schema raises the
-Phase
-11 policy boundary instead of silently reporting successful maintenance.
+`telemetry_sessions` owns unique-session counts. `public.page_views` is an
+explicit aggregate event. Semantics v2 distinguishes corrected counts from
+historical session-row counts. `usage.js` and compatible `telemetry.js` share
+byte-identical browser photo activation with bounded origins, excluding
+preloads. Bot segments are classification evidence without identifying people.
 
-The audit-remediation telemetry contract additionally makes the semantic owners
-explicit. `telemetry_sessions` is the canonical unique-session source, while
-`public.page_views` is an explicit aggregate event rather than a side effect of
-session start. Semantics version `2` records the transition boundary so
-historical
-session-row counters are not silently presented as corrected data. Photo
-activation
-is owned by one browser state machine shared byte-for-byte by `usage.js` and the
-compatibility `telemetry.js`; preloading does not create photo-open events and
-activation origin is restricted to a bounded technical vocabulary. Traffic
-reports
-may be segmented as all, bot-classified, or non-bot-classified without treating
-the
-classification as a human identity signal.
+Admin export identifies page load, visible decode/display, PHP media bytes,
+decoded-lightbox cache and bounded PDO timing layers. Exclude query text
+and values. PDO buffers request-local aggregates without recursive writes;
+hourly metrics normalize irrelevant dimensions per metric family.
 
-Performance/media/cache/database observability is deliberately scoped.
-Page-load,
-visible-image decode/display, PHP-observed media bytes, decoded-lightbox
-in-memory
-cache events, and bounded PDO execution aggregates each identify their
-measurement
-layer in the Admin export. Query text and bound values are never telemetry
-payloads.
-The database observer buffers request-local aggregates and suppresses re-entrant
-telemetry writes. Hourly aggregate writes normalize irrelevant dimensions per
-metric
-family to reduce row/index cardinality without changing report meaning.
-
-Stage 6 storage tuning is evidence-driven. The authenticated telemetry export
-can
-report exact rows, data/index bytes, oldest/newest rows, approximate recent row
-growth, configured retention, and bounded per-metric dimension cardinality. The
-same
-export also records request-local SQL execution timings for fixed report-query
-families and sanitized `EXPLAIN` metadata for a fixed source-owned subset of
-representative telemetry report queries. SQL text, bound values, result
-payloads,
-and raw database errors never enter this evidence layer, and EXPLAIN probes run
-only
-after the runtime timing snapshot has been captured. The export also compares
-recent
-completed-day hourly totals with persisted daily rollups by metric, excluding
-the
-current partial day, and reports exact match, mismatch, missing daily data, or
-no
-samples. These diagnostics do not change indexes or retention. The current
-30-day
-export remains inside the default hourly-retention horizon; any future report
-window
-beyond hourly retention must use daily rollups only after this consistency
-evidence
-shows that their corrected semantics match the hourly source.
+Storage evidence includes rows, allocation, date range, approximate growth,
+retention and bounded dimension cardinality. Capture timing before sanitized
+`EXPLAIN` for fixed, source-owned query families. Exclude raw SQL/values,
+payloads and errors. Compare completed hourly days to daily rollups by metric
+(match/mismatch/missing/no sample), excluding partial current day. These probes
+never alter indexes or retention. The current 30-day export falls within hourly
+retention; daily rollups beyond it require proved equivalence.
 
 #### Lazy System Health and cache budget
 
-`presentation_schema_health_definitions()` stores callable resolvers, not eager
-status arrays. `admin_presentation_schema_health_statuses()` evaluates the
-relevant
-feature flag first. A disabled optional feature therefore reports `disabled`
-with
-zero metadata queries. Enabled features invoke only their resolver and reuse the
-request-local object cache shared by all other policies. The voting capability,
-for
-example, requires exactly ten first-use metadata probes and no additional probes
-when checked repeatedly in the same request. Shared flight-map requirements are
-likewise cached when both flight maps and SimBrief health are displayed.
+`presentation_schema_health_definitions()` stores callable resolvers.
+`admin_presentation_schema_health_statuses()` checks flags first and skips
+metadata for OFF. Enabled resolvers share the request-local object cache.
+Voting uses ten first-use probes and zero repeats; flight-map/SimBrief share
+requirements. Both System Health and Runtime Diagnostics use the fifteen
+entries and distinguish available, missing, unknown and disabled. Unknown
+diagnostics expose only safe object names, checks and request reference.
 
-System Health and Runtime Diagnostics consume the same fifteen capability
-entries.
-`available`, `missing`, `unknown`, and configuration `disabled` are preserved as
-distinct operator states. Unknown entries expose only bounded affected object
-names,
-safe suggested checks, and request correlation.
-
-`tests/presentation_schema_policy_test.php` protects state precedence, safe read
-degradation, write refusal, bounded logging, the voting query budget, zero-query
-lazy registry construction, exact capability registration, converted-source
-audits,
-Admin report dynamic-inventory justification, AI worker exception redaction, and
-Runtime Diagnostics integration. With this conversion, the schema-inspection
-reliability roadmap is complete and durable behavior is owned by the permanent
-architecture/database/testing documentation rather than a temporary phase plan.
+`tests/presentation_schema_policy_test.php` retains precedence, safe reads,
+write refusal, redaction, exact lazy registry and cache budgets, source audit,
+dynamic-report exception, AI worker redaction and Runtime Diagnostics coverage.
+The phase headings retain provenance for completed rollout, not separate plans.
 
 ## Migration System
 

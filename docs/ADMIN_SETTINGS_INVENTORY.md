@@ -18,52 +18,10 @@ opt-out. The shared Features registry supplies centralized discovery.
 
 ## Source audit
 
-The Settings work audited the requested sources and their effective owners:
-
-- `app/controllers/admin_theme.php`: Theme, public appearance, pagination/grid
-  defaults, hero tags, tag-page presentation, lightbox default, thumbnail
-  renderer, branding, language UI and custom CSS.
-- `app/controllers/admin_dashboard.php`: URL rewrite, public search, EXIF/GPS
-  global default, SEO request guard and developer diagnostics. The requested
-  standalone `admin_exif_gps_settings.php`, `admin_public_search_settings.php`,
-  and `admin_seo_guard_settings.php` do not exist in this tree; their route
-  handlers are in this controller.
-- `app/controllers/admin_uploads.php`: normal upload preferences and
-  browser-assisted upload settings. Rendering is in
-  `app/views/admin_upload_settings.php`.
-- `app/controllers/admin_tags.php`: tag metadata and normalization workflow.
-  Tag-page presentation itself is Theme-owned.
-- `app/controllers/admin_auth.php`: account, password-reset mail settings,
-  Google account linking and per-user OpenAI configuration. The requested
-  `admin_account.php` does not exist in this tree; `cms_admin_account()` is
-  here.
-- `app/controllers/admin_telemetry.php`: privacy/telemetry controls and
-  retention UI, persisted by `app/services/telemetry_settings.php`.
-- `app/controllers/site_maintenance.php`: scheduled maintenance configuration
-  and destructive/runtime actions. The requested
-  `admin_site_maintenance_settings.php` does not exist as a separate file; the
-  route handler is here.
-- `app/services/app_settings.php`: generic `app_settings` storage plus focused
-  site-name, URL-rewrite and diagnostics helpers.
-- `app/services/theme.php`: Theme defaults and normalization.
-- `app/services/pagination.php`: global/home/tag grid normalization and
-  inheritance.
-- `app/services/gallery_description_layout.php`: global/tag/per-gallery
-  card-layout normalization and fallback.
-- `app/services/public_thumbnail_rendering.php`: `responsive` / `progressive`
-  renderer contract with progressive default/fallback and responsive legacy
-  selection.
-- `app/services/gallery_lightbox_mode.php`: `single` / `picture_strip` /
-  `3d_carousel` contract and per-gallery inheritance.
-- `app/views/admin_chrome.php`, `app/views/admin_dashboard.php`,
-  `app/views/admin_dashboard_sections.php`: navigation and specialized settings
-  surfaces.
-- `app/bootstrap.php`: route registration.
-
-`app/services/admin_settings_registry.php` is now the machine-readable ownership
-registry for settings surfaced by the central hub. It records stable IDs,
-canonical keys, ownership, current/default resolvers, validation metadata,
-migration status, sensitivity and specialized routes.
+`app/services/admin_settings_registry.php` owns machine-readable stable IDs,
+keys, current/default resolvers, validation, migration status, sensitivity and
+specialist routes. Keep persistence with the canonical owners below.
+[Original controller audit and unsplit-handler observations](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/ADMIN_SETTINGS_INVENTORY.md#L20-L67).
 
 ## Configuration Audit coverage and actions
 

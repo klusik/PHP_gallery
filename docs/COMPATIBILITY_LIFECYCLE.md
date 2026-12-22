@@ -7,6 +7,18 @@ Older Tk-specific entries below are historical evidence, not authorization
 to execute or preserve a retired UI. Preserve data and shared compatibility
 contracts; remove discovered retired implementation remnants in the same change.
 
+## Locate a compatibility boundary
+
+Use the relevant record and [retirement evidence](#retiring-a-record). Unknown
+adoption never authorizes removal.
+
+- WinApp: [desktop and upgrade recovery](#winapp-desktop-startup-and-upgrade-recovery),
+  [linking and legacy uploads](#identity-linking-and-legacy-uploads).
+- Server: [legacy route and delivery contracts](#route-1--query-routes-and-clean-url-aliases),
+  [failed upgrades](#failed-updater-jobs).
+- Release: [retained synchronization receipts](#reviewed-main-ancestry-and-historical-synchronization-receipts)
+  and [current release lifecycle](RELEASE_LIFECYCLE.md).
+
 ## AI claim recovery
 
 The upload automation controller and shared WinApp AI worker own the optional
@@ -205,55 +217,16 @@ distinct acceptance condition. [WinApp qualification](WINAPP_GUI_BACKENDS.md).
 
 ## Experimental Canvas gallery renderer and native fallback (historical)
 
-This section records the pre-2.2.0 Tk renderer experiment and its former
-retirement criteria. Both Tk renderers and their selector have been retired.
-Its defaults, fallback instructions and measurement gates no longer govern
-current WinApp development. Keep the evidence, not the implementation.
+Both pre-2.2.0 Tk renderers and their selector are retired. Preserve the
+[former defaults, accessibility limits and retirement evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/COMPATIBILITY_LIFECYCLE.md#L207-L257)
+and the [original experiment](performance/issue_399_virtualized_canvas.md).
+The 2026-11-17 product default did not overturn the measured G4 NO-GO or prove
+physical presentation, installed use or screen-reader parity.
 
-Owners: WinApp native gallery viewer, the bounded Canvas grid presentation helper,
-and the shared UI theme. Issue #399 adds a retained Canvas renderer. The strict
-persisted setting `experimental_canvas_gallery_renderer` defaults to True for
-new profiles and legacy profiles missing that key; an explicit saved False is
-preserved. The choice is resolved once at application startup before any gallery
-opens. `PHP_GALLERY_CANVAS_GRID` takes precedence: absent uses the saved choice,
-exact `1` selects Canvas, and exact `0` or any other present value selects
-native widgets.
-
-On 2026-11-17, after the user's positive desktop scrolling experience, the owner
-changed the product default to Canvas. This is a product priority decision, not
-a statistical PASS. The historical G4 NO-GO remains valid for its measured
-workload and is not reclassified. Physical display smoothness, installed-client
-acceptance, screen-reader parity and general accessibility remain unknown.
-Hosted Tk interaction/resource tests and feedback proxies do not establish
-those properties; native widgets remain the explicit fallback.
-
-The fallback preserves the existing interaction and accessibility path while
-candidate correctness, performance and accessible operation are qualified.
-
-Photos also keeps a separate in-memory current-session cache of complete
-ordering metadata only, bounded to four galleries and 10,000 rows total. Its
-60-second freshness begins at the start of a complete fetch. A reopen can show
-the cached ordering immediately while a normal full refresh proceeds. This
-metadata never authorizes or renews binary-media proof; proof identities and
-TTLs are unchanged, and no image bytes or decoded-image pool are added. RAM
-thumbnail lookup precedes background proof refresh, pending disk I/O does not
-suppress a RAM hit, and late binary responses cannot replace the currently
-matching image. A RAM miss, including an evicted or expired entry needing proof, still waits for catalogue reconciliation before disk or network fallback. Renewal, workspace close and HTTP 401/403/404 clear the cache;
-an interrupted refresh may retain an older unexpired complete snapshot. Without
-a complete current-session metadata snapshot, the first newest-first open still
-requires a serial ascending API read because the server has no reverse cursor
-and the disk tree cache lacks photo IDs/titles. The cold-open delay remains
-unqualified. For a timeout while awaiting response headers on the read with phase `media` and route `app_linking_media`, with no HTTP status, the validated prefix and cursor are retained. One full refresh invocation permits at most one automatic retry, and only when the prior physical completion event is absent or set. If it is unset, the refresh returns the existing error without waiting or scheduling another attempt, preserving the safe cursor for manual Retry. The retry uses the existing per-request timeout; neither that limit nor metadata freshness is extended. Cancellation, authorization failure, or a malformed response discards partial state. HTTP 429 continues through its existing quota/Retry-After path. A cold open still requires the complete ordered scan.
-
-The fallback preserves the existing interaction and accessibility path while
-candidate correctness, performance and accessible operation are qualified.
-Retirement requires reproducible paired performance evidence, all interaction
-and security gates, explicit accessibility acceptance and owner approval; no
-version, usage or production adoption is inferred. Media proof/authorization,
-cache identities, worker cancellation, generation fencing and Tk-thread image
-publication remain owned by the existing viewer. A renderer change grants no
-new network or mutation authority. See the permanent
-[experiment record](performance/issue_399_virtualized_canvas.md).
+The separate [Photos metadata-order cache](performance/issue_399_virtualized_canvas.md#current-photos-metadata-order-cache)
+retains its four-gallery/10,000-row/60-second bounds, independent media proof,
+invalidation and bounded resume rules. No renderer change grants network or
+mutation authority.
 
 ## Linked flight report delivery and document titles
 
@@ -3790,55 +3763,23 @@ qualification remain separate evidence.
 
 ## Owner-selected feature qualification and protected-develop releases (#235)
 
-Current native owner contract 5 requires 18 native job outcomes and preserves
-27 logical results: three complete shared-fixture database reports are
-expanded by the aggregate into their exact four-way logical test assignments.
-Required Linux/Windows packaging and all existing source and runtime shards
-remain required. Integration dispatches macOS packaging separately from the
-selected feature revision for the exact prepared candidate/base. Its genuine
-result remains advisory even when a runner is
-unavailable, times out or fails. Owner: `.github/scripts/ci-owner-contract.mjs`
-and the integration/reusable workflows. On 2026-10-28, integration runs
-`40725313291` and `40729700051` could not acquire a macOS runner and ended with
-cancelled packaging despite successful Linux/Windows packaging. The second run
-passed all functional owners. This observed capacity failure motivates the
-independent boundary; it establishes no production macOS adoption.
+Use the [installed CI contract](CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
+and [platform owner map](CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map).
+Required Linux/Windows packaging, complete database reports, and separate
+advisory macOS remain distinct. Authenticated original workflow bytes determine
+retained owner identities; missing jobs never select a more recent contract.
 
-Historical contracts 1–3 preserve mandatory macOS and their original owner
-counts; contract 4 retains its historical 27 native rows. Readers authenticate
-complete Git-hashed workflow bytes before choosing the owner contract; missing
-native jobs never select a newer contract. Keep
-these readers until supported retained integration/release consumers are proven
-absent; their current usage is unknown. Regression fixtures reject missing
-Linux/Windows and historical macOS owners, preserve real adverse advisory
-outcomes, and exercise dispatch refusal without a ref write or run wait.
+Retain integration schema 1 and release schemas 1–3 readers for immutable
+records until supported consumers are proven absent. Usage remains unknown.
+New source sealing and protected release ownership follow the
+[release qualification boundary](RELEASE_LIFECYCLE.md#qualification-boundary).
+Preserve exact Checks IDs and the optional authenticated `matrix_status_id`,
+bound to the same SHA, run URL, result and Actions creator. Retain tests for
+adverse owners, dispatch refusal, input drift, corruption and release identity.
 
-Owners: integration/evidence and release origin/promotion readers. New
-integration
-schema 2 permits explicit owner-selected feature workflows and seals successful
-FULL before publication. New release schema 4 trusts the frozen protected
-develop
-source and records assembly, without reopening older source qualification.
-Historical integration schema 1 and release schemas 1–3 remain supported for
-immutable existing records. Their actual usage is unknown; retain their readers
-until supported historical origin/completion consumers can be proven absent.
-The old finite 0.132.9 bridge below is historical compatibility only. New
-releases
-resolve protected main first-parent history to the unchanged stable tag without
-another version-specific exception. Regression coverage includes complete
-adverse
-native owners, changed inputs, corrupt archives, release assembly failures and
-Git/tag identity preservation. Live acceptance is pending hosted qualification
-and human-reviewed installation; no production publication is part of this
-batch.
-No TeX manual impact: this documents internal CI owner mapping and execution
-reuse, without changing application behavior or user-facing release steps.
-
-Protected publication retains Checks IDs and an optional `matrix_status_id` from
-the same verified FULL. Commit Statuses cover GitHub's dispatch-suite rollup
-behavior; the publisher verifies the exact status ID, SHA, workflow URL, state
-and Actions creator before the unchanged guarded FF. Preserve both supported
-provider representations and historical records; neither changes test ownership.
+[Original owner map and incident evidence](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/COMPATIBILITY_LIFECYCLE.md#L3792-L3842) includes runs
+40725313291 and 40729700051. Those runs document macOS capacity failure and
+original coverage, not macOS adoption or live release acceptance.
 
 ## Reviewed untagged dispatcher maintenance merge before 0.132.9
 
