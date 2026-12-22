@@ -358,6 +358,50 @@ Passive status reads do not advance installation. Configure
 Updater work requires a writable private cache and working `flock`; the
 website can serve requests independently of those updater resources.
 
+### Disposable and installed acceptance
+
+- On a disposable host, verify separate 5/15/30/60 minute preferences, the
+  299/300 second boundary, unchanged enable state on interval saves, live
+  cadence changes, failed input, deployed cron and concurrent Admin/CLI/GET
+  admission. An existing background job takes priority over discovery.
+  Verify provider Retry-After, reset and 403/429 behavior in controlled
+  fixtures or logs without consuming a live quota.
+- Verify one successful anonymous request or admitted crawler starts actual
+  independent HTTP arrivals after the browser closes. Compare authenticated
+  gallery access, idle cron, an unreachable configured origin with later
+  bounded recovery and an SEO-guard 503 that starts no work. Inspect redacted
+  `cache/updates/background-chain.json` arrival/failure evidence. A socket write
+  alone cannot prove arrival. Check TLS, proxy behavior and complete activation
+  separately from the isolated cleanup fixtures.
+  Admit only allowlisted non-passive HTML GET/HEAD with final 200–399 and no
+  fatal error. The isolated HTTP fixture checks 200, 503 and unauthenticated
+  403. Keep redirect and fatal-output observation separate.
+- Close and reopen the same job during download, validation, staging and
+  backup. For an archive beyond 500 entries, verify retained
+  `archive_validate_index` across slices. Refuse corrupt/traversing/symlinked
+  archives, entries above 32 MiB, an oversized expanded archive, missing or
+  unlisted managed paths and hash/version refusal before activating. Preserve
+  the old files. For ordinary rollback preflight, reject a managed symlink
+  target or a backup source file above 128 MiB.
+- Exercise two Admin sessions, stale lock text without a live OS lease,
+  interruption before and after the first replacement, explicit pause,
+  same-job resume and recorded migration replay. Check desktop/narrow
+  Updates, no-script Continue/Retry, ordinary enhancements without navigation,
+  synchronized Advanced/Status progress and a passive status retry with no
+  install or discovery. Test `php scripts/application_update.php --time-budget=8`
+  with background work and require refusal to advance Admin/manual jobs.
+  A superseded job cannot run, retry or cancel while another job owns the
+  active pointer. Clearing requires exact owner comparison. Ordinary Retry
+  retains immutable asset identity and URL and rechecks the digest. Manual
+  FTP package validation resets applicable local verification and transport
+  checkpoints and re-verifies installed bytes.
+- Use `autoupdate_interval_policy_test.php`, `autoupdate_background_chain_test.php`,
+  `autoupdate_background_http_test.php`, `autoupdate_request_latency_safety_test.php`,
+  `updater_metadata_budget_test.php` and the registered download/recovery
+  owners. Keep cURL/HTTP adapters, disposable PHP/DB and installed evidence
+  distinct. Preserve safe generic errors and bounded references. Never run
+  destructive fixtures against an actual installation.
+
 ## Already stuck installations
 
 ### Overwrite-only FTP completion
@@ -451,57 +495,13 @@ installations that already use external scheduling. It is not required for the
 visitor-started chain. Normal installations receive recovery through a complete
 release; older stuck installations need the assessment above.
 
-### Recovery of the reported c2e2bc77 installation
+<a id="recovery-of-the-reported-c2e2bc77-installation"></a>
 
-The operator reports installed beta commit
-`c2e2bc776b727ef95ae2a2a20c4acc4c6da62513` (version 0.144.2), intending
-to move to the separately prepared 0.144.4 release. Its updater contains the
-same unconditional applied-migration-file hash requirement. The supplied
-historical `20261026045933-1aae433301a9` snapshot targets 0.144.3 at
-`9ffb0ed97163c120f7ab699922ea1c920d3fdb70`. Reference `F8D315905480` matches
-the missing-target path exception. The snapshot has complete backup/ready
-verification and explicit `migrations_started=false`, but no database baseline
-or open runtime window. Its five planned files are `ARCHITECTURE.md`,
-`PATCH_NOTES.md`, `README.md`, `app/core-manifest.json` and `app/bootstrap.php`.
-The exact missing path and present production state are unknown. The removed
-experimental migration files are a supported plausible cause, not an observed
-production ledger. Attempts count worker requests, not failures.
+### Pre-overlay recovery assessment for older installations
 
-Before any deployment, the administrator should:
+1. Isolate the older host externally, stop cron/private workers and drain PHP. Before overlay, preserve the installed release/metadata identity, manifest, consistent database/files backup, full retained job (ready/extracted/original backups), pointers, activation/window markers and chain diagnostics. Preserve lock files. Stale lease metadata cannot authorize deleting a kernel lock.
+2. Compare migrations declared by the installed manifest, migration files on disk and the complete deployment ledger. Verify actual schema without deleting earlier rows. Retrieve the private log when available. Under the applicable old-host start/worker/runtime ownership, compare original/obsolete backup hashes, absence of created paths and exact activation/migration evidence before deploying. Missing proof or a changed byte requires partial-activation and DB assessment. Older affected source cannot automate this proof.
+3. With separate authorization, deploy a verified complete compatible published package using [overwrite-only FTP recovery](#overwrite-only-ftp-completion). Keep configuration, data, galleries, jobs and backups. Never overlay only updater/bootstrap files or retarget Retry to a different immutable package. On an owned staging copy, first exercise the historical ledger case.
+4. Keep external maintenance active through **Finish FTP update**, forward migrations, schema/login/gallery reads and integrity checks. Verify reconciled release and no active old job before restoring administrator preference/scheduling and performing fresh discovery. Production locks and actual installed recovery remain operator acceptance.
 
-1. Put the host in maintenance mode outside Gallery, stop cron/private workers
-   and wait for active PHP requests to drain. Preserve a consistent DB/files
-   backup, installed manifest, the full job directory (including extracted and
-   ready files and original backup), active/last pointers, activation/window
-   markers and chain diagnostics. Preserve lock files; stale diagnostic lease
-   JSON is never a reason to delete a kernel lock.
-2. Read the current job, ledger and actual schema. Compare the installed
-   manifest's declared migrations with disk and the complete ledger. Obtain the
-   private server log for the reference if available; do not delete historical
-   rows. Under start, job-worker and exclusive runtime ownership, check for a
-   gate, activation intent/completion and migration intent. Verify metadata
-   identity, all five planned originals against their retained backup hashes,
-   obsolete originals and absence of every created path. Missing evidence or
-   any changed byte requires partial-activation/DB assessment, not a guess from
-   `stage=activate`. Preserve this pre-deployment comparison before replacing
-   files. The fixed recovery owner automates this comparison when already
-   installed; the old c2e2bc77 owner cannot do so.
-3. After separate release/deployment approval, verify the complete published
-   0.144.4 package and its immutable commit/manifest. Deploy that complete
-   compatible release through manual maintenance deployment, preserving
-   configuration, galleries/media, data, jobs and backups. Do not copy only
-   bootstrap/updater files, repoint the old package or ask Retry to turn its
-   pinned 0.144.3 into 0.144.4. The old updater cannot bootstrap this fix itself.
-4. Keep maintenance enabled and use **Finish FTP update** in Advanced tools.
-   It verifies the whole uploaded release, preserves old jobs/backups/local
-   files and completes forward migrations without replaying the 0.144.3
-   package. Verify schema, login, gallery reads and package integrity afterwards.
-5. Reopen the fixed Updates page, verify reconciled 0.144.4/stable metadata and
-   no active old job, restore the intended automatic-update preference and
-   scheduling, then perform fresh discovery. On an owned staging copy first,
-   exercise an update from the c2e2bc77 ledger with historical rows retained.
-   Production acceptance and hosting lock behavior remain operator checks.
-
-Publishing 0.144.4, integrating this branch and deploying production are
-separate approvals. No production action or successful live upgrade is claimed
-by the supplied snapshot or the disposable regression suite.
+Integration, publication and production deployment require distinct approvals. Snapshot and fixture evidence do not establish live recovery.

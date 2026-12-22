@@ -1,11 +1,11 @@
 {
     "version": "1.15.6",
-    "generated_at": "2026-12-22T14:44:07+00:00",
+    "generated_at": "2026-12-22T16:27:40+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
         ".htaccess": "sha256:fc45f05fd94eada6e672e55e009d9620faed35c2943cce896f91e6277f9cd990",
-        "ARCHITECTURE.md": "sha256:da6e208f317f3131dc422e3bd0eb7b5ad3209b9616f1bc74c09f7589eb07c3c6",
+        "ARCHITECTURE.md": "sha256:8dad3a539fd928ea901f2d5cd7bd67d21ca2f7e5feafb66ed4479e287cd6a262",
         "PATCH_NOTES.md": "sha256:19c4ae240ac41edd86c83a7c40afa132b2f835c5f0c20735218c1d1c57ed3c26",
         "README.md": "sha256:6f35888ec1af9019c2fcc4304a0d59acbed33ec6245280e36d8a9b6e8f569e2e",
         "app/.htaccess": "sha256:cce70f33421dfe50446174ff091977c2a967772eaa3a030b46a06d19c4ce7485",
@@ -263,7 +263,7 @@
         "app/models/viewer_tokens.php": "sha256:4ff816c58b35c7c0961b5e6b5a43d7b89bef67f41c25f89a8817260b4369b009",
         "app/models/votes.php": "sha256:bc624baed3d20a6f54ba749f449a7d2e06b660a47e51a675dbb1a2e3a44f1c14",
         "app/policy_constants.php": "sha256:b8374c5878fb1ef8e78d19977aafb99e43871d4c9ad6174588fb05237fed24ad",
-        "app/production-files.json": "sha256:ce6da7015937d52d3461a2397081a21969f15adc3a464f529c59dd0e4fa73484",
+        "app/production-files.json": "sha256:ed168739aacc5abc6895d86a754d226a1b2341e9e2cbcf73dc75cabddf2a9469",
         "app/release_file_policy.php": "sha256:2b1172a281482bf9a20b53bd829ecfe2804f1de1cfd2d240cfab0bbc67604eb0",
         "app/request_data.php": "sha256:2adbeafcdca483d5e2aeba4f8b8463a2940ff214e8f04c77ac1ced687f078de7",
         "app/runtime/Kernel.php": "sha256:346e119e66b56095e6a52514387ad1ace5c2b42a04caafd12b70aa1532f8d5ea",

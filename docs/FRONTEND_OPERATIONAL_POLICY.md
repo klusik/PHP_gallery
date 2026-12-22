@@ -107,19 +107,13 @@ deployment defaults: the service never read them from config.php or a form.
 The 512-row sibling allowance suppresses fallback when unexamined siblings could
 outrank it; SQL lookahead is not counted as an examined row.
 
-The parent-owned galleries model retains its independent 512 default / 513
-defensive fetch cap. The exact coordinated follow-up is to import
-`Gallery\Core\GALLERY_TITLE_COMPLETION_PAGE_SIZE`, use it as the function
-default,
-and use `GALLERY_TITLE_COMPLETION_PAGE_SIZE + 1` in the existing clamp. Ensure
-the standalone model include contract loads
-`dirname(__DIR__) . '/policy_constants.php'`
-before any call relies on that default, rather than depending on service load
-order.
-This worker did not edit that owned file. The new disposable PHP fixture checks
-that its current defensive cap remains aligned with Core policy.
-The title service's separate literal query/title admission rules remain outside
-this four-constant relocation.
+The galleries model imports the Core page size as its default and clamps to
+page size plus one, preserving the 512/513 default and defensive cap.
+Standalone inclusion must provide Core policy before calls rely on that
+default; do not rely on service load order. The SQLite fixture checks current
+server limits, browser parity and bounded sibling-first truncation. Separate
+service query/title admission remains independent.
+[Original follow-up plan](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/FRONTEND_OPERATIONAL_POLICY.md#reviewed-picker-policy-and-php-refactor-status).
 
 ## Exact reviewed exceptions
 
@@ -138,66 +132,18 @@ claimed as fully reviewed behavior modules.
 
 ## Broader lexical inventory, not semantic acceptance
 
-A read-only `check_policy_constants.php --json` inventory initially selected the
-66
-`.js` files directly discovered under `public/assets/gallery-modules` on
-2026-09-20 after this migration. It observed 82 uppercase definitions and
-94 advisory findings: 60 constant-documentation findings, 5 named numeric
-assignments and 29 literal timer candidates. No duplicate-name finding was
-reported in that selected set. Concurrent work can change these counts.
-
-The earlier same-session observation before the five selector documentation
-repairs had 99 findings; that is a documentation delta, not five policy moves.
-Outside the explicit review above, the following paths remain lexical
-candidates:
-
-| Paths relative to gallery-modules | Remaining finding counts in this snapshot |
-| --- | --- |
-| admin-gallery-benchmark.js; admin-logs.js; admin-media-renamer.js | 3; 1; 1 |
-| admin-metadata-organizer.js; admin-refresh-progress.js; admin-search-diagnostics.js | 4; 1; 1 |
-| admin-side-panel.js; admin-test-run.js; admin-update-jobs.js | 1; 3; 3 |
-| gallery-download.js; lightbox-deferred.js; lightbox-preload-lifecycle.js; lightbox.js | 7; 2; 1; 8 |
-| public-home-search.js; public-thumbnail-render-diagnostics.js; responsive-thumbnails.js | 3; 7; 1 |
-| thumbnail-warmup.js; admin-date-picker.js; admin-duplicate-photo-detector.js | 4; 2; 1 |
-| admin-gallery-date-suggestion.js; admin-gallery-migration.js | 2; 6 |
-| admin-language-selector-design.js; admin-mutation-completion.js; admin-panel-policy.js | 2; 1; 7 |
-| lightbox-zoom-model.js; progressive-thumbnail-renderer.js; progressive-thumbnail-upgrade.js | 6; 4; 1 |
-| public-photo-drop-actions.js; zip-stream-writer.js | 3; 7 |
-
-The remaining title-completion finding is its reviewed next-task zero timer.
-No baseline or scanner exemption was added for it.
-
-The scanner is conservative: literals in lower-case assignments, configuration
-maps, function arguments, strings and complex syntax are not completely covered.
-No finding is not proof that a module contains no operational policy.
-This inventory excludes assets outside this directory, inline view scripts, CSS,
-PHP, other languages, and generated/vendor output. It is not a repository-wide
-P12 audit. Browser-agent-owned
-panel/lifecycle/drafts/policy/reordering/organizer
-modules and the P5 upload module were not edited; zoom and renderer behavior
-were
-also left untouched. Expansion requires a separate semantic review.
+Lexical candidates need semantic review. Scanners can miss lower-case
+assignments, configuration maps, arguments, strings and complex syntax. A
+module scan does not cover inline view scripts, CSS, PHP or generated/vendor
+assets. Zero-delay cleanup remains next-task ordering without scanner exemption.
 
 ## Import/cache handoff and verification
 
-All four consumers import
-`./admin-interaction-policy.js?v=20260920-admin-interaction-policy-v1`.
-`gallery.js` now references the corresponding refreshed Settings/navigation
-imports, title completion `20260920-gallery-title-completion-policy-v4`, and
-`admin-operations.js?v=20261102-repeat-modes-v1`.
-The operations facade refreshes its navigation-data-update export while
-retaining
-other agents' unrelated export changes.
-
-The already registered picker parent Chromium fixture allowlists the policy
-route. The follow-up also added `/admin-interaction-policy.js` to the title
-Chromium fixture and title benchmark, preserving existing headers and private
-fixture routing. The benchmark records the current policy source SHA-256
-alongside
-the current module hash, without claiming fresh measurements. Parent central
-runs remain the browser verification authority.
-
-New `tests/frontend_operational_policy_test.mjs` was developed and passed with:
+Use [the revisioned import contract](../public/assets/AGENTS.md#imports-request-lifecycle-and-presentation)
+from the policy asset through every affected import and re-export.
+The registered picker browser fixture, the title fixture and the title
+benchmark admit the policy asset in their isolated routes. The benchmark
+records the policy and consumer source digests. For focused diagnosis:
 
 ```text
 node tests/frontend_operational_policy_test.mjs
@@ -214,37 +160,25 @@ acceptance.
 Parent registration is `'frontend_operational_policy_test.mjs' => []`, not
 `browser => true`.
 
-Read-only policy/documentation inventory commands were also used. No central
-audit, existing normal test suite, production bootstrap, live database mutation,
-release metadata or manifest operation was run by this frontend pass. The newly
-changed ESM integration still needs the parent's registered Chromium/central
-run; earlier picker browser evidence is documented separately in
-[GALLERY_PICKER.md](GALLERY_PICKER.md). No new end-to-end create/save/move or
-JavaScript-disabled acceptance claim is made here.
+This Node/source evidence does not establish current Chromium, central
+qualification, real transfers/database, or no-script acceptance. Earlier
+picker evidence is in [GALLERY_PICKER.md](GALLERY_PICKER.md).
 
-## Changed paths in this frontend pass
+<a id="changed-paths-in-this-frontend-pass"></a>
+<a id="follow-up-bounded-batch-gallery-migration"></a>
 
-[Original P12 worker change list](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L226-L244). It excludes concurrent work and the
-earlier picker refactor, which has its own [picker record](GALLERY_PICKER.md).
+## Gallery migration transport policy
 
-## Follow-up bounded batch: gallery migration
-
-Read and traced `admin-gallery-migration.js` through form normalization,
-request deadlines, package retry, target-status confirmation, cancellation and
-the unchanged mutation-completion handoff. Its six definitions now live in
-`gallery-migration-policy.js`, imported with
-`?v=20260920-gallery-migration-policy-v1`.
-The gallery entrypoint refreshes the consumer to
-`admin-gallery-migration.js?v=20260920-gallery-migration-policy-v3`.
-
-| Previous module-local name | New focused-owner definition | Unchanged meaning/value |
-| --- | --- | --- |
-| DEFAULT_RECONNECT_SECONDS | GALLERY_MIGRATION_DEFAULT_RECONNECT_SECONDS | 30 seconds, only the absent/invalid-input fallback |
-| MIN_RECONNECT_SECONDS | GALLERY_MIGRATION_MIN_RECONNECT_SECONDS | 5-second browser lower bound |
-| MAX_RECONNECT_SECONDS | GALLERY_MIGRATION_MAX_RECONNECT_SECONDS | 300-second browser upper bound |
-| MAX_PACKAGE_RETRIES | GALLERY_MIGRATION_PACKAGE_ATTEMPT_LIMIT | 6 total transfer attempts, including the first; at most 5 resends |
-| STATUS_PROBE_COUNT | GALLERY_MIGRATION_STATUS_PROBE_LIMIT | 4 target-status probes per interrupted transfer |
-| STATUS_PROBE_DELAY_MS | GALLERY_MIGRATION_STATUS_PROBE_DELAY_MS | 1500 milliseconds between probes, with no initial wait |
+The focused `gallery-migration-policy.js` supplies the exact client values
+below. Preserve both the consumer and entrypoint revision edges.
+| Definition | Meaning and value |
+| --- | --- |
+| GALLERY_MIGRATION_DEFAULT_RECONNECT_SECONDS | 30 seconds, only the absent/invalid-input fallback |
+| GALLERY_MIGRATION_MIN_RECONNECT_SECONDS | 5-second browser lower bound |
+| GALLERY_MIGRATION_MAX_RECONNECT_SECONDS | 300-second browser upper bound |
+| GALLERY_MIGRATION_PACKAGE_ATTEMPT_LIMIT | 6 total transfer attempts, including the first; at most 5 resends |
+| GALLERY_MIGRATION_STATUS_PROBE_LIMIT | 4 target-status probes per interrupted transfer |
+| GALLERY_MIGRATION_STATUS_PROBE_DELAY_MS | 1500 milliseconds between probes, with no initial wait |
 
 The reconnect input remains administrator-selected, with the existing parseInt
 behavior and clamp. The 30-second fallback is not a forced setting or a newly
@@ -260,50 +194,22 @@ transfer
 instead of guessing receipt state. Cancellation still stops the next attempt.
 The local canonical mutation envelope/event is untouched.
 
-Retained local literals: the seconds-to-milliseconds unit conversion, zero/one
-loop and progress state, JSON/form field vocabulary and 95/100 progress
-presentation. These were reviewed, not mechanically promoted to global policy.
-No zoom, renderer, panel lifecycle, upload, organizer or telemetry-owned module
-was changed in that batch. `admin-gallery-report.js` was initially inspected and
-deferred; its separately authorized follow-up is documented below.
+Keep unit conversion, loop/progress state, request vocabulary and progress
+presentation local to the consumer.
 
-Selected read-only policy inventory of the migration consumer plus its new owner
-reported six definitions and zero findings. This narrow lexical result does not
-replace semantic tests or establish whole-JavaScript P12 completion. The earlier
-66-module/94-finding snapshot above is historical, not a newly measured total
-after this additional asset and other agents' concurrent changes.
+<a id="follow-up-verification-and-changed-paths"></a>
+<a id="changed-declaration-gate-and-quick5-follow-up"></a>
 
-### Follow-up verification and changed paths
+Use the registered Node migration fixture for exact inputs, fallback parsing,
+probe timing, six attempts, confirmed versus unknown receipts, cancellation
+and policy asset imports. Keep authenticated transfers separate.
 
-[Original test and change ledger](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L292-L332). The SQLite title policy fixture
-checked the exact Core budgets, browser parity, bounded queries and sibling-first
-truncation. The plain Node migration fixture checked exact inputs, range and
-fallback parsing, deadlines, probe spacing, six attempts, confirmed versus
-unknown receipts, cancellation, import edges and policy asset-route presence.
-Preserve those existing test
-owners. The follow-up did not rerun the fourteen-value fixture, service regression,
-central audit, Chromium, real transfers or live DB/configuration.
+<a id="follow-up-bounded-tranche-report-requests"></a>
 
-## Changed-declaration gate and Quick5 follow-up
+## Report request policy
 
-[Quick5 diagnostics, repaired declarations, exact revision and changed paths](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L334-L387).
-The 33-path scan found one remaining inline-reorder declaration; its separate
-recheck passed after repair. Two stale import expectations passed their focused
-regressions after alignment. Neither evidence substitutes for a central PASS.
-Keep the [revisioned import and runtime requirements](../public/assets/AGENTS.md#imports-request-lifecycle-and-presentation).
-
-## Follow-up bounded tranche: report requests
-
-This tranche reviews only `admin-gallery-report.js`, its existing shared policy
-owner, the report entrypoint import and focused fixtures. No PHP, report session
-checkpoint, telemetry collection/storage, side-panel handler or other browser
-agent module was edited. The parent owns the PHP report policy and batching
-source assertion.
-
-Seven client definitions were appended to `admin-interaction-policy.js`,
-bringing
-that owner's exact export count to 21. They are immutable client behavior, not
-new administrator settings or a server-configuration projection.
+`admin-interaction-policy.js` owns the immutable browser defaults below.
+The report endpoint owns validation, batch size and durable work.
 
 | Definition | Preserved value and units | Exact behavior |
 | --- | --- | --- |
@@ -315,9 +221,8 @@ new administrator settings or a server-configuration projection.
 | `ADMIN_GALLERY_REPORT_RETRY_BACKOFF_FACTOR` | 2 dimensionless | Subsequent waits remain 1500 and 3000 ms, without jitter |
 | `ADMIN_GALLERY_REPORT_RETRYABLE_HTTP_STATUSES` | Frozen HTTP codes 408, 429, 500, 502, 503, 504 | Only these HTTP failures retry; transport rejections retry independently |
 
-Removed, not relocated: `body.set('batch_size', '250')`. Both start and step
-requests now send only the existing CSRF marker, action and telemetry window.
-The parent-owned controller already defaults absent batch size to Core
+Start and step requests send only the CSRF marker, action and telemetry window.
+The controller defaults absent batch size to Core
 `ADMIN_GALLERY_REPORT_DEFAULT_BATCH_SIZE` (250); its server clamp remains
 authoritative. The browser no longer duplicates or overrides that work default.
 
@@ -353,7 +258,6 @@ Use the [revisioned import contract](../public/assets/AGENTS.md#imports-request-
 The plain Node report-policy owner covers seven report values, frozen statuses,
 request windows, six retryable statuses, seven immediate refusals, four attempts,
 750/1500/3000 ms waits, transport outcomes, final error identity, omitted batch
-fields, preserved CSRF/action/window fields and completed HTML/invalid-JSON replies. The shared policy fixture
-expects all 21 documented exports. [Original revision, paths, scope and exact
-results](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/FRONTEND_OPERATIONAL_POLICY.md#L444-L489) are historical Node/source evidence, without central,
-authenticated report, real database or browser qualification.
+fields, preserved CSRF/action/window fields and completed HTML or invalid JSON
+replies. The shared policy fixture expects all 21 documented exports. Run
+authenticated report, real database and browser checks at their own boundaries.

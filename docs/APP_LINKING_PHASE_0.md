@@ -1,33 +1,19 @@
-# Browser-approved client linking: phase 0 inventory
+<a id="browser-approved-client-linking-phase-0-inventory"></a>
 
-## Completion milestones, 2026-11-05
+# Browser-approved client linking
 
-The November 2026 M0–M6 implementation ledger supersedes earlier audit-only
-checkpoints for that milestone series. Activation depends on each milestone's
-actual acceptance evidence. The ledger records source and scoped runs.
-Exact committed SHA and run results are retained in issue #345.
+<a id="completion-milestones-2026-11-05"></a>
 
-| Milestone | Current state | Remaining acceptance |
-| --- | --- | --- |
-| M0 stabilization | Complete at `da951ba8` | BASIC `42093436058`; WinApp Ubuntu `42093436030` (718 pass, 12 skip) and Windows (728 pass, 2 skip) |
-| M1 seamless linking/list | Exact-SHA BASIC `42098837922` and WinApp `42098837757` green at `15978bc6` | Installed Windows end-to-end; owner waived local browser HTTPS |
-| M2 linked upload/compatibility | Linked selection enabled for local Windows profiles; real linked upload/review and four legacy transport combinations passed | Installed Windows click-through |
-| M3 create and use | Native receipt-to-mode handoff and HTTPS create/recovery/upload passed; shortcut enabled | Installed Windows click-through |
-| M4 visibility | Enabled at `c02effe4`; BASIC `42109129671` and WinApp `42109129395` green | Installed GUI and deployed acceptance |
-| M5 media/presentation | Disposable HTTPS protocol and native Tk passed; source gates enabled | Windows audio output and installed click-through |
-| M6 final qualification | Exact-source diagnostics and installer smoke configured | Protected FULL and installed Windows acceptance |
+## Upload, creation and visibility
 
-The [original stabilization checkpoint](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/APP_LINKING_PHASE_0.md#completion-milestones-2026-11-05)
-records the nine corrected fixtures, tenth production defect and 17 resolved
-declaration findings. The monotone job guard accepts only a validated live
-reply for the same positive attempt, unchanged source/hash and no prior
-response. Empty, hash/inventory-only, malformed or different-attempt replies
-cannot clear uncertain dispatch. Preserve target mismatch, corrupt-history
-and original-retention assertions. This checkpoint claimed no new retry,
-cleanup or exactly-once behavior. Other readiness gates required their own
-acceptance.
+Review, creation handoff and visibility changes each keep their own
+authorization, identity and recovery. Use the actual installed capability
+and [native verification](#native-linking-and-photos-acceptance).
+[Exact original scoped evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#completion-milestones-2026-11-05).
 
-### Current M2 unknown-upload review
+<a id="current-m2-unknown-upload-review"></a>
+
+### Unknown upload review
 
 For one current unknown upload, inspect the gallery and original source before
 review. The optional server hash probe observes matching bytes only; it does not
@@ -35,12 +21,6 @@ confirm registration or prove absence. The explicit review prompt defaults to
 No. Review preserves the uncertainty marker, original file and ZIP, and the
 same source path or bytes remain blocked after restart. Other eligible sources
 can continue. Review never resends or deletes the unknown source.
-
-The [exact M2 evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/APP_LINKING_PHASE_0.md#current-m2-unknown-upload-review)
-records disposable HTTPS PHP/MySQL 8.0.44, Import and Watcher observations,
-BASIC `42103334038` and WinApp `42103333699` at `4fcdd4b5`. It qualifies
-ordinary local-profile selection only. It does not claim installed
-click-through or created-target activation.
 
 Current Watcher recovery keeps the original target binding when its grant
 expires or the app restarts. Explicit local closure preserves queued sources
@@ -56,32 +36,29 @@ redirected ancestors, UNC and non-fixed drives; older clients must be closed
 before using the same profile. Native file/credential and lease checks are
 cooperative, and this path check observes the profile at admission time.
 
-The legacy transport matrix crossed both exact archived clients and servers
-(`df36afa1` and `15978bc6`): all four combinations passed inventory, real
-multipart upload, scanner, client thumbnail and post-upload SHA-256 matching.
-See `tests/fixtures/pgu_legacy_wire_contract.json` for the frozen request
-sequence. It uses synthetic `pgu_` keys and disposable loopback HTTP servers.
+Keep the frozen synthetic `tests/fixtures/pgu_legacy_wire_contract.json`
+sequence for mixed legacy clients/servers. Preserve inventory, real multipart
+upload, scanning, thumbnail and exact original verification.
+[Original mixed-version evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#current-m2-unknown-upload-review).
 
-### Current M3 creation handoff
+<a id="current-m3-creation-handoff"></a>
 
-The [M3 creation evidence](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/APP_LINKING_PHASE_0.md#current-m3-creation-handoff)
-records disposable HTTPS recovery and Windows native receipt/target
-publication at `9eaa718a`. A lost creation reply preserves the original
-intent and requires exact status receipt; an unstarted request resumes only
-explicitly with the same key. The shortcut requires both target readiness
-and the current receipt lease. Saved key and receipt remain independent of
-target publication. Installed click-through remains separate.
+### Gallery creation handoff
 
-### Current M4 visibility recovery
+A lost creation reply preserves the original intent and requires exact status
+receipt. An unstarted request resumes only explicitly with the same key.
+The shortcut requires target readiness and the current receipt lease. Saved
+key and receipt remain independent of target publication. Installed click-through
+is separate from [exact fixture evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#current-m3-creation-handoff).
 
-The visibility mutation's source gate is enabled at `c02effe4` after BASIC
-`42107055888`, WinApp `42107055797`, local owned-PHP recovery coverage and the
-disposable HTTPS checks below. Installed GUI, MariaDB and deployed use remain
-unproven. The client offers this permission only when the server advertises it;
-each change requires explicit browser approval. Before applying a selected
-change it obtains fresh confirmation. A stale Admin revision or scheduled
-publication conflict causes a read-only state refresh; it does not replay the
-mutation.
+<a id="current-m4-visibility-recovery"></a>
+
+### Visibility authorization and recovery
+
+The client offers visibility only when the server advertises it. Each change
+requires explicit browser approval and fresh confirmation before applying.
+A stale revision or scheduled publication conflict refreshes read-only
+without mutation replay.
 
 Its v2 marker
 binds the original edit revision, unchanged gallery columns and the exact
@@ -96,19 +73,10 @@ does not update the database row or its edit revision. Historical v1 markers
 remain inspectable but cannot be reconciled automatically. No schema migration
 or change to the legacy `pgu_` path is involved.
 
-A disposable HTTPS PHP/MySQL 8.0.44 run covered public, private and unpublished
-visibility, fresh GET verification, stale Admin revision and scheduled
-publication refusal, and preservation of password, unlisted and NSFW settings.
-It injected interruption before and after database commit and recovered through
-the exact reviewed CLI fingerprint without a database revision write. Exact-
-candidate BASIC `42107055888` and WinApp `42107055797` passed at `8de8e50a`.
-Installed GUI, MariaDB and deployed evidence are not present. Older servers do
-not advertise this optional permission; the client keeps it unavailable when
-discovery omits it.
-
-The discovery and security-design sections below record earlier checkpoints.
-For the current experimental source state and its outstanding qualification,
-see [Experimental linking implementation](#experimental-linking-implementation-and-operating-prerequisites).
+Verify public/private/unpublished, fresh GET, password/unlisted/NSFW
+preservation, stale revision, scheduled conflicts and interruption before and
+after commit. [Original exact visibility fixture](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#current-m4-visibility-recovery)
+does not qualify installed GUI, MariaDB or deployed use.
 
 Project: PHP Gallery
 Repository: https://github.com/klusik/PHP_gallery
@@ -117,7 +85,9 @@ Tracking issue: https://github.com/klusik/PHP_gallery/issues/345
 
 ## Status and scope
 
-### Current M1 implementation state
+<a id="current-m1-implementation-state"></a>
+
+### Browser approval and initial connection
 
 Version-1 discovery verifies the exact trusted issuer, independent crypto
 secret, full core schema and readiness of optional capability owners. If core
@@ -146,17 +116,9 @@ access. A listing-capable connection loads its first page without selecting a
 destination. Request handles can appear in the initial access log; responses
 use no-store and no-referrer. Access and refresh tokens stay out of URLs.
 
-The disposable MySQL 8.0.44 fixture passed the actual HTTPS protocol through
-explicit approval/denial, loopback, PKCE, identity, listing and revocation.
-The consent renderer was inspected in Codex at 1000 and 360 px. The owner chose
-to proceed without a live browser HTTPS journey after local trust failed.
-Installed Windows and deployed acceptance remain unverified. Existing
-activation/readiness gates stay false until qualified. The historical planning
-and design checkpoints below remain context, not current runtime behavior or
-qualification evidence.
-
-The tracking issue remains the functional and security contract. Dated phase
-notes do not claim deployment qualification.
+Installed Windows and deployment need separate verification. The
+[exact consent/loopback/HTTPS evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#current-m1-implementation-state)
+retains its browser trust and owner-waiver scope.
 
 ### Discovery route contract
 
@@ -200,75 +162,44 @@ These are entry points, not proof that they are the complete domain ownership
 chain. Inspect callers, services, models, dispatch, current auth identity and
 the upload transport before selecting extension points.
 
-## Boundaries for the next implementation increment
+<a id="boundaries-for-the-next-implementation-increment"></a>
+<a id="next-review-checkpoint"></a>
+<a id="phase-0-handoff"></a>
+<a id="phase-01-verified-server-discovery-design-checkpoint-2026-11-03"></a>
+<a id="source-level-ownership-findings"></a>
+<a id="earlier-security-design-notes"></a>
+<a id="decision-and-implementation-gate"></a>
+<a id="phase-02-runtime-preparation-blocker-2026-11-03"></a>
+<a id="phase-02-implementation-after-preparation-approval"></a>
+<a id="proposed-next-linking-increment-security-design-only"></a>
+<a id="proposed-client-and-callback-registration"></a>
+<a id="consent-scope-and-code-exchange"></a>
 
-The first increment preserved legacy `pgu_`, ordinary Admin authentication and CSRF with explicit consent, issuer and PKCE/state verification, verified HTTPS or exact loopback, schema refusal, MVC and server authority. Its no-mobile/no-management limits describe that increment. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#boundaries-for-the-next-implementation-increment).
-
-## Next review checkpoint
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#next-review-checkpoint).
-
-## Phase 0 handoff
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-0-handoff).
-
-## Phase 0.1: verified server-discovery design checkpoint (2026-11-03)
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-01-verified-server-discovery-design-checkpoint-2026-11-03).
-
-### Source-level ownership findings
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#source-level-ownership-findings).
-
-### Earlier security design notes
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#earlier-security-design-notes).
-
-### Decision and implementation gate
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#decision-and-implementation-gate).
-
-## Phase 0.2: runtime preparation blocker (2026-11-03)
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-02-runtime-preparation-blocker-2026-11-03).
-
-## Phase 0.2: implementation after preparation approval
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#phase-02-implementation-after-preparation-approval).
-
-## Proposed next linking increment: security design only
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-next-linking-increment-security-design-only).
-
-### Proposed client and callback registration
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-client-and-callback-registration).
-
-### Consent, scope and code exchange
-
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#consent-scope-and-code-exchange).
+[Original design evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#boundaries-for-the-next-implementation-increment).
 
 ### Implementation and verification gates
 
 Qualify exact prepared source with disposable database concurrency and HTTP, root and mounted installs, supported loopback families, wrong issuer/state/PKCE, invalid redirect and expired/replayed codes, simultaneous exchange, rollback/lost reply, CSRF, cancellation/session/account/support boundaries, schema refusal, scope/role/revocation, leakage and legacy uploads. Verify native Windows callback/storage and consent on desktop and narrow separately. Authorization and CI follow installed policy. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#implementation-and-verification-gates).
 
-## Authorization start: redirect confidentiality review
+<a id="authorization-start-redirect-confidentiality-review"></a>
+
+## Browser handoff trust boundary
 
 Cross-origin redirects can forward a fragment or a POST body before application control. A preflight does not close the race. Redirect refusal does not establish trusted TLS terminator, browser/worker or request-body logging behavior. The implemented handle flow below supersedes exploratory transports. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#authorization-start-redirect-confidentiality-review).
 
-### Pairing-code candidate under review
+<a id="pairing-code-candidate-under-review"></a>
 
-[Original design or delivery checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#pairing-code-candidate-under-review).
+[Earlier pairing-code design](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#pairing-code-candidate-under-review).
 
-### Experimental linking implementation and operating prerequisites
+<a id="experimental-linking-implementation-and-operating-prerequisites"></a>
 
-This source implementation is experimental and remains unqualified until its
-runtime plan and required browser, database and security checks are complete.
-It is not an instruction to enable the feature on a production installation.
-Discovery reports availability from the current installation state. Identity, gallery listing,
-delegated upload and opt-in client refresh are present as experimental source.
-Watcher and Import integration depends on the prepared runtime, configuration
-and outstanding platform qualification.
+### Linking protocol and operating prerequisites
+
+Discovery reports current installation readiness for identity, gallery listing,
+delegated uploads and opt-in client refresh. Watcher and Import integration
+requires the prepared runtime, admitted configuration and applicable platform
+qualification. Scoped test evidence does not authorize deployment or changing
+capability gates.
 The independent scope-capacity migration expands the four linking scope
 columns to 255 binary bytes without rewriting grants. Existing short-scope
 checks accept either verified width during migration; the separate wide-ready
@@ -584,7 +515,9 @@ its late result cannot start a request. An interrupted exchange has an
 uncertain result and must not be automatically replayed. These protections
 remain subject to the required platform and end-to-end qualification.
 
-### Experimental gallery creation source
+<a id="experimental-gallery-creation-source"></a>
+
+### Linked gallery creation
 
 The separate `galleries:create` scope is implemented for explicitly registered
 bundles after verified wide-storage readiness. Existing listing, read and
@@ -651,34 +584,18 @@ allows verified unmigrated legacy profiles without imposing the v2 lexical path
 restriction; a v2 binding requires that restriction. Worker integration must
 retain admission through each request. These lexical checks do not establish
 Windows filesystem identity or rule out aliases and reparse points.
-An unintegrated target verifier checks the exact issuer, account and scope,
-reads the live identity twice and verifies the selected gallery with one bounded
-page request. Its result does not activate upload or replace server-side
-authorization; callers must discard cancelled or stale results.
-`--once` now uses these owners before constructing its legacy watcher and
-holds an in-process legacy lease until the scan returns. It returns a nonzero
-status for first setup, linked or unknown evidence, including an unavailable
-Windows vault; no scan starts in those cases. Confirmed unmigrated legacy
-profiles, including UNC paths, can still use the API-key path. Each once-mode
-inventory and upload attempt and redirect rechecks the evidence, but an
-in-flight request can finish. GUI worker admission is under active development
-and is not qualified. These checks do not provide a cross-process work fence.
-GUI mode selection now reads the persisted two-owner mode record and treats
-a restarted linked profile as disconnected until an explicit same-target
-verification; missing in-memory access cannot silently admit the old API key.
-A newly chosen target has a server-verified asynchronous handoff followed by
-local mode publication and activation, while accepted imports remain bound to
-their original destination across restart. The Tk handoff now rechecks the exact
-upload scope captured by the remote worker, and clears the previous local
-target when the grant changes or host mode publication is unconfirmed.
-It never interprets an unconfirmed publication as permission to use the saved
-legacy API key. The ordinary linked upload target
-activation gate remains disabled pending Windows/crash and cross-process
-qualification. The created-gallery receipt shortcut has a separate,
-also-disabled activation gate. Its worker now reconciles the original bound
-creation receipt with the server before independently verifying the exact
-issuer, Admin account, upload scope and created gallery through the same
-two-identity-read target verifier used by normal selection. The original
+The current target verifier checks exact issuer, account and scope, reads live
+identity twice and verifies the selected gallery with one bounded page.
+`--once` keeps its legacy-only owner admission before scan. Uninitialized,
+linked, uncertain or unavailable-vault profiles refuse before scanning;
+verified unmigrated legacy (including UNC) remains eligible. Recheck each
+inventory/upload attempt and redirect; an in-flight call can still finish.
+
+Qt's linked selection and Watcher actions verify the exact target before
+publishing mode and opening capture. Missing access cannot silently activate an
+old API key. Accepted imports retain their original target. The creation
+shortcut first reconciles the exact same-key server receipt, then independently
+verifies issuer, Admin account, upload scope and created gallery. The original
 owner-bound event is rejected if the dialog, session, scope, receipt or
 verified gallery changed. Under the journal's existing profile-wide receipt
 lease, an accepted callback must ask the host to publish and activate the
@@ -687,12 +604,11 @@ confirms mode publication. If publication is unconfirmed, the local target is
 cleared and neither the old target nor the manually saved API key is
 automatically restored. The server continues to authorize each request.
 
-Both `LINKING_UPLOAD_TARGET_READY=False` and
-`LINKING_CREATED_TARGET_READY=False` remain mandatory. The new source-level
-handoff is not a native Windows, cross-process, interrupted-publication,
-database or HTTPS qualification. A fresh receipt is not itself sufficient to
-authorize the current gallery, and a successfully checked target is not a
-durable mode commit. The following failure boundaries remain open:
+Actual admission follows current mode/target and receipt owners. A fresh
+receipt does not authorize the current gallery by itself and a checked target
+does not prove durable mode commit. Native cross-process, interrupted publication
+and deployed DB/HTTPS qualification remain separate. [Original narrower
+prototype gates](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#experimental-gallery-creation-source).
 
 - A crash can interrupt publication between the config anchor and Windows
   vault record, or between durable publication and in-process activation.
@@ -839,12 +755,8 @@ eligible evidence. Supplying that exact fingerprint to `--reconcile` permits
 only the matching sidecar repair and retires the marker after synchronized
 replacement and readback; it does not write the database row or revision.
 Version-1 markers remain inspectable but are not automatically reconciled.
-The observed disposable HTTPS PHP/MySQL 8.0.44 run covered public, private and
-unpublished visibility, fresh GETs, stale revision and schedule refusal,
-password/unlisted/NSFW preservation, interruption on both sides of database
-commit and exact CLI recovery without a revision write. Exact-candidate BASIC
-`42107055888` and WinApp `42107055797` passed at `8de8e50a`; the source gates
-are enabled. Installed GUI, MariaDB and deployed evidence remain absent.
+[Exact recovery fixture](#visibility-authorization-and-recovery) retains both
+sides-of-commit checks and separate installed/deployed evidence.
 
 The marker and bounded observation helpers are not a general import fence:
 existing imports, cached discovery, branch moves, Trash, copy and other sidecar
@@ -856,7 +768,9 @@ Database commit and filesystem replacement remain separate. Lease and path
 checks cannot atomically exclude unrelated filesystem writers or a lost database
 connection; replacement also needs assessed ACL and extended-metadata policy.
 
-### Current M5 media and presentation source
+<a id="current-m5-media-and-presentation-source"></a>
+
+### Linked Photos, presentation and playback
 
 The native photo endpoints accept the active gallery listing grant for media
 already eligible for public export. The legacy `media:read` suffix is still
@@ -1009,15 +923,29 @@ opt-in. After live grant, current Admin role and exact photo/gallery checks,
 the server confirms that header and a strong validator; conditional 304s pass
 the same authorization. Unrecognized preload headers fail closed.
 
-WinApp persists the explicit preload intent and private cache namespace under
-hashes of canonical issuer, server-verified account, gallery, image and rendition.
-Private bytes are always revalidated by the server before display, including
-after restart. Public entries retain their existing namespace and freshness.
-Retained galleries keep the existing pin policy; unpinned private data counts
-toward the ordinary cache quota. Neither local bytes nor a saved preference
-grant offline, expired-link, revoked-link or NSFW access. A bounded valid
+WinApp persists explicit preload intent and private cache identities under
+the canonical issuer, verified account, gallery, photo and rendition.
+Eligible interactive Admin thumbnails may use the ordinary account-bound pool
+without full-media opt-in after the server's cacheable admin-v1 response and
+digest. Reuse requires the exact strong thumbnail ETag within the live
+catalogue proof. Without account opt-in, a gallery pin cannot bypass quota.
+Ordinary full reads and explicit Preload still require verified bytes and
+fresh HTTP validation. Unrecognized or no-store responses do not authorize
+persistence.
+
+The Qt full viewer may explicitly select a saved, hash-verified full snapshot
+when the same live Admin account has saved full intent and authenticated
+catalogue proof for that exact photo younger than 60 seconds. If the proof
+expires, recheck authorization via the photo's catalogue page before reuse.
+This may display the saved version without another binary request; it never
+renews the HTTP body age or rewrites validation metadata. After restart the
+new session needs its own live proof. Missing or corrupt files use the ordinary
+authorized read. Cancellation, changed authority, expired or revoked links and
+NSFW ineligibility never authorize offline fallback. See [Compatibility's
+preload policies](COMPATIBILITY_LIFECYCLE.md#identity-linking-and-legacy-uploads). Retained gallery
+pins and unpinned quota retain their existing policy. A bounded valid
 `Retry-After` delays explicit preload with cancelable progress; retry exhaustion
-retains completed entries and the existing server limits.
+retains completed entries within the existing server limits.
 
 The same cache holds track bytes under a digest of issuer, gallery, track ID
 and SHA-256. An authorized playlist advertises persistence with
@@ -1028,20 +956,11 @@ format before disk reuse. WinApp plays the selected verified local file and
 prepares the next track. The cache caps storage at 4,096 entries or 1 GiB and
 evicts least-recently-used entries under capacity pressure.
 
-Before the embedded workspace, the Codex render fixture passed desktop 1000 px
-and narrow 360 px with
-both consent descriptions and 44 px narrow actions. No browser HTTPS journey
-was run by owner choice. The disposable HTTPS run passed an eight-plus-one
-photo page, thumbnail and detail, same-gallery binding, ETag and Range, and
-the inherited visibility, password, unlisted and NSFW denials. Its authorized
-WAV round-tripped byte for byte and the same track was refused after music was
-disabled. This does not establish Windows playback or an installed build.
-Native Tk rendering, slideshow and cancellation passed on Windows at
-`1844648a` (BASIC `42112181155`, WinApp `42112181033`). The WAV playback
-fixture loaded System32 WinMM but skipped actual playback because the runner
-exposed no output device. The reader is enabled; slideshow requests the next
-bounded page as needed. An installed Windows click-through with audio is
-separate. Browser-only and protected FULL requirements are unchanged.
+Verify matching copy and 44 px controls at desktop and narrow widths, and
+independently qualify real browser HTTPS, installed native audio and protected
+FULL. Use actual same-gallery denial, paged reads, ETag/Range, authorized WAV
+and disabled-music refusal. No-output-device is an explicit SKIP, never an audio
+PASS. [Original scoped render and media evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#current-m5-media-and-presentation-source).
 
 The gallery edit owner contains an isolated filesystem-fence prototype with a
 fixed disabled admission gate. It opens only an already provisioned lock file,
@@ -1069,8 +988,8 @@ unchanged. Version-1 markers are inspection-only. The command does not start a
 session. Its standard bootstrap can create
 `cache/updates/runtime-use.lock`, update `runtime-used.json` during a rollback
 window, and migrate or clean an updater activation marker; read-only here
-refers to gallery database rows, visibility marker and sidecar. The visibility
-scope remains disabled pending exact-candidate gates.
+refers to gallery database rows, visibility marker and sidecar. Current
+visibility admission follows the [advertised capability and explicit approval](#visibility-authorization-and-recovery); the earlier disabled state belongs to qualification history.
 
 The source contains a separately disabled discovery checkpoint phase that
 reuses the existing `step` polling request to check marker absence over batches
@@ -1082,241 +1001,131 @@ published. A completed preview is only a snapshot: its marker observations can
 become stale and cached image counts remain nonauthoritative. Existing completed
 jobs can enter the phase once, and subsequent status reads do not restart it.
 This disabled preview does not enforce the final import guard, does not protect
-other writers, and does not justify enabling the visibility scope. Exact-candidate
-hosted tests and real interruption, concurrency and filesystem qualification are
-still required.
-
-
-## Historical continuation evidence
-
-The checkpoints below retain original diagnostics, source ownership, case
-matrices, proposals and test IDs through immutable Git links. Their activation
-flags, untested states and authorization notices apply to their original SHAs.
-For implemented protocol, see the discovery and experimental-source sections
-above. For remaining installed acceptance, retain the exact milestone ledger
-at the top and the coverage boundaries below.
-
-## Continuation 5: concurrent-process, in-flight HTTP and restart safety qualification
-
-A native or unit pass did not establish mutual exclusion with older clients, real HTTP completion or durable reconstruction. Admission must cover the physical profile and target before dispatch; profile aliases, independent GUI/CLI writers, actual Windows credential/file identity and uncertain remote completion require separate evidence. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-5-concurrent-process-in-flight-http-and-restart-safety-qualification).
-
-### Evidence, exact candidates and diagnostic classification
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#evidence-exact-candidates-and-diagnostic-classification).
-
-### Concurrent-process and mixed-version safety matrix
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#concurrent-process-and-mixed-version-safety-matrix).
-
-### HTTP request lifetime and destination custody
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#http-request-lifetime-and-destination-custody).
-
-### Crash/restart and persistence matrix
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#crashrestart-and-persistence-matrix).
-
-### Windows vault namespace and filesystem qualification
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-vault-namespace-and-filesystem-qualification).
-
-### Minimum next security steps and activation conditions
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#minimum-next-security-steps-and-activation-conditions).
-
-## Continuation 6: durable provenance and cross-process ownership qualification
-
-The simulated HTTP 422 fixture proves one dispatch and source retention only. Windows topology, cross-PID exclusion and server-side request identity/status remain separate boundaries. Never reopen the production gate to satisfy historical Tk fixtures. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-6-durable-provenance-and-cross-process-ownership-qualification).
-
-### Exact commits and platform-qualified results
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#exact-commits-and-platform-qualified-results).
-
-### Precisely narrowed protections and unresolved boundaries
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#precisely-narrowed-protections-and-unresolved-boundaries).
-
-### Remote request identity: what a minimal solution would need
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#remote-request-identity-what-a-minimal-solution-would-need).
-
-### Diagnostic triage and next checkpoint
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#diagnostic-triage-and-next-checkpoint).
-
-## Continuation 7: cross-process accepted-work and image-operation identity
-
-The protocol proposal did not implement authenticated per-image pre-effect claims, idempotent retry or cooperating transactions. Preserve same-source identity, exact target/attempt, lost-response review and refusal after incomplete durable evidence. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-7-cross-process-accepted-work-and-image-operation-identity).
-
-### Current transaction boundaries, with evidence and limits
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#current-transaction-boundaries-with-evidence-and-limits).
-
-### Ten recovery cases: what can and cannot be concluded
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#ten-recovery-cases-what-can-and-cannot-be-concluded).
-
-### Proposed minimal *image* operation protocol, NOT implemented
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#proposed-minimal-image-operation-protocol-not-implemented).
-
-### Cooperative cross-process transaction proposal, NOT implemented
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#cooperative-cross-process-transaction-proposal-not-implemented).
-
-### Continuation 7 qualification ledger
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-7-qualification-ledger).
-
-## Continuation 8: measured native lock and upload-operation boundaries
-
-Cooperating owners and PHP commit steps are observations, not an atomic row-and-filesystem transaction or a mixed-version fence. Verify local and server ownership, crash boundaries and genuine deployed overlap independently. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-8-measured-native-lock-and-upload-operation-boundaries).
-
-### Actual local ownership topology and competing writers
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#actual-local-ownership-topology-and-competing-writers).
-
-### Actual PHP image upload commit boundary
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#actual-php-image-upload-commit-boundary).
-
-### Mixed-version server fencing and cutover limits
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-server-fencing-and-cutover-limits).
-
-### Continuation 8 evidence and remaining qualification
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-8-evidence-and-remaining-qualification).
-
-## Continuation 9: native diagnostic qualification and blocked transaction proof
-
-Native diagnostics narrowed Windows namespace and ownership claims. Real linked activation, credential/profile topology and server transaction proof were not established by those runs. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-9-native-diagnostic-qualification-and-blocked-transaction-proof).
-
-### Windows evidence, corrections and limits
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-evidence-corrections-and-limits).
-
-### Additional local provenance and owner findings
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#additional-local-provenance-and-owner-findings).
-
-### Additional PHP image transaction findings
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#additional-php-image-transaction-findings).
-
-## Continuation 10: implementation-first accepted-work owner and physical Windows profile identity
-
-The accepted-work owner covers cooperating writers and observed physical profile identity. It cannot prove a stable path against competing noncooperating or redirected ancestors or prove power-loss behavior. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-10-implementation-first-accepted-work-owner-and-physical-windows-profile-identity).
-
-### Source-level changes, not yet runtime qualification
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#source-level-changes-not-yet-runtime-qualification).
-
-### Explicit proof limitations and remaining blockers
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#explicit-proof-limitations-and-remaining-blockers).
-
-## Continuation 11: monotone accepted-work RMW, source preservation and mixed-version fencing design
-
-Monotone state and retained source evidence do not make separate file commits atomic. Exact candidate tests for competing and old processes, directory aliases/replacement, orphan/rollback history, concurrent duplicate operation, crash boundaries, response loss and deployment overlap remained outstanding. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-11-monotone-accepted-work-rmw-source-preservation-and-mixed-version-fencing-design).
-
-### New source-level safeguards
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#new-source-level-safeguards).
-
-### Cross-file crash boundary and impossible local proofs
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#cross-file-crash-boundary-and-impossible-local-proofs).
-
-### Windows physical ownership qualification still required
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-physical-ownership-qualification-still-required).
-
-### PHP per-image operation design: source-justified, not implemented
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-per-image-operation-design-source-justified-not-implemented).
-
-### Mixed-version PHP and legacy `pgu_` fencing
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-php-and-legacy-pgu_-fencing).
-
-### Qualification and activation state
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#qualification-and-activation-state).
-
-## Continuation 12: immutable local provenance, retained sources and scoped-history RMW
-
-Immutable local provenance and scoped-history RMW did not resolve jointly lost or rolled-back ledgers, all Windows topology cases, server claim/receipt/status, filesystem partial effects or mixed-version cutover. No tests ran for the revised checkpoint. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-12-immutable-local-provenance-retained-sources-and-scoped-history-rmw).
-
-### Production changes implemented in this continuation
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#production-changes-implemented-in-this-continuation).
-
-### Local RMW, crash and rollback qualification boundaries
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#local-rmw-crash-and-rollback-qualification-boundaries).
-
-### Windows physical ownership, not a blanket mutex guarantee
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-physical-ownership-not-a-blanket-mutex-guarantee).
-
-### PHP source audit and unimplemented per-image operation protocol
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-source-audit-and-unimplemented-per-image-operation-protocol).
-
-### Mixed-version deployment and activation blockers
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-deployment-and-activation-blockers).
-
-## Continuation 13: cooperating-history refusal, exact upload provenance and remaining transaction blockers
-
-Cooperating-history refusal and exact upload provenance preserved narrow local guarantees. Original Windows, server transaction, old-worker drain and exact-source verification limits remain in the pinned record. [Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#continuation-13-cooperating-history-refusal-exact-upload-provenance-and-remaining-transaction-blockers).
-
-### Changes implemented, with deliberately narrow guarantees
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#changes-implemented-with-deliberately-narrow-guarantees).
-
-### Local ledger crash, corruption and rollback matrix
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#local-ledger-crash-corruption-and-rollback-matrix).
-
-### Windows filesystem ownership: partial identity, not a path fence
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#windows-filesystem-ownership-partial-identity-not-a-path-fence).
-
-### PHP per-image idempotence: source findings and required server protocol
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#php-per-image-idempotence-source-findings-and-required-server-protocol).
-
-### Mixed-version PHP deployment and legacy compatibility
-
-[Original checkpoint](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/APP_LINKING_PHASE_0.md#mixed-version-php-deployment-and-legacy-compatibility).
-
-### Source retention, activation and qualification
-
-Manual import source originals and ZIP staging are retained; no
-age-only staging cleanup, cancellation cleanup, terminal-job cleanup
-or SHA/inventory-driven automatic source deletion has been restored.
-Thumbnail-only scratch directories remain a separate temporary-artifact
-policy and are not evidence that accepted source media may be removed.
-A dropped or uncertain HTTP response has no automatic same-operation
-resend and does not silently retarget another gallery, account or key.
-
-The explicit activation gates remain:
-
-- `LINKING_UPLOAD_TARGET_READY = False`
-- `LINKING_CREATED_TARGET_READY = False`
-
-**Unresolved activation blockers:** jointly absent/rolled-back accepted
-ledgers, incomplete Windows alias/UNC/SID/session/ancestor topology,
-noncooperating writers, absence of a server pre-effect per-image claim
-and row-plus-immutable-receipt transaction, unreconciled partial
-filesystem effects and unknown HTTP outcomes, missing authenticated
-operation status, and unproven mixed-version PHP deployment fencing.
-These are intentionally preserved blockers, not declared complete.
-
-**Tests are explicitly deferred.** No BASIC, central Python diagnostic,
-FULL, Windows-native cross-PID, crash-loss injection, PHP/MariaDB,
-end-to-end or mixed-version qualification was run for Continuation 13.
-All code at the eventual continuation head must be treated as untested
-until the owner explicitly authorizes tests at that exact SHA.
+other writers. Real interruption, concurrency and filesystem qualification
+remain separate from the visibility capability and its own evidence.
+
+
+## Native linking and Photos acceptance
+
+Keep portable controller/loopback, actual browser consent, native Windows/macOS
+and installed candidate observations distinct. Run the existing
+`test_offline_linking.py`, `test_qt_link_management.py`,
+`test_linking_scope_controls.py`, `test_linked_create.py` and
+`app_linking_gallery_create_owner_test.php` owners as applicable. Include
+revoked/wrong-account/current-gallery rechecks, a held provider and a held
+vault publication. Close must withdraw unadmitted work; a real admitted
+credential writer retains exact owner and is observed through release.
+
+- **Connect and restore.** Fresh and saved classic-key profiles, signed-in and
+  signed-out Admin, direct localhost and HTTPS at the expected mount, same
+  address on retry. Cancel before request and at consent. A failed launch or
+  HTTPS refusal retains its editable address. Confirm approval, gallery list,
+  narrow Use for uploads, account/target/key readback, startup Photos return,
+  Watcher and Import destination, and Disconnect preserving classic settings.
+  Pair two real sites on installed Windows, reopen on the second, then switch
+  using saved approval for the first.
+- **Photos.** At minimum and normal width check parent/children, empty/denied
+  and photo-free parents, bounded paging, album switches during pending reads,
+  same-window detail/fullscreen F/F11/Escape, crop/zoom and first-to-last
+  navigation before all metadata arrives. Real Windows/macOS must keep native
+  focus, persisted tree/sash width through delayed mapping and resize, and
+  source/installed outcomes separate. Keep current macOS installer/device,
+  HDR and audio output evidence independent of fixture SKIPs.
+- **Private preload.** Verify ordinary cache vs retained/Keep-preloaded
+  quotas, controls and counts with failure/retry/cancel. Match opened-file
+  identities, timestamp kinds and body hash, including same-size corruption.
+  Keep mixed 64/legacy 8 row paging, 265/564-photo and 100/3,072-entry fixture
+  slices separate. On installed macOS verify a saved full body with authenticated
+  same-account catalogue renewal and zero extra full GET; newer thumbnail
+  proofs, old full bytes and normal HTTP freshness remain distinct. Real
+  rendition, latency and foreground/Watcher contention need separate evidence.
+- **Creation and visibility.** Keep exact receipt and complete authorization
+  rechecks, no inferred prior identity, and scoped no-replay restoration. Real
+  MariaDB, installed Windows, deployed HTTPS, external writers, concurrent
+  revoke, hardlinks and Windows/power-loss directory durability remain open.
+
+For deployed CGI interoperability check MAMP Apache `mod_fastcgi` without
+`mod_rewrite`: the installation's `.htaccess` forwards the genuine
+`Authorization` header; similarly named fields grant no authority. Verify at
+least 125 photo/thumbnail and conditional GETs in one window without exhausting
+metadata/listing budgets, then separately exhaust the photo bucket and check
+429, bounded Retry-After, explicit Retry and invalid/anonymous admission.
+Registered `app_linking_database_test.php` and origin browser fixtures cover
+scoped database/loopback and browser proofs; they do not prove that host's
+forwarding or live authorization.
+[Original discovery/rate/HTTPS cases](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#link-discovery-rate-and-https-fixtures).
+
+[Original linking/discovery evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#public-app-linking-discovery),
+[Photos cache evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#photos-preload-media-cache-and-storage-proof) and
+[creation/visibility evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#linked-creation-visibility-and-media-authority)
+retain full fixture IDs, limits, diagnostic counts and exact proof boundaries.
+
+<a id="historical-continuation-evidence"></a>
+
+<a id="continuation-5-concurrent-process-in-flight-http-and-restart-safety-qualification"></a>
+<a id="evidence-exact-candidates-and-diagnostic-classification"></a>
+<a id="concurrent-process-and-mixed-version-safety-matrix"></a>
+<a id="http-request-lifetime-and-destination-custody"></a>
+<a id="crashrestart-and-persistence-matrix"></a>
+<a id="windows-vault-namespace-and-filesystem-qualification"></a>
+<a id="minimum-next-security-steps-and-activation-conditions"></a>
+<a id="continuation-6-durable-provenance-and-cross-process-ownership-qualification"></a>
+<a id="exact-commits-and-platform-qualified-results"></a>
+<a id="precisely-narrowed-protections-and-unresolved-boundaries"></a>
+<a id="remote-request-identity-what-a-minimal-solution-would-need"></a>
+<a id="diagnostic-triage-and-next-checkpoint"></a>
+<a id="continuation-7-cross-process-accepted-work-and-image-operation-identity"></a>
+<a id="current-transaction-boundaries-with-evidence-and-limits"></a>
+<a id="ten-recovery-cases-what-can-and-cannot-be-concluded"></a>
+<a id="proposed-minimal-image-operation-protocol-not-implemented"></a>
+<a id="cooperative-cross-process-transaction-proposal-not-implemented"></a>
+<a id="continuation-7-qualification-ledger"></a>
+<a id="continuation-8-measured-native-lock-and-upload-operation-boundaries"></a>
+<a id="actual-local-ownership-topology-and-competing-writers"></a>
+<a id="actual-php-image-upload-commit-boundary"></a>
+<a id="mixed-version-server-fencing-and-cutover-limits"></a>
+<a id="continuation-8-evidence-and-remaining-qualification"></a>
+<a id="continuation-9-native-diagnostic-qualification-and-blocked-transaction-proof"></a>
+<a id="windows-evidence-corrections-and-limits"></a>
+<a id="additional-local-provenance-and-owner-findings"></a>
+<a id="additional-php-image-transaction-findings"></a>
+<a id="continuation-10-implementation-first-accepted-work-owner-and-physical-windows-profile-identity"></a>
+<a id="source-level-changes-not-yet-runtime-qualification"></a>
+<a id="explicit-proof-limitations-and-remaining-blockers"></a>
+<a id="continuation-11-monotone-accepted-work-rmw-source-preservation-and-mixed-version-fencing-design"></a>
+<a id="new-source-level-safeguards"></a>
+<a id="cross-file-crash-boundary-and-impossible-local-proofs"></a>
+<a id="windows-physical-ownership-qualification-still-required"></a>
+<a id="php-per-image-operation-design-source-justified-not-implemented"></a>
+<a id="mixed-version-php-and-legacy-pgu_-fencing"></a>
+<a id="qualification-and-activation-state"></a>
+<a id="continuation-12-immutable-local-provenance-retained-sources-and-scoped-history-rmw"></a>
+<a id="production-changes-implemented-in-this-continuation"></a>
+<a id="local-rmw-crash-and-rollback-qualification-boundaries"></a>
+<a id="windows-physical-ownership-not-a-blanket-mutex-guarantee"></a>
+<a id="php-source-audit-and-unimplemented-per-image-operation-protocol"></a>
+<a id="mixed-version-deployment-and-activation-blockers"></a>
+<a id="continuation-13-cooperating-history-refusal-exact-upload-provenance-and-remaining-transaction-blockers"></a>
+<a id="changes-implemented-with-deliberately-narrow-guarantees"></a>
+<a id="local-ledger-crash-corruption-and-rollback-matrix"></a>
+<a id="windows-filesystem-ownership-partial-identity-not-a-path-fence"></a>
+<a id="php-per-image-idempotence-source-findings-and-required-server-protocol"></a>
+<a id="mixed-version-php-deployment-and-legacy-compatibility"></a>
+
+<a id="source-retention-activation-and-qualification"></a>
+
+## Source custody and mixed-version acceptance
+
+Keep manual Import originals and ZIP staging under their accepted owner. Age,
+cancellation, terminal history, SHA match or inventory cannot authorize
+automatic deletion. Thumbnail scratch has a separate owner. Uncertain replies
+cannot authorize same-operation replay or a changed gallery, account or key.
+
+Current local lease and status behavior proves cooperation and observed evidence
+only. Qualify Windows profile aliases and SID/session/ancestor identity,
+noncooperating and older writers, jointly absent or rolled-back ledgers,
+partial filesystem effects, real HTTP completion and mixed PHP deployments
+separately. Do not infer server pre-effect claim, atomic image/row/receipt,
+authenticated status or cross-file crash guarantees from local completion.
+Current capability stays with the verified source owners and exact candidate.
+[Original topology, candidate and transaction evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/APP_LINKING_PHASE_0.md#historical-continuation-evidence).

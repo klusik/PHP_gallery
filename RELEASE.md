@@ -203,7 +203,6 @@ live protections. A remaining `required_linear_history` rule blocks the release
 PR with an explicit diagnostic. Ordinary feature integration still requires one
 qualified commit directly above develop.
 
-Existing published content-copy synchronization commits remain historical data.
-The next release can retain them through its selected source and then join both
-branches by a normal FF. Immediate realignment of already diverged refs needs a
-separately reviewed migration; release completion never resets or rebases them.
+Preserve published content-copy synchronization commits. Release reconciliation
+only fast-forwards the verified develop head to M, retaining both histories.
+Any immediate divergent-ref realignment needs a separately reviewed migration.

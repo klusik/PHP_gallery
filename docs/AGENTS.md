@@ -10,13 +10,16 @@ edited paths. Read relevant sections only.
   instructions and remove duplicates. Update existing contracts when behavior,
   ownership, verification or other current information changes. Issue
   implementation alone does not warrant more prose.
-- Separate incidents, reports and completed phases from current instructions.
-  Use immutable references. Retain unique evidence, provenance, open promises,
+- Keep TESTING, ARCHITECTURE and DATABASE as current entry points. Never use
+  them as append-only implementation logs or append completed phases as
+  parallel specifications. Retain immutable references where needed for
+  current requirements, evidence or provenance. Preserve open commitments,
   executable examples, legal notices and release markers. Historical reports
   provide no write or qualification authority.
 - Target 6–8 kB root AGENTS (10 kB upper), 6 kB scoped AGENTS (8 kB upper),
   16 KiB discovery chains (20 KiB upper), 56 kB all AGENTS, 15 kB root indexes,
-  5–12 kB topical Markdown (20 kB upper), and 1,500,000 UTF-8 bytes non-exempt.
+  and 5–12 kB topical Markdown (20 kB upper). Target 3,000,000 non-exempt
+  UTF-8 bytes overall, with 3,150,000 as the ceiling without maintainer approval.
   Preserve binding rules and document genuine exceptions. No fragmentation,
   minification, bulk instruction loading or archive dumping. Exempt only
   basenames README.md and PATCH_NOTES.md (case-insensitive). Keep redundant

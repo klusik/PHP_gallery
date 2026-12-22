@@ -31,10 +31,5 @@ across query/clean routing, ordinary/signed/anonymous preview contexts, multiple
 formats/widths and a changed derivative revision. Existing source-identity
 fixtures retain collision and unknown-ownership refusal coverage.
 
-Performance benefit is unqualified until the parent task records paired
-measurements on the same local route and unchanged fixture. Static review and
-added assertions are not executed test evidence. Hosted qualification belongs
-to the central audit; no local test or generator was executed for this change.
-
-No TeX manual impact: this is call-local reuse of existing URL observations;
-supported URLs, authorization, administration and deployment remain unchanged.
+Use unchanged fixtures and paired exact-source HTTP requests for performance
+claims. The central audit owns current functional qualification.

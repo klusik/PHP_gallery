@@ -8,39 +8,21 @@ copies its gallery/data/cache directories, or connects to its configured
 database.
 All sample photographs and credentials are generated for the run.
 
-The issue #127 visual-preview workflow keeps the public document and asset
-boundaries distinct. The real HTTP fixture verifies that a valid but
-inaccessible
-gallery in the authenticated Anonymous visual preview redirects to the nearest
-visitor-accessible ancestor or Home with the preview/audience markers and one
-fixed generic notice token, then follows that same-origin canonical destination
-and confirms the accessible public document renders with private no-store
-headers.
-Home SEO canonicalization preserves that exact notice only with the matching
-preview and anonymous-audience markers. The denied gallery document itself is
-never rendered. An otherwise listed,
-password-gated child may still appear in its accessible parent’s ordinary public
-listing as a locked card without its description, description links or cover
-imagery; a private child is omitted by
-the
-existing public-listing policy. Gallery destinations are matched against the
-stored canonical `url_path`, not inferred from the gallery’s filesystem folder
-name. The fixture accepts the supported
-front-controller and clean Home/Gallery route forms while rejecting unrelated
-paths, query keys, and cross-origin redirects. Ordinary visitors retain the
-existing
-password gate. Protected original-media and thumbnail requests remain denied,
-while public assets inherit preview context only under the same-origin,
-in-mount request policy. The workflow also verifies installed and saved
-stylesheet `@import` refusal, including the HEAD response, and checks that the
-preview performs no persistent writes. The live Admin browser fixture switches
-the protected signed-in gallery to Anonymous and verifies the accessible
-ancestor URL, preview/audience markers, generic notice, unchanged CSS draft and
-Admin URL, zero mutation requests, and Back restoration. A separate visual
-editor browser fixture uses a controlled synthetic redirect for pending-file,
-history, and notice-token lifecycle checks. Browser contracts also cover the
-semantic profile/property controls; none of these assertions claim manual
-device testing.
+The [visual-preview contract](LIVE_VISUAL_CSS_EDITOR.md#existing-owners-and-boundaries)
+owns request audience, 409 refusal, routes and asset policy. The #127 real HTTP
+fixture verifies canonical same-origin fallback from an inaccessible gallery to
+the nearest accessible ancestor or Home. Match `url_path`, not folder name.
+Test clean/front-controller routes, exact preview and audience markers and
+notice, private no-store, ordinary visitor password behavior, locked card
+without sensitive markup, private-child omission, refused unrelated/query or
+cross-origin URLs, protected original/thumbnail denial and no persistent
+writes. Check installed and saved `@import` refusal, including HEAD.
+
+Live Admin Chromium switches audience on a protected signed-in gallery, checks
+the canonical destination, markers and localized notice, preserves draft and
+Admin URL, emits no mutation, and restores Back. Separate controlled redirect
+coverage verifies pending File, history, notice cleanup and semantic controls.
+These fixtures do not establish device acceptance.
 
 The live browser journey also checks standalone Admin appearance in Settings
 and Create Gallery. It saves public colors and type, uploads installed CSS,
@@ -215,83 +197,29 @@ It does not need `TRIGGER`, `SUPER`, an `ALL PRIVILEGES` grant, or authority
 over
 server-global settings. Never repurpose an administrator or production account.
 
-.github/workflows/gallery-workflows.yml creates independent MySQL 8.4, MariaDB
-10.11 and MariaDB 11.4 service containers on port 13316, without host data
-volumes.
-It is also a reusable workflow. Direct PR/push/manual CI keeps the safe `full`
-profile behavior. `.github/workflows/release-qualification.yml` can call it with
-`audit_profile=release`; that preserves the normal matrix and adds one isolated
-`Authoritative release audit` job running the central `release` profile. The
-release caller owns deterministic preparation of the trusted
-`release/v_X.Y.Z` branch. If the target patch-note section is incomplete, it
-builds complete previous-tag-to-HEAD text diff evidence for GitHub Copilot CLI
-through
-`.github/scripts/patch_notes_ai.php`. The personal-repository workflow expects
-a fine-grained PAT in the `COPILOT_GITHUB_TOKEN` repository secret, selects
-`gpt-6-luna` with an explicit model-unavailable fallback to `auto`, disables
-project prompt-mode extensions and grants no Copilot
-tools. The model output is validated as data before only the incomplete target
-release section may be replaced; completed maintainer-authored notes skip AI.
-The text diff has no byte truncation. Separate temporary stdout/diagnostic files
-avoid pipe deadlocks; each Git child has a 30-second deadline and the evidence
-step has a two-minute workflow limit. Metadata/diagnostic bounds fail explicitly
-instead of accepting partial evidence. Missing authentication, AI failure or
-invalid output blocks
-qualification. Once release notes are valid, GitHub builds all four PDFs,
-refreshes production inventory and the integrity manifest, passes
-`check_release.php`, commits only reviewed release-preparation paths and calls
-the reusable matrix with the exact prepared candidate SHA and previous-tag
-source
-base. The final `Release qualification gate` succeeds only when preparation and
-the complete reusable matrix succeed. This stage still does not merge, tag or
-publish.
-During ordinary development, edit the Markdown/LaTeX sources without compiling
-PDFs
-after each change. All four manual source editions stay aligned, while tracked
-PDFs
-may lag until the final hosted release preparation builds them together before
-the manifest.
+The [central gallery workflow](../.github/workflows/gallery-workflows.yml)
+uses independent MySQL 8.4, MariaDB 10.11 and MariaDB 11.4 containers on
+dedicated port 13316 with no host data volumes. Its explicit reusable
+`audit_profile=release` adds an isolated central release-profile owner; that
+input does not replace the ordinary matrix. For current protected release
+admission, preparation, notes, PDFs and inventory, follow
+[release preparation](../RELEASE.md#prepare-the-release). Current assembly
+starts from protected qualified source and does not repeat source
+qualification. The earlier coupled release/matrix process remains
+[historical evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/GALLERY_WORKFLOWS.md#already-disposable-database-services-and-ci).
+During development, keep all four manual sources aligned and build tracked
+PDFs together when the release preparation contract calls for it.
 
-Before AI/TeX, the caller invokes the centrally owned `release-preflight` static
-profile;
-the final exact-SHA matrix remains complete. TinyTeX provisioning uses the
-checksum-locked
-2026.02 / TeX Live 2025 final toolchain, never a rolling package repository.
-The exact cache key covers lock, package inventory and helper; a hit verifies
-the local
-installation without networking, and save requires all four successful PDF
-builds.
-See [the release toolchain and branch lifecycle](../RELEASE.md) for timeout,
-invalidation,
-reproducible PDF and rerun rules. Release fixes remain on the release branch
-until
-future `release -> main -> develop` reconciliation.
-
-The exact PHP representatives and qualification categories are defined in
-[Database support](DATABASE_SUPPORT.md).
-The fixed service bootstrap password is a disposable CI fixture value, not an
-installation credential. scripts/gallery_workflow_ci.php additionally requires
-GitHub Actions and verifies the service hostname before creating its restricted,
-random-password runner account. The root credential is removed from child
-environments. Database/runtime matrix jobs set PHP_GALLERY_BROWSER=disabled and
-GALLERY_WORKFLOW_BROWSER=disabled at job scope, so they do not duplicate
-Chromium
-work. A separate `browser-tests` job on PHP 8.3 and Node 22 discovers and
-versions
-Chrome/Chromium, sets PHP_GALLERY_BROWSER_REQUIRED=1, and runs
-`php scripts/audit.php --suite=browser-map`. Required mode fails when the
-browser
-is missing or cannot start, when browser fixtures are skipped, or when no
-browser
-fixture runs. The full central audit remains in place, and the database/HTTP
-workflows, engine contracts, image-move crash recovery, and MySQL/MariaDB races
-still require PASS records
-from the central regression log. An absent, skipped or unregistered
-database/HTTP
-or concurrency test cannot qualify. Local browser discovery and explicit
-executable overrides retain their existing behavior unless the operator
-deliberately sets the same disabled value.
-Only compact audit Markdown/JSON reports are uploaded as artifacts.
+The CI bootstrap `scripts/gallery_workflow_ci.php` requires GitHub Actions,
+verifies the disposable service hostname, creates a restricted runner with a
+random password and removes root credentials from child environments. Keep
+the service bootstrap password out of installation configuration. Current
+[runtime coverage](RUNTIME_SUPPORT.md#ci-coverage-and-evidence) distinguishes
+the unique real-site MySQL Chromium journeys from required `browser-map`.
+Browser-only opt-out does not waive DB, HTTP, engine, image-move crash or
+row-lock workflow PASS. Absent/skipped/unregistered coverage cannot qualify.
+Keep local browser discovery and overrides. Upload compact audit reports under
+the existing workflow's artifact policy.
 
 After verifying the disposable service identity, the CI bootstrap creates the
 runner with exactly that schema-local grant. It neither reads nor changes binary
@@ -385,3 +313,45 @@ process; cleanup failures are nonzero and require checking exact ownership
 before
 manual removal. No broad process-name kill or recursive deletion of a shared
 temporary/workspace root is appropriate.
+
+## Disposable Trash and gallery migration acceptance
+
+- **Recoverable Trash.** On a disposable migrated installation, delete nested
+  galleries with originals, thumbnails, branding/sidecars, translations and
+  tags from each supported Admin delete surface. Verify immediate public
+  removal, durable Trash entry and exact hierarchy/metadata restoration. An
+  occupied original path refuses without overwriting live content. Exercise
+  permanent removal and Empty Trash across more than one batch with the
+  Maintenance panel and URL retained. OFF changes future gallery deletes only.
+  After a paused purge period, re-enable to verify a fresh retention window,
+  scheduled reconciliation and purge. Missing or unknown Trash schema refuses
+  recoverable deletion before DB/filesystem mutation. Individual photo
+  deletion stays permanently destructive and outside this flow.
+- **Recursive migration.** Use two same-version disposable installations with
+  gallery-scoped keys. Push and pull with descendants included/excluded. Target
+  creates a child under the selected receiving gallery without moving or
+  overwriting it. Check originals, existing thumbnail formats, hierarchy,
+  branding, translations and flight-map data. Interrupt a package and confirm
+  resumed status skips already installed asset keys; completion needs all
+  packages. Reject version mismatch, wrong-gallery key, invalid membership,
+  checksum mismatch, path-like ZIP names, unknown schema and over-limit
+  packages before unauthorized target writes. Revoke test keys afterward.
+
+## Gallery integrity and ordering acceptance
+
+The disposable workflow owns displaced-folder refusal and original-ID/hash
+preservation, duplicate-title creation/replay, suffix selection past occupied
+disk/catalog slots, descendant paths and photos, stable sibling URLs and numbered
+sidecar import. Use independent authenticated sessions for edit revisions and
+postcondition verification, and exact irreversible-state checks for image-move
+interruption/recovery. The names-only report never proposes repairing a valid
+numeric suffix. Retain central profile coverage for replay-safe operation keys,
+raster decode admission, bounded destination search and partial DDL replay.
+Browser seams do not replace owned real browser interactions or platform and
+assistive-technology acceptance.
+
+The Display registration-order opt-in sorts newest registered first, with
+stable ID ties and direct-gallery scope. Check classic/prepared upload and WebDAV
+scan, autosave, one-time reordering, private photos and retained narrow drawer.
+`admin_gallery_images_deferred_test.php` covers same-time ID ties, gallery scope
+and transaction rollback; the Display fixture verifies the opt-in rendering.

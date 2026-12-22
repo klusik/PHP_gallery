@@ -114,14 +114,11 @@ runtime data, application repository copy or CMS deployment path. The production
 inventory already excludes the `website/` root. Workflow source and fixtures
 stay outside the Pages artifact.
 
-After normal reviewed integration and release promotion install this workflow on
-`main`, the maintainer must change **Settings → Pages → Build and deployment →
-Source → GitHub Actions** once. The current legacy root-of-main source must not
-remain active. This feature branch does not change the server setting, publish
-the site, mutate protected branches or dispatch release promotion. Main pushes,
-published releases, daily refresh and manual main dispatch can then deploy
-through
-the `github-pages` environment. A publication event retains the tag ref even
+Pages deployment requires the installed workflow on `main` and **Settings →
+Pages → Build and deployment → Source → GitHub Actions**. The maintainer
+selects that source if an installation still uses the root-of-main setting.
+Main pushes, published releases, daily refresh and manual main dispatch can
+deploy through the `github-pages` environment. A publication event retains the tag ref even
 when
 checkout selects main: run 38225431172 was rejected by the main-only
 environment.

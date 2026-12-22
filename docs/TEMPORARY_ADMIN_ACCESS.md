@@ -96,11 +96,10 @@ checks token entropy/one-time and expiry semantics, authorization restrictions,
 SQL transaction and audit boundary, URL-fragment handling, session rotation,
 redaction, strict route registration and language completeness.
 
-For final qualification, run the hosted BASIC checks **after implementation**
-and inspect their artifacts. The broader integration matrix, real MySQL/MariaDB
-redemption concurrency, browser behavior and shared-host deployment still
-require the normal integration workflow before release.
+Inspect hosted BASIC artifacts. Validate real MySQL/MariaDB redemption
+concurrency, browser behavior and shared-host deployment through the applicable
+[qualification and acceptance owners](../TESTING.md#agent-execution-rule).
 
-The granting administrator must run the new migration before the first grant.
+Apply the support-access migration before the first grant.
 An installation with missing migration or unavailable authentication-rate
 storage remains fail-closed; it does not silently enable support access.

@@ -74,30 +74,12 @@ authentication and access contracts.
 | DB observation retry | One retry of the affected statement after a known rollback, with a five-millisecond delay cap |
 | Cache catalog | At most 4,096 root names, 64 MiB metadata, 64 KiB write buffer, 180 ms normal slice and up to one second of existing catalog borrow |
 
-The 200,000-observation MariaDB fixture performed one SQL insert for the
-burst. A second workload with 200,000 independent request buffers in the
-same checkpoint window performed zero additional inserts. The initial
-checkpoint occupied 493 bytes and the first burst grew the measured PHP
-heap by 3,432 bytes. The SQLite copy under syscall tracing also ran its
-lock, interruption, recovery, recurrence and receipt-retry scenarios. The
-trace for the incident paths recorded 200,100 metadata calls, 47 opens, 46
-reads, 10 writes, nine renames and 12 lock calls. Most metadata calls came
-from resetting the stat cache once per simulated request. The old writer
-path attempted an individual insert per accepted warning and the production
-baseline contained 169,275 auth schema warning rows. A separate legacy-shaped
-MariaDB workload ran 200,000 individual INSERT statements and verified
-200,000 resulting rows in one disposable test transaction.
-
-See `tests/admin_log_incident_test.php` and
-`tests/auth_schema_policy_test.php` for the two stress fixtures.
+Use `tests/admin_log_incident_test.php` and
+`tests/auth_schema_policy_test.php` for fixture ownership.
 
 ## Large diagnostic and complete log exports
 
-The production TXT export exceeded the installation's 90-second PHP request
-limit. The available output contained 17,933 complete entries, including
-17,430 from the group with 169,275 recorded occurrences. The original exporter
-used bounded keyset reads and serialized each selected row in the same request.
-Diagnostic TXT now reports the sampled count alongside each
+Diagnostic TXT reports the sampled count alongside each
 selected group's full count, date range and signatures. Complete TXT uses
 authenticated maintenance jobs and exposes a download only after all
 selected identities, content hashes and the final artifact are verified.
@@ -120,35 +102,11 @@ source rows at 64 KiB of raw text, the artifact at 128 MiB, retained storage at
 448 MiB for two jobs, and a job at 2,048 segments. The artifact expires after
 24 hours. Limits keep an incomplete job unavailable to download.
 
-The MariaDB load fixture verified all 200,000 exported IDs, including the
-169,275-row incident group. It observed 600 opportunities, at most 2.114 seconds
-per slice, 858.186 aggregate seconds and 3,504 SELECTs. The 1,167 segments
-assembled into a 74,196,720-byte TXT. The only write was the fixture's
-concurrent append. The job preserved its checkpoints across requests, excluded
-the append and refused a mutated source dataset.
+<a id="p0-historical-archive-recovery"></a>
 
-## P0 historical archive recovery
+## Archive recovery and orphan reclamation
 
-The hosting report cited 826G in the 2026 archive tree, with 15,567 November
-entries and visible scratch sets repeating about every three minutes. The
-last visible completed ZIP was dated 18 November. The large authentication
-incident occurred the following day. The oldest visible scratch set was
-from 27 November. After partial manual cleanup, the reported remaining
-filesystem usage was about 162 GiB and the MariaDB backlog about 150 MB.
-These are supplied production observations.
-
-On the historical implementation, three externally terminated serialization
-attempts against 200,000 synthetic rows left nine work files totaling
-2,887,665 bytes and reread 1,485 fully emitted records before interruption.
-The subsequent successful request serialized all 200,000 rows again, published
-a 5,060,591-byte verified ZIP and removed the archived rows. Source introduced
-in `c53abc6` allocated three random names and relied on `finally` for cleanup.
-Each failed request retained the eligible rows, so the oldest day was selected
-again. The reproduction establishes this amplification mechanism. The precise
-production termination cause and installed revision during the incident
-remain unknown.
-
-A maintenance lease now serializes bounded legacy orphan cleanup, archive
+A maintenance lease serializes bounded legacy orphan cleanup, archive
 retention and live work. The scheduler records a retry fence before expensive
 work. The segmented writer reconciles its deterministic workspace, caps one
 segment at 500 rows, and uses independently verified archive parts and durable
@@ -156,56 +114,48 @@ exact-row deletion receipts. Backlog slices make the owner due again after
 60 seconds and caught-up schedules it after 24 hours. These are admission
 times for the next eligible request or cron, so an idle installation waits
 for an opportunity. The [archive recovery guide](ADMIN_LOG_ARCHIVE_RECOVERY.md)
-describes the invariant, compatibility and rollout measurements.
+defines the archive and recovery invariants.
 
-The disposable MariaDB acceptance reached `caught_up` and independently
-verified all 200,000 IDs in 401 ZIP segments across two historical days. It
-deleted every eligible row in 401 SQL statements and retained 5,000 new
-ineligible rows. It recorded 1,206 maintenance opportunities including replay,
-with a 0.9084-second maximum request, 55,050,240 peak worker bytes and
-12,953,997 peak workspace bytes. The repeat recorded zero deletes and inserts,
-an identical archive hash map and an empty working directory. Successful
-catch-up restored the daily cadence. The fixture advanced its due time between
-eligible requests while checking each persisted interval.
+Current workset cap is 128 MiB including scratch reservations; preserve live
+rows if high-entropy or oversized days cannot fit.
 
-An independent repeat with the Admin storage counters enabled reproduced
-the exact 200,000-row cleanup and 401 unchanged ZIP segments. Its longest
-worker call took 1.1305 seconds. Disposable process-loss checks also killed
-one worker after publication and a second after its SQL commit while the
-receipt write was blocked. Later maintenance kept the published ZIPs and
-accounted for the already absent rows before completing exact cleanup.
-
-The failure fixture exercised 1,000 controlled retries, including 167 refused
-writes on Linux `/dev/full`. The peak was 7,340,093 logical bytes, with 61
-checkpoint bytes after the final retry. Sparse fixtures recorded 1,225,858,269
-logical bytes reclaimed across the attempts. The active workset limit is
-128 MiB including scratch reservations. High-entropy or oversized days can
-reach the cap and pause with their live records preserved.
-
-All nine actual HTTP lifecycle probes passed the existing route budgets.
-The Admin overview loaded 218 PHP files at its existing ceiling. The
-authenticated storage maintenance tab loaded and rendered its own database
-panel on demand.
-
-The first hosted FULL found 165 files in the static public gallery plan,
-one above the existing ceiling. The shared logger eagerly included the incident
-ledger. The existing request diagnostics owner now supplies the ledger at
-incident, recovery and Admin boundaries. The generated plan passes the
-structural ratchet with 164 gallery files. Incident slots and checkpoint path
-validation have one shared policy owner.
+Keep HTTP and structural qualification separate. Load the incident ledger
+only at incident, recovery and Admin boundaries. Preserve shared checkpoint
+and slot ownership and on-demand database-panel loading.
 
 ## Runtime and hosting compatibility
 
-PHP 8.1.34 parsed all 92 changed PHP files and passed scheduler, legacy ZIP,
-workspace admission, orphan cleanup and retry tests. With PHP 8.1.34 and
-MySQL 8.4.13, the maintenance owner caught up across two eligible dates,
-the interrupted publication and deletion-receipt fixture recovered, and
-retention passed in a child without ZipArchive. The no-ZIP retention fixture
-also passed on MariaDB 11.4. The full 200,000-row archive acceptance used
-MariaDB 11.4.
+Archive admission depends on available PHP extensions, actual filesystem
+operations and request or cron opportunities. Verify those capabilities and
+separate private archive path protection against the deployment.
 
-The provider-neutral review covered feature code, configuration, translations,
-the unreleased notes, operating guides and all four manuals. Archive admission
-uses the available PHP extensions, actual filesystem operations and the
-scheduler's request or cron opportunities. Deployment instructions describe
-how to verify those capabilities and check protection of private archive paths.
+### Registered web remediation coverage
+
+Use the central registry for authorization, telemetry semantics/privacy,
+segmentation and page/image/media/cache/DB observations, including
+`public_media_authorization_contract_test.php`,
+`telemetry_dimension_normalization_workload_test.php`,
+`telemetry_daily_rollup_consistency_test.php`,
+`legacy_download_cache_health_test.php`,
+`thumbnail_compatibility_model_test.php`,
+`admin_gallery_report_semantics_contract_test.php`,
+`site_maintenance_diagnostics_contract_test.php` and
+`gallery_audit_remediation_stage11_contract_test.php`. The latter name identifies
+the existing fixture; it is not a staged release policy. Require measured
+table rows, data/index bytes, growth, horizon/retention, dimension cardinality
+and request-local sanitized query/EXPLAIN evidence before changing indexes or
+retention. The workload keeps image-level dimensions while collapsing
+irrelevant page-view dimensions. Never switch long-window reports to daily
+storage while completed-day consistency is missing or mismatched.
+
+### Thumbnail format compatibility
+
+`thumbnail_format_metadata_consistency_test.php`,
+`thumbnail_compatibility_model_test.php`, `public_thumbnail_markup_test.php`,
+`public_thumbnail_rendering_model_test.php` and
+`thumbnail_warmup_model_test.php` retain the owner boundary. Default or explicit
+modern mode advertises only WebP in both progressive and responsive markup,
+including with valid historical JPEG records/files. Explicit legacy supports
+valid JPEG and WebP. Authorized cleanup removes stale JPEG metadata whether or
+not its file exists. Old modern-mode JPG requests never generate bytes or
+change settings.

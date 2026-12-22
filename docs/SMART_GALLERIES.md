@@ -156,23 +156,15 @@ result set. Existing lightbox pending-request, stale-result, keyboard, touch,
 fullscreen, zoom, and slideshow lifecycle logic remains shared with normal
 galleries.
 
-Slideshow retains the outgoing decoded image until the next full source is
-ready. Complementary outgoing/incoming fades use additive light compositing
-(`plus-lighter`) so an equal-brightness pair does not darken at the midpoint.
-The existing opacity fade is permanent compatibility support in engines without
-that blend mode; decode, access, crop geometry and cancellation stay with the
-shared lightbox owner. Physical galleries use the same transition.
-The same modal owner keeps covered gallery branches continuously inert across
-slides rather than restoring and reapplying the entire background on each image
-mutation. Native fullscreen has an explicit opaque backing, and touch swipe
-styles preserve the incoming image's opacity fade. Closing or moving nested
-viewer content still restores its original isolation state.
-Fullscreen also suspends painting of the covered page branches while preserving
-their layout. The active viewer, nested maps and native dialog hosts retain
-their own visibility; leaving fullscreen restores the original page markers.
-The source-gallery link keeps the same DOM node across photos from the same
-source, and updates its destination, breadcrumb and accessible name only when
-the source changes. Missing source metadata clears the link.
+Use shared [lightbox transitions](COMPATIBILITY_LIFECYCLE.md#lightbox-content-fit-and-original-frame-support)
+and [modal isolation](COMPATIBILITY_LIFECYCLE.md#retained-modal-isolation-during-slideshow).
+Keep the outgoing decoded image through full decode, complementary fades,
+`plus-lighter` and permanent ordinary-opacity fallback. Shared fullscreen uses
+opaque backing, pauses covered-page painting without reflow, and preserves
+active/nested map/dialog visibility and touch-swipe fade. Restore isolation and
+original markers on exit. The source link retains its DOM node across photos
+from one source, updates URL/breadcrumb/accessible name when source changes and
+clears on missing provenance.
 
 When the Smart Gallery presentation disables slideshow, slideshow controls are
 omitted and the `S` shortcut becomes a no-op for that viewer instance. Normal
@@ -406,30 +398,15 @@ messages and filesystem/database details are not persisted.
 
 ## Music from physical sources
 
-Smart Galleries expose a read-only OR/union of visible music from their complete
-authorized photo-source scope, independent of photo pagination and temporary
-source filtering. Sources still require public listing and visitor access;
-hidden tracks are omitted, while download-locked tracks remain playable. Default
-track visibility is visible and default download permission is locked. Future
-hiding controls are separate from download permission. No Smart audio folder
-is created.
-
-The existing compact applet, miniplayer and exclusive slideshow player are
-reused.
-An independent `music_enabled` presentation override starts false and can be
-enabled in the existing Smart editor. Source gallery autoplay preferences do not
-change this setting. Original protected physical-source URLs enforce current
-access/visibility and their own download permissions.
-
-Stored SHA-256 digests deduplicate identical original bytes, including renamed
-copies, in stable source/track order. Equal filenames/durations alone never
-remove a different recording. Different encodings remain distinct unless the
-administrator explicitly links their logical song identities in Music Manager.
-Logical identity and exact-byte identity remain independent deduplication keys.
-Only already authorized visible instances participate in either operation;
-album membership never grants source access. A visible permitted duplicate
-can supply the download URL; hidden/denied copies never grant permission.
-See [music ownership and lifecycle](GALLERY_MUSIC.md) and issue #249.
+[Smart music source union](GALLERY_MUSIC.md#smart-gallery-source-union) owns
+complete authorized photo-source selection independent of pagination/filter,
+protected physical delivery, permanent read-only degradation, ordered digest
+deduplication and independent default-OFF autoplay. Visible download-locked
+tracks remain playable. Do not equate hiding and locking. Logical song
+identity and byte equality remain distinct; different encodings merge only on
+explicit logical identity. Only authorized visible instances can establish
+either key or a downloadable representative. Physical source autoplay never
+writes the Smart preference.
 
 Smart image rules, public tag searches and image facets explicitly consume only
 `image` tags. Music-song tag assignments use the shared taxonomy's `music`
@@ -518,3 +495,31 @@ success response uses the canonical `image.tag` mutation envelope and includes
 the resulting direct tag IDs/names; the existing image-tags impact context
 invalidates tag/search and Smart Gallery derived state. This keeps subsequent
 membership, counts, previews, and ordered results current without a page reload.
+
+## Disposable site and manual browser acceptance
+
+- Exercise tag/rating create, preview, publication and rating changes across
+  three HTML pages. Verify current authorized counts, covers, rows, lazy
+  metadata and ZIP membership for private, locked, unpublished, share-only
+  and NSFW sources. Verify clean/query URLs and public search conversion.
+- Place two Smart Galleries above and two below a physical parent, including
+  equal-order ties, then reorder one attachment of a shared Smart Gallery and
+  detach another. Keep other placements unchanged. Private/disabled groups
+  leave no empty wrapper. Test mounted and standalone Admin at desktop/390px,
+  native no-script POST, Escape/outside dismissal, 44px targets, no overflow and
+  authentication under actual-host alias/port distinct from configured URL.
+- Apply inherited and explicit presentation settings, then missing/corrupt
+  presentation. Keep stricter physical thumbnail bounds and legacy read
+  fallback. Navigate across three HTML page boundaries with stale requests,
+  swipe, keyboard, fullscreen, zoom, reopen and slideshow. Each lazy window
+  remains at most 80 rows; opening fetches neither complete metadata nor all
+  originals. Disable soundtrack for brightness review and keep physical GPU,
+  mobile and older blend behavior separate.
+- Refuse single/indirect cycles and invalid filesystem-derived hierarchy before
+  writes or moves, including complete drag/drop and path repair. Valid final
+  tree succeeds despite intermediate ordering. Legacy bad placement is hidden
+  publicly and repairable through detach; unrelated valid views remain usable.
+- Require both download switches and independent file-count/byte limits before
+  build. Concurrent identical requests share one build; verify no published
+  partials, final atomic rename and only bounded authorized log fields on error.
+  Exercise mutations on the disposable site; inspect any live site read-only.

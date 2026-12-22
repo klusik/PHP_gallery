@@ -601,23 +601,37 @@ new screenshot created after Start. That observation establishes renewed
 new-source uploads only. It does not resolve the earlier upload or recover
 the old FIFO, and is not the supported 1.1.2 recovery workflow.
 
-When a capture reaches the safe journal capacity, Watcher retains one bounded
-persistent profile-owned witness for the exact old scan root, destination
-binding and session. A new Start is checked before it creates a plan or takes
-an initial baseline; overlapping roots are refused so untouched overflow
-photos cannot be reclassified as pre-existing. Review or finish that exact old
-session and preserve every accepted or uncertain original. To continue with
-positively never-admitted overflow files, first start Watcher on a separate
-empty folder and wait until its initial baseline is ready; only then move those
-files into the watched folder. A pre-populated folder is excluded at startup.
-An authorized normal Import is another route for files verified never admitted,
-after the old writer's protection permits it. If profile-record publication
-cannot be confirmed, a session-local fallback keeps the old session open and
-blocks ordinary closure until matching profile-registry readback. If both
-overflow writes fail, the pre-armed active-root witness remains the overlap
-guard and the old session remains owner. Ordinary session retirement does not
-remove the persistent profile record; a factory reset may retire session-local
-fallback data but does not silently erase the profile record.
+Capacity recovery follows the [profile witness and separate-folder
+contract](#ownership-and-durable-admission). Overlap refusal precedes plan
+creation. Factory reset may retire the session-local fallback and leaves the
+persistent profile witness in place.
+
+## Installed Watcher acceptance
+
+Use the approved Admin upload link and disposable watched folder. Add a
+synthetic source after REC, verify exact gallery and checksum, then Finish and
+check drain, temporary-key closure, and continuing Photos access before choosing
+another gallery. Repeat delayed startup, Stop/interruption during preparation
+and Finish with a substantial existing ledger. Never admit preexisting sources.
+Check native same-file deletion after acknowledgement and explicit-off
+retention, changed/replaced, hardlink/reparse and native-open failure. Inventory
+skip or uncertainty must keep originals. This does not qualify ZIP/Import
+deletion or another platform.
+
+Manual Import's real preflight/consumer fixture keeps a confirmed imported
+original even when the shared Watcher deletion setting is enabled. Verify the
+preference remains enabled; do not extend Watcher's exact-snapshot deletion
+authority to Import or ZIP.
+[Original mode/continuation fixture](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#import-mode-admission-and-owned-continuation).
+
+Use `test_watch_recovery_integration.py`, `test_qt_backend.py` and
+`test_watcher_restart_native.py` for current scoped test coverage. Verify
+uncertain Finish with both distinct preview images at 420×390, wrapped
+unbroken IDs, no horizontal scrollbar, vertical access above fixed actions,
+and no receipt confirmation based on comparison alone. Native render artifacts
+are `watcher-review.png` and `watcher-review-narrow.png`. Source/seam
+report PASS gives no power-loss, hung-provider, installed or deployed proof.
+[Original recovery and writer acceptance](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#watcher-uncertain-head-recovery).
 
 ## Verification boundary
 

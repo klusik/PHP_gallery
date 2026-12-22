@@ -206,8 +206,8 @@ preceding Q is not its Git ancestor. It does not demand an old reconciliation
 attachment or replay historical CI. Stable tag/origin identities remain checked.
 Successful origin Git push is acknowledged by Git itself; a cached immediate
 REST ref response cannot turn it into a failure. Later publishers retain leases.
-Early approval is observed by the post-assembly observer; a second review-event
-job no longer fails merely because assembly is still pending.
+The post-assembly observer recognizes an early approval only if it still
+covers exact Q. Pending assembly is not a review failure or publication grant.
 
 The filler inventories all releases/drafts and original uploaded assets before
 writing. It authenticates original archive bytes and each attachment's digest,
@@ -251,9 +251,8 @@ success; a surviving or advanced ref stays blocked. Never repeat an ambiguous
 delete blindly. Published releases, tags, protected refs and original assets are
 unchanged. Manual publication needs the tag and draft, not the release branch.
 Legacy/manual retirement retains its separate publication and approval controls.
-No historical refs are swept. This job executes from the first qualified release
-Q containing it; registration of the existing completion workflow on main
-suffices.
+No historical refs are swept. The registered completion workflow on main
+uses the qualified Q implementation for cleanup.
 
 ## Acceptance and reporting
 

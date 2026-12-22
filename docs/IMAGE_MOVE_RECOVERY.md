@@ -103,6 +103,4 @@ registration,
 lazy/three-state discovery, 30-entry cap, redaction and both rendered surfaces
 in the four maintained languages. This is service/view fixture evidence, not
 a live-journal inspection or a recovery execution test.
-The development run on 2026-09-20 passed 543 assertions with 96 localized
-surface renders and two escaping renders on PHP 8.3.30. The central runner
-discovers this new test normally; no extra environment requirement is needed.
+The central runner discovers this test without an additional environment requirement.

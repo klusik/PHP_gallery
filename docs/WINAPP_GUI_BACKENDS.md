@@ -1,5 +1,7 @@
 # WinApp desktop runtime
 
+<a id="historical-notes"></a>
+
 ## Development and support policy
 
 Apply [WinApp AGENTS.md](../winapp/AGENTS.md#qt-only-desktop-runtime-binding)
@@ -50,9 +52,8 @@ Qt cases provide no native PASS.
 
 A failed supervised Qt startup is reported through the native Windows error
 dialog with repair instructions. The standard installer replaces the app-local
-runtime. Upgrades keep user profiles, credentials, gallery state, queue
-journals, and history in their existing locations. Installer cleanup is
-restricted to the prior installation's owned runtime directories.
+runtime. [Upgrade compatibility](#profile-and-upgrade-compatibility) preserves existing data
+locations and confines installer cleanup to the prior runtime's owned directories.
 
 ## Composition
 
@@ -111,9 +112,40 @@ hash, version, and native check results.
   catalog metadata and stable output hashes after manifest loss. Keep binary
   assertion messages concise and exact.
 
-## Historical notes
+## Native integration acceptance
 
-Older releases used both Tkinter and Qt during the gradual frontend migration.
-References elsewhere in issue records, old release notes, and archived test
-results describe those historical builds only. They do not describe the current
-WinApp runtime or a supported launch path.
+Use the current registered Qt/shared-domain cases. Record exact candidate,
+platform and display mode; skips and missing reports never give native PASS.
+Exercise fresh install and upgrade separately when affected. Check the
+user-visible entry points, keyboard focus/shortcut conflicts, cancellation,
+and preserved selections/preferences/queues at normal and minimum sizes.
+
+On installed Windows inspect root-owned dialogs, notice and file picker
+(including asynchronous listing, filtering, cancellation and ownership
+revalidation). Verify F1/Ctrl+O/Ctrl+,/Ctrl+Shift+D, focus restoration, and that
+modal UI does not suspend unrelated admitted workers. In Support diagnostics
+exercise Refresh, Copy, Save, absent/unreadable and oversized logs. Review
+redaction before sharing. Source assertions cover the 64 KiB tail and
+credential/location redaction, not complete anonymization. UI and package
+observations are distinct. [Original support and desktop cases](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#flight-recording-and-report-delivery).
+
+[Linked Photos acceptance](APP_LINKING_PHASE_0.md#native-linking-and-photos-acceptance),
+[command help](WINAPP_COMMAND_HELP.md#verification) and
+[overlay](WINAPP_OVERLAY.md#support-diagnostics) own their narrower workflows.
+
+For installed Photos progress acceptance, exercise completed, canceled, partial
+and failed preload outcomes on the actual Qt surface. Where the progress surface
+supports dismissal, reopen the gallery, resize and allow worker polling without
+resurrecting dismissed progress. Check durable accounting and an explicit new
+preload independently. Record missing native coverage as open. Retired Tk
+fixture outcomes cannot establish Qt equivalence.
+
+For physical macOS Photos/HDR acceptance, use a compatible HDR source and
+EDR display. Check extended image headroom in the same-window AppKit surface
+before and after fullscreen, zoom, pan and HUD reveal. Repeat with an SDR
+source or display. Verify wheel/trackpad zoom, 0 reset, movement reveal and
+timed hiding. Start a configured grid presentation and check fullscreen,
+automatic advance/music and manual pause/track change. Compare contextual
+panels at minimum and desktop widths using click-away, Escape and Control-click.
+Keep native output and display observations separate from source/SDR fixtures.
+[Physical native acceptance origin](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#physical-display-and-feature-media-acceptance).

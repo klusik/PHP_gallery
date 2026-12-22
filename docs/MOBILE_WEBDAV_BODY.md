@@ -45,7 +45,7 @@ If a later credential or ingestion schema check refuses the operation, both
 recoverable
 body. The exception is rethrown unchanged. Previously retained files are never
 searched for, retried, expired or purged by another request. This follows the
-[Phase 10 preflight/recoverability rules](../ARCHITECTURE.md#phase-10-destructive-and-ingestion-mutation-policy).
+[Destructive and ingestion mutation policy](../ARCHITECTURE.md#destructive-and-ingestion-mutation-policy).
 
 This is retention in the existing OS temporary location, **not a durable job or
 retry protocol**. Hosting cleanup can still remove the file. No path, token,
@@ -103,8 +103,7 @@ late credential/ingestion missing/unknown body retention, safe responses,
 ordinary
 failure cleanup, and preservation of earlier retained inputs.
 
-The test needs ordinary PHP streams, hashing/password support and image-header
-inspection; it does not decode the PNG with GD or require a live database. It is
-not evidence of a real WebDAV client/server exchange, MySQL concurrency,
-production scanner behavior, disk-full recovery or durable operator recovery.
-The parent owns central audit registration and qualification.
+The fixture uses PHP streams, hashing/password and image-header inspection
+without GD decoding or a database. Central qualification is separate from
+WebDAV client/server exchanges, MySQL concurrency, real scanning, disk-full
+behavior and operator recovery.

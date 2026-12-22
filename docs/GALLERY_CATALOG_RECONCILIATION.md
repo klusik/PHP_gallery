@@ -3,28 +3,22 @@
 Project: PHP Gallery  
 Author: Rudolf Klusal
 
-Creating a gallery never deletes existing catalog rows. If a requested folder is
-missing or cannot be observed safely but the catalog still owns that path (or a
-descendant), creation returns `gallery_catalog_conflict` and HTTP 409. The
-existing
-gallery identifier is included in the canonical mutation metadata.
+Create never deletes catalog rows. If the folder is missing or unsafe to
+observe while the catalog owns it or a descendant, refuse HTTP 409
+`gallery_catalog_conflict` with the existing gallery ID in canonical metadata.
 
-Do not repeatedly retry with the same folder name to perform cleanup. First
-check
-the configured storage, permissions and any recent FTP move/restore. Restore a
-displaced directory to its original path, then use the existing discovery
-workflow
-to synchronize intended filesystem changes. Take a verified backup before any
-explicit catalog maintenance. If the old gallery really should be removed, use
-the existing explicit deletion/Trash workflow after restoring its storage where
-necessary; creation is not a substitute for that workflow.
+Check configured storage, permissions and recent FTP/restore. Return a
+displaced directory to its original path and use discovery for intended changes.
+Back up before explicit catalog maintenance. Use authorized deletion/Trash if
+the old gallery should go, restoring storage first where necessary. Repeated
+create attempts cannot clean the catalog.
 
-A deliberate Admin or linked WinApp create can use a numbered sibling when a
-registered gallery has a healthy directory at the base path. The new gallery
-keeps the requested title. Replaying the same operation key returns its
-original receipt. Creation refuses an unregistered entry at the base path.
-A stable readable parent enumeration is required to confirm absence. The
-final mkdir is exclusive and requires the parent to still exist.
+An intentional Admin or linked WinApp create may pick a numbered sibling only
+when a registered base gallery has a healthy directory. Keep the requested
+title. [Operation-key replay](ADMIN_OPERATION_KEYS.md#request-contract) returns
+the original receipt. Refuse unregistered base entries or unverified absence.
+Require stable readable parent enumeration and exclusive mkdir under a still
+existing parent.
 
 Coverage includes a disposable HTTP journey that displaces an uploaded gallery
 with a child, checks original identities/rows/hash after a refused create,

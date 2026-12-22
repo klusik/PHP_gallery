@@ -50,12 +50,20 @@ UTC controls; hiding those controls preserves the saved UTC preference and
 does not change worker admission. Historical flight reports retain their
 actual flight-specific identity. Custom Begin/Finish phrases remain optional.
 
-The observer waits three seconds between probes, including while the window is
-in the tray or watching/recording/UTC sync are off. The existing Tk refresh loop
-reads one cached context; it performs no native calls, file reads or networking.
-Exiting stops the observer. Process inventories stay in memory and are never
-logged, saved or uploaded. Missing APIs/DLLs/catalogs retain general wording as
-permanent support for ordinary games and PCs without the simulator.
+While demanded by the visible, interactive Qt Watcher or an eligible linked
+Photos context, the Windows background observer waits three seconds between
+probes. Minimized/tray, inactive-window and hidden contexts remove demand.
+Enabling wakes the observer; hiding clears its cached result and stops new
+probes. Qt reads cached context without native, filesystem or network I/O.
+Exit stops the observer. Process inventory remains in memory and is never
+logged, persisted or uploaded. Missing APIs/DLLs/catalogs retain general wording.
+
+The existing `test_game_presence.py` fixtures cover SimConnect precedence,
+same-account fallback and handle closure, localized/custom phrases, and
+suspension/wake/clear with demand. The native current-process case checks
+account rights on Windows. The source tests do not establish installed
+label behavior with real simulator/game processes or anti-cheat ACLs.
+[Earlier Tk-only polling behavior](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_GAME_CONTEXTS.md#detection-order-and-account-rights).
 
 ## Bundled catalog and source limitations
 

@@ -26,6 +26,12 @@
   thematic headings. Preserve scope, conditions, exceptions and strength.
 - Preserve exact examples, legal and mechanically consumed content, evidence,
   and usable procedures. Avoid minification, fragmentation and semantic loss.
+- Document the current system only in all Markdown, including README. Exempt
+  files named PATCH_NOTES.md at any path. Omit development chronology, completed
+  phases, historical behavior, past test results and obsolete designs. Update
+  canonical contracts in place. Preserve active compatibility, migration,
+  recovery and acceptance requirements. Keep history in Git, issues, PRs and
+  qualification records.
 
 ## User Experience First (Binding Product Rule)
 

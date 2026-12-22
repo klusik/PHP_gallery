@@ -136,33 +136,18 @@ its `previous_edit_revision` matches that form's current snapshot. Passive
 reconciliation preserves the settings revision: another session's fields must
 remain protected by the existing editor conflict review.
 
-Isolated runtime closure coverage checks that the selected Admin bulk route
-loads its cover service from authored runtime dependency inputs. Hosted
-candidate preparation generates the checked-in runtime plan; no local
-generated-file edit is authoritative. These fixtures extend existing
-regression owners; their presence does not claim a passing run or hosted
-qualification.
+<a id="selective-route-module-loading-2026-10-14-regression"></a>
+## Selective route module loading
 
-The full gallery editor reuses the existing
-`domain-admin-galleries-edit-metadata` owner. Its complete closure, including
-cover selection, already belongs to the editor. This authored dependency
-removes duplicated metadata files without adding a module or widening any PHP
-file closure; the module and ownership ratchets remain unchanged.
+The HTTP entry point uses the selective runtime plan. Before calling
+`gallery_cover_selection_mode()`, `gallery_cover_selection_ids()` or
+`gallery_cover_selection_revision()`, the `admin_bulk_images` route must
+load `app/services/gallery_covers.php`. The full editor reuses the existing
+`domain-admin-galleries-edit-metadata` closure without adding a module or
+widening its file ownership. Update authored runtime inputs and use hosted
+candidate preparation to regenerate `app/runtime/modules.php`.
 
-## Selective route module loading (2026-10-14 regression)
-
-The normal HTTP entrypoint uses `app/runtime/modules.php`, **not** the
-full `app/services.php` umbrella. The `admin_bulk_images` route must include
-`app/services/gallery_covers.php` in its compiled module closure before it
-uses `gallery_cover_selection_mode()`, `gallery_cover_selection_ids()`, or
-`gallery_cover_selection_revision()`. Missing registration caused an HTTP 500
-during both `persist_cover` and `build_success_response`, even though BASIC
-PHP syntax checks and stand-alone cover tests succeeded.
-
-`tests/runtime_module_plan_test.php` now asserts the image bulk route includes
-the cover service, while `tests/support/runtime_module_fixture.php` verifies
-that these functions exist **after actual isolated module preparation**. Add
-dependencies to the authored runtime plan inputs and let hosted candidate
-preparation regenerate runtime loading plans with new service dependencies;
-never edit generated `app/runtime/modules.php` as an authored input, and never
-assume a passing BASIC workflow qualifies the actual HTTP runtime.
+`tests/runtime_module_plan_test.php` checks the bulk-route closure.
+`tests/support/runtime_module_fixture.php` checks the three functions after
+actual isolated module preparation. PHP syntax and standalone cover tests
+alone do not qualify the HTTP runtime.

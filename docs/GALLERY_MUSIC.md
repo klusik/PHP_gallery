@@ -565,24 +565,22 @@ the final prepared candidate passes fresh BASIC and the complete hosted FULL
 matrix through the approved integration workflow. Live codec/browser/device
 acceptance remains separate from synthetic fixtures.
 
+Use `music_repository_database_test.php` through the registry for durable
+repository and attachment usage behavior, including the verified-copy refusal,
+interrupted cleanup, unchanged v1 playback, live album membership, and
+missing/unknown snapshot handling. Clean up only fixture-owned asset identities.
+Verify multiple original Files are sent serially, each acknowledged revision
+reaches the next request, and a lost response does not trigger replay. The
+global manager's live web-controls smoke leaves real codec playback, mobile
+behavior and actual host transfer limits as separate acceptance.
+
 ## Runtime impact review
 
-Historical source-plan review before the music owner recorded 98 modules,
-4,052 direct file entries, 431 unique files and 3,621 duplicated entries.
-The `public-gallery` closure had eight modules / 164 files; `public-home` had
-six / 117 and `public-media` six / 85. The editor had eight / 181. These are
-source-plan observations, not executed runtime evidence or current thresholds.
-The former gallery baseline allowed eight modules plus two and 156 files plus
-eight; these relative allowances are retained only as historical context.
-
-Music presentation is therefore deferred until a gallery index exists and does
-not add files to ordinary gallery closures. PDF and audio reuse the existing
-attachment owner, whose historical machine name is `gallery-pdf-documents`.
-Its whole routing/access closure is retained; no dependency edge borrows only
-part of an existing owner. The pre-music plan recorded 96 logical modules;
-the combined attachment owner was estimated at 98 modules and four unique PHP
-files. These are historical estimates. Hosted exact-plan comparison reports
-structural changes for review, while runtime probes own resource evidence.
+Defer Music presentation until the gallery index exists. Ordinary gallery
+closures gain no files from this path. PDF and audio share the existing
+`gallery-pdf-documents` attachment owner and its complete routing/access
+closure. Hosted exact-plan comparison owns structural review; runtime probes
+own resource evidence.
 
 ## Playback and duration lifecycle
 

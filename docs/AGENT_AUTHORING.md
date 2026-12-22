@@ -416,17 +416,3 @@ Use the GitHub job and attempt records to measure repeated owner executions.
 Keep queue time, wall time and total runner time distinct. Compare equivalent
 coverage and environments. Leave token savings and long-term effects unknown
 until they are directly measurable.
-
-- The #121 source preflight failed in 19.36 seconds with 17 changed-declaration
-  findings, 12 runtime policy findings and three overlapping inventory categories.
-  [Preparation job](https://github.com/klusik/PHP_gallery/actions/runs/37803233962/job/113400642434).
-- The first #523 FULL attempt reported an MVC failure with zero reliable inventory
-  findings, alongside other regression failures owned by separate jobs.
-  [Source-contracts job](https://github.com/klusik/PHP_gallery/actions/runs/49419885830/job/152119362763).
-- The first #524 MySQL owner failed after the database and HTTP fixture started.
-  Its retained browser progress artifact records `endpoint_file valid-but-unreachable`
-  when the Chromium startup deadline expired. The next FULL on the same candidate
-  passed and repeated successful owners tracked by #476.
-  [Failed owner](https://github.com/klusik/PHP_gallery/actions/runs/49447779578/job/152214760692) ·
-  [Verified browser report](https://github.com/klusik/PHP_gallery/issues/460#issuecomment-7722457032) ·
-  [Repeat run](https://github.com/klusik/PHP_gallery/actions/runs/49449148480).

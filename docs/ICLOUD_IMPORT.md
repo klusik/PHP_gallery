@@ -49,16 +49,11 @@ download URLs and metadata remain browser-local. Gallery receives only its
 normal
 prepared media batches, CSRF, target and replay fields.
 
-Owner-album research on 2026-10-13 reproduced 11 asset/master pairs and a
-compatible
-ZIP with CORS. A real internal-browser run downloaded 28,131,903 bytes to OPFS,
-incrementally verified 11 JPEGs totaling 28,125,579 bytes and removed the
-source;
-it performed no Gallery upload. Range returned 400 and is not used. No real
-media,
-filenames, EXIF/GPS or bearer tokens enter source/CI fixtures. A live ordinary
-Photos Link was unavailable; its separate path has synthetic protocol coverage
-and is not called live-qualified by the Shared Album observation.
+The [13 October 2026 owned-Shared-Album observation](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/ICLOUD_IMPORT.md#acquisition-and-privacy)
+verified 11 JPEGs against the incrementally staged compatible ZIP, then
+removed the source without a Gallery upload. Do not use Range (observed 400).
+Keep real media, names, EXIF/GPS and bearer tokens out of source/CI fixtures.
+The separate Photos Link path still has synthetic-only evidence.
 
 ## Disk staging and bounds
 

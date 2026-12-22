@@ -47,9 +47,8 @@ Original gallery-key protocol for independent clients. Examples use synthetic id
 
 ## Scope and support boundary
 
-Reviewed source: PHP Gallery `1.0.4` at
-`150160d3771f97f5b96dab86e98ac6fe5365ccb4`. Older installations may lack
-optional actions. This baseline does not provide runtime negotiation.
+Older installations may lack optional actions. This key contract provides no
+runtime negotiation.
 
 The gallery-scoped `pgu_` key authorizes only explicit operations. Automatic
 browsing, server-wide gallery discovery/listing/search, filesystem discovery,

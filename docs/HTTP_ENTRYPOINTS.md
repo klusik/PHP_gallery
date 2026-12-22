@@ -42,27 +42,16 @@ the route and security tables in `app/bootstrap/dispatch.php` and
 | `setup-gallery.php` | Standalone first-install bootstrap for uploading the initial application. | Public one-time setup flow; it refuses an already-installed site. Remove it after setup as an additional hardening step. |
 | `reset.php` | Emergency recovery endpoint for returning to the stable update branch. | Public recovery flow with the checks implemented by the endpoint. |
 
-Application feature routes are not separate PHP entrypoints. The public front
-controller resolves them through the route registry and dispatcher, which own
-route normalization, authorization, capability and schema preflight, and
-controller
-selection. Direct media access is subject to the same access policy as the route
-that serves it; stored gallery media is not intended to be served as an
-unchecked
-static tree.
+The front controller owns feature invocation through the [route and security
+dispatch](../app/bootstrap/dispatch.php), including schema/capability preflight.
+Feature PHP files are includes; media remains subject to route authorization.
 
 ## Gallery-scoped API-key integrations
 
-See [the public gallery-key API reference](API.MD) for the existing `pgu_`
-authentication contract, portable `index.php?page=...` URLs, all supported
-key-authenticated operations, error semantics and complete client examples.
-The reference covers explicit uploads, candidate inventory comparisons,
-revocation, specialized AI/report operations and gallery migration. It does
-not expose automatic browsing, global gallery discovery, internal scan
-commands or browser-approved linking as public integration contracts.
-`docs/` remains HTTP-denied on installed sites; read the source documentation
-in the repository or the localized release manuals rather than exposing that
-private directory to serve this reference.
+[Gallery-key API](API.MD) owns `pgu_`, portable query URLs, upload,
+inventory/revocation, specialized AI/report and gallery migration. It grants no
+automatic browsing, global discovery, internal scan or browser-approved linking.
+Read docs in source or release manuals; keep installed `docs/` HTTP-denied.
 
 ## Internal repository trees
 
@@ -115,49 +104,20 @@ rewrites continues to support direct query-string requests through `index.php`.
 
 ## Generated public SEO URLs
 
-The public query allowlist and generated URL details are maintained in
-[`SEO_PUBLIC_URL_CONTRACTS.md`](SEO_PUBLIC_URL_CONTRACTS.md). In particular,
-tag pagination emits one canonical `tag_gallery_page` value for pages above 1,
-omits it on page 1, and accepts only decimal values from 1 through 1,000,000.
-The public request guard applies the same query decision to GET and HEAD.
-`source_gallery_id` belongs to Smart Gallery filtering and its related map and
-lightbox data routes; it is not a public physical-gallery query parameter.
+[SEO public URL contracts](SEO_PUBLIC_URL_CONTRACTS.md) own exact tag-page
+canonical/query bounds, HEAD parity, Smart-only source filter, output encoding,
+privacy-safe incident observations and their evidence limits.
 
-The contracts reference also records how path/query builders and HTML, JSON-LD
-and sitemap output are encoded. Dashboard expected-refusal counts are explicit
-lower bounds from bounded incident summaries, with fixed reason counters and
-an opt-out preference. Raw visitor query strings are not recorded, so current
-telemetry cannot establish the historical source of malformed parameter names.
+[Updater CLI and cron](AUTOUPDATE.md#discovery-and-background-execution) owns
+`scripts/application_update.php`, five-minute cron example, saved
+300/900/1800/3600-second cadence, stable-only automatic discovery and bounds.
+Cron is optional and runs through the configured PHP CLI.
 
-The updater's standalone CLI entrypoint may be scheduled by an external
-hosting cron at five-minute intervals. It honors the interval persisted in
-Admin > Updates (300 seconds by default; choices: 300/900/1800/3600), skips
-disabled or beta automatic discovery, and continues bounded background work
-without treating every invocation as a new GitHub API check. A sample crontab
-entry is
-`*/5 * * * * /path/to/php /path/to/gallery/scripts/application_update.php --time-budget=8`.
-Verify that cron is available and use the PHP executable configured for the
-job. Run the script through PHP CLI.
-
-The production/operator CLI commands include `scripts/application_update.php`,
-`scripts/create_admin.php`, `scripts/generate_manifest.php`,
-`scripts/migrate.php`, `scripts/site_maintenance.php`, and
-`scripts/telemetry_maintenance.php`. Developer audit, release, and
-reconciliation
-commands are also CLI-only. Shared PHP support modules under `scripts/` may be
-included by other commands; a module with an optional direct-command mode gates
-that mode only when the canonical `realpath()` of `SCRIPT_FILENAME` identifies
-the module itself. For example, `scripts/runtime_dependencies.php` and
-`scripts/release_qualification/cli.php` can be included by their owning tools
-and
-also expose a guarded direct CLI mode. The shared CLI guard does not reject an
-ordinary include.
-
-`scripts/runtime_plan_metrics.php` is an includeable comparison library with a
-guarded direct CLI JSON comparator. It reads bounded JSON from standard input,
-requires immutable base and candidate SHA identities with both generated plans,
-and reports hard graph violations separately from structural review. Its direct
-mode is CLI-only; it is not an HTTP endpoint.
+For true or optional CLI dispatch, compare canonical `realpath()` of
+`SCRIPT_FILENAME` with the tool's own path before guarded direct mode.
+Ordinary owner includes remain valid. `runtime_plan_metrics.php` uses bounded
+stdin JSON, immutable base/candidate SHAs and both generated plans, separating
+hard graph violations from structural review.
 
 ## PHP command inventory
 
@@ -199,3 +159,20 @@ must still reject web-SAPI execution before bootstrap or mutation work, because
 some hosts may disable `.htaccess` or expose a script through a separate alias.
 Conversely, running a guarded script from a shell is unaffected: Apache access
 rules do not apply to CLI execution.
+
+## Hosting acceptance for entrypoint and media changes
+
+Use real Apache at document root and subdirectory mounts. Verify denied
+top-level paths return 403/404 with rewrite on or off, while an identical word
+later in a public gallery path still routes. Use `display_errors=0` in the
+hosting runtime. Retain bounded uncaught/PDO/include/fatal and JSON error
+responses; already-streamed output gets no appended error document. No raw
+paths, stack, SQL or credentials anywhere. Public original bytes and version
+identities remain stable, with conditional ETag/304.
+
+`version_094_audit_hardening.php`, `public_media_version_routing_test.php` and
+`activation_maintenance_response_test.php` verify current entrypoints and
+online activation. Old activation markers do not gate ordinary traffic.
+Validate partial installation and forward retry on disposable state under
+[online replacement](AUTOUPDATE.md#live-file-replacement). The release-era
+public 503 activation gate is historical.

@@ -213,8 +213,8 @@ public repair, valid cache reuse, refusal without original/cache mutation,
 translation routing, malformed-image failure, simulated native exceptions, and
 upload-controller call-chain checks. The latter are source contracts, not a live
 upload, browser, or database acceptance claim. GD with JPEG/PNG is required; the
-fixture reports SKIP when unavailable. Register that requirement in the central
-audit registry when integrating it, so missing required GD coverage is BLOCKED.
+fixture reports SKIP when unavailable. Keep missing required GD coverage BLOCKED
+through the central registry.
 
 `tests/image_decode_imagick_fallback_test.php` executes the real optional writer
 and its GD fallback with a 64x48 JPEG and 32x24 WebP output. Synthetic extreme
@@ -223,13 +223,11 @@ Imagick
 before target changes. Fallback reuses the existing GD surface without another
 JPEG decode. A constructor trap is used when Imagick is absent; this is not
 native Imagick codec/delegate success or memory-isolation evidence. It requires
-GD JPEG/WebP plus EXIF for the real fallback selector; register those
-requirements
-with the parent audit owner. The coding agent ran this new test successfully
-without a live configuration/database or central audit.
+GD JPEG/WebP plus EXIF for the real fallback selector. Preserve those
+requirements in the central audit registry.
 
-`tests/image_decode_upload_pipeline_test.php` adds executed upload-to-decoder
-coverage using 64x48 PNG originals and 32/64-pixel JPEG targets:
+`tests/image_decode_upload_pipeline_test.php` exercises the upload-to-decoder
+path using 64x48 PNG originals and 32/64-pixel JPEG targets:
 
 - Native-form `cms_admin_upload()` runs the actual upload validator, storage
   facade, replay ledger and shared generator. Synthetic extreme dimensions and
@@ -250,17 +248,14 @@ server.
 The prepared leg exercises the client-variant installer and the explicit shared
 server-completion endpoint, not automatic fallback from strict browser ZIP
 preparation. It does not run ZIP packaging/worker JavaScript, the automation
-HTTP
-endpoint, a production scanner or real MySQL. PHP GD PNG/JPEG is required; the
-parent should register `extensions => ['gd']` and `missing_status => 'BLOCKED'`.
-The coding agent ran this new fixture successfully. No giant pixel surface or
-real OOM was attempted.
+HTTP endpoint, a production scanner or real MySQL. PHP GD PNG/JPEG is required
+and missing required coverage is BLOCKED. The fixture allocates no giant pixel
+surface and induces no real out-of-memory condition.
 
 Shared-raster and representative pipeline evidence does not establish whole-app
 native-memory isolation. Separate RAW/string converters remain outside the
-retained shared-decoder scope as recorded above. Integrated central/browser
-qualification remains with the parent; these focused results do not claim all
-acceptance criteria for every upload mode or library configuration.
+retained shared-decoder scope. Keep integrated browser and runtime checks for
+the affected upload modes and library configurations.
 
 Use the existing focused owners for affected behavior during implementation.
 Integrated handoff requires the centrally orchestrated hosted FULL matrix for

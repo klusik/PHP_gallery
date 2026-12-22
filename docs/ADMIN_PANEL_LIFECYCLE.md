@@ -73,49 +73,27 @@ the request finishes does not establish ownership.
 
 ## Text recovery
 
-Only ordinary gallery edit/create `title` and `description` text controls are
-allowlisted. Gallery edit keys use the validated gallery identity; create keys
-use the opening form's parent context. Drafts contain this key, the two text
-strings and a bounded non-credential editor revision. They never contain a
-serialized
-form, URL, CSRF value, password, share/API token, file, selected upload,
-visibility
-setting or other access preference.
+Allowlist only ordinary gallery create/edit `title` and `description`. Key edit
+drafts by verified gallery and create drafts by opening parent. Retain the key,
+two strings and non-credential revision only; never form, URL, CSRF, password,
+share/API token, files or access state. Use only enabled hidden
+`expected_edit_revision` or `edit_revision`. Compare exact strings, accepting up
+to 128 ASCII alphanumerics or `._:-`; missing/malformed/oversized requires
+review. Keep concurrency preconditions separate from secrets.
 
-Only enabled hidden `expected_edit_revision` or `edit_revision` fields supply a
-revision. Decimal versions and opaque hexadecimal snapshots compare as exact
-strings. Up to 128 ASCII letters/digits or `.`, `_`, `:`, `-` are accepted;
-missing, malformed or oversized values mean an unavailable revision and require
-review. These fields must carry a non-credential concurrency precondition, never
-an authentication secret. No arbitrary hidden field is read for draft recovery.
+Bound per-document memory at eight drafts and 262,144 UTF-16 units combined,
+without eviction or truncation. Full capacity keeps the form and requires Keep
+editing or explicit discard before replacement. Reload/navigation destroys
+memory; no browser storage. Show inline unsaved status and offer Keep editing,
+Keep draft and continue or Discard and continue without submission. Return loads
+fresh server HTML. Explicit Restore text affects only the allowlisted controls
+and keeps fresh CSRF/revision; mismatched/unavailable revision requires review,
+never automatic resend or stale-write bypass.
 
-At most eight drafts and 262,144 UTF-16 text code units are retained per
-document.
-These are combined memory limits, not field validation limits. When capacity is
-exhausted, the complete edit remains in the current form and context replacement
-requires Keep editing or explicit discard. Existing drafts are not evicted and
-text is never truncated to fit. Browser storage is not used. Closing the
-document,
-reloading or navigating away destroys this memory; recovery across those actions
-requires a separately designed privacy/retention policy.
-
-Editing displays a persistent inline unsaved notice. Closing or opening another
-panel workflow offers Keep editing, Keep draft and continue, or Discard and
-continue. None of these actions submits a form. Returning to an entity loads
-fresh
-server HTML and offers explicit Restore text for review and Discard draft
-actions.
-Restoration changes only the two text controls and keeps the fresh form's server
-revision and CSRF fields. Changed or unavailable revisions produce an explicit
-review message; restoration does not authorize automatic resubmission or bypass
-the server's stale-edit checks.
-
-A successful ordinary save acknowledges only the same submitted text, entity and
-revision. New typing after submission survives its completion. Unrelated API,
-photo, metadata or other successful mutations cannot clear a gallery text draft.
-Validation/authentication failures preserve it. After reauthentication, an
-administrator may reopen the editor and deliberately restore/review text; no
-login retry automatically resends the failed write.
+Only matching submitted text/entity/revision in a successful ordinary save
+acknowledges a draft. New typing and unrelated mutations never clear it.
+Validation/auth refusal retains it; reopen and deliberately restore after
+reauthentication.
 
 The complete editor's successful POST also returns top-level `edit_revision`:
 a positive decimal string from the just-saved row captured under the server's
@@ -162,56 +140,31 @@ key generation, the explicit non-credential scalar comparison allowlist and the
 1,048,576 UTF-16-code-unit comparison limit. This comparison is not a second
 server fingerprint, authentication policy or persistence ledger.
 
-The first classic multipart request uses the form key. Every subsequent one-file
-request receives a distinct cryptographically random key, retained under that
-intent's request index. An explicit retry replays the same sequence with the
-same
-keys and immutable File references; it does not infer success from filenames or
-cache server authorization locally. The first create-with-upload response again
-supplies the existing target for the remaining chunks. Each replay response goes
-through the existing canonical aggregation. No classic retry timer was added.
+The original key covers request one; each subsequent classic one-file
+request gets a distinct retained random key. Replay the same ordered keys and
+File objects, aggregating canonical responses and reusing the confirmed
+create-with-upload target. Filenames cannot infer success. There is no classic
+timer. Empty and prepared bootstrap create forward the original key; the
+prepared owner retains session ID, batch indexes and exact ZIPs once server
+work may begin. Bounded automatic retry applies to prepared batches only.
+Explicit retry reuses their original server acknowledgements; preparation
+failure before server work cleans owned packages.
 
-Empty create and prepared-upload create bootstrap also forward the original key.
-The prepared uploader retains its existing session ID, batch indexes and exact
-ZIP blobs after server work may have started. Its existing bounded batch retry
-and acknowledgment cleanup remain the batch owner; operation keys are not added
-to prepared ZIP requests. A later explicit form retry reuses those same batches,
-including replaying their server-authorized acknowledgments. Preparation failure
-before server work still cleans up its own temporary packages.
+Rotate only the original connected form after confirmed entire sequence.
+Reject changed input; network, busy/auth, incomplete envelope, detached form
+or unrelated refresh never rotates. A new deliberate submission after success
+may repeat bytes under a fresh intent. Unknown work stays with the original
+key/scalars/File references and inline guard, which blocks close/context and
+unrelated mutation refresh until confirmation. It does not submit, display a
+browser modal or merge server settings. Restoring same input is not clearing
+the key and starting over.
 
-Only a confirmed canonical result for the entire intended sequence rotates the
-original connected form's key. Network errors, busy/authentication responses,
-incomplete envelopes and changed input cannot rotate it. Another form, an older
-detached form or a refresh callback cannot inherit this authority. Newly
-rendered
-forms already carry independent server keys. A new deliberate submission after
-confirmed completion may create/upload identical content under a fresh key.
-
-Uncertain operation state remains attached to the original form, not to the text
-draft map. An inline guard blocks drawer close/context replacement and unrelated
-mutation refresh while that form is unresolved. This preserves its key, exact
-non-text inputs and original file selection together, instead of copying a key
-into a text-only draft with a different semantic payload. Changed input is
-refused
-until the original intent is restored/resolved; there is no clear-key-and-retry
-escape hatch. The guard does not submit, open a browser dialog or merge server
-settings. It clears after confirmed completion.
-
-No operation key, scalar snapshot, multipart body, CSRF token or session
-credential
-is added to browser storage. The existing prepared-package IndexedDB store
-remains
-unchanged; operation identity/session recovery is document-local. Reloading or
-navigating away loses this in-memory association, and unknown server work must
-not
-be replaced by a fresh intent merely because a new form can be loaded. Exact
-retry
-requires the original File objects; reselecting byte-equivalent files is not yet
-client-side content-hash recovery. Reauthentication must provide valid current
-CSRF
-in the retained form; this module excludes CSRF from comparisons and reads it
-afresh
-for each request, but does not add a login/CSRF-refresh workflow.
+Keep keys/scalars/multipart/auth state out of browser storage. Existing prepared
+IndexedDB packages remain independent. Intent association is document-local;
+reload/navigation cannot resolve unknown work, and reselecting equal bytes
+does not prove original File identity. Read fresh current CSRF for each
+request while excluding CSRF from comparison; reauthentication provides that
+value without adding a login/refresh owner.
 
 `tests/admin_operation_keys_browser_test.mjs` reuses the confined Chromium
 runner
@@ -294,20 +247,15 @@ visual review, Firefox/WebKit, mobile/touch and screen-reader review remain
 separate acceptance work. Existing disposable PHP/browser workflow tests and the
 central full audit remain necessary integration evidence.
 
-Register the lifecycle fixture in `scripts/audit_registry.php` with
-`browser => true` and
-`timeout => 60`. Cache-bust both the `admin-side-panel.js` re-export in
-`admin-operations.js` and the `admin-operations.js` import in `gallery.js`
-whenever
-this behavior changes; use `20260920-operation-keys-v1` or a later coordinated
-revision. Update source contracts that assert the old import revision. The
-image-reordering and metadata-organizer re-exports also use
-`20260920-panel-lifecycle-v1`; the side panel's direct image-reordering import
-uses
-the same revision so there is one module instance for that workflow.
-The side panel's browser-upload and draft imports use
-`20260920-operation-keys-v1`; both import the same operation-key module
-instance.
+The current `scripts/audit_registry.php` declares required browser mode with
+120 seconds for `admin_panel_lifecycle_browser_test.mjs`. For changed module
+bytes, update the complete [revisioned import/re-export chain](../AGENTS.md)
+including the `admin-side-panel.js` re-export in `admin-operations.js` and its
+parent imports. Check source contracts that bind import versions. Shared direct
+and re-export imports must use one revision per image-reorder, metadata
+organizer, browser upload, draft and operation-key module identity.
+[Original cache and fixture registration history](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/ADMIN_PANEL_LIFECYCLE.md#regression-and-integration)
+retains superseded literal versions and timeout.
 
 The bulk new-gallery move submission accepts either an enabled canonical hidden
 `new_gallery_parent_id` input or the legacy select. It preserves the exact

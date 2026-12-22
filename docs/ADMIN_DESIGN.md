@@ -16,22 +16,14 @@ visible loading/retry feedback, and replace proposals with the completed report.
 Use Theme surfaces and foreground tokens, responsive wrapping and the existing
 action hierarchy; details must not introduce horizontal page scrolling.
 
-This document is the mandatory visual design authority for **every new or
-changed public and Admin interface**. Apply it automatically before writing UI,
-without asking the user to repeat the design requirements. Existing global
-Admin styles are legacy
-implementation constraints, not the design reference. Scope CSS to the feature
-and override those legacy rules where needed; do not redesign unrelated Admin
-pages as part of a focused change.
+Before every visible public or Admin change, read the relevant requirements
+here. Scope CSS to the feature and override competing legacy Admin styles only
+where necessary. Verify the served desktop and narrow cascade before handoff.
 
-Contextual notifications, help and small action menus use a compact translucent
-panel anchored beside or below the control that opened it. Keep the surrounding
-page visible and usable, dismiss on outside click/Escape, and return keyboard
-focus appropriately. Do not replace this interaction with a centered blocking
-modal or dimmed page unless the task explicitly requires that interaction.
-Use small transparent actions, mild rounding and Theme foreground/panel tokens.
-Automatically inspect actual desktop and narrow-screen rendering, including the
-production cascade, before handoff; source review alone is insufficient.
+Use the [contextual panel reference](#contextual-panel-reference) for help,
+menus and notifications. Anchor compact panels beside or below the trigger.
+Keep the page usable, allow outside click/Escape and restore focus.
+Blocking confirmation is reserved for tasks that explicitly require it.
 
 ## Contextual panel reference
 
@@ -319,48 +311,29 @@ compact transparent Start/Close actions, with 28px desktop targets, 16px glyphs
 and 44px narrow/touch targets. Keep the localized Start label, visible keyboard
 focus, muted disabled state and system colors in forced-color mode.
 
-- Use short labels with small `?` context-help controls for longer explanations.
-  Help must open by mouse click and keyboard activation, close on outside click
-  and Escape, and expose an accessible name and relationship to its content.
-- Use standard switches and immediate autosave for binary Admin preferences,
-  following the [Admin settings reference](#admin-settings-reference).
-  Show saving, saved, and failure states beside the affected setting.
-- Progressively replace visible checkbox boxes with small switches when their
-  owning interface is edited. Apply this direction across public and Admin
-  interfaces, preserving native input behavior, labels, keyboard operation,
-  checked/disabled state and form submission. Use a compact 26 by 14 px track
-  with an 8 px thumb as the public search reference; the surrounding label
-  provides the comfortable click/tap target. Keep the active tint restrained,
-  including in dark themes. Respect forced-color settings with a visible native
-  control. Keep each migration within its owning feature's scope.
-- Group work into logical tabs or sections. Use a fluid grid that gives each
-  control the space it needs; keep items inline when they fit and do not impose
-  a two-column cap.
-- Use the Features group surfaces and one to three flowing columns for Admin
-  settings. Keep individual controls unboxed and each group's height independent
-  of its neighbors. The detailed reference below defines the approved density,
-  heading treatment, row order and persistence interaction.
-- When a setting has its own detailed configuration, link both its visible
-  name and its trailing settings arrow to the same prepared destination.
-  Keep the switch and help trigger as independent controls.
-- Keep common actions and important status visible. Put technical detail behind
-  contextual help or a disclosure when it is not needed for the ordinary task.
+- Use short labels and [context help](#context-help-and-review) for longer
+  explanations, with native mouse and keyboard operation, an accessible name,
+  content relationship, Escape and outside-click dismissal.
+- Apply compact switches to binary preferences within the edited feature.
+  [Admin preferences](#immediate-save-and-factory-information) save immediately
+  with local saving/saved/failure feedback. For public search, use a 26 by 14 px
+  track with an 8 px thumb and a comfortably sized label target. Keep the
+  restrained active tint, especially in dark themes, and visible native
+  forced-colors treatment. Preserve disabled/checked state and form/keyboard
+  behavior. Row and file selection keep native checkboxes.
+- Keep primary actions visible and technical detail on demand. Use fluid
+  sections and [independent flowing Admin settings](#flow-and-responsive-behavior)
+  without a fixed two-column cap. Link a setting's visible name and trailing
+  arrow to the same prepared detail destination, independent of help and switch.
 
 ## Admin settings reference
 
-This is the default authoring pattern for new or changed Admin preference
-interfaces. Its approved visual reference is **Appearance > Features**, with
-the specialist settings interaction demonstrated by
-**Dashboard > Maintenance > Content and display**, reached from the Public live
-search settings link.
-Use this reference automatically when editing the owning settings interface.
-Older specialist pages may still await migration; the rule does not claim that
-all existing Admin forms already autosave or authorize a wider redesign.
-
-The pattern combines compact switches, immediate persistence, clear group
-headings and one to three independent columns. Keep ordinary preferences
-visible at a glance. Use the shared component tokens and the feature's existing
-configuration/mutation owners when applying it elsewhere.
+Apply this default when editing the owning preference UI. **Appearance >
+Features** defines appearance; **Dashboard > Maintenance > Content and
+display** demonstrates specialist persistence, accessible from Public live
+search settings. Use compact switches, immediate saves, one to three independent
+columns and existing configuration/mutation owners. Keep related preferences
+visible at a glance and scope the migration to the edited owner.
 
 ### Group surfaces and headings
 
@@ -668,6 +641,14 @@ the panel. Escape and an activated same-document destination restore trigger
 focus. Returning to desktop restores its independent expanded/collapsed choice.
 A new page always starts with the mobile disclosure closed. Preserve all links
 when JavaScript is unavailable; unavailable storage keeps changes in memory.
+
+For installed acceptance, inspect the actual desktop and narrow cascade.
+Toggle, reload, navigate, rotate, scroll to the final account action and tab
+through every group. Check a previously used browser, two tabs, installations
+sharing an origin, blocked storage, JavaScript disabled, dark Theme, forced
+colors and a screen reader on a physical touch device. Use the registered
+`admin_navigation_browser_test.mjs` and `legacy_upload_navigation_test.php`
+for fixture evidence. Keep it separate from installed device and AT evidence.
 
 ## Implementation review
 

@@ -138,14 +138,11 @@ fallback
 uses two such sorted scans after its sibling lookup. No unbounded page loop or
 per-candidate sorted query is introduced.
 
-A 10,000-title service budget was considered but would bring catalog-scale PHP
-normalization back to typing requests. The current budget bounds application
-memory and normalization while honestly allowing omissions. No production MySQL
-plan or latency was measured and no live local database was queried. Adding an
-index requires representative disposable MySQL EXPLAIN/timing evidence first;
-this SQLite measurement is not evidence of the production optimizer's choice.
-A strict database wall-clock bound would additionally need database timeout
-policy and suitable indexes; client cancellation alone does not supply one.
+The service budget bounds PHP memory and normalization. Before adding an
+index, obtain representative disposable MySQL EXPLAIN and timing evidence.
+SQLite plans establish fixture behavior only. A strict DB wall-clock bound
+requires database timeout policy and suitable indexes. Browser cancellation
+alone does not supply one.
 
 ## Reproducible synthetic measurement
 
@@ -163,74 +160,17 @@ application bootstrap/configuration or uses an application database. It requires
 `tests/support/gallery_title_completion_fixture.php`, so it is a source-checkout
 utility, not a deployment dependency.
 
-The removed-catalog baseline reconstructs the old payload with deterministic
-synthetic paths. Its timings include query, candidate construction, JSON, and
-HTML attribute escaping; paths are generated in PHP rather than stored/read by
-SQL, so this is a synthetic payload baseline, not a complete old-page benchmark.
-Endpoint timings include model/service execution, fixture instrumentation, and
-JSON encoding. Nine runs supply the median. Peak additional PHP memory uses
-`memory_reset_peak_usage()` when available and excludes fixture setup; older PHP
-runtimes report null instead of a misleading incremental peak. The reported
-SQL time is the final sample's prepare/execute/fetch duration, not a median.
-
-Measured on 2026-09-20 using PHP 8.3.30 with intl and mbstring:
-
-| Galleries | Removed embedded JSON attribute value | Removed baseline median / peak extra | Common-prefix JSON / median | Worst fallback miss median / peak extra |
-| ---: | ---: | ---: | ---: | ---: |
-| 100 | 19,185 bytes | 0.199 ms / 131,416 bytes | 733 bytes / 0.031 ms | 0.137 ms / 50,752 bytes |
-| 1,000 | 193,787 bytes | 2.060 ms / 1,273,656 bytes | 741 bytes / 0.192 ms | 1.919 ms / 499,376 bytes |
-| 10,000 | 1,957,789 bytes | 23.959 ms / 14,766,608 bytes | 749 bytes / 2.057 ms | 15.050 ms / 520,816 bytes |
-
-The new title-completion view-model JSON is 72 bytes for the sample relative
-URL,
-independent of gallery count, with zero title queries during form preparation.
-Exact URL length depends on installation configuration. The title-completion
-payload savings apply equally to full-page and dynamic forms; these figures do
-not claim complete HTTP response sizes, since the rest of those forms was not
-benchmarked here. Browser typing/rendering measurements belong to the frontend
-work and are not inferred from PHP timings.
-
-At 10,000 rows, the common prefix uses one query and returns eight candidates.
-A sibling miss scans 512 titles plus one lookahead, sets `truncated:true`, and
-skips fallback. The worst fallback miss selects a nonexistent parent, uses three
-queries, fetches 1,026 rows including lookahead, and returns a 77-byte truncated
-empty response. At 100 and 1,000 rows, exhausted no-match responses are 78 bytes
-with `truncated:false`. These measurements support fixed application budgets;
-they do not establish a production latency SLA.
+The fixture reports query, service, JSON and peak additional PHP memory
+separately. Check model and presentation costs separately from HTTP payload
+sizes or production latency.
 
 ## Browser matcher CPU measurement
 
-The standalone measurement loads the actual baseline and working-tree modules
-in a disposable Chromium document, without an application database:
-
-~~~text
-node scripts/benchmark_title_completion_browser.mjs CHROMIUM_PATH 1b823be89095415b3e0991acb9f0a5b3002df024
-~~~
-
-It compares the old whole-catalog matcher with eight returned candidates,
-verifies
-the same newest result, warms up each matcher, and takes the median of nine
-batches
-of 500 lookups. The fixture uses ASCII titles with tied timestamps. Results
-include
-the baseline revision, current-source SHA-256 and browser version in ignored
-`cache/benchmarks/title-completion-browser.json`. No virtual-time clock is used.
-
-Measured 2026-09-20 in Windows headless Chromium 153:
-
-| Synthetic catalog | Old matcher median | Current bounded matcher median |
-| ---: | ---: | ---: |
-| 100 | 0.0088 ms | 0.0026 ms |
-| 1,000 | 0.0782 ms | 0.0020 ms |
-| 10,000 | 0.7914 ms | 0.0020 ms |
-
-Printable ASCII has an inexpensive safe-boundary path; non-ASCII still uses
-grapheme segmentation or declines completion when unavailable. These synchronous
-matching costs exclude DOM layout/painting, the 180 ms debounce, request
-latency,
-full-page rendering and device-specific input handling. They do not establish a
-mobile or end-to-end typing SLA. Hard budgets remain eight candidates, 255 code
-points per title and 16 KiB per response, not a flaky wall-clock assertion.
+Use the repository's disposable Chromium matcher benchmark when measuring a
+matching change. Supply a Chromium path and an immutable comparison revision.
+Record browser version and source identity. The benchmark excludes DOM
+painting, debounce, transport and device input latency. Keep the 180 ms
+debounce, eight candidates, 255 code points per title and 16 KiB response bound.
 
 ## Regression coverage and verification
 
@@ -251,3 +191,5 @@ without stacking audit profiles. The registered coverage includes PHP
 regression,
 browser-module contracts, syntax and MVC boundaries. Follow `AGENTS.md` for
 generated-artifact ownership when updater-managed files change.
+
+Use actual screen-reader and platform IME checks for installed acceptance. Browser fixtures and synthetic CPU timings do not establish device input behavior or a latency SLA.

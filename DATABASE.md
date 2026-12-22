@@ -194,33 +194,15 @@ retain the resulting visibility and existing access settings, rather than
 silently importing an old pending deadline into a different installation.
 
 This document describes the database schema used by PHP Gallery as of
-application version 1.15.6. Version 0.97 adds the recoverable gallery-trash
-state machine through migrations `202609070001_gallery_trash_bin.php` and
-`202609070002_gallery_trash_state_machine.php`; Versions 0.96.1 through 0.96.6
-introduced no schema changes. The source of truth remains the migration files in
-`database/migrations/`, but this file summarizes the final model and the purpose
-of each table.
+application version 1.15.6. Migration files in `database/migrations/` own DDL.
 
-Version 0.108 adds
-`database/migrations/202609250001_gallery_creation_preferences.php`. Its one new
-table stores optional per-administrator SimBrief and source-language defaults
-for later gallery editing; it does not alter gallery rows, visibility, media
-ownership, or the existing creation replay ledger. The table uses ordinary
-`CREATE TABLE IF NOT EXISTS` DDL, InnoDB and `utf8mb4`, and requires only the
-installation's normal migration/table-creation authority. The application can
-still create a name-only gallery before this optional migration, but an explicit
-request to remember defaults needs verified table and column readiness.
-
-Version 0.105 adds three integrity structures. Migration
-`202609200001_gallery_image_move_journal.php` records durable image-move intent
-and recovery state; `202609200002_gallery_edit_revision.php` adds the
-application-owned `galleries.edit_revision` concurrency value; and
-`202609200003_admin_operation_keys.php` stores actor-bound replay outcomes for
-gallery creation and classic uploads. The edit-revision migration is a
-column-only alteration: it creates no trigger, routine, function, or
-server-global setting and requires no `SUPER`-style privilege. A retry after an
-interrupted attempt that already added the column is accepted and records the
-migration normally.
+[Versioned schema history](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/DATABASE.md#scheduled-gallery-publication)
+records the 0.96–0.120 release observations. Current contracts remain in
+[Trash entries](#gallery_trash_entries), [gallery creation preferences](#user_gallery_creation_preferences),
+[image move journal](#gallery_image_move_journal), [gallery records](#galleries)
+and [actor-bound operation keys](#admin_operation_keys). The edit-revision
+DDL needs no `SUPER`, routines or server-global settings. Replays recognize
+the already-added column and record normal migration completion.
 
 Visibility marker recovery adds no migration or database object. Its v2 marker
 binds the edit revision, unchanged gallery columns and exact original, private
@@ -229,19 +211,15 @@ review fingerprint for eligible current evidence; the explicit reconcile
 command uses that exact fingerprint to repair and read back the sidecar, then
 retire the marker. Recovery does not update the gallery row or revision. V1
 markers remain inspection-only. Real disposable HTTPS PHP/MySQL 8.0.44
-interruption recovery was observed. The linked visibility readiness gate
-remains false; MariaDB and deployed behavior remain unqualified.
+interruption recovery was observed. The linked visibility source gate is
+enabled; see [native visibility evidence](docs/APP_LINKING_PHASE_0.md#current-m4-visibility-recovery).
+MariaDB, installed GUI and deployed behavior remain unqualified.
 
-Version 0.104.1 introduces no schema migration, table, column, index, or
-stored-data conversion. Title completion reads existing gallery metadata through
-bounded keyset queries and performs normalization in the service layer; it adds
-no persisted normalized-title storage. Disposable workflow databases belong only
-to isolated test fixtures, not to the installation's application schema.
-
-Version 0.120 adds no schema migration, table, column or index. Its database
-changes are support-policy documentation and direct disposable engine regression
-coverage; existing schema inspection and interrupted-DDL replay semantics remain
-unchanged.
+Title completion uses existing metadata, bounded keyset reads and service-side
+normalization without persistent normalized-title storage. Disposable
+workflow databases belong only to isolated fixtures. Database support-policy
+and direct engine coverage do not change schema inspection or interrupted-DDL
+replay.
 
 The WinApp `media:read` and `presentation:read` scopes reuse existing linking
 authorization and public-media policy. The four exact rolling presentation
@@ -304,20 +282,12 @@ Invalidate affected rows after out-of-band edits before Update all; repeat
 refresh trusts SQL. [Accounting repair](docs/GALLERY_PDF.md#admin-storage-accounting)
 operates separately from originals.
 
-Badge state is ready-empty (known zero) or absent/dirty (unknown). Omit a
-media-kind badge if schema or any access-eligible descendant's snapshot is
-unready. Count each digest once per kind, retain current authorization,
-visibility, hidden-item and capability predicates. Reads never inspect/hash
-originals. Before source mutation mark affected projections dirty and publish
-replacement if possible. New galleries without PDF/music/OFP metadata may
-insert ready-empty states for both kinds without replacing concurrent state.
-Use shared persistent `.simbrief-ofp-upload.lock` and private
-`.gallery-music/.lock`; busy defers. The [bounded one-time worker and explicit reconciliation](ARCHITECTURE.md#gallery-music-ownership)
-retain the readiness criteria, cursor, 25-gallery and 25-MiB single-OFP bounds.
-When missing/invalid, save `ofp_pdf_sha256` by atomic manifest replacement
-within its lock, never modify original bytes. Failed galleries remain dirty
-and retryable. Analysis is passive. Projection-specific maintenance never
-changes other music tables' policy.
+[Badge projection and reconciliation](docs/GALLERY_MUSIC.md#shared-originals-and-live-gallery-playlists)
+owns access filtering, distinct-digest counts, source locks, ready-empty rules,
+dirty invalidation, bounded initial pass and explicit reconciliation. Treat
+absent/dirty as unknown, so public reads omit an affected badge instead of
+inspecting originals. Analysis is passive; projection maintenance does not
+change other music tables' policy.
 
 Gallery selections are in denied `.gallery-music/index.json`, with ordered
 references/metadata, optimistic revision, slideshow music and per-track
@@ -343,14 +313,13 @@ until reconciled. No audio bytes in SQL. Live album membership is read from
 `music_album_songs`, not copied into instance snapshots. Merge/split keeps
 shared identity. Gallery/assignment removal cannot delete assets.
 
-Album ingestion shares existing schema without a gallery row. Exact SHA-256/size
-reuses a central song or promotes clean active legacy identity. Do not merge old
-logical identities automatically. Asset registration and ordered membership share
-catalog revision transaction; composite membership allows multiple albums,
-no repeated relation. Empty memberships do not delete songs/originals.
-Read-only Admin paging checks catalog revision both before/after and pins it
-across a bounded continuation. Preview verified central/current legacy source
-without promoting or assigning. Playback state stays browser-only.
+[Album ingestion](docs/GALLERY_MUSIC.md#upload-directly-into-an-album)
+reuses existing schema without a gallery row. Match exact SHA-256/size, promote
+only clean active legacy identity and keep old logical identities distinct.
+Asset registration and ordered, non-duplicate membership share the catalog
+revision transaction. Empty membership never deletes songs/originals. Read-only
+Admin paging pins and verifies the revision before/after each bounded
+continuation. Preview never promotes or assigns; playback is browser-only.
 
 Central writes need independent, complete repository readiness; confirmed
 absence retains legacy reads/eligible old-index operations. Partial/unknown
@@ -416,16 +385,12 @@ ordering, source language, a positive monotonic revision and UTC timestamps. The
 compound status/scope/order index supports bounded public reads. No rows are
 seeded and no public layout is changed by applying this migration alone.
 
-The service `app/services/public_content_widgets.php` validates one complete
-semantic draft, including supported link destinations and mode/position
-combinations. The model `app/models/public_content_widgets.php` owns all SQL,
-conditional revision updates and transactional ordering. The Admin controller
-handles authenticated, CSRF-protected widget mutations and preview. Public
-Home/Gallery controllers prepare published widget plans after existing access
-checks, and the shared view renders escaped markup. Public reads fail closed to
-an empty plan if widget storage is unavailable. Existing Theme settings do not
-own these rows. The explicit source language field does not imply that
-translated widget variants are implemented yet.
+[Widgets MVC and visibility](docs/PUBLIC_CONTENT_WIDGETS.md#persistence-and-mvc-ownership)
+owns semantic draft/link validation, revisioned writes and transactional order,
+Admin/CSRF mutation and read-only preview, authorized Home/Gallery preparation
+and escaped markup. Missing storage yields an empty public plan. Neither Theme
+settings nor the single authored language field imply shared settings or
+translated widget variants.
 
 ### Multilingual content
 
@@ -443,37 +408,17 @@ policy, or media authorization. Gallery sidecars may contain validated
 `content_language` and `translations` data; unsupported language keys are
 ignored by persistence normalization.
 
-Version 0.111 adds no schema migration. Setup Wizard writes reuse existing
-`app_settings` and `telemetry_settings` rows, with separate ordered row locks
-and a database transaction. Missing or unknown required settings storage refuses
-apply; `base_url` remains filesystem configuration with reversible-save
-compensation.
+Setup Wizard 0.111 adds no schema. It locks existing `app_settings` and
+`telemetry_settings` rows in order and saves them transactionally. Missing or
+unknown required storage refuses apply. Filesystem-owned `base_url` uses
+reversible-save compensation.
 
-Migrations target MySQL or MariaDB through PDO MySQL. They use InnoDB tables,
-foreign keys, unique keys, transactions, and `utf8mb4`; transactional workflows
-also depend on `SELECT ... FOR UPDATE`. Several maintenance and replay-safe
-workflows use server-level `GET_LOCK()` advisory locks. Required disposable
-MySQL
-and MariaDB CI runs cover these paths; see
-[Database support](docs/DATABASE_SUPPORT.md)
-and [Testing](TESTING.md) for the exact evidence boundary.
-
-The initial voting schema declares a `CHECK` constraint on vote values. MySQL
-versions before 8.0.16 parse but do not enforce `CHECK`, so application-side
-vote
-validation remains required. The anonymous-telemetry migration uses `JSON`
-columns and telemetry reports use `JSON_VALID`, `JSON_EXTRACT`, and
-`JSON_UNQUOTE`. MariaDB's `JSON` type is a `LONGTEXT` alias with JSON
-validation;
-the application relies on these shared SQL operations, not identical storage
-formats. The required direct MariaDB row exercises migration and reporting SQL.
-
-Migration replay is deliberately portable. MySQL and MariaDB differ in support
-for `ALTER TABLE ... IF NOT EXISTS`; `app/migrations.php` treats recognized
-duplicate-object DDL errors as safe replay after an interrupted migration. Do
-not
-replace this path with an engine-version guess or assume all DDL is
-transactional.
+[Database support](docs/DATABASE_SUPPORT.md#database-behavior-the-application-relies-on)
+owns cross-engine SQL behavior: PDO MySQL, InnoDB/utf8mb4, foreign/unique keys,
+transactions, row/advisory locks, vote CHECK with application validation, JSON
+storage/operations and portable duplicate-DDL replay. Keep recognized
+duplicate-object handling in `app/migrations.php`; engine version alone cannot
+prove replay safety or transactional DDL.
 
 Default table options used by migrations:
 
@@ -694,7 +639,7 @@ Use the [Viewer database model](docs/VIEWER_SECURITY_FOUNDATIONS.md#database-mod
 | Deletion graph | Account removal locks/recounts under the capacity singleton; cascades to its own Viewer state including email-change staging, and explicitly revokes its active shares on other collections first. Collection deletion cascades to items/shares and image deletion to Viewer media references. Security events detach with `ON DELETE SET NULL`. Viewer cleanup never cascades to `images` or `galleries`. |
 | Registration staging | `viewer_registration_requests` has unique binary normalized email and nullable unique invitation relation. Store no password, only hashed verification authority, send counters, HMAC metadata and bounded indexed expiry/state. `viewer_invitations` binds target email via HMAC, retains creator/state/expiry and hashes the invitation. Verification only marks staging `email_verified`. Lock/reconcile `viewer_registration_state` for `max_pending_registration_requests` and bounded cleanup. See [pending registration](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-05-pending-registration-boundary). |
 | Resend migration | `202608200001_viewer_registration_verification_tokens.php` adds unique hashed child authority with request/expiry indexes and `ON DELETE CASCADE`, without changing the existing primary request hash/expiry. Verify children only after `sent_at` confirms handoff. Bound child creation by request lifetime and cap, prune expired rows, and remove all siblings after verification. See [resend and recovery](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-42-first-party-verification-resend-and-recovery-hardening). |
-| Anti-automation and diagnostics | No new storage in Phase 4.3/4.4. Use existing HMAC-backed `viewer_automation_ip` and `viewer_automation_subnet` limiter buckets via `viewer_rate_limit_consume()` and bounded session nonce replay state. Never persist proof/challenge secrets or raw email/IP. `viewer_security_operations.php` queries only authoritative bounded state (including `(event_key, created_at)` and indexed bucket windows); no generic telemetry copy, writes, consume/reset, reconciliation or maintenance. Ignore old limiter rows unless `locked_until` is still in the future. See [anti-automation](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-43-first-party-adaptive-anti-automation-gate) and [security operations](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-44-viewer-registration-security-operations-and-phase-4-closure). |
+| Anti-automation and diagnostics | Use HMAC-backed `viewer_automation_ip` and `viewer_automation_subnet` limiter buckets via `viewer_rate_limit_consume()` and bounded session nonce replay state. Never persist proof/challenge secrets or raw email/IP. `viewer_security_operations.php` queries only authoritative bounded state (including `(event_key, created_at)` and indexed bucket windows); no generic telemetry copy, writes, consume/reset, reconciliation or maintenance. Ignore old limiter rows unless `locked_until` is still in the future. See [anti-automation](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-43-first-party-adaptive-anti-automation-gate) and [security operations](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-44-viewer-registration-security-operations-and-phase-4-closure). |
 
 ### `galleries`
 
@@ -1002,7 +947,9 @@ when one Admin, installer, updater, or CLI process inspects a column before a
 migration and validates it again afterward. Data-only migration statements keep
 the cache because they cannot change table, column, or index availability.
 
-### Phase 9 security/authentication schema capabilities
+<a id="phase-9-securityauthentication-schema-capabilities"></a>
+
+### Security and authentication schema capabilities
 
 [Linked client compatibility](docs/COMPATIBILITY_LIFECYCLE.md#identity-linking-and-legacy-uploads), [linking prerequisites](docs/APP_LINKING_PHASE_0.md#experimental-linking-implementation-and-operating-prerequisites) and [upload budgets](docs/UPLOADER_QUEUE.md) own transport. Preserve these storage invariants:
 
@@ -1071,7 +1018,9 @@ values, remember-login cookies, OAuth client secrets, CSRF values, DSNs, raw
 SQL,
 or raw database exception messages.
 
-### Phase 10 destructive/ingestion schema capabilities
+<a id="phase-10-destructiveingestion-schema-capabilities"></a>
+
+### Destructive and ingestion schema capabilities
 
 [Destructive and ingestion policy](docs/AGENT_SCHEMA_POLICY.md#destructive-and-ingestion-workflows) owns the structured three-state guard in `app/services/mutation_schema_policy.php`. These capabilities inspect existing schema before writes and file operations. They add no migrations.
 
@@ -1132,75 +1081,55 @@ is refused rather than guessed.
 
 Use the structured inspector for converted mutation paths. The old boolean helpers remain for unconverted compatibility callers. Apply the [bounded refusal schema](docs/AGENT_SCHEMA_POLICY.md#destructive-and-ingestion-workflows) to `database.mutation_schema_refused`; exclude SQL, raw DB exceptions, DSNs, credentials, API/WebDAV secrets, filenames and upload/migration/updater paths.
 
-### Phase 11 optional presentation/reporting schema capabilities
+<a id="phase-11-optional-presentationreporting-schema-capabilities"></a>
 
-Use the [optional presentation/reporting policy](docs/AGENT_SCHEMA_POLICY.md#optional-presentation-and-reporting). `app/services/presentation_schema_policy.php` reports available, confirmed missing, unknown or disabled against existing migrations. Allow omitted persistence only for the audited absent-schema legacy paths below. Unknown reads may omit an optional surface only when safe and access-preserving, with diagnosis in System Health. Unknown never authorizes a fallback write. Disabled features avoid inspection.
+### Optional presentation and reporting schema capabilities
 
-Organizer capture-date grouping checks `images.exif_taken_at` internally without its own Health card. Cosmetic `presentation.link_favicon_cache` omits cache on missing and omits with diagnostics on unknown.
+[presentation_schema_policy.php](app/services/presentation_schema_policy.php)
+implements [optional presentation and reporting policy](docs/AGENT_SCHEMA_POLICY.md#optional-presentation-and-reporting)
+against existing schema. Disabled skips metadata and writes. Unknown refuses
+dependent writes; omit only safe optional reads with diagnostics and Health
+state. Skip incidental persistence only if the primary operation is independent.
+Missing writes need migration unless the audited compatibility below applies.
 
-| Capability | Database requirements | Confirmed missing behavior | Unknown behavior |
-| --- | --- | --- | --- |
-| `presentation.gps_exif` | `galleries.gps_map_enabled`; image EXIF/GPS date, camera, lens, coordinate, altitude, direction and source columns | Omit GPS/EXIF map presentation | Omit optional map, log degraded state, show System Health warning |
-| `presentation.gps_override` | Nullable definition of `galleries.gps_map_enabled` | Use global/default map behavior | Do not save/guess a per-gallery override; surface unknown |
-| `presentation.flight_map` | `gallery_flight_maps` route/source/saved-route fields | Omit stored route map or route persistence | Omit read-only map; refuse dependent DB write |
-| `presentation.flight_navdata` | `flight_map_nav_points` identity/location/source/search fields | Omit local navigation dataset | Omit read results; refuse DB-dependent navdata mutation |
-| `presentation.image_voting` | `galleries.voting_enabled` plus complete `image_votes` shape | Hide voting / require migration for vote writes | Hide optional UI but return operational failure for vote write |
-| `presentation.picture_game` | Voting requirements, `galleries.picture_game_enabled`, complete `picture_game_votes` shape | Hide game / require migration for stored pair and vote state | Core gallery continues; game route/write is unavailable |
-| `presentation.lightbox_override` | `galleries.lightbox_browsing_mode` and supported definition tokens including `picture_strip` and `3d_carousel` | Use inherited/global lightbox mode; legacy gallery creation/import may omit the unavailable column | Safe display may fall back; submitted, sidecar-imported, or organizer-inherited override persistence is refused rather than silently discarded |
-| `presentation.openai_text` | Core `user_openai_text_settings` profile/endpoint/model/prompt fields | OpenAI profile persistence unavailable | Settings write is refused as schema unavailable |
-| `presentation.openai_image_input` | `user_openai_text_settings.allow_image_input` | Preserve old text-only settings behavior | Do not guess/persist image-input setting |
-| `presentation.ai_image_analysis` | `image_ai_metadata` and `image_ai_analysis_jobs` identity, queue, lease, result and timestamp fields | AI metadata UI/queue unavailable until migration | Read-only metadata may be omitted; worker/queue mutations return bounded unavailable response |
-| `presentation.ai_claim_recovery` | InnoDB `image_ai_claim_attempts` with exact identity, scope, state and unique attempt index and `image_ai_claim_recovery_clocks` with a per-key clock floor | Confirmed absence preserves the existing AI protocol. Recovery requests require the migration. | Unverifiable recovery storage refuses recovery admission. |
-| `presentation.simbrief_route_map` | Same stored route-map requirements as flight maps | SimBrief draft may continue without route persistence | SimBrief draft may continue; only optional route DB write is omitted and diagnosed |
-| `presentation.navigation_cache` | Complete `navigation_data_cache` cache-key/provider/payload/expiry fields | Perform lookup without persistent cache | Incidental cache write/read may be skipped; unknown is diagnosed |
-| `presentation.navigation_account` | Complete `navigation_data_accounts` provider/account/token/expiry fields | Proven old install may use session-only OAuth state | Unknown account storage is not treated as legacy; persistence is refused |
-| `presentation.telemetry_reporting` | Telemetry settings, sessions, events, hourly/daily aggregates, DB query metrics and job-run tables | Telemetry report is unavailable; maintenance may no-op on proven pre-telemetry install | Dashboard/export distinguish outage from migration; rollup/purge refuse silent success |
-| `presentation.admin_gallery_report` | Known report dependency tables including galleries/images/tags/votes/settings/log/telemetry/navigation/flight-map/AI tables | Omit only report sections whose dependencies are proven absent | Keep report operational where safe, mark unavailable sections, never export raw database exception text |
+Organizer grouping checks `images.exif_taken_at` without its own Health card.
+`presentation.link_favicon_cache` is cosmetic: omit on missing; omit and diagnose on unknown.
 
-`schema_inspection_column_nullable()` is part of the final observation API. It
-queries `information_schema.COLUMNS.IS_NULLABLE` through the same validated,
-request-cached executor boundary as table/column/index/definition inspection.
-The
-GPS override capability uses this to distinguish the intended nullable
-per-gallery
-override shape from a schema that cannot safely represent inheritance.
+| Capability | Required schema | Specific compatibility |
+| --- | --- | --- |
+| `presentation.gps_exif` | `galleries.gps_map_enabled`; image EXIF/GPS date, camera, lens, coordinate, altitude, direction and source | Omit optional map on missing/unknown. Diagnose unknown. |
+| `presentation.gps_override` | Nullable `galleries.gps_map_enabled` | Missing inherits the global/default policy; unknown cannot save or guess the override. |
+| `presentation.flight_map`, `presentation.flight_navdata` | `gallery_flight_maps` route/source/saved-route; `flight_map_nav_points` identity/location/source/search | Omit affected map/local data on missing or unknown. Refuse dependent writes. |
+| `presentation.image_voting`, `presentation.picture_game` | `galleries.voting_enabled`, complete `image_votes`; game also needs `galleries.picture_game_enabled` and complete `picture_game_votes` | Hide optional UI; refuse dependent writes, including stored pair selection. A game outage leaves the core gallery usable. |
+| `presentation.lightbox_override` | `galleries.lightbox_browsing_mode` with `picture_strip` and `3d_carousel` support | Inherit for display where safe; only proven absent legacy creation/import can omit persistence. Unknown refuses submitted/imported/organizer-inherited writes. |
+| `presentation.openai_text`, `presentation.openai_image_input` | `user_openai_text_settings` profile/endpoint/model/prompt; image input adds `allow_image_input` | Missing profile storage blocks profile writes; missing image flag retains text-only. Unknown refuses writes to affected storage. |
+| `presentation.ai_image_analysis`, `presentation.ai_claim_recovery` | `image_ai_metadata` and `image_ai_analysis_jobs` identity/queue/lease/result/timestamps; recovery checks InnoDB `image_ai_claim_attempts` identity/scope/state/unique index and a per-key `image_ai_claim_recovery_clocks` floor | Omit unavailable metadata and refuse worker writes. Absent recovery tables preserve existing AI protocol; recovery needs verified storage. |
+| `presentation.simbrief_route_map` | Flight map storage | Draft fetch/render continues; omit only optional persistence and diagnose unknown. |
+| `presentation.navigation_cache`, `presentation.navigation_account` | Complete `navigation_data_cache` cache-key/provider/payload/expiry; complete `navigation_data_accounts` provider/account/token/expiry | Lookup without optional cache on missing/unknown (diagnose unknown). Proven old accounts may use session-only OAuth; unknown account storage refuses persistence. |
+| `presentation.telemetry_reporting` | Settings, sessions, events, hourly/daily aggregates, DB timing and job runs | Dashboard/export report migration vs outage. Rollup/purge no-op only on proven pre-telemetry storage. |
+| `presentation.admin_gallery_report` | Known gallery/image/tag/vote/settings/log/telemetry/navigation/flight/AI dependencies | Omit affected missing sections. Show bounded unavailable on unknown, preserving unaffected sections if safe. |
 
-The presentation health registry is lazy. Calling
-`presentation_schema_health_definitions()` builds resolver metadata only and
-performs
-zero database metadata queries. `admin_presentation_schema_health_statuses()`
-checks
-feature flags first, resolves enabled capabilities only, and reuses the
-request-local
-cache. The voting aggregate has ten first-use metadata requirements and performs
-no
-additional metadata queries when re-evaluated within the same PHP request.
+`schema_inspection_column_nullable()` checks `COLUMNS.IS_NULLABLE` through the
+validated cached inspector so GPS inheritance is never guessed. The [lazy
+Health registry](ARCHITECTURE.md#lazy-system-health-and-cache-budget) owns callable
+definitions, zero probes on definition/OFF and the voting ten-first-use/zero-repeat
+budget.
 
 #### Intentional dynamic Admin-report inventory query
 
-`admin_gallery_report_exact_database_table_counts()` still queries
-`information_schema.TABLES` directly for the active database. This is
-intentional
-and is not an existence-policy bypass. The Complete Admin Gallery Report must
-enumerate every base table present at runtime, including future/plugin tables
-whose
-names are not known in advance. Named-object helpers cannot express that dynamic
-inventory. Failure produces generic report-unavailable text and never includes
-raw
-SQL or the database exception message in the exported report. All known optional
-report section dependencies use structured schema inspection.
+`admin_gallery_report_exact_database_table_counts()` enumerates every base
+table in the active schema via `information_schema.TABLES`, including unknown
+future/plugin names. Named-object inspection still guards every known optional
+section. Failed inventory returns a generic report-unavailable result without
+SQL or exception text.
 
-#### No Phase 11 migration
+<a id="no-phase-11-migration"></a>
 
-No new schema objects are introduced by the policy conversion. Existing
-migrations
-remain the source of truth for the optional tables and columns above. A
-`missing`
-result therefore means either an older installation or pending migration, while
-an
-`unknown` result is an operational metadata-inspection problem and must not be
-fixed
-by guessing or applying migrations blindly.
+#### Existing optional capability migrations
+
+Existing migrations own optional capability schema. Confirmed absence
+may identify a pending migration or legacy install; unknown is an inspection
+outage and cannot authorize a blind migration.
 
 ### `duplicate_photo_ledger_pairs`
 
@@ -1286,13 +1215,9 @@ Primary key is `(image_id, tag_id)`.
 
 ### `app_settings`
 
-Key-value storage for mutable runtime settings.
-
-Public tag-page presentation uses scalar settings in this existing table:
-tag_page_gallery_grid_columns, tag_page_gallery_grid_rows, and
-tag_page_gallery_description_layout. Missing values inherit the global
-pagination dimensions and Theme gallery-card layout, so no schema migration is
-required.
+Mutable global key/value settings. Refer to the [settings inventory](docs/ADMIN_SETTINGS_INVENTORY.md)
+for stable keys, defaults, bounds, and specializing owners. Tag-result grid
+and card presentation inherit global pagination and Theme fallbacks.
 
 | Column | Meaning |
 | --- | --- |
@@ -1302,107 +1227,44 @@ required.
 
 Use `app/services/app_settings.php` to access this table.
 
-Administrator release mail adds no table or column. The canonical
-`feature_flag.release_email_notifications.enabled` preference defaults to `1`
-unless explicitly saved otherwise. `admin_interface_language.<user-id>` stores
-the last administrator interface language for sessionless version announcements.
-The existing `password_reset_transport`, sender and SMTP settings are shared
-delivery configuration; the password-reset enable switch remains independent.
+[Release mail](docs/ADMIN_SETTINGS_INVENTORY.md#administrator-update-email)
+uses the default-enabled capability key and
+`admin_interface_language.<user-id>` for sessionless mail. Reuse shared
+delivery settings independently of the reset-enable preference.
 
-The canonical optional-capability policy reuses this table and introduces no
-schema migration. Capabilities using the default storage adapter persist
-explicit administrator choices as `feature_flag.<capability>.enabled`; missing
-keys fall back to the registry default. Existing domain-owned masters are not
-copied into that namespace: Gallery Trash continues to use
-`gallery_trash_enabled` plus its independent purge/retention settings, public
-thumbnail self-healing continues to use `thumbnail_background_warmup_enabled`,
-and Development Diagnostics continues to use `dev_mode_enabled`. Remote Favicon
-Discovery uses the explicit scalar key `remote_favicon_discovery_enabled`. The
-one-time fresh-install seeder records `feature_capability.fresh_defaults_seeded`
-after initializing declared fresh defaults; it never overwrites an explicit
-pre-existing value.
+[Capability storage](docs/ADMIN_SETTINGS_INVENTORY.md#feature-capability-ownership)
+keeps explicit `feature_flag.<capability>.enabled` values and registry defaults,
+and domain-owned Trash, thumbnail warmup, diagnostics and favicon preferences.
+Record fresh seeding in `feature_capability.fresh_defaults_seeded`; preserve
+explicit values. OFF retains rows/files and permits enabling again.
 
-Capability OFF does not delete related rows or files. Smart Gallery
-definitions/attachments, Trash entries and purge preferences, authored
-translations, duplicate-review ledger data, tags, Viewer Account data, and other
-persisted optional subsystem state remain in their existing tables/storage so
-OFF -> ON is reversible. Route/UI gating is application policy, not a schema
-mutation.
+The [language settings](docs/ADMIN_SETTINGS_INVENTORY.md#general) store four
+site-wide values. Theme/Settings share the validated design merge, with no
+viewer selection in the DB and no change to allowed Admin catalog tools.
+Personal selection stays in browser cookie and request session.
+[Media settings](docs/ADMIN_SETTINGS_INVENTORY.md#media-and-browsing) own
+`public_thumbnail_rendering_mode`: `responsive` or `progressive`, with default
+and invalid fallback `progressive`.
 
-Public language configuration uses four independent keys in this table.
-`public_language` stores the site-wide public interface default.
-`public_language_selector_enabled` controls whether visitors may override that
-default and is treated as enabled (`1`) when missing.
-`public_language_selector_languages` stores the site-wide ordered availability
-list containing a non-empty subset of the maintained `en`, `cs`, `de`, and `sv`
-codes; missing, malformed, or empty values fall back to all four.
-`public_language_selector_design` stores normalized JSON containing the selected
-five-preset design, browser-visible elements, layout choices, and safe
-per-preset visual overrides; colors accept validated hex values or the literal
-`transparent`, and missing or malformed content falls back to Classic with flags
-and codes enabled. Basic Settings writes merge preset/flag changes into this
-document so detailed Theme overrides are retained. These keys configure whether,
-what, and how viewers may choose, but never store an individual viewer's choice.
-That personal preference is persisted only in the viewer's browser cookie and
-mirrored in the request session. The viewer settings require no migration and do
-not change which catalogs administrators may select or edit.
+[Browser upload settings](docs/ADMIN_SETTINGS_INVENTORY.md#uploads-and-automation)
+keep existing configuration keys and `browser_uploads.php` normalization.
+Worker clamp 1–32, ZIP ratio 0.10–0.95, items 1–64, ZIP cap 1–128 MB and rebuild
+download chunk 16 MB–3 GB remain separate. Use the smallest effective PHP,
+ratio and ZIP limit. Source chunks are server-to-browser downloads and do not
+use PHP multipart admission.
 
-`public_thumbnail_rendering_mode` stores the site-level selected-gallery
-photo-card renderer. `app/services/public_thumbnail_rendering.php` accepts only
-`responsive` and `progressive`; missing or invalid values normalize to
-`responsive`. It is a scalar runtime setting and requires no dedicated schema
-migration.
-
-Browser-side uploads store their mutable admin configuration in `app_settings`
-through `app/services/browser_uploads.php`. Current keys are
-`browser_upload_enabled`, `browser_upload_default_worker_count`,
-`browser_upload_max_worker_count`, `browser_upload_hard_worker_cap`,
-`browser_upload_batch_size_policy`, `browser_upload_zip_size_threshold_ratio`,
-`browser_upload_max_items_per_batch`, `browser_upload_max_zip_batch_bytes` and
-`browser_thumbnail_rebuild_source_chunk_bytes`. Values are normalized
-defensively at read time, with worker counts clamped to 1 through 32, the ZIP
-threshold ratio clamped to 0.10 through 0.95, ZIP item count clamped to 1
-through 64, the absolute ZIP upload batch cap clamped to 1 MB through 128 MB,
-and the browser-assisted thumbnail rebuild source-download chunk clamped to 16
-MB through 3 GB. The browser uses the smallest effective upload limit from PHP
-upload settings, the configured ratio, and the absolute ZIP cap so shared
-hosting does not need to parse very large browser-prepared upload packages in
-one request. The source-download chunk setting is larger by design because it
-streams originals from the server to the browser and does not pass through PHP
-multipart upload limits.
-
-`theme_favorite_gallery_ids` stores the optional top-navigation shortcuts as a
-JSON array of up to three entries. Numeric entries are gallery IDs, and the
-`home` token represents the main gallery page. The value is resolved by
-`app/services/favorite_galleries.php`; duplicate entries, missing galleries and
-unavailable public rows are ignored defensively.
+`theme_favorite_gallery_ids` is an ordered JSON array (up to three IDs or
+`home`). `favorite_galleries.php` filters duplicates, absent and unavailable
+rows.
 
 ### Centralized Settings and schema behavior
 
-The Admin Settings hub does not introduce a table, column or migration. Scalar
-global settings continue to use their existing storage, primarily
-`app_settings`, while telemetry continues to use `telemetry_settings` and
-user/account integrations keep their existing account-specific tables.
-`app/services/admin_settings_registry.php` is application metadata, not
-persistent configuration.
-
-The hub does not rename keys or copy values. Missing and invalid values are
-still resolved by the owning service. In particular, tag landing-page grid keys
-inherit global pagination values, tag landing-page card layout inherits the
-global Theme card layout, the public thumbnail renderer falls back to
-`progressive`, and the lightbox default falls back to `single`. Per-gallery
-overrides remain in the `galleries` schema and are not flattened into global
-settings.
-
-Sensitive values such as `password_reset_smtp_password`, site-maintenance cron
-tokens, OpenAI keys and upload API keys are never copied into a second table or
-rendered as raw central summaries. The central page stores no secret shadow
-values. Existing optional migrations still gate the specialized subsystem that
-owns them. For example, the central EXIF/GPS checkbox is editable only when the
-existing per-gallery EXIF/GPS override schema is ready.
-
-See `docs/ADMIN_SETTINGS_INVENTORY.md` for the key-by-key storage and migration
-classification.
+The hub adds no schema or shadow values. `admin_settings_registry.php` is
+application metadata. The owner resolves missing/invalid settings; keep
+telemetry and account-specific tables, per-gallery preferences and specialized
+readiness gates. Use status only for sensitive settings. The central EXIF/GPS
+control requires verified override schema. [Settings inventory](docs/ADMIN_SETTINGS_INVENTORY.md)
+owns key/persistence classification.
 
 ## Voting and Game Tables
 
@@ -1478,39 +1340,21 @@ Important columns:
 | `resolved_at`, `resolution_note` | Resolution workflow fields. |
 | `created_at` | Log timestamp. |
 
-Browser-linking events in the Security category use the existing table.
-Their JSON context stores the stage, classified outcome, HTTP status, and
-when available the registered scope, loopback IP family and short attempt
-or exchange reference. Authentication codes, tokens, handles, session IDs,
-CSRF values, verifier text and request bodies are excluded. The log service
-can use an already-resolved Admin ID or explicitly record an anonymous event.
-A browser GET that simply opens the pairing page without a live request is
-ordinary navigation and produces no individual warning. A submitted claim
-without the session-bound handle remains a classified refusal. A confirmed
-single-gallery move to Trash retains its individual `gallery.public_trashed`
-audit receipt with informational severity and completed status only when the
-service reports its durable entry, rows, and files accounted for; partial or
-uncertain outcomes remain reviewable.
+[Linking diagnostics](docs/COMPATIBILITY_LIFECYCLE.md#identity-linking-and-legacy-uploads)
+owns safe event fields and distinct idle GET vs refused submitted claim.
+Keep resolved Admin actor or explicit anonymous logging. A confirmed single
+gallery Trash receipt `gallery.public_trashed` is informational/completed only
+after durable entry, rows and files are accounted for; retain partial/uncertain
+reviews.
 
-Admin logs remain the live operational history. Generic database cleanup
-excludes them. The existing age and grouping indexes support bounded retention
-and list queries. Archive mode selects a historical calendar day and captures
-its date bounds and high-water ID. Each published segment identifies its exact
-row IDs and fingerprints. The model locks and rechecks the represented live
-rows before deleting them in an InnoDB transaction. A surviving archived row
-that changed after the snapshot blocks that segment's deletion. A retry can
-recognize rows already removed. Existing verified daily ZIPs retain their
-compatibility path.
-
-The existing `admin_log_retention_days` setting and its saved values still
-control the live cutoff. Archive mode is the default. The separate
-`admin_log_retention_mode` setting enables direct expiry only when an Admin
-explicitly saves that policy. `admin_log_archive_cleanup_enabled` and
-`admin_log_archive_retention_days` independently govern completed archive
-expiry. The policies use the existing settings table. Checkpoints, export
-artifacts, and segment cleanup receipts live in protected filesystem state.
-The [archive recovery guide](docs/ADMIN_LOG_ARCHIVE_RECOVERY.md) describes the
-operating and compatibility contracts.
+[Archive storage and recovery](docs/ADMIN_LOG_ARCHIVE_RECOVERY.md) owns date bounds,
+high-water ID, exact segment row identities/fingerprints, verify-and-lock delete,
+changed-row refusal, retry and historical daily ZIP support. Generic DB cleanup
+never applies. Keep existing age/group indexes and
+`admin_log_retention_days`; default archive, with explicit direct expiry via
+`admin_log_retention_mode`. Archive expiry uses separate
+`admin_log_archive_cleanup_enabled`/`admin_log_archive_retention_days`.
+Store checkpoints, exports and receipts in protected filesystem state.
 
 ## Authentication and Account Security
 
@@ -1615,16 +1459,12 @@ are served only through validated generated filenames.
 
 ## Telemetry Tables
 
-Overview photo rankings read verified image slugs and gallery public paths in
-their existing bounded joins. If optional path columns cannot be verified,
-the same count/duration queries retain null route metadata and readable names.
-Daily charts combine eligible finalized daily rows with hourly rows at the
-window boundaries. Session-day counts still come from canonical session rows.
-The image-byte column includes original and thumbnail traffic. Total media bytes
-also include downloads.
-
-Telemetry is intentionally anonymous/bucketed. Use telemetry services instead of
-direct writes.
+Telemetry is anonymous and bucketed; use its owning services. [Reporting and
+privacy](docs/TELEMETRY_0105_REPAIR.md#measurement-and-reporting) and
+[transport compatibility](docs/COMPATIBILITY_LIFECYCLE.md#telemetry-preference-transports)
+own Overview and Admin behavior. Verified slugs/paths are optional bounded
+ranking joins; unverified columns yield null route metadata, never guessed URLs.
+Image bytes include originals and thumbnails; total media also includes downloads.
 
 ### `telemetry_settings`
 
@@ -1634,12 +1474,9 @@ use the live connection so the Setup Wizard can compare locked values. Writes
 invalidate the snapshot. Maintenance reads retention and checkpoints directly
 under its own lock and rejects malformed retention.
 
-The compact Admin workspace changes one allowlisted key per scoped request
-through the existing telemetry settings service and confirms the persisted
-scalar by reading it back. Missing/unknown storage refuses writes; unavailable
-readback does not establish success or rollback. Complete-form compatibility,
-retention bounds and the separate explicit rollup/purge action remain supported.
-No telemetry schema or migration is added by this presentation change.
+[Telemetry preference transports](docs/COMPATIBILITY_LIFECYCLE.md#telemetry-preference-transports)
+owns one-key writes, verified readback, complete-form fallback, uncertainty and
+the separately explicit rollup/purge. Presentation adds no schema.
 
 ### `telemetry_sessions`
 
@@ -1652,44 +1489,23 @@ explicit
 
 ### `telemetry_events`
 
-Stores detailed browser observations and optional server transfer detail.
-Browser ingestion validates each event before storing the ordered raw rows,
-session deltas and hourly samples in one transaction. A successful response
-acknowledges the committed count. A failed or ambiguous transaction returns an
-unconfirmed result. A new POST is a new delivery because the protocol has no
-per-event replay identity.
+Stores browser observations and optional detailed transfers. Commit validated
+ordered raw rows, session deltas and hourly samples together. Return committed
+count only on success; failed/ambiguous delivery is unconfirmed. New POST is new
+delivery, without per-event replay identity. Successful thumbnail/original/
+download transfers always update their hourly metric; Detailed media transfers
+also records individual events. Age out legacy raw rows normally. Client time
+is diagnostic only; server receipt timestamps update sessions and hourly totals,
+so late beacons cannot reopen finalized days.
 
-Successful thumbnail, original and download transfers update the same hourly
-metric as before. Enable **Detailed media transfers** to also keep individual
-records for troubleshooting. Historical raw rows continue to age out under the
-existing policy. The client occurrence timestamp is used for raw diagnostics,
-while sessions and hourly totals use server receipt time. Late browser beacons
-therefore leave finalized days closed.
-
-Common concepts:
-
-| Concept | Meaning |
-| --- | --- |
-| event name | Normalized event type. |
-| session hash | Anonymous visitor/session identifier. |
-| gallery/image references | Optional entity references. |
-| media variant | Original/thumb/thumbnail variant, including newer thumbnail variants. |
-| context JSON | Sanitized diagnostic context. |
+Fields include normalized event, anonymous session hash, optional gallery/image
+references, media variant and sanitized context JSON.
 
 ### `telemetry_hourly_metrics`
 
-Aggregated hourly metrics. The table has one intentionally wide shared key, but
-new
-writes apply metric-specific dimension normalization before the upsert.
-Irrelevant
-dimensions are stored at neutral values rather than multiplying rows for report
-dimensions that are never queried. `device_type` remains available where
-required
-for all/non-bot-classified/bot-classified report segmentation. Unknown future
-metric
-families retain their supplied dimensions until an explicit normalization
-contract
-is defined.
+Keep the shared wide key. At upsert, neutralize irrelevant dimensions for known
+metric families. Preserve `device_type` for traffic segmentation. Unknown metric
+families retain supplied dimensions pending an explicit reporting contract.
 
 ### `telemetry_daily_metrics`
 
@@ -1704,114 +1520,70 @@ within its own retention.
 
 ### `telemetry_db_query_metrics`
 
-Aggregated database query timing and fingerprint metrics. The central PDO
-observer
-stores only bounded operation/table/route/timing/row-count/fingerprint
-dimensions,
-buffers equivalent executions per request, and suppresses observer recursion.
-Raw
-SQL, bound values, DSNs, credentials, and database exception messages are not
-telemetry fields.
+PDO aggregation buffers equivalent operations per request without recursion.
+Retain bounded operation/table/route/fingerprint, duration and row-count
+dimensions without raw SQL, values, DSNs, credentials or exception strings.
+Lightweight defaults to counts, durations, slow/failure totals by route and
+operation; Full adds finite fingerprints/table groups, routing excess groups
+to lightweight; Off stops SQL collection. Exports distinguish the retained
+detailed share from totals in both active modes.
 
-**Lightweight** is the default SQL diagnostics mode. It stores counts, durations,
-slow queries and failures by route and operation. **Full diagnostics** also
-stores normalized fingerprints and table groups and uses more database space.
-Excess fingerprint groups use lightweight totals. **Off** pauses SQL collection.
-Exports show the retained detailed share alongside totals from both active modes.
-
-The `202612190001_telemetry_lightweight_defaults.php` migration seeds
-`telemetry_database_fingerprints_enabled=0` and
-`telemetry_media_detail_enabled=0` in one statement. The SQL mode also uses
-the existing `telemetry_database_enabled` setting. An installation missing
-the two detail settings uses the same defaults before the migration. The seed
-preserves collection consent, privacy, sampling, retention and history. Replaying
-it preserves explicit values saved since the upgrade. The Setup Wizard uses the
-same telemetry settings for the master switch and SQL collection.
+`202612190001_telemetry_lightweight_defaults.php` seeds
+`telemetry_database_fingerprints_enabled=0` and `telemetry_media_detail_enabled=0`
+in one statement. Same defaults before migration; explicit saved values survive
+replay. Preserve consent, privacy, sampling, retention and history. Setup Wizard
+reuses master and SQL settings including `telemetry_database_enabled`.
 
 ### `telemetry_job_runs`
 
-Tracks telemetry maintenance and rollup jobs.
+Record start and completed/failed terminal state only for admitted slices.
+An exclusive worker may reconcile leftover started records as interrupted.
+Completed slice does not mean caught up; preserve `has_more` and bounded errors.
+[Worker ownership](docs/TELEMETRY_0105_REPAIR.md#independent-retention-and-archival).
 
 ### Telemetry storage lifecycle
 
-[Telemetry retention and archival](docs/TELEMETRY_0105_REPAIR.md#independent-retention-and-archival) owns the scheduling, batch ceilings, rotating cursor, hour/day checkpoint and worker admission. Each independent table advances at most one batch per round under the shared deadline. Preserve hourly deletion's archival gate, the separate four-second Maintenance Center budget, token-authenticated visitor dispatch, central-owner refusal and optional cron when there are no visits.
+[Retention and archival](docs/TELEMETRY_0105_REPAIR.md#independent-retention-and-archival)
+owns one batch per target per round, rotating cursor, shared deadline, hourly
+checkpoint gate, four-second Maintenance Center budget, token/visitor and cron
+admission, and central-owner refusal. A statement may outlast cooperative admission.
 
-SQL query fingerprints have independent retention
-(`telemetry_database_retention_days`):
-seven days by default, configurable from one to 90 days. Upgrades seed this new
-setting without overwriting an explicit value. Missing pre-migration settings
-use
-the same default; unavailable or invalid settings stop destructive maintenance.
-Hourly (90-day default), daily (730-day default), raw-event and session
-retention
-remain independent. Database diagnostic reports cover only their retained
-window.
+`telemetry_database_retention_days` is independent (default seven, range 1–90).
+Missing legacy setting gets the same default; upgrades preserve explicit values.
+Invalid/unavailable settings block destructive work. Other windows stay separate:
+hourly defaults to 90 days, daily to 730; raw events and sessions have their
+own limits. Reports cover retained evidence only.
 
-Telemetry hourly, daily and SQL aggregates use an unsigned BIGINT physical
-primary
-key and retain their original composite identity as a UNIQUE key. Secondary
-indexes therefore reference the short physical identity. The migration rebuilds
-these three tables and preserves measurements; allow temporary disk space and a
-DDL maintenance window on large installations. Interrupted multi-table upgrades
-replay through the existing duplicate-DDL migration handler.
+Hourly/daily/SQL aggregates use unsigned BIGINT physical keys and retain
+original composite UNIQUE keys. Secondary indexes use the short identity.
+The three-table rebuild preserves measurements; allow disk headroom and DDL
+window, and replay interrupted upgrades via duplicate-DDL handling.
 
-Daily archival neutralizes browser, OS, viewport, country and referrer
-dimensions
-for known metric families; current reports obtain browser mixes from sessions.
-It preserves photo/gallery identities, routes, media/cache breakdowns, traffic
-segments, counts, sums and extrema. Unknown metric families retain all
-dimensions.
-A durable `telemetry_daily_compact_after` cursor compacts historical daily data
-one date per transaction, including dates whose hourly source has expired.
-Existing maintenance day/time budgets bound admission; one SQL statement may
-outlast the PHP admission deadline. A failed date never advances its cursor.
-Archival replaces complete daily windows transactionally, preventing stale
-legacy
-keys from duplicating totals on refresh. Compaction uses connection-private
-InnoDB temporary storage and does not change the hourly archival checkpoint.
+Daily archival neutralizes browser/OS/viewport/country/referrer for known
+metrics. Keep photo/gallery, route, media/cache, segment, counts/sums/extrema
+and unknown-family dimensions. Browser mix uses sessions. The
+`telemetry_daily_compact_after` cursor compacts one date per transaction even
+after hourly expiry; failed dates do not advance. Replace whole daily windows,
+using connection-private InnoDB temp storage without changing the hourly
+checkpoint. Capture provisional source signature only after commit; changed
+hourly counts require refresh. Repetition after interruption is atomic, and
+archive checkpoint advances only after durable stable daily output.
 
-The latest provisional refresh records its source signature after the daily
-transaction commits. Each accepted hourly observation increases the signature's
-sample or event count. Repeated slices can reuse an unchanged daily result.
-Additional hourly writes require another refresh. An interruption before the
-signature update can repeat an atomic replacement safely. Archival advances
-its checkpoint only after the stable daily result is durable.
-
-Logical deletion makes InnoDB pages reusable; it does not promise an immediate
-reduction in the hosting provider's allocated-size estimate. Physical database
-optimization remains an explicit administrator operation. Production savings and
-lock duration must be measured after deployment; no fixed saving is guaranteed.
+Logical deletion frees reusable pages. Physical optimization is explicit;
+measure actual savings and lock duration after deployment.
 
 ### Telemetry storage diagnostics
 
-The authenticated telemetry export may query `information_schema.tables` for the
-six telemetry data tables and combine those sizes with exact row counts,
-oldest/newest timestamps, seven-day growth, counts beyond configured retention,
-and bounded hourly metric dimension cardinality. The export includes event-name
-and source groups, archival and compaction checkpoints, the last maintenance
-outcome, and the engine's reusable tablespace estimate. Shared tablespaces may
-report the same free space for more than one table. The export also records
-request-local
-SQL execution timings for fixed report query families and may run sanitized
-`EXPLAIN`
-probes for a fixed source-owned subset of representative report queries. Timing
-and
-optimizer-plan evidence is never persisted to telemetry storage and never
-includes
-SQL text, bound values, result payloads, or raw database errors. The runtime
-snapshot
-is captured before EXPLAIN probes so diagnostic overhead does not contaminate
-the
-reported query timings. A completed-day rollup consistency probe separately
-compares
-`sample_count`, `event_count`, and `value_sum` per metric between hourly and
-daily
-storage while excluding the current partial day. Missing or mismatched daily
-data is
-reported explicitly and blocks any future long-window source switch. This is
-read-only operator evidence for index/retention decisions. It is not a migration
-and
-must not automatically change table structure or retention policy.
+Authenticated export may inspect `information_schema.tables` for six telemetry
+tables and show exact rows, allocation, oldest/newest, seven-day growth,
+over-retention, bounded dimension cardinality, event/source counts, checkpoint,
+last outcome and reusable tablespace estimate. Shared tablespaces may repeat
+that estimate. Capture request-local timings for fixed query families before
+sanitized `EXPLAIN` on a fixed subset. Never persist diagnostic timings/plans or
+include SQL, values, payloads or raw errors. Compare completed hourly/daily
+`sample_count`, `event_count` and `value_sum` per metric, excluding partial day.
+Missing/mismatch blocks a long-window switch. This read-only evidence never
+changes indexes or retention.
 
 ## Maps, SimBrief and Navigation Data
 
@@ -2250,17 +2022,12 @@ capability to be conclusively available before deleting or inserting any
 relationship row. Unknown or missing schema therefore cannot cause a partial
 attachment rewrite.
 
-`presentation_json` is intentionally nullable and is not included in the base
-Smart Gallery schema-readiness requirement. This preserves read/write
-compatibility while the additive migration is pending during an update. Once the
-column exists, saves and duplicates persist it. Public behavior remains safe
-before the column exists because effective presentation falls back to Theme/site
-defaults.
-
-Smart Gallery result membership remains derived at query time. No new
-membership, lightbox-manifest, or download-manifest table is introduced. Counts,
-paged rows, lazy lightbox windows, and downloads use the same compiled
-rule/access query and stable image-id tie breaker.
+Nullable `presentation_json` stays outside base read readiness. A legacy read
+uses site/Theme defaults. Saves and duplicates require verified column readiness
+before persistence; no partial legacy write may silently discard presentation.
+[Smart Gallery query and order](docs/SMART_GALLERIES.md#stable-result-ordering)
+owns the shared derived membership, stable count/page/window/download and
+image-ID tie-breaker. No materialized membership or manifest table.
 
 ## Migration Authoring Guidelines
 
@@ -2298,29 +2065,41 @@ Rules:
 6. Do not insert environment-specific data.
 7. For sensitive values, store hashes or encrypted ciphers, never raw tokens.
 
-## Phase 1.0 Viewer Account HTTP Use
+<a id="phase-10-viewer-account-http-use"></a>
+
+## Viewer sign-in and invitation storage
 
 Reuse [the Viewer foundation tables](#viewer-identity-and-security-foundation-tables) without additional DDL. [Reachable account HTTP](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-10-reachable-http-boundary) exposes Admin invitation metadata/staging status without hashes. Invitation creation conservatively checks durable capacity without admitting an account. Keep scanner-safe verification before short-lived activation authority, existing PHP-mail/SMTP after mail-abuse admission, and the plaintext remember verifier only in the dedicated cookie. Use `viewer_registration_activate_verified()` and its locked recount.
 
-## Phase 1.1 Viewer Favourites Use
+<a id="phase-11-viewer-favourites-use"></a>
+
+## Viewer favourite storage
 
 Reuse `viewer_favourites` from `202608180001_viewer_security_foundations.php`. Under the account lock verify active security version, count and enforce `max_viewer_favourites_per_account`. Composite uniqueness backstops races. Remove only the current Viewer reference. Store no permission snapshot, password, share token, visibility or media URL; resolve current source access before rendering. See [Favourites](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-11-reachable-favourites-boundary).
 
-## Phase 1.2 Viewer Account Lifecycle HTTP Use
+<a id="phase-12-viewer-account-lifecycle-http-use"></a>
+
+## Viewer lifecycle mutation storage
 
 Reuse `202608180004_viewer_account_lifecycle_foundations.php` without new DDL. The [transactional Viewer lifecycle](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-07-final-lifecycle-and-content-authorization-boundary) owns password/version rotation, read-only email inspection and serialized confirmation, and account deletion. On confirmation, update durable and normalized email, increment version, consume the eligible request and cancel competitors atomically. Replay or stale confirmation cannot change email again. `viewer_account_delete()` revokes applicable shares, records a bounded event and deletes Viewer-owned state, preserving galleries, images, Smart Galleries, gallery share links and Admin authority.
 
-## Phase 2.0 Private Viewer Collections Use
+<a id="phase-20-private-viewer-collections-use"></a>
+
+## Private Viewer collection storage
 
 Reuse existing collection/item tables without new DDL. Scope every lookup/mutation by authoritative `viewer_collections.viewer_account_id`. Lock account to enforce `max_viewer_collections_per_account`; lock owned collection to enforce `max_viewer_items_per_collection`, assign bounded positions and normalize reorder atomically. Keep composite uniqueness and one-way cascades. Store canonical image references/order only, without cached access or media credentials. A retained reference after access loss discloses no protected metadata. The [private collection boundary](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-20-reachable-private-collection-boundary) does not expose description or shared authority.
 
-## Phase 2.5 Admin Viewer Security Controls
+<a id="phase-25-admin-viewer-security-controls"></a>
+
+## Admin Viewer security and cleanup storage
 
 - Scheduled cleanup deletes eligible expired rows before recount under the corresponding capacity or limiter lock. Preserve timestamps for unchanged counters and atomic singleton bootstrap.
 - Suspend/restore locks the Viewer row, rotates security version, revokes sessions/remember/shares created by the Viewer, invalidates resets and durable verification, and cancels pending email changes. Restore cannot resurrect revoked authority or clear a temporary-password obligation.
 - Sign out everywhere revokes sessions, remember and reset authority via a version bump. Preserve lifecycle, password/hash flag, collections, items, favourites and share capabilities. Apply schema checks independently of the Viewer frontend switch. Preserve canonical media and Admin state. See [Admin security controls](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-25-administrator-viewer-account-security-controls).
 
-## Phase 3.0 Collection Share Storage Use
+<a id="phase-30-collection-share-storage-use"></a>
+
+## Unlisted collection share storage
 
 Reuse `viewer_collection_share_tokens` and its collection/state, creator/state and expiry indexes. Lock account, owned collection and unrevoked shares in one transaction. Revoke prior unrevoked rows, then store one unique hash with 30-day expiry. Never persist plaintext/URL/display copies, title or source authorization. `last_used_at` is best-effort exchange telemetry. Revocation does not delete content. Suspension revokes created shares, restore never clears revocation, and sign-out-everywhere leaves shares alone. Inspect share readiness separately from `viewer_collections_schema_status()`; refusal affects sharing only. See [unlisted read-only sharing](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-30-unlisted-read-only-collection-sharing).
 
@@ -2373,6 +2152,19 @@ photo aborts the whole write. Gallery sidecars additionally store selected
 gallery-relative filenames so ZIP import can remap them after image IDs are
 rebuilt. See [the selection contract](docs/TITLE_PICTURE_SELECTION.md) for
 public access filtering and mode behavior.
+
+### Title-picture verification
+
+Use `gallery_cover_selection_test.php` and `gallery_edit_writer_snapshots_test.php`
+for ordered persistence, same-gallery admission and stale/legacy/automatic
+fallback. The registered cover-cycle/side-panel/owned MySQL cases exercise
+actual revisions, replay and selective route loading; verify sidecar and ZIP
+filename-to-ID remap separately. In a disposable browser, click G2 → G3 →
+arm G3 → add G2 → reset to G2, then reverse, reload and repeat with a fresh
+Admin session. Verify Automatic for direct, child-only and mixed galleries.
+Panel/tab/scroll, unrelated drafts and loaded/preloaded image rows survive
+public refresh. A lost reply reconciles trusted state/revision by passive
+GET before retry because persistence may already have succeeded.
 
 ## Physical-gallery photo-card format storage
 
@@ -2427,3 +2219,99 @@ both refresh-family deadlines by seven days in the same existing locked
 transaction. It never revives an expired or revoked grant. Valid use of a
 contextual Watcher key extends that exact generation by one day; a stale key
 cannot replace or renew the current generation. No schema change is required.
+
+## Disposable schema outage and upgrade acceptance
+
+Use an owned migrated installation and coordinated database/files backup.
+Distinguish confirmed absence, partially applied schema and unavailable
+inspection. Restore inspection afterward and verify normal access; a same-process
+migration must invalidate stale schema results without a PHP restart. A source
+or SQLite pass cannot establish actual HTTP or InnoDB lock behavior.
+
+| Boundary | Required negative and recovery evidence |
+| --- | --- |
+| Authorization and Admin authentication | Uninspectable access/visibility/NSFW refuses protected gallery, media, thumb, lightbox and download before output. Partial access columns never admit unprotected legacy mode. Restore the migration and retest password, unlisted, share, media and download behavior. Storage outage is distinct from invalid login; no new persistent authority, and reset/Google responds as temporarily unavailable. Unrelated existing PHP sessions stay usable. |
+| Destructive and ingestion | Before DB/files/derivatives change, refuse delete, move/copy, duplicate review, classic/prepared upload, credential issue/use, migration, thumbnail writes and generic cleanup/DDL. Keep recoverable source/package/continuation where the host permits. Test verified narrow upload/WebDAV revocation while unrelated issuance schema is incomplete. Proven old thumbnail schema alone admits file-only compatibility. Updater may stage but cannot replace active files on unknown activation schema. Verify ten Health/Diagnostics states, Action badges and safe redacted evidence in both outputs. |
+| Optional presentation | Confirm GPS read degrades and returns after recovery; unknown nullable definition cannot save override. Voting/game writes include pair display and bulk enable. Lightbox legacy view can inherit but unknown override save refuses. OpenAI/AI worker refuses unknown writes with bounded errors. SimBrief draft/OFP still works without optional map persistence. Navigation session-only requires confirmed absent accounts; narrower verified disconnect still works. |
+| Optional reporting | Telemetry distinguishes migration from outage and refuses settings/rollup/purge on unknown. Full gallery export omits proven absent sections, returns generic failure for unavailable inventory and distinguishes completed Picture Game choices from displayed pairs. Check all fifteen current shared Health/Diagnostics entries, disabled-with-zero-probes and activated available/missing/unknown, same validated names/checks/request reference in copied report. Never expose raw SQL, errors, DSN, tokens or paths. |
+
+Require authoritative qualification of the exact restored candidate; keep
+fresh-install and populated upgrade/replay evidence independent.
+
+## Focused schema diagnosis commands
+
+Use the registered central audit for qualification. The existing individual and grouped commands are focused diagnosis examples for schema inspection, security, mutations and optional reporting.
+
+```text
+php tests/schema_inspection_model_test.php
+```
+
+```text
+php tests/nsfw_schema_policy_test.php
+```
+
+```text
+php tests/service_unavailable_response_test.php
+```
+
+```text
+php tests/admin_nsfw_system_health_test.php
+```
+
+```text
+php tests/migration_schema_cache_reset_test.php
+```
+
+```text
+php tests/schema_inspection_model_test.php
+php tests/nsfw_schema_policy_test.php
+php tests/service_unavailable_response_test.php
+php tests/admin_nsfw_system_health_test.php
+php tests/migration_schema_cache_reset_test.php
+php tests/migration_consistency_test.php
+```
+
+```text
+php tests/gallery_access_schema_policy_test.php
+php tests/auth_schema_policy_test.php
+php tests/security_schema_system_health_test.php
+```
+
+```text
+php tests/schema_inspection_model_test.php
+php tests/gallery_access_schema_policy_test.php
+php tests/nsfw_schema_policy_test.php
+php tests/auth_schema_policy_test.php
+php tests/security_schema_system_health_test.php
+php tests/admin_nsfw_system_health_test.php
+php tests/service_unavailable_response_test.php
+php tests/migration_schema_cache_reset_test.php
+php tests/translation_catalog_consistency_test.php
+```
+
+```text
+php tests/mutation_schema_policy_test.php
+php tests/schema_inspection_model_test.php
+php tests/migration_schema_cache_reset_test.php
+php tests/duplicate_photo_ledger_test.php
+php tests/browser_upload_settings_test.php
+php tests/gallery_migration_model_test.php
+php tests/thumbnail_compatibility_model_test.php
+php tests/thumbnail_warmup_model_test.php
+php tests/database_maintenance_schema_repair_test.php
+php tests/updater_safety_model_test.php
+php tests/security_schema_system_health_test.php
+php tests/translation_catalog_consistency_test.php
+```
+
+```text
+php tests/presentation_schema_policy_test.php
+php tests/gallery_lightbox_mode_model_test.php
+php tests/openai_text_assist_model_test.php
+php tests/simbrief_description_model_test.php
+php tests/schema_inspection_model_test.php
+php tests/migration_schema_cache_reset_test.php
+php tests/security_schema_system_health_test.php
+php tests/mutation_schema_policy_test.php
+php tests/translation_catalog_consistency_test.php
+```

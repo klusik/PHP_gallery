@@ -15,8 +15,8 @@ Release branches can restore an eligible default-branch cache; sibling release
 branch caches cannot provide that shared owner. A hit is verified with the
 existing locked provenance/package checks. A miss uses the unchanged frozen
 install/provision path. No workspace, credentials, PDFs or qualification results
-are cached. The workflow needs maintainer-controlled installation before it can
-improve cross-release reuse; a feature run does not establish a warm release.
+are cached. Use the installed reviewed-main workflow. Feature evidence does
+not establish cache availability for release.
 
 For an explicitly requested local build or diagnosis of a concrete
 compiler/layout failure, the manual also supports a standard MiKTeX or TeX Live
@@ -91,7 +91,8 @@ deployment ZIP or release publication, but a local PASS is not a replacement for
 hosted qualification. Inspect the final archive listing and confirm the manual
 PDF, migrations, patch notes, release metadata, and manifest are present. The
 `CMS_VERSION`, patch-note heading, release-metadata key/tag, PDF edition,
-archive/release name, and annotated Git tag must all agree before publishing.
+archive/release name, and immutable Git version tag must all agree before
+publishing.
 After publication, smoke-test an updater upgrade from the previous stable tag
 and verify migrations, Admin login, public rendering, and the integrity page.
 

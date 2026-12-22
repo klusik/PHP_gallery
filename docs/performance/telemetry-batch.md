@@ -8,13 +8,9 @@ aggregate parameters.
 
 The telemetry model now writes up to 64 aggregate rows per parameterized INSERT
 into `telemetry_db_query_metrics`. Its thirteen columns use 832 placeholders at
-that bound. This reduces N nonempty aggregate buckets from N INSERT executions
-to ceil(N / 64). The observed local 33-bucket workload would require one rather
-than 33 INSERTs; the observed production 78-bucket workload would require two
-rather than 78. These are query-count predictions, not measured latency gains.
-The reported local shutdown tail was about 40 ms; the production observation
-contained 78 UPSERTs before FPM detach and 130/331 ms timings. Batching does not
-move response finishing, release a session or change shutdown ordering.
+that bound. For N nonempty buckets this requires ceil(N / 64) statements. Keep
+response finishing, session release and shutdown ordering with their
+existing owners. [Original statement-count and detach observations](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/telemetry-batch.md).
 
 SQL ownership stays in `app/models/telemetry.php`. The existing MySQL/MariaDB
 `ON DUPLICATE KEY UPDATE` dialect adds supplied counters/sums and takes the
@@ -60,18 +56,13 @@ executes the real UPSERT through its validated disposable MySQL/MariaDB
 connection and temporary shadow table. It covers duplicate keys within one
 statement, duplicates across the configured 64-row boundary, independent route
 and fingerprint identities, exact counter/sum/max/timestamp values, and both
-single-row compatibility writers. Its existing required/optional environment
-and safety checks are unchanged. The observer fault contract was run locally on
-PHP 8.4 and passed. The real storage-compaction fixture also passed against a
-test-owned disposable MariaDB database. Exact-candidate hosted database results
-and target-host latency measurements remain required before claiming qualified
-database compatibility or observed performance gains.
+single-row compatibility writers. Required and optional database fixture environments remain distinct.
+Current hosted candidate and target-host observations own actual database
+qualification and performance claims.
 
-No TeX manual impact: this internal persistence optimization changes neither
-administrator controls, metric semantics nor documented operating procedures;
-this reference records its implementation and qualification limits.
+<a id="collection-and-archive-follow-up-574"></a>
 
-## Collection and archive follow-up (#574)
+## Collection and archive ownership
 
 | Producer | Admission and storage | Report and retention |
 | --- | --- | --- |
@@ -89,13 +80,10 @@ remain available in retained event detail.
 
 ### Raw event index assessment
 
-The fresh and populated schemas contain the primary key and nine secondary
-indexes from the original telemetry migration. Gallery and image index prefixes
-support the deployed foreign keys and reference cleanup in the gallery mutation
-owner. On the 200,000-event MariaDB 10.11 and MySQL 8.4 fixtures, retention and
-recent-event plans chose the time index. Client-error and photo-session plans
-chose the event-name/time index. The sampled plans support retaining these paths.
-Removal of an unchosen index requires evidence beyond the sampled queries.
+Keep the original primary key and nine secondary indexes, including
+gallery/image FK support and source-cleanup paths. Query plan evidence for
+one workload cannot authorize removing an unused-looking index.
+[Original exact plan and cardinality evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/telemetry-batch.md#raw-event-index-assessment).
 
 | Secondary key prefix | Source use and decision |
 | --- | --- |
@@ -120,57 +108,12 @@ Wizard uses the same installation preferences. Explicit collection and SQL Off
 settings are preserved. The migration can replay after an interruption and
 preserves subsequent choices. The two detail preferences are independent.
 
-### Matched local HTTP evidence
+<a id="matched-local-http-evidence"></a>
+<a id="growth-under-constant-media-traffic"></a>
 
-The disposable MariaDB 10.11 fixture ran the same seeded pages, twenty
-repeated browser batches and fifty prebuilt WebP thumbnail requests per arm.
-SQL totals come from database statement logs. Browser batch settings SELECTs
-exclude schema introspection. Other test workloads ran on the same host, so the
-latency samples describe this environment and its load.
-
-| Workload and metric | Base `bba47d34` | Candidate |
-| --- | ---: | ---: |
-| 20 batches of 20 events, executed SQL | 4,001 | 421 |
-| Same batches, settings SELECTs | 2,540 | 20 |
-| Same batches, raw / session / hourly write statements | 400 / 400 / 400 | 20 / 20 / 20 |
-| Same batches, observer writes | 20 | 20 |
-| Same batches, p50 / p95 | 170.9 / 209.7 ms | 45.1 / 70.0 ms |
-| Same batches, PHP peak allocated memory | 4 MiB | 4 MiB |
-| 50 WebP responses, executed SQL | 1,599 | 1,001 |
-| 50 WebP responses, settings SELECTs | 598 | 50 |
-| 50 WebP responses, raw / hourly write statements | 50 / 50 | 0 / 50 |
-| 50 WebP responses, p50 / p95 | 46.2 / 73.6 ms | 35.6 / 70.3 ms |
-
-Both engines passed the bounded real-SQL rollback and daily archive parity
-tests. The MySQL 8.4 browser runs also executed 4,001 and 421 statements
-respectively, with the same per-table write counts. The MySQL p50/p95 fell from
-351.0/441.1 ms to 52.1/79.4 ms in this sample. PHP peak allocated memory changed
-from 6 MiB to 4 MiB. Capacity checks at 200,000 and over one million raw events
-on both engines included 100,000 SQL metrics, 40,000 sessions, 30,000 hourly and
-40,000 daily rows. With that fixture schema already current, migration replay
-accepted concurrent browser writes. The later two-row configuration seed was
-tested separately on each engine. It leaves the measured persistence owners
-and data-table layout intact.
-
-### Growth under constant media traffic
-
-The replay used 1,000 media requests per simulated day, with 50 new browser
-sessions, across ten days. The production Lightweight settings match the
-benchmark arm with SQL enabled, fingerprints off and media detail off. Here
-are the new rows after 10,000 media requests on both engines.
-
-| Mode | Raw events | Sessions | Hourly | Daily | SQL metrics |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Baseline | 12,230 | 500 | 4,820 | 273 | 21,640 |
-| Lightweight | 2,230 | 500 | 4,820 | 273 | 2,090 |
-| Full diagnostics with aggregate media | 2,230 | 500 | 4,820 | 273 | 22,600 |
-| Full diagnostics with per-transfer media | 12,230 | 500 | 4,820 | 273 | 23,960 |
-
-With 16 KiB InnoDB pages, data and index growth fell from 100 to 18 pages at
-1,000 requests and from 1,372 to 291 pages at 10,000 requests (21.2%). The two
-Full diagnostics arms used 788 and 1,372 pages at 10,000 requests. Allocation
-grew by 19.34 MiB for Lightweight on MySQL and 19.52 MiB on MariaDB, against
-43.54 and 43.72 MiB at baseline. File allocation includes reserved extents.
-Hourly measures and the daily archive kept the same totals, including all
-551,285,000 media bytes. Most remaining Lightweight pages belong to hourly
-aggregates and browser events used in error, session and cache reports.
+[Original paired HTTP, archival parity and growth evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/telemetry-batch.md#matched-local-http-evidence)
+records exact computations, fixture shapes, source identities and retained
+measurements. Observe SQL statements independently of TTFB, engine/host
+identity, worker scheduling and actual disk allocation. Reserved InnoDB extents
+are included in allocated bytes. Use matched input traffic and verify equal
+hourly/daily totals and retained raw-event semantics before making a claim.

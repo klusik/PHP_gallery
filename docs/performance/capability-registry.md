@@ -34,20 +34,10 @@ fail-closed, legacy unknown extension keys retain their documented compatibility
 behavior, and recursive dependency evaluation retains its cycle guard. There is
 no configured/effective/authentication cache and no policy decision memoization.
 
-The performance target is repeated full translated-registry construction during
-Smart card GPS, voting and tag-browsing checks. Structural reuse avoids repeating
-the registry's translation calls without moving policy into card renderers or
-dropping controls. Measured latency savings remain unqualified until the parent
-task records paired requests; static review is not runtime evidence.
-
 `feature_policy_core_test.php` extends the existing unknown/dependency/registry
 contracts with translator-call accounting, mutable localized labels, legacy
 localized defaults, structural-array isolation and same-request dependency
 changes. `feature_policy_adapters_test.php` checks immediate domain-setting
 changes after structural metadata is retained and verifies these policy reads
-do not translate labels. No local tests, database operations or generators were
-executed for this change; hosted central qualification remains authoritative.
-
-No TeX manual impact: this reuses immutable declarations internally while
-preserving supported policy, administration, localization, access and deployment
-behavior.
+do not translate labels. Hosted central qualification owns exact-candidate
+evidence. Measure latency claims in paired requests.

@@ -2,23 +2,22 @@
 
 ## Current operational contract
 
-Start with the exact source at each boundary:
+Follow [push procedure](../TESTING.md#remote-work-checkpoints) and the
+[ordered execution rule](../TESTING.md#agent-execution-rule).
 
 | Boundary | Required evidence |
 | --- | --- |
-| Feature push or final squash | Hosted BASIC first runs full `python-import-policy` (including Qt-only checks) and keeps separate JSON, then changed PHP/JS/MJS syntax and named declarations against the frozen ancestor. Count each language separately, record evaluator/parser/config-triggered whole-tree fallback and block on missing baseline or any failure/incomplete input. Keep historical BASIC task lists unchanged for inherited readers. |
-| Prepared candidate | Authenticate newest authorized run for exact branch and prepared SHA, including queued/running/successful states. Terminal failure/cancel blocks. After ambiguous dispatch, reconcile workflow path, event, branch, SHA, actor and attempt through bounded reads. Never repeat the write blindly. Unresolved provider visibility blocks with a specific diagnostic. Changed prepared SHA requires fresh BASIC. |
-| Before FULL | Read-only `candidate-preflight` checks exact checkout, generated freshness, workflow integrity and immutable-base changed native headers. The shared source owner still evaluates full source/header/declaration/inventory/policy; early success never narrows it. |
-| Exact complete qualification | After fresh BASIC, the owner-authorized workflow runs authoring and disposable local integration on standard read-only GitHub Actions for the final prepared SHA before FULL. It retains source-bound local profile reports in `develop-integration-hosted-qualification`. Use the [execution rule](../TESTING.md#agent-execution-rule) for ordered admission. |
+| Feature push or final squash | Hosted BASIC first runs full `python-import-policy` including Qt-only with separate JSON, then changed PHP/JS/MJS syntax and named declarations against the frozen ancestor. Count languages separately. Record evaluator/parser/config-triggered whole-tree fallback. Missing base, incomplete inputs or failure blocks. Preserve historical BASIC task lists for inherited readers. |
+| Prepared candidate | [Authenticate exact source](#exact-source-admission): newest authorized run for branch and prepared SHA, including queued/running/successful states. Terminal failure/cancel blocks. Ambiguous dispatch requires bounded workflow path/event/branch/SHA/actor/attempt reconciliation before any write. Unresolved visibility blocks with a specific diagnostic. New SHA needs fresh BASIC. |
+| Before FULL | Read-only `candidate-preflight`: exact checkout, generated freshness, workflow integrity and immutable-base changed native headers. Shared owner still checks whole-tree source/header/declaration/inventory/policy; preflight success never narrows it. |
+| Exact complete qualification | Owner-authorized read-only GitHub Actions executes authoring and disposable local integration after fresh BASIC, before FULL, on final prepared SHA. Retain source-bound reports in `develop-integration-hosted-qualification`. |
 
-Use the [working push procedure](../TESTING.md#remote-work-checkpoints).
-Ordinary pushes may trigger separate website preview checks. Bot writes
-delegate the reusable matrix rather than qualifying recursively. The central
-audit and registries are sole owners pending #606. FULL retains whole-tree
-syntax and required owners; local leaf-focused preflight with generated-state
-checks is diagnostic and shared/unknown inputs use the complete local profile.
-The local and native Linux Qt owners share Xvfb, font, dependency and
-isolation preflight; portable has independent core evidence. See [#567](CI_LOCAL_QUALIFICATION_567.md).
+Website preview is independent. Bot writes delegate reusable matrix without
+recursive qualification. Central audit/registries remain sole owners pending
+#606. FULL retains whole-tree syntax and required owners. Leaf-focused local
+preflight diagnoses generated state; shared or unknown inputs require full local
+integration. Local and native Linux Qt share Xvfb/font/dependency/isolation
+preflight. Portable core evidence is separate. [Owners](CI_LOCAL_QUALIFICATION_567.md#owners-and-execution-boundaries).
 
 ## Owner-requested Admin log capacity
 
@@ -30,12 +29,10 @@ contract. An ordinary FULL run retains the real bounded archive and export
 regressions and all other mandatory owners. Running a capacity profile
 through a nested owner is invalid.
 
-The repository owner retired automatic Admin log capacity qualification in
-#490 after repeated false activations, instability and excessive integration
-cost. Develop integration and release preparation have no capacity dispatch,
-wait, decision or historical proof requirement, including for changes to
-archive and export. Report meaningful capacity impact and recommend specific
-workloads to the owner. Only an explicit owner request can start them.
+Develop integration and release preparation require no capacity dispatch,
+wait, decision or historical proof, including for archive and export changes.
+Report meaningful capacity impact and recommend specific workloads to the
+owner. Only an explicit owner request can start them.
 
 Use direct **Isolated gallery workflows** dispatch from the current policy
 revision with `log_capacity` (`archive`, `export` or `all`), the exact prepared
@@ -47,9 +44,6 @@ arguments, candidate/base/workflow SHA, run/attempt, environment and raw
 report digest. Preserve failure diagnostics and each successful lane's
 attestation. Find invocation details in [TESTING.md](../TESTING.md).
 
-Historical #490 workflow runs, dispositions and provider ZIPs retain their
-original identities. Use the matching historical source for replay. See the
-[historical CI notes](AGENT_CI_HISTORY.md#admin-log-capacity-policy-retirement-490).
 
 ## Exact source admission
 
@@ -300,9 +294,8 @@ and publication record identifiers alongside any derived table.
 
 At n=30, publish sample count and missing-field counts, median and nearest-rank
 P95 for elapsed and runner-time measures. Report per-run observations and
-relevant failures alongside the ordinary-success cohort. Compare with the preserved historical baseline
-and reference timing from run 48745783959 only as context, clearly labeling
-different contracts and non-comparable fields. Existing elapsed estimates or
+relevant failures alongside the ordinary-success cohort. Label differences
+when using [historical baselines and reference timing](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/CI_COVERAGE_REUSE_CONTRACT.md#integration-diagnostics-and-timing-observations-476). Existing elapsed estimates or
 the 30-item timing helper alone do not prove this acceptance criterion.
 Until 30 comparable natural runs exist, leave the observation item open and
 make no claim that the elapsed-time goals have been met.
@@ -310,9 +303,7 @@ make no claim that the elapsed-time goals have been met.
 For the eight PHP source jobs, depth two applies only to pinned ordinary
 integration. Prove exact A, sole parent P and ancestry; fetch full history
 and repeat proof if shallow objects are insufficient. Other callers use full
-history. The historical matched diagnostic held A/P/W fixed, verified all 114
-selected shard-1-of-4 children, arguments and expected skips, and retained
-checkout times for two representative lanes. [Matched diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/48758035254).
+history. [Source-matched diagnostic evidence](https://github.com/klusik/PHP_gallery/actions/runs/48758035254).
 
 ## Develop integration concurrency
 
@@ -378,9 +369,8 @@ distinct.
 Publication checks two separate gates. The repository checks the protected
 runtime plan and policy inputs using immutable develop and candidate trees.
 GitHub independently requires its exact-candidate matrix status and a
-fast-forward to develop. PR #585 reached the repository review gate because
-it changed `scripts/audit.php`, even though the trusted graph comparator passed.
-The original FULL execution was reused for its owner-approved publication.
+fast-forward to develop. A valid runtime graph cannot waive review of changed
+runner policy. [Original review and permitted reuse](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/CI_COVERAGE_REUSE_CONTRACT.md#protected-policy-equivalence).
 
 An installed verifier can prove an attribution-only change in a protected PHP
 file. It accepts same-line plain-prose edits in the leading Purpose and

@@ -271,31 +271,21 @@ Its synthetic reviewer results are confined to a temporary test directory and
 do not qualify any actual release.
 
 
-## Hosted immutable-origin and post-publication lifecycle evidence (#101)
+<a id="hosted-immutable-origin-and-post-publication-lifecycle-evidence-101"></a>
 
-The GitHub-hosted release qualification records the exact operator-selected
-`develop` origin SHA, initialization commit, initial main SHA and previous
-stable peeled tag SHA from the immutable, reviewed release-origin marker.
-Supplemental provenance pins the tag object/type, previous release-side commit
-and identical tree. Audit, notes and WinApp scopes use the explicit release-side
-base, without requiring the previous published main merge in candidate ancestry.
-The marker
-must have been introduced in a commit whose single parent was that selected
-`develop` SHA. The hosted validator checks Git/GitHub ancestry and unchanged
-marker bytes before preparing any expensive release artifacts. Those fields are
-bound into the exact prepared-candidate workflow record and checked again by
-the sole promotion implementation. Missing, altered or contradictory provenance
-is a hard failure, never reconstructed from today's moving `develop`.
+## Hosted origin and reconciliation evidence
 
-After publication, follow the separate reviewed synchronization workflow and
-verify its evidence; do not translate a published tag into a completed release
-lifecycle status. Only an owner-approved true FF retaining exact Q
-(`RECONCILED_FF`) or a verified
-single-parent replay L (`RECONCILED_EQUIVALENT`) with full
-tree/patch/parallel-history
-evidence and exact-SHA hosted CI completes reconciliation. Automation prepares
-working branches and proof; the owner alone updates develop. Details, failure
-states, server-control prerequisites and optional branch retirement are in
-[RELEASE_LIFECYCLE.md](RELEASE_LIFECYCLE.md). Synthetic regression results do
-not
-imply operational server approval.
+Use [release source and Git identities](RELEASE_LIFECYCLE.md#source-and-git-identities)
+and [schema-4 synchronization](RELEASE_LIFECYCLE.md#develop-synchronization-draft-and-attachments).
+Hosted provenance authenticates the immutable origin and predecessor before
+expensive assembly, and promotion rechecks the exact prepared candidate.
+Preserve operator-selected develop, sole-parent initialization, initial main,
+peeled stable tag and the previous release-side commit/tree. Audit, notes and
+WinApp comparison use the explicit release-side base without requiring the
+previous published main merge in candidate ancestry. Missing, changed or
+contradictory provenance blocks. A tag alone does not complete synchronization.
+
+Validate earlier exact-Q FF and single-parent replay receipts with their
+[original contract](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/RELEASE_QUALIFICATION.md#L274-L301).
+Current schema 4 follows the verified M path and emits no new equivalent
+replay. Synthetic regressions grant no server approval.

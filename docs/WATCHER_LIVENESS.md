@@ -1,28 +1,14 @@
 # WinApp Watcher Liveness
 
-## Qt audit for #483
+<a id="qt-audit-for-483"></a>
 
-The 9 December 2026 WinApp 2.2.1 report records 49 confirmed uploads in
-the original capture. The last was at 02:15:51 local time. No further
-upload attempt appears before Start at 03:51:06, although the flight
-recorder continued. Start stopped the original capture and recorder. The
-replacement excluded 37 files present at its first scan and uploaded a
-new file at 03:51:38.
+## Same-capture liveness
 
-The report was made at 03:52:01. Its empty queue, scan time and 0.1-second
-heartbeat age describe the replacement. They do not establish the old
-producer phase, how many of the 37 files it admitted, or the cause of the
-gap. The original owner stopped promptly at 03:51:06. That does not rule
-out an earlier temporary filesystem, ownership or transport stall.
-
-| Strength | Finding |
-| --- | --- |
-| Recorded behavior | The Start command could replace an active capture, then build exclusions for a new session. |
-| Confirmed source defect | The producer uses `waiting` between scans. Both health classifications omitted it from normal phases. |
-| Confirmed source defect | The producer supervisor ran within the consumer loop and acquired the journal lock. A consumer waiting for physical completion or a stalled journal could prevent supervision. |
-| Confirmed source defect | The notification poll did not distinguish a failed rearm from a usable Windows change notification. Periodic discovery still works when the poll returns. |
-| Reproducible boundary | A blocked filesystem operation or physical transport can outlive a caller deadline. A new writer cannot safely take over until the previous one actually exits and the durable result is verified. |
-| Unconfirmed hypothesis | The original capture may have missed discovery, paused admission or stalled later in the FIFO. Its pre-restart state is absent. |
+Use original-capture evidence before interpreting a gap. A replacement
+owner's empty queue, scan time or fresh heartbeat cannot prove which stage
+stalled in the predecessor or how many sources it accepted. Replacement
+must not silently turn prior sources into startup exclusions. [Original
+incident and scope](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WATCHER_LIVENESS.md#qt-audit-for-483).
 
 Routine `waiting` between scans is healthy when the heartbeat and verified
 scan are recent. Heartbeat, phase age and discovery progress have distinct
@@ -42,14 +28,6 @@ result and deletes an original only after a positive durable acknowledgement
 and revalidation of that source. Review of an uncertain transfer uses the
 same gate and cannot authorize a different target or infer a receipt from a
 hash alone.
-
-The previous stabilizations at `ea7ef7d4` and `00b055d2` established the
-receipt, physical completion and active source safeguards. Their historical
-qualification is separate from the current Qt candidate. The earlier toolkit
-and replay details below are retained as evidence from their original versions.
-The UTC Support discrepancy and Gallery Playback read warnings are tracked in
-[#484](https://github.com/klusik/PHP_gallery/issues/484) and
-[#485](https://github.com/klusik/PHP_gallery/issues/485).
 
 ### Same-session progress and recovery
 
@@ -137,69 +115,21 @@ evidence from those systems.
 | 17, 19, 21. Repeated failures, stale Start and held journal | `test_supervisor_retries_dead_starts_and_retains_live_stalled_owner` checks bounded backoff and one wake for the same stalled owner. The Watcher continuation and native Photos cases fence repeated or stale Start. `test_refresh_and_incident_capture_do_not_wait_for_held_journal` keeps both paths available during a held journal lock. |
 | 23–24. Explicit target change, no replay and source retention | `test_photos_watcher_transfers_only_its_confirmed_temporary_authority` checks the explicit Photos handoff. The continuation cases reject unverified cutoff or an unrelated target. FIFO, linked upload and Qt endurance cases retain original files without confirmed receipts and check the exact upload sequence. |
 
-## Historical audit
-
-**Historical audit and implementation evidence:** This record describes the
-pinned pre-2.2.0 source and later checkpoints. Tk owners, backend switches,
-fallbacks and test invocations in this record are retired. For current
-implementation and removal of discovered remnants, follow the binding
-[Qt-only policy](WINAPP_GUI_BACKENDS.md). Preserve the shared safety invariants
-and original evidence; do not restore obsolete GUI paths.
-
-## Pinned baseline and scope
-
-This audit starts from `160c18c4f0969ba4d652880a2dfcf39f2c9c8852`, observed
-on 2026-11-30 on `develop` and the authorized feature branch. The prior scoped
-feature validation was WinApp `2.0.7`; it was not protected FULL. The current
-patch-only integration candidate is WinApp `2.0.8` (`winapp/VERSION`). Hosted
-evidence recorded here applies to 2.0.7 and does not qualify 2.0.8. A new
-profile selects PySide6 by default (`uploader/gui_backend.py:DEFAULT_GUI_BACKEND`);
-Tkinter remains the legacy backend and persisted selection/fallback can choose
-it. Both use the shared Watcher and queue owners. These are static fault-path
-findings, not evidence that a reported incident was caused by any one path.
-
-The primary safety boundary is durable accepted FIFO work and its exact target,
-source generation, and receipt. A deadline expiring does not prove that its
-transport stopped or that a server write did not commit. Safe read-only review
-must remain available while mutation authority stays with the true live owner.
-
-The ownership graph and first wait table below are a historical inventory of
-that pinned source. The table from that stabilization records reviewed
-owners, resources, cancellation limits, release evidence, safe responses and
-named tests. It does not claim that every reachable filesystem/native call has
-a finite bound or that a hosted fixture proves behavior on every real provider.
+<a id="historical-audit"></a>
+<a id="pinned-baseline-and-scope"></a>
 
 ## Ownership and lock graph
 
-```text
-DesktopCapture / Tk Watcher UI
-  -> continuation and session admission
-  -> UploadPipelineLease (profile compatibility fence)
-  -> GuiModeOwner (in-process operation admission)
-  -> linked target lease (linked capture)
-  -> WatcherThread producer -> strict initial discover / partial periodic discover
-       -> queue.reconcile / _publish
-  -> WatcherThread consumer -> _recovery_gate
-       -> source stat/hash -> remote inventory -> upload transport
-       -> WatchQueueStore.lock -> accepted-work owner
-       -> durable publication
-  -> transport physical completion (may outlive caller deadline)
+Qt capture and continuation own GUI admission. The Watcher producer's scan
+gate precedes journal publication; strict baseline and partial ongoing scans
+use the same durable owner. The consumer keeps the recovery gate over the
+oldest item and physical dispatch. Journal publication holds the journal and
+accepted-work owners through durable readback. The Flight finalizer drains
+the admitted photo/recorder work before analysis/PDF and the authorized
+delivery or revoke. Optional screenshot metadata has its own process-wide
+SimConnect lane. [Exact original wait/ownership graph](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WATCHER_LIVENESS.md#ownership-and-lock-graph).
 
-Recovery coordinator -> _recovery_gate -> WatchQueueStore.lock (exact head capture)
-  -> slow local receipt/source verification outside journal lock
-  -> journal revalidation -> durable intent and decision publication
-
-Flight workflow -> GUI admission -> finalization worker
-  -> capture drain (photo worker + recorder) -> analysis/PDF
-  -> optional report delivery or legacy revoke -> local cleanup acknowledgement
-
-Optional screenshot location -> process-wide SimConnect read owner
-  -> isolated simulator probe + DLL/native read + diagnostics copy
-  -> bounded caller result; the physical slot remains held until real completion
-```
-
-The order above describes the observed paths, not a blanket order all code may
-acquire. The consumer holds `_recovery_gate` across its head pipeline, including
+These are the owned paths; preserve each established acquisition order. The consumer holds `_recovery_gate` across its head pipeline, including
 source checks, inventory and physical upload. A recovery decision acquires the
 same gate fail-fast, captures its exact head under the journal lock, performs
 slow source/receipt checks after releasing the journal lock, and revalidates the
@@ -261,109 +191,46 @@ The [original transition-to-test mapping](https://github.com/klusik/PHP_gallery/
 retains exact test IDs and observations. See the [reconciliation ledger](WATCHER_LIVENESS_RECONCILIATION.md)
 for per-case disposition and limitations.
 
-## Integrated A0 wait inventory
+<a id="integrated-a0-wait-inventory"></a>
+<a id="wait-owner-checkpoints-at-the-historical-review"></a>
+<a id="existing-regression-coverage"></a>
+<a id="interim-hosted-evidence"></a>
+<a id="latest-hosted-attempt-not-qualified"></a>
+<a id="last-fully-qualified-feature-checkpoint"></a>
+<a id="paired-rolling-workload-replays"></a>
 
-The first wait table above is a historical `160c18c4` snapshot. The table below
-is the consolidated current-source inventory for reviewed Watcher, Import,
-transport, desktop, Flight, AI and supporting owner paths. It separates
-admission predicates from waits, identifies the protected resource and affected
-operations, and records cancellation, deadline, release evidence, safe action
-and named fixtures. A poll slice bounds observation only. A caller deadline
-does not cancel an OS/provider/native operation or prove that its writer ended.
-The table enumerates the reviewed reachable wait and admission owner families
-for this workstream, including the shared queue, transport, UI, Flight, AI,
-leases, continuation and updater paths. The owner/site and safe-response audit
-is complete for the identified paths; host-specific outcomes remain acceptance
-limits rather than missing audit rows. A named test records deterministic
-coverage, not a pass on a later unqualified feature SHA. Physical filesystem,
-native-call and live-server results remain explicitly unproven below.
-
-## Wait-owner checkpoints at the historical review
-
-[Exact historical wait-owner inventory](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/WATCHER_LIVENESS.md#wait-owner-checkpoints-at-the-historical-review)
-records each surface's predicate or wait, protected resource, affected
-operations, cancellation limit, release/readback witness and named test. It
-covers capture and shell admission, startup and recursive discovery, capacity
-handoff, producer retirement, FIFO and Review, transport and journal completion,
-Settings/Photos/Flight, cached Health and diagnostics, AI and simulator owners,
-mailboxes and optional workers, profile and credential leases, updater and exit.
-Current Watcher policy remains with [the Qt audit](#qt-audit-for-483),
-[the queue](UPLOADER_QUEUE.md), and the [acceptance ledger](WATCHER_LIVENESS_RECONCILIATION.md).
-
-A wait slice bounds observation only. Retain the physical owner until actual
-exit, and require exact readback at every durable publication boundary. Passive
-Review and Health do not infer lease release or transport completion. Source,
-synthetic, installed and physical provider evidence remain distinct.
-
-## Existing regression coverage
-
-Use the [current Qt regression guide](#regression-coverage) and the
-[77-case reconciliation](WATCHER_LIVENESS_RECONCILIATION.md) for admission,
-FIFO, native and cross-cutting coverage. The
-[original owner/test mapping](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WATCHER_LIVENESS.md#existing-regression-coverage)
-retains exact shared and retired Tk fixture details, pre-fix run IDs and the
-absence of local test or desktop execution at that checkpoint. Do not reuse
-a retired GUI route or infer whole-inventory/installed coverage.
-
-## Interim hosted evidence
-
-See the [77-row reconciliation register](WATCHER_LIVENESS_RECONCILIATION.md)
-for owner-specific status and exact qualification limits. For original source,
-focused, broad and installed result identities and failure chronology, consult
-the [pinned hosted evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#interim-hosted-evidence)
-and [PR #456](https://github.com/klusik/PHP_gallery/pull/456). No checkpoint
-qualifies later source.
-
-### Latest hosted attempt (not qualified)
-
-Historical `e791727c` passed BASIC/source contracts but its
-[native report](https://github.com/klusik/PHP_gallery/actions/runs/46542546081)
-returned 104 passes, 5 failures and 35 errors in 144 selected cases. Preserve
-the [original diagnostic](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#latest-hosted-attempt-not-qualified).
-
-### Last fully qualified feature checkpoint
-
-The former `11d66fc7` scoped feature checkpoint and later `f876a662` feature
-evidence are indexed in the [reconciliation register](WATCHER_LIVENESS_RECONCILIATION.md).
-The [historical run sequence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#last-fully-qualified-feature-checkpoint)
-retains the original aggregation and incomplete/failed runs.
-
-### Paired rolling-workload replays
-
-Pinned [measurements and provenance](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#paired-rolling-workload-replays)
-record fixture SHA, baseline/candidate replay pairing, source retention, receipt
-and duplicate counts, callback timing, and installed-update limitations. The
-paired results are synthetic observations, not live-host or throughput proof.
+Use the [current source ownership map](WINAPP_STABILIZATION.md#current-source-wait-for-and-publication-map)
+and [regression guide](#regression-coverage). [Original wait-owner inventory](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WATCHER_LIVENESS.md#wait-owner-checkpoints-at-the-historical-review)
+and [exact evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WATCHER_LIVENESS.md#interim-hosted-evidence) retain individual
+owners, clocks, outcomes and required release witnesses. A wait slice bounds
+observation. Keep exact physical owner through release and durable state
+through verified publication.
 
 ## Remaining bounded scope
 
 | Area | Verified boundary and remaining gap | Owner and safe handling |
 | --- | --- | --- |
-| A0 inventory | The consolidated current-source table identifies the reviewed wait/admission owners, resources, cancellation and release evidence, safe response, and named tests. Row 24 records the repaired Tk linked-target/workspace probe and the remaining physical provider/deadline limits. Physical host/provider outcomes remain unproven. | Shared WinApp owners; preserve each current lease and durable record. Tk form values stay on Tk; only immutable captured inputs enter the generation-bound preparation worker. |
-| A3 physical operations | Synthetic held transport and heartbeat fixtures prove that caller observation does not release the writer/mode fence. Real stuck DNS/filesystem and uninterruptible native calls were not exercised or made safely cancellable. | Transport, filesystem, simulator and AI owners; keep the exact live owner fenced, expose retained state and do not claim cancellation or terminate threads. The 11d66 checkpoint is qualified; subsequent 54d source/test-selector repairs need fresh hosted qualification. |
-| A7 discovery and capacity | The hard count and byte limits stay fail-closed and do not evict history. An item-cap refusal is admission degradation, leaves the scan generation unchanged, retains the unaccepted file and allows already accepted FIFO work to drain. Partial scans may admit safe candidates from proven subtrees in durable order, while completeness, freshness, absence judgments and Finish remain withheld until a full covered scan. Initial capture remains strict and all-or-error. The current source adds a persistent physical-root capacity handoff and a pre-baseline overlap guard; a failed registry publication retains an exact-session fallback and blocks ordinary closure until registry readback. | `uploader/discovery.py`, `watcher/queue.py`, `watcher/workers/watcher.py`; inaccessible source evidence is summarized by fixed category/count, with bounded relative-path details local to the scan result. A later successful full reconciliation is required before Finish can complete. The selected checkpoint evidence and current-candidate qualification boundary are recorded in the reconciliation register. |
-| A10 legacy/revoke identity | The current source pairs a strict `ImportBindings` read with a complete `JobStateStore` snapshot under `accepted_work_owner`. Unfinished current-key jobs, differing legacy endpoint fingerprints, unbound dispatch history, orphan bindings and unreadable history block revoke and local key removal. A differing endpoint fingerprint is not proof of a different API key. Strict terminal-success history and unbound preflight-only previews do not block. The profile-wide `UploadPipelineLease` is held through the actual revoke request or local key removal; the accepted-work lock is released before network I/O. These changes are not yet hosted-qualified, and the lease only coordinates cooperating pipelines using the same local profile. | `ImportBindings.legacy_revoke_blockers`, `DesktopCapture`, and Tk `ProgressMixin`; localized blocker reasons direct the operator to Import Activity. The GUI revoke ticket remains process-local, so do not claim cross-process protection from that ticket. |
-| Qt Import independent admission | `QtCapture.blocks_import_admission()` uses the exact command lane, live Watcher photo worker, finalizer, and credential cleanup flags. The aggregate `QtCapture.busy()` still protects shutdown and report actions. A recorder or UTC reader alone does not lock Import; lifecycle changes re-evaluate the gate. | Implemented in the follow-up source; exact-head hosted qualification is pending. The shared Import lease and pending-flight checks remain authoritative at dispatch. |
+| Admission inventory | Verify exact owner/resource, cancellation and release witness, bounded observation, safe action and current tests. Physical host/provider outcomes remain unproven. | Preserve original lease and record. Only immutable captured inputs enter generation-bound preparation. |
+| Physical operations | Synthetic held transport/heartbeat covers retained fences. Actual stuck DNS, filesystem and native calls need independent evidence. | Transport, filesystem, simulator and AI keep physical ownership and expose retained state. Never treat observed timeout as cancellation or terminate the writer thread. |
+| Discovery and capacity | The hard count and byte limits stay fail-closed and do not evict history. An item-cap refusal is admission degradation, leaves the scan generation unchanged, retains the unaccepted file and allows already accepted FIFO work to drain. Partial scans may admit safe candidates from proven subtrees in durable order, while completeness, freshness, absence judgments and Finish remain withheld until a full covered scan. Initial capture remains strict and all-or-error. The current source adds a persistent physical-root capacity handoff and a pre-baseline overlap guard; a failed registry publication retains an exact-session fallback and blocks ordinary closure until registry readback. | `uploader/discovery.py`, `watcher/queue.py`, `watcher/workers/watcher.py`; inaccessible source evidence is summarized by fixed category/count, with bounded relative-path details local to the scan result. A later successful full reconciliation is required before Finish can complete. The selected checkpoint evidence and current-candidate qualification boundary are recorded in the reconciliation register. |
+| Legacy revoke identity | The current source pairs a strict `ImportBindings` read with a complete `JobStateStore` snapshot under `accepted_work_owner`. Unfinished current-key jobs, differing legacy endpoint fingerprints, unbound dispatch history, orphan bindings and unreadable history block revoke and local key removal. A differing endpoint fingerprint is not proof of a different API key. Strict terminal-success history and unbound preflight-only previews do not block. The profile-wide `UploadPipelineLease` is held through the actual revoke request or local key removal; the accepted-work lock is released before network I/O. The lease coordinates cooperating pipelines in the same profile. Exact hosted results remain candidate-specific. | `ImportBindings.legacy_revoke_blockers`, `DesktopCapture`, and the Qt finalization presentation; localized blocker reasons direct the operator to Import Activity. The GUI revoke ticket remains process-local, so do not claim cross-process protection from that ticket. |
+| Qt Import independent admission | `QtCapture.blocks_import_admission()` uses the exact command lane, live Watcher photo worker, finalizer, and credential cleanup flags. The aggregate `QtCapture.busy()` still protects shutdown and report actions. A recorder or UTC reader alone does not lock Import; lifecycle changes re-evaluate the gate. | Verify exact-candidate admission independently. The shared Import lease and pending-flight checks remain authoritative at dispatch. |
 
-The item-cap behavior and monotonic 429 health projection have follow-up
-fixture-first changes after candidate `434653fa`; those later source changes
-need their own exact-SHA qualification before these interim results can be
-attributed to them.
+<a id="a9a10-investigation-notes-at-the-historical-review"></a>
 
-## A9/A10 investigation notes at the historical review
+## Continuation and flight finalization
 
 The continuation owner is `WatcherThread.configure_drain()` plus
 `admit_continuation()` and `_run_owned()` in
 `winapp/uploader/watcher/workers/watcher.py`; the desktop host owns the
 15-second nonce gate and worker-start lifecycle. Existing tests cover exact
-folder/cutoff history, gate admission, update pause and source retention. The
-remaining A9 review should exercise missing/malformed saved state, worker-start
+folder/cutoff history, gate admission, update pause and source retention. Exercise missing/malformed saved state, worker-start
 failure, cancellation during nonce admission, backend/update handoff and the
 distinction between a durably consumed nonce and merely displayed readiness.
 `winapp/tests/test_watcher_continuation.py` already covers the consumed-marker
 gate, nonce/profile mismatch, bounded continuation timeout, ordinary restart
 isolation, key handoff after admission, cancellation and update continuation
-errors. Treat those real-owner tests as the primary A9 evidence; add a fixture
+errors. Treat those real-owner tests as the primary continuation evidence; add a fixture
 only for a specific missing transition exposed by hosted fault injection.
 
 Flight capture is owned by `DesktopCapture` in
@@ -376,14 +243,12 @@ policy, while recorder stop/finalize has a separate 15-second join. That exact
 live recorder must re-read the terminal metadata checkpoint before analysis.
 Photo-only and abandoned plans complete without opening telemetry files;
 restored report-enabled sessions retain the existing saved-session analysis
-path. Tk Finish requests and verifies its cutoff through the existing
-background finalization owner so a held journal does not block its UI thread.
-UTC is stopped but does not write photos or reports, so a retired UTC reader no
-longer holds this scoped drain. UTC remains part of exit/update lifecycle
-safety. Review must preserve accepted photo receipts, recorded samples, exact
-destination authority and safe revoke ordering. The hosted installed-update
-fixture exercised authentic upgrades and backend switches, but no interactive
-user-installed application smoke or live simulator was exercised.
+path. Qt Finish uses the existing background finalization owner so a held journal
+does not block its UI thread. Stop UTC without extending the scoped photo/report
+drain for an unrelated retired UTC reader. Exit/update still requires its
+lifecycle fence. Preserve accepted receipts, recorded samples, exact
+destination authority and safe revoke ordering. A hosted installer test does
+not replace interactive installed smoke or live simulator evidence.
 
 Legacy Revoke and local abandonment use `ImportBindings.legacy_revoke_blockers()`
 to pair the binding ledger and `JobStateStore.inspect_jobs_for_target_change()`
@@ -404,14 +269,8 @@ owner. The process-wide lane keeps DLL discovery/loading, native reads and the
 lock-taking diagnostics copy under one physical owner. Its 1.5-second caller
 deadline returns no coordinates or diagnostics; the slot stays occupied until
 the real operation exits. Startup no longer performs DLL path discovery ahead
-of this deadline. Hosted Windows pre-fix run
-[46448970098](https://github.com/klusik/PHP_gallery/actions/runs/46448970098)
-at `d66e3acc` reached the held native call and failed with
-`Optional SimConnect read blocked screenshot upload.` The corrected synthetic
-behavior is covered by the 39/39 Windows liveness selection at interim
-candidate `434653fa` above. This does not establish behavior against an
-interactive user-installed application smoke or live simulator. The hosted
-installed-update fixture does not exercise SimConnect. `test_flight_watch_drain.py` verifies the
+of this deadline. Use current synthetic isolation fixtures and separately establish installed
+Windows and live simulator behavior. `test_flight_watch_drain.py` verifies the
 Watcher upload proceeds without stale coordinates and a concurrent request
 cannot start another physical read; `test_simconnect_flight.py` verifies the
 bounded caller and physical slot retention.
@@ -425,8 +284,7 @@ owners. Statuses are scoped to the evidence named in each row; a narrow
 implemented invariant does not by itself satisfy a different row's named
 behavior or external acceptance boundary.
 
-The [original change evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#change-evidence)
-retains past run identities and corrections. Current initial discovery remains
+Initial discovery remains
 fail-closed; partial recursive discovery requires a proved initial baseline.
 Preserve durable FIFO, incomplete-scan freshness barriers and the Finish gate.
 Slow recovery reads happen outside the journal lock followed by exact snapshot

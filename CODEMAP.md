@@ -110,9 +110,3 @@ Windows install evidence and portable fixtures have separate scopes.
 - `tests/smart_gallery_cycle_placement_test.php`: mixed-cycle bounds, placement
   defaults/order, hierarchy preflight, side-panel/no-JavaScript, and translation
   contracts.
-
-## Historical navigation
-
-The [pre-consolidation map at develop b602cee0](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/CODEMAP.md)
-preserves older ownership snapshots, implementation phases and route-by-route
-lists. Consult current source and the topical contracts above for live policy.

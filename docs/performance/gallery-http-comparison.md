@@ -101,15 +101,11 @@ session value is removed before request evidence serialization. No session value
 or session-value hash is emitted. Temporary response headers remain private and
 are removed with their per-response temporary directory.
 
-Earlier runner revisions hardcoded PHPSESSID and sent a prechosen token even
-when the application used another cookie name. Those `same` labels do not prove
-same-session transport and must not be reused as same-session or session-lock
-contention evidence. Fresh cohorts did not send cookies and retain their original
-meaning. Re-measure affected same-session cases with this explicit initialization
-protocol; preserve original results as corrected historical evidence. A tool-only
-commit can reuse a prior fresh source measurement only with separately recorded
-runtime-source equivalence; its earlier SHA never becomes qualification of a
-changed application candidate.
+For older evidence, accept a same-session claim only with the explicit
+`response-initialized-v1` proof. Prechosen or wrong-name tokens do not qualify.
+Fresh cases own their separate cookieless evidence; reuse requires proven
+runtime-source equivalence and never establishes another candidate's
+qualification. [Original correction and evidence boundaries](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/gallery-http-comparison.md).
 
 `tests/gallery_http_compare_cookie_test.php` uses the existing central Python
 locator/process helper to run the offline Python fixture. It imports the actual
@@ -149,5 +145,4 @@ request/3-second connect timeouts, 60-second Git operations and 32 MiB maximum
 response bodies. These bound an explicitly invoked local experiment; they do
 not change application limits or hosted test baselines.
 
-The enclosing implementation batch maintains the corresponding developer
-reference in all four TeX manual source editions.
+Keep the four TeX developer references aligned when the invocation changes.

@@ -2,28 +2,10 @@
 
 ## Status and scope
 
-This document records the B1.3 application contract for the read-only native
-thumbnail batch endpoint. The B2 PHP/HTTP endpoint, B3 strict PGB1 parser and
-transport, session API, cache publication rules and native viewer integration
-are implemented. Their hosted feature checks include owned PHP/HTTP and
-Windows viewer profiles; those checks do not establish target-host acceptance.
-The exact-SHA feature run for
-`8c2418344e2e6bf241eec08b2ed6fc9e4322f3b8`
-([run 43111401537](https://github.com/klusik/PHP_gallery/actions/runs/43111401537))
-passed all six jobs, including the C1 tree HTTP/`LinkingSession` and Windows
-`PhotosWorkspace` diagnostics. BASIC source checks also passed in
-[run 43111401326](https://github.com/klusik/PHP_gallery/actions/runs/43111401326);
-that run is syntax/declaration evidence, not diagnostic measurement evidence.
-These are synthetic/hosted measurements, not FULL qualification, installed
-Windows acceptance, production-host acceptance or staging rollout evidence.
-The current policy defaults batching ON for fresh installations and for
-upgrades without a saved choice; administrators can disable it in Admin >
-Features. An explicit saved choice is retained across updates. Target-host
-acceptance remains unverified and is not inferred from this default.
-
-This specification follows the [B1.1 protocol benchmark](issue_362_b1_protocol_benchmark.md)
-and the [B1.2 HTTP transport benchmark](issue_362_b1_http_transport_benchmark.md).
-It selects the existing binary framed v1 encoding without changing its bytes.
+Binary framed v1 defaults ON for fresh installations and upgrades without a
+saved choice. Admin > Features can disable it. Updates preserve explicit
+choices. Verify target-host and installed client behavior independently from
+synthetic or hosted fixtures.
 
 ## Endpoint and capability
 
@@ -355,82 +337,35 @@ diagnostics only; they omit raw response content and exception text.
 
 ## C1 current-SHA tree diagnostics
 
-The central `issue-362-c1-tree-http` suite runs the existing tree-v1 endpoint
-against an owned copied installation and disposable MariaDB. It records three
-full/unchanged pairs at 500, 2000 and 10000 physical gallery rows. It then
-checks title and parent changes, insertion and deletion, exact-scope revision
-binding, and that a visibility-only change remains unchanged because visibility
-is not in the tree projection. A valid live grant is confirmed before wrong
-scope, wrong issuer, explicit revocation and account removal are refused. The
-connected 403 case keeps the client's previously approved gallery-list scope
-while the fixture downgrades only the current server grant to identity-only;
-this verifies a real HTTP refusal rather than a local client scope precheck.
-For 401, the real client exposes its specific terminal grant-rejection type,
-confirms its session is expired and records that the request started; it does
-not infer the HTTP status from that exception. The paired PHP route sample
-records the actual 401 response. For 403, the client requires a typed response
-error with status 403 and does not attempt legacy fallback.
+`issue-362-c1-tree-http` uses an owned installation and disposable MariaDB.
+Measure three full/unchanged pairs at 500/2,000/10,000 rows. Title, parent,
+insertion and deletion change the revision; visibility alone does not.
+Validate exact scope/issuer, revocation and account deletion. The real client
+starts the 401 request and expires its grant; only the paired route sample
+asserts HTTP 401. For 403, downgrade only the server grant after valid client
+approval, require typed HTTP 403, and refuse legacy fallback for both
+authorization errors.
 
-The owned route returns generic 503 for 10001 rows and for an under-10000-row
-catalogue with four-byte UTF-8 titles exceeding the existing 4 MiB body limit.
-Each case verifies only the first two distinct, advancing 50-row legacy pages;
-it does not replay a fresh 201-page traversal. A separate real
-`LinkingSession` child discovers tree-v1, validates full and unchanged trees,
-falls back from the optional 503 to those pages, and confirms 401/403 do not
-fall back. It retains only booleans and counts.
+The fixture returns generic 503 for 10,001 rows and independently for fewer
+rows with four-byte titles beyond 4 MiB. Check the real client's optional
+fallback to two advancing, distinct 50-row pages instead of a fresh 201-page
+traversal. The report retains exact SHA/base/run, fixture row population,
+sanitized cURL TTFB/elapsed/body bytes, and observed A2 phases. Absent or
+malformed timing is unknown. Header timing excludes body transfer; SQL
+overlaps model/tree and three samples cannot establish percentiles.
+[Exact hosted diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/43111401537)
+at `8c2418344e2e6bf241eec08b2ed6fc9e4322f3b8` provides neither FPM/HTTPS nor
+proxy or installed qualification.
 
-The sanitized run report contains exact source SHA, immutable base, GitHub run
-ID, row counts, cURL TTFB/elapsed/body bytes and allowlisted A2 passive
-`Server-Timing` values when strictly parsed. Missing or malformed values are
-unknown, never zero. Header phases end before body transfer. SQL time overlaps
-model/tree time; do not sum or subtract those values. Three samples do not
-establish percentile tails. Per-record `rows` is the fixture population for
-full/unchanged/overflow requests, not the number returned by a refusal; legacy
-page counts are recorded by the connected proof. Source SHA
-`8c2418344e2e6bf241eec08b2ed6fc9e4322f3b8` passed this diagnostic in
-[feature run 43111401537](https://github.com/klusik/PHP_gallery/actions/runs/43111401537).
-It does not establish provider FPM, HTTPS, proxy or PhotosWorkspace mount
-performance. No TeX manual impact: this is an internal
-measurement owner and adds no user-facing procedure or configuration.
-
-The separate Windows `issue-362-c1-photos-workspace` audit suite mounts the
-production `PhotosWorkspace` with 10,000 flat synthetic root rows through the
-real scheduled Tk event loop. It measures cold full display, a Windows DPAPI
-disk-cache display while the current remote tree is held, then a changed full
-tree reconciliation. Exact row ordering, rename, add/remove results, first-row
-timing, full mount/reconciliation callbacks, poll callbacks, heartbeat gaps and
-aggregate sibling-order lookup count/time/max are retained as numeric evidence;
-there is no machine-specific PASS threshold. It then disconnects during a
-pending mount slice and verifies both stale result generation rejection while a
-new session is current and cancellation after disconnect. The fixture uses an
-actual `LinkingSession`, replacing only its remote tree and media-page calls;
-the production cache performs its real local serialization and DPAPI protection.
-It does not contact PHP, MariaDB or an external server. The exact-SHA feature
-run ([43111401537](https://github.com/klusik/PHP_gallery/actions/runs/43111401537))
-qualified this synthetic diagnostic; installed Windows behavior and production
-latency remain unproven. No TeX manual impact: this internal measurement owner adds no
-user-facing procedure or configuration.
-
-The actual Windows Tk baseline on `d8f6c09e03e144ba352f8250c32fb7bac57e7dc8`
-([run 43109273429](https://github.com/klusik/PHP_gallery/actions/runs/43109273429))
-passed the workspace diagnostic while BASIC failed one declaration-doc type
-finding. This is runtime evidence, not qualification of that source candidate.
-Cold display took 8,710.068 ms and warm disk display 9,866.600 ms; the existing
-ordered-index owner accounted for 4,002.571 and 4,787.130 ms respectively across
-10,000 calls each. Mount p95 was 64.816/80.726 ms, versus 32.954 ms for the
-single observed disk load/decrypt/parse. This identifies repeated sibling
-enumeration during insertion as a measured client cost. The renderer now reads
-the root tail once per render call and appends higher IDs, preserving the
-general ordering path for lower IDs. No persistent index or server cache is
-introduced. The post-change C1 report for
-`8c2418344e2e6bf241eec08b2ed6fc9e4322f3b8` ([feature run 43111401537](https://github.com/klusik/PHP_gallery/actions/runs/43111401537))
-measured cold display at 4,222.154 ms and warm disk display at 3,823.707 ms;
-the 10,000 `_ordered_index` calls fell to zero. Cold/warm mount p95 was
-4.432/4.146 ms. First-row timing was 222.955/124.360 ms versus the baseline
-186.106/119.967 ms, so this result does not show faster first-row display.
-Changed-tree reconciliation was 3,160.253 ms versus 3,185.736 ms. These are
-single hosted synthetic observations, not installed-client performance or
-cross-machine tail latency.
+The separate `issue-362-c1-photos-workspace` result was a historical Windows Tk
+diagnostic: 10,000 synthetic rows, real local DPAPI and event-loop mounts with
+only remote tree/media calls replaced. It checked cold/warm/change and
+disconnect/stale generations. The later exact run removed 10,000 ordered
+root-index calls without a persistent index, and did not demonstrate an
+improved first row. No machine-specific PASS threshold or cross-machine,
+installed or physical display evidence follows. [Exact benchmark,
+environment, basic finding and timings](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/performance/issue_362_thumbnail_batch_v1.md#c1-current-sha-tree-diagnostics).
+[Qt runtime](../WINAPP_GUI_BACKENDS.md) owns current UI qualification.
 
 The PHP stream fixture also removes an independent second photo file after the
 first complete item boundary. It drives the production stream and verified-file

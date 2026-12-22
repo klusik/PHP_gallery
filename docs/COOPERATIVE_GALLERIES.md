@@ -931,128 +931,43 @@ When deployed, use the existing migration lifecycle.
 
 ## Verification
 
-`cooperative_galleries_foundations_test.php` covers A+B+C unanimity, missing
-edges,
-pending isolation, expiry, replay, digest tampering, revision mismatch,
-source-policy
-refusal, departures, generation binding and authenticated encryption.
+Run the centrally discovered cooperative tests through the approved audit
+profiles. Keep service/controller and native browser tests distinct from
+disposable SQLite and substituted transport evidence. None establishes live
+HTTPS/DNS, SMTP, shared-host limits or real MySQL migration/locking behavior.
 
-`cooperative_galleries_storage_test.php` executes the migration's table
-definitions
-with MySQL-specific syntax adapted only for an isolated in-memory SQLite
-fixture.
-It tests durable IDs, peer isolation/rotation/revocation, stale writes, schema
-refusal,
-narrow revocation and deleted-gallery identity reuse. This is not a live MySQL
-migration/concurrency qualification.
+| Owner | Required evidence |
+| --- | --- |
+| `cooperative_galleries_foundations_test.php` | A/B/C unanimity, missing edges, pending isolation, expiry/replay, digest, revision, source policy, departure, generation binding and authenticated encryption. |
+| `cooperative_galleries_storage_test.php` | Real migration definitions adapted only for in-memory SQLite. Durable/reused-deleted-gallery identity, peer isolation/rotation/revocation, stale write, readiness refusal and narrow revocation. |
+| `cooperative_pairing_workflow_test.php`, `outbound_http_transport_test.php` | Real independent services, substituted transport, consent, hostile bootstrap, lost accept/confirm/revoke replies, expiry, concurrent revocation, re-pairing generations, OFF/schema refusal, exact Admin/CSRF/envelope. Controlled DNS/cURL decisions without external requests. |
+| `admin_cooperative_galleries_browser_test.mjs`, `admin_cooperative_proposals_browser_test.mjs` | Production shared modules in isolated Chromium. Friendship and all five proposal actions preserve URL/drawer/input, rebind after replacement, block duplicates and reject late reopened-drawer replies. Exercise source pagination, unrelated reference creation and successful draft reset. |
+| `cooperative_album_sources_test.php` | Actual source policy, model, preparation/controller on disposable SQLite. Inherited access, changed/deleted/cyclic/orphan sources, typed schema refusal before writes, exact scope, paging, projection, OFF, method and Admin. |
+| `cooperative_proposals_exchange_test.php` | Independent SQLite A/B/C and unrelated D, real services/controllers with in-process transport. Missing edges, lost delivery, exact retries, separate decisions, forged/forwarded claims, decline/concurrent decline, changed source, credential generations, unsupported expansion, expiry and OFF/missing/unknown refusal. |
+| `cooperative_activation_test.php` | Shared isolated exchange fixture without rerunning proposal suite. Nonce/edge, incomplete/failed rounds, independent active A/B/C, exact metadata, expiry and unchanged membership renewal, completion retry, source protection, local/remote/concurrent decline, changed B–C generation and OFF/schema refusal. Control expiry without sleeps. |
+| `cooperative_maintenance_test.php` | One-request progress, explicit consent, active-only renewal, fresh no-op, fixed window, lost reply, negative backoff, expired round, concurrent decline, Admin envelope and OFF/no storage. |
+| `admin_cooperative_proposals_test.php`, `cooperative_composition_test.php` | Real review HTML, escaping, exact consent fields, read-only/empty/stale/OFF, native fallback, mutation envelopes, parsed references and scope, duplicate/missing friendship, protection, immutable retry and retained draft. |
+| `cooperative_metadata_test.php` | Real approved disposable A/B/C export: exact allowlist, directed credentials, pending/expired/wrong grant, protection, Unicode, unknown schema, local revoke, OFF without query, read-only and controller method/header/content refusal. |
 
-`cooperative_pairing_workflow_test.php` runs both real pairing services on
-independent
-in-memory databases with an in-process transport. It covers consent, hostile
-bootstrap
-use, retries after lost accept/confirm/revoke replies, expiry, simultaneous
-revocation,
-re-pairing generations, narrow revocation, OFF/schema refusal and real
-controller
-Admin/CSRF/envelope behavior. `outbound_http_transport_test.php` exercises
-production
-transport decisions through controlled DNS/cURL responses with no external
-networking.
-`admin_cooperative_galleries_browser_test.mjs` uses the shared isolated Chromium
-runner
-to exercise production drawer and friendship modules: all actions preserve the
-URL and
-open panel, dynamic replacements stay intercepted, duplicate submits are
-blocked, errors
-and refresh retain input, and late responses cannot overwrite a reopened drawer.
-The PHP
-workflow also verifies actual rendered fragments, explicit acceptance, escaping
-and the
-non-JavaScript fallback. These tests do not qualify live HTTPS or MySQL locking.
+Network verification and remote catalogs persist finite nonce-bound aggregate
+ownership before network I/O. Concurrent requests wait. Failure/crash retains a
+30-second cooldown; successful remote catalogs are spaced one second per group.
+Never extend the verification/media deadlines or let a late response clear a
+newer owner or restore consent. Local reads consume no remote admission and
+remote catalogs are not cached.
 
-`cooperative_album_sources_test.php` exercises actual source policy, local
-model,
-member preparation and Admin controller on disposable SQLite: inherited
-restrictions,
-changed/deleted sources, cycles/orphans, typed schema refusal before writes,
-exact scopes,
-pagination, projection, capability OFF, method and administrator boundaries.
-
-`cooperative_proposals_exchange_test.php` uses independent SQLite databases for
-A/B/C
-and an unrelated peer D, real source/credential/proposal services and actual
-Admin
-controllers. It covers missing direct edges, lost delivery responses, exact
-retries,
-independent decisions, forged/forwarded claims, terminal decline, changed
-protection,
-credential generations, concurrent decline, unsupported expansion, expiry, OFF
-and
-missing/unknown schema refusal. Transport is an in-process substitute: live
-HTTPS and
-MySQL concurrency are not qualified by this fixture.
-
-`cooperative_activation_test.php` reuses the shared isolated exchange fixture
-without
-rerunning the proposal suite. It verifies nonce/edge rejection, incomplete and
-failed
-rounds, independently activated A/B/C, exact metadata authority, expired lease
-denial,
-renewal without membership changes, completed retry identity, source protection,
-local/observed remote decline, concurrent local decisions, changed B-C
-generations and
-feature/schema refusal. Expiry scenarios use controlled fixture state without
-sleeps.
-Live HTTPS and MySQL locking still require deployment qualification.
-
-All tests are discovered by the central audit. Run the audit profiles prescribed
-in AGENTS.md; do not substitute individual test loops.
-
-Network verification and public remote catalog reads reserve finite nonce-bound
-ownership in the existing group aggregate before contacting peers. Concurrent
-requests wait; failed/crashed operations retain a finite thirty-second cooldown.
-Successful remote catalogs have one-second admission spacing per group. These
-reservations cannot extend the fixed verification or media-ticket deadline, and
-late replies cannot clear a newer owner or restore withdrawn consent. Local
-catalog
-reads do not consume remote admission. No remote catalog cache is used.
-
-`cooperative_maintenance_test.php` verifies one-request progress steps,
-explicit-consent
-boundaries, active-only renewal, no-op fresh leases, fixed renewal windows,
-restart after
-lost responses, negative-consent backoff, expired round replacement and
-concurrent decline.
-It also exercises the actual Admin action envelope and capability-OFF no-storage
-behavior.
-
-`admin_cooperative_proposals_test.php` covers real review HTML, escaping, exact
-consent
-fields, read-only/empty rendering, UI mutation envelopes, stale submissions,
-capability
-OFF and the no-JavaScript fallback.
-`admin_cooperative_proposals_browser_test.mjs` exercises
-all five proposal action types, repeated dynamic controls, unchanged URL/open
-drawer,
-errors and stale completion after reopening with the real shared browser
-modules.
-
-`cooperative_composition_test.php` covers reference parsing, scopes,
-duplicate/missing
-friendships, protected sources, immutable retries, canonical UI responses and
-retained
-HTML drafts. The cooperative browser fixture covers reference/compose actions
-and draft
-preservation across source pagination, unrelated reference creation and
-successful reset.
-
-`cooperative_metadata_test.php` exercises real metadata export from disposable
-approved
-A/B/C installations: exact response allowlist, directed credentials,
-pending/expired and
-wrong grants, protected source refusal, Unicode bounds, unknown schema, local
-revocation,
-OFF-path query avoidance, read-only behavior and actual controller
-method/header/content
-refusals. Success-path transport remains a service-level fixture, not live HTTPS
-qualification.
+For cooperative media acceptance, `cooperative_content_admission_test.php`
+covers finite catalog ownership, success spacing, expired/failed owner recovery,
+concurrent readers, and stale responses after withdrawal. The content,
+completion and public Chromium owners cover independent source attribution,
+pagination, isolated refusal/retry, exact one-day captured-mail expiry and
+A+B to A+B+C requiring new consent and A–C trust. The derivative-bytes owner
+checks JPEG/WebP metadata stripping, progressive scans, malformed/oversize/
+animated/trailing refusal, supported path/extension collision handling and
+exclusive cache identity before rename/delete. Shared thumbnail identity-budget
+tests retain 10,000 unrelated rows, bounded candidates and literal wildcard/
+Unicode checks. Picture Manager copy retains owned encoded bytes under new
+names without regeneration. Both renderer modes and current Lightbox are
+separate registered coverage. Deployment uses separately provisioned HTTPS
+installations, actual migrations/derivatives and configured email; isolated
+fixtures cannot prove cross-server concurrent MySQL/HTTPS or inbox delivery.

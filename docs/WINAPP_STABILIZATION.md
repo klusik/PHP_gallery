@@ -71,7 +71,7 @@ boundaries. Retired Tk paths are historical.
 
 ## Current-source wait-for and publication map
 
-This map records source-level nesting reviewed for the current A0.2 checkpoint.
+This map records source-level ownership and acquisition order.
 It complements the wider historical inventory in
 [`WATCHER_LIVENESS.md`](WATCHER_LIVENESS.md#ownership-and-lock-graph). A held
 resource or nested lock is not, by itself, evidence of a deadlock. The arrows
@@ -82,14 +82,14 @@ acceptance evidence.
 
 | Owner path | Observed wait/order and reverse-path review | Boundary and remaining unknown |
 | --- | --- | --- |
-| Tk/Qt mode and config (`mode_coordinator.py`, `config_snapshot.py`, Tk/Qt Settings owners) | `GuiModeOwner._lock` serializes work admission and explicit save. Save enters `ModeCoordinator._gate`, reserves transition admission, then holds the vault transaction while the sole `ConfigStore.mode_transaction` performs fresh checks, save, and readback. Presentation reads the immutable cached view without these locks. In the reviewed owner path, config/vault work does not re-enter the GUI owner or start transport. | Config/vault publication is authoritative and can synchronously wait on local storage. No inverse cycle was established in these paths; bootstrap and secondary Tk preference owners still need separate held-owner coverage. |
+| Qt mode and config (`mode_coordinator.py`, `config_snapshot.py`, Settings owners) | `GuiModeOwner._lock` serializes work admission and explicit save. Save enters `ModeCoordinator._gate`, reserves transition admission, then holds the vault transaction while the sole `ConfigStore.mode_transaction` performs fresh checks, save, and readback. Presentation reads the immutable cached view without these locks. In the reviewed owner path, config/vault work does not re-enter the GUI owner or start transport. | Config/vault publication is authoritative and can synchronously wait on local storage. No inverse cycle was established in these paths; bootstrap and secondary preferences still need separate held-owner coverage. |
 | Linked transport and renewal (`watcher/workers/watcher.py`, `imports/manual_upload.py`, `linked_upload.py`, `linking/core.py`, `credential_store.py`) | Import acquires the profile `UploadPipelineLease`, then its GUI admission and exact `LinkedTargetLease`; Watcher prepares the target lease before its worker acquires the profile pipeline lease. Both lease acquisitions fail fast. `LinkingSession` serializes per-session requests and the process fair transport gate admits one physical HTTP worker. Rolling credential renewal uses the credential-store mutex through token exchange and vault commit. Transport-slot release follows actual worker/socket completion, even if a waiting caller withdraws or times out. | These are physical/process-wide and cross-process fences, not GUI busy flags. DNS/native transport can outlive caller observation. The distinct lease acquisition phases do not wait on one another; source review found no transport callback that takes the mode/config save path while holding the transport gate. Physical DNS/TLS/server completion remains unknown. |
 | Watcher recovery and journal (`watcher/workers/watcher.py`, `watcher/queue.py`, `state_store.py`) | The consumer's logical `_recovery_gate` serializes head consumption against recovery decisions; `WatchQueueStore.lock` protects in-memory queue transitions. Complete journal RMW then takes `accepted_work_owner` (process state mutex followed by the native profile/files owner), publishes and reads back before changing the committed projection. The producer uses the same queue/journal owner for durable admission. `ActivityWriter` uses its separate Activity-only lock and does not take the accepted-work owner. | These locks serialize different state and do not prove a cycle. The reviewed accepted-work owner does not call back into the Watcher recovery gate. A blocked filesystem operation can retain the queue and cooperative owner; review/retry remains fail-closed and sources remain retained. |
 | Optional Activity and caches (`state_store.py`, `gallery_media_cache.py`, `gallery_catalogue_cache.py`) | `ActivityWriter` drains its bounded memory queue on a daemon thread and publishes under `_activity_history_owner`; it never owns accepted Import or Watcher work. Media cache publication holds its process RLock and cooperative filesystem owner across cache I/O; catalogue cache has its own single writer. | Activity/cache data is optional projection or optimization. A slow cache can serialize cache users, but is not accepted upload authority. A stalled file provider can delay that owner; exact provider recovery is not inferred. |
 | Native reads and UTC (`qt_read_lane.py`, `simconnect_time.py`) | `QtReadLane` reads the terminal slot under a short lock, releases it, and then calls the GUI receiver. The UTC worker's stop and per-setter gates cover admission only. Native open, write and close keep the physical connection after those gates are released. | A generation fence withdraws presentation while the original worker continues to own its I/O. A stop request withdraws future setters while the physical connection drains. |
 | Flight finalization and recorder (`flight_ui.py`, `flight_recorder.py`, `flight_jobs.py`, `flight_workflow.py`) | Flight UI holds a `WorkspaceLease` for the flight workspace. Recorder writes samples and checkpoints under its recorder/checkpoint owner; report-enabled finalization waits for recorder exit and exact terminal `session.json` readback before analysis. `FinalizationWorker` owns its own progress RLock and does remote delivery outside the completion-file publication. `SessionPlan.save` now requires file fsync and exact reload; saved-report sidecar publication requires fsync/readback after status-reconciled delivery. | Recorder terminal readback is a logical completion witness; the current recorder writer does not fsync its metadata/sample writes, so this does not establish power-loss durability. Native SimConnect close can outlive the 15-second caller wait; session/queue ownership stays retained. Remote commit after a lost response is resolved only by stable report status, never blind replay. |
 | AI worker and server claim (`ai/worker.py`, `app/models/ai_image_analysis.php`) | The worker observes heartbeat exit before releasing its mode admission. Server heartbeat, queue selection, and failure lock the job rows. Success locks the parent image before the job and metadata. Reset locks affected parent images in ascending order before the job and metadata rows. | The job-only paths never acquire a parent-image lock. A lost reply leaves the old worker without proof of a live claim. The server can only reassign an expired claim and refuses later writes by the old token. |
-| Updater and GUI event boundary (`watcher/ui/settings/shutdown.py`, `watcher/ui/settings/updates.py`, `qt_update.py`, `qt_capture.py`, `qt_application.py`) | Tk shutdown/update captures the request on Tk, runs checkpoint/lease/continuation preparation on its worker path, and returns via generation-fenced `after` callbacks. Qt updater runs installer verification/checkpoint callback on its update lane and returns through queued events. Watcher/Import/AI/Flight owners are quiesced or checkpointed before install/restart; continuation uses the flight workspace lease and a fresh exact reload. | Callback delivery controls presentation, not physical owner exit. Timeout/cancel leaves accepted owners and sources retained; no GUI queue event proves a worker stopped. Native tray/taskbar outcome, process termination under a stuck provider, and actual installer handoff remain external acceptance boundaries. |
+| Updater and GUI event boundary (`qt_update.py`, `qt_capture.py`, `qt_application.py`) | Qt updater runs installer verification/checkpoint callback on its update lane and returns through queued events. Watcher/Import/AI/Flight owners are quiesced or checkpointed before install/restart; continuation uses the flight workspace lease and a fresh exact reload. | Callback delivery controls presentation, not physical owner exit. Timeout/cancel leaves accepted owners and sources retained; no GUI queue event proves a worker stopped. Native tray/taskbar outcome, process termination under a stuck provider, and actual installer handoff remain external acceptance boundaries. |
 
 ## Persistence authority and repair inventory
 
@@ -112,7 +112,7 @@ The workflow selector is exact and already installed. The central registry
 constant `AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS` in `scripts/audit_winapp.php`
 is an explicit fixed list, not discovery of all WLA-related tests. It includes
 transport observation/lost-reply, recorder terminal checkpoint, explicit
-photo-only drain, held/retired UTC and recorder ownership, Tk/Qt Watcher drain,
+photo-only drain, held/retired UTC and recorder ownership, Qt Watcher drain,
 and report/lease regressions. It does not imply tests for every issue item or
 the proposed 100-toggle native lifecycle sequence. Verify the constant against
 the candidate before dispatch; it can drift independently of prose.
@@ -123,39 +123,21 @@ On feature ref,
 viewer slices and two native restart subgroups). Physical MSFS and installed
 predecessor compatibility have their own acceptance procedures.
 `profile=watcher-recovery`, `watcher_liveness=true` selects
-`php scripts/audit.php --suite=winapp-watcher-liveness` on Windows Tk/Qt; the
+`php scripts/audit.php --suite=winapp-watcher-liveness` on native Windows Qt; the
 selector is an exact registered selection, not the complete inventory. Use it
 for focused native liveness only after confirming the tests are actually in
 that suite on candidate. The workflow's `watcher_capacity_benchmark` is a
 separate opt-in benchmark and does not qualify reliability. Each runtime run
 below records its exact source checkpoint and evidence scope.
 
-## Initial source qualification
+<a id="initial-source-qualification"></a>
 
-The initial source batches covered specific admission races: updater
-construction and pre-entry refusal,
-an admitted updater retaining its own terminal, linked transport retaining its
-slot after target entry, and Qt read lane retaining its admitted buffered
-terminal. Runs `46639896741`, `46644693608` and `46648971883` passed the source
-and qualification jobs at those checkpoints. Later sections record the actual
-hosted runtime, installed updates and database qualification.
+<a id="open-criteria-at-the-a84-checkpoint"></a>
+<a id="remaining-acceptance-under-qt-first"></a>
 
-Windows installed updates use the separate `gallery` profile. The outstanding
-real MSFS acceptance from #455 remains separate from the native fixture runs.
-Injected barriers can establish owner and event-loop ordering under controlled
-conditions. Real simulator, driver, filesystem and provider release still
-requires evidence from those systems.
+[Source and prior acceptance evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_STABILIZATION.md#initial-source-qualification).
 
-## Open criteria at the A8.4 checkpoint
-
-The historical starting point at `d3a643b41dd49ca3e87004a9638cacfb42d7313f`
-had 19 of 57 #458 criteria checked. Keep the
-[original owner-by-owner criteria and evidence classifications](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WINAPP_STABILIZATION.md#open-criteria-at-the-a84-checkpoint)
-as checkpoint provenance. Current completion still needs applicable hosted or
-physical evidence. See [#458](https://github.com/klusik/PHP_gallery/issues/458)
-and the [finding-to-test crosswalk](#finding-to-test-crosswalk).
-
-## Remaining acceptance under Qt-first
+## Open native and provider acceptance
 
 [Original Qt-first dispositions and retained acceptance items](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WINAPP_STABILIZATION.md#remaining-acceptance-under-qt-first)
 describe the former dual-runtime policy. Review outstanding shared reliability,
@@ -229,21 +211,13 @@ The exact checkpoint passed [BASIC](https://github.com/klusik/PHP_gallery/action
 [both desktop regressions](https://github.com/klusik/PHP_gallery/actions/runs/46726708146),
 and [18 predecessor install scenarios](https://github.com/klusik/PHP_gallery/actions/runs/46727539960).
 
-### Pinned pre-change workload
+<a id="pinned-pre-change-workload"></a>
 
-Run 46782989868 kept all WinApp runtime bytes from
-`9779d8a8e44a810109eab6fc78568d571bddfce6` and substituted only the current
-workload fixture from `092dbe42d84a4283fb30894f30d40f88c3906c29`. The pinned
-audit selected 144 cases and passed all of them. Its mixed Watcher workload
-covered 10,805.5 virtual seconds, 52 accepted originals, 39 confirmed upload
-receipts, 52 terminal dispositions and zero duplicate dispatches. All originals
-were byte-exact. The queue peaked at 44 pending entries and 54,631 journal
-bytes. These observations establish a baseline for behavior already present
-before #458. The older registry did not select the newer combined restart
-scenarios or the UTC preference, Settings and Import regressions.
-[Pinned baseline proof](https://github.com/klusik/PHP_gallery/actions/runs/46782989868).
+[Original pinned pre-change workload](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_STABILIZATION.md#pinned-pre-change-workload).
 
-## First local follow-up
+<a id="first-local-follow-up"></a>
+
+## UTC, transport ticket and updater ownership
 
 - **WLA-001/002:** Keep one physical UTC owner and latest eligible demand.
   Stop fences later setters; an admitted native call retains ownership through
@@ -261,7 +235,9 @@ Tcl, paused-consumer, worker-rotation and refused-start fixtures. The
 checkpoint needed a corresponding Qt transmit journey, additional synchronous
 close/admission inventory and real simulator evidence.
 
-## Persistence, cache and legacy transport follow-up
+<a id="persistence-cache-and-legacy-transport-follow-up"></a>
+
+## Persistence, cache and legacy transport
 
 - **WLA-011:** Bound Activity under its own cooperative sidecar owner. Preserve
   legacy history as read-only seed/fallback. Corruption stays local to Activity;
@@ -289,7 +265,9 @@ close/admission inventory and real simulator evidence.
 [Pinned evidence and exact limits](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/WINAPP_STABILIZATION.md#persistence-cache-and-legacy-transport-follow-up) retains the
 original per-dialog and retired frontend observations.
 
-## Safe recovery and provider follow-up
+<a id="safe-recovery-and-provider-follow-up"></a>
+
+## Startup recovery and bounded provider handling
 
 - **A5, Watcher journal.** A transient I/O error after synchronized atomic
   replacement permits one exact verification read under the same cooperative
@@ -306,7 +284,7 @@ original per-dialog and retired frontend observations.
   the completed journal. The harness observes the worker's action counts.
   The original 13-wave, ambiguous lost reply and native GUI cases remain
   separate. No TeX manual impact for this hosted-only evidence extension.
-- **A8.4, unattended native restart.** The Tk and Qt fixtures hold Activity
+- **A8.4, unattended native restart.** The native fixture holds Activity
   and interrupt a retry-row read after synchronized publication. The first
   owner exits with one receipt and a durable Retry-After at the FIFO head.
   The fixture reverses the two pending paths on disk, leaving the ordered item
@@ -320,12 +298,6 @@ original per-dialog and retired frontend observations.
   first row's disposition while the next row continues to an exact receipt.
   This journey also exercises a held Activity sidecar and a transient queue
   readback failure. No TeX manual impact for this hosted-only case.
-- **A6, Tk startup Finish.** A transient inspection error retries through
-  the existing Tk flight poll for up to 60 seconds, with a two-second delay.
-  Only one inspected binding and generation can admit its uniquely verified
-  Finish. The restored worker provides live Review for the exact head.
-  Explicit action cancels the startup offer. An invalid journal or ambiguous
-  session identity stays available to review.
 - **A6, Qt ordinary startup Finish.** When profile inspection offers a
   recoverable capture, the existing Qt command lane inspects exact saved
   work. The validated session, binding and positive cutoff must still match
@@ -363,86 +335,55 @@ original per-dialog and retired frontend observations.
   goes through the existing report-status reconciliation. The original PDF,
   expected checksum and receipt identity remain authoritative. DNS, headers,
   and sends retain their existing socket behavior.
-- **WLA-016, Tk updater identity.** Installation inspection now runs inside
-  the admitted handoff worker before Watcher checkpoint preparation. Source
-  mode offers the existing cached verified installer through Tk without
-  pausing Watcher. A real Windows registry or lease stall has separate
-  acceptance coverage. No TeX manual impact from moving the inspection.
 - **WLA-019, recorder release.** Failed native close keeps the same handle
   and fences sampling and reopen. Shutdown retries that handle with bounded
   delay. The recorder publishes `recording_ended` after close and terminal
   checkpoint readback. A report that depends on that recorder waits for it;
   photo-only drain does not. Fixtures use simulated native release.
 
-## Runtime recovery follow-up
+<a id="runtime-recovery-follow-up"></a>
 
-- **A6.2 and A6.9.** The current Tk and Qt Import status observes cached facts
-  for its exact FIFO head. It shows the retry reason and known deadline, then
-  clears after progress. Pause and Cancel keep their own presentation. A
-  repeated unchanged fault retains its durable retry history and one Activity
-  warning per condition.
-- **A6.3.** Both frontends send Pause, Resume and Cancel to the shared Import
-  worker. It observes Pause and Cancel again at the last pre-dispatch checkpoint,
-  before the write-ahead mutation marker. Withdrawal preserves the original and
-  avoids spending a retry. Resume keeps the original FIFO head. An already
-  admitted request retains its owner through the normal receipt path.
-- **A6.3 and A2.5.** Qt retains an explicit Exit or Restart while its Settings
-  write or connection test is the only blocker. Settings publishes the exact
-  command generation and save outcome to the shell. Readback permits the
-  original close admission. A failed save preserves the editable draft.
-  A newer close choice supersedes the earlier one. Changed Settings work
-  or a new competing owner cancels the queued action.
-- **A1.3 and A1.4.** Both startup switches submit only the requested preference
-  to the existing Settings writer. Windows registration finishes in that same
-  background work after verified local readback. A refused save restores the
-  last verified choice, while a registry failure leaves the newly saved choice
-  and a distinct visible error. Separate hosted fixtures hold both adapters.
-- **A1.4.** Saving the language, selected backend or thumbnail batch requires a
-  synced staged file and exact destination readback. A verified late replace
-  error can settle the same choice. A transient read error allows one more
-  read. Divergent bytes remain a refusal with no repeated replacement. These
-  preferences cannot grant upload access or modify protected credentials.
-- **A1.4.** A thumbnail batch choice uses the local preference writer in both
-  Settings frontends. A proven temporary sharing refusal gets a bounded retry
-  for the same choice. A terminal refusal keeps the draft selectable. The
-  verified saved size remains effective until the new selection is read back.
-- **A1.3 and A1.6.** Tk keeps one freshly verified, explicit gallery choice in
-  the picker while the Settings worker publishes it for an initialized profile.
-  Workspace verification precedes the remote read. The Settings worker checks
-  the retained-work ledger and the mode owner rejects a superseded view.
-  Presentation waits for the result. No TeX manual impact for moving existing
-  validation and protected publication off Tk.
-- **A1.3 and A1.6.** The Qt Watcher folder shortcut displays the cached saved
-  path when it opens the picker. It submits the one selected field to Settings
-  and updates the label from verified readback. The native fixture holds the
-  writer while Qt responds and checks that refusal preserves the old path.
-- **A1.3 and A1.6.** The Qt Settings connection label reads the immutable
-  mode snapshot. The current mode check and authenticated test run together on
-  the read lane. The fixture holds the mode owner and verifies that a stale
-  API-key presentation cannot authorize the legacy test.
-- **A1.3 and A1.6.** Choosing the saved API key in Tk and Qt uses a physical
-  Settings writer. Repeated selection leaves one request pending. The writer
-  keeps competing upload and installer work fenced until the mode reads back.
-  Tcl still dispatches callbacks and Qt can open Activity while publication is
-  held. No TeX manual impact for
-  moving the existing authorized mode choice off the event loop.
-- **A1.3 and A1.6.** When an explicit Tk connection test verifies a working
-  endpoint spelling, the Settings worker checks the accepted connection and
-  saves its route. The existing deferred close can follow the same write.
-  The saved endpoint becomes visible after readback and a newer unsaved edit
-  stays available. No TeX manual impact for moving the route write off Tk.
-- **A6.3.** Tk keeps one ordinary Restart or Exit through the same Settings
-  wait. The existing event pump resumes the normal checkpoint against the
-  verified saved generation. Failed saves, conflicting newer work, and
-  explicit Stop invalidate the deferred intent.
-- **A6.3 and A2.5.** Tk and Qt retain one Exit or Restart during cancellable
-  Watcher startup. The shell asks the current start owner to cancel and waits
-  for its terminal acknowledgement. Ordinary close rechecks the remaining
-  owners before acting. A new startup generation invalidates the old close.
-- **A6.3 and A2.5.** Both shells retain one ordinary Exit or Restart behind
-  the exact admitted Finish. Inline text names the pending action. The shell
-  waits for successful completion and physical release before re-entering
-  normal close admission. A failed, cancelled or replaced Finish withdraws it.
+## Runtime recovery and owner coordination
+
+- **A6.2/A6.9, Import status.** Tk follows the [same cached FIFO-head status](UPLOADER_QUEUE.md)
+  as Qt, including Pause/Cancel precedence, durable retry history and one
+  Activity warning per unchanged condition.
+- **A6.3, Import controls.** Qt sends Pause, Resume and Cancel to
+  the shared worker. The last pre-dispatch check precedes the write-ahead
+  marker. Withdrawal preserves the original and retry budget. Resume retains
+  the FIFO head; an admitted request owns its receipt path.
+- **A6.3/A2.5, deferred close.** See the exact Settings, Watcher startup and
+  Finish rows under [Automatic recovery decisions](#automatic-recovery-decisions).
+  Qt Settings supplies the command generation and save outcome; refusal
+  keeps the draft. Tk re-enters the verified checkpoint via its event pump.
+  For either frontend, startup awaits terminal cancellation acknowledgement;
+  ordinary Finish shows the pending close action inline.
+- **A1.3/A1.4, preferences.** Both startup switches submit just their field to
+  Settings. The background owner registers with Windows after verified local
+  readback. Save refusal restores the old choice; registry failure preserves
+  the saved choice and reports a distinct error. Hosted fixtures hold both
+  adapters. Language, backend and thumbnail batch changes use a synced staged
+  file and exact destination readback. A late replace error can settle on
+  verified bytes; one transient read error allows one more read. Divergence
+  refuses without a second replace. No change conveys upload or credential
+  authority. Both Settings frontends preserve the thumbnail draft and prior
+  effective value if the bounded sharing-refusal retry fails.
+- **A1.3/A1.6, Settings lanes.** Tk keeps one freshly verified, explicit
+  gallery selection through workspace verification, remote read, retained-work
+  checks and publication. The mode owner rejects a superseded view, and
+  presentation waits for the result. Qt's Watcher folder picker starts with
+  the cached path, submits one field and changes its label only on verified
+  readback; a held-writer fixture checks refusal and UI responsiveness. Qt's
+  connection label reads the immutable mode snapshot; the read lane checks
+  the current mode together with the authenticated test. A held-mode fixture
+  rejects legacy test admission from stale API-key presentation. Both
+  frontends coalesce repeated API-key selection behind one physical Settings
+  writer; upload and installer work remain fenced until readback. Tcl
+  callbacks and Qt Activity remain responsive. After a successful explicit
+  Tk connection test, Settings validates the accepted endpoint spelling and publishes its route
+  under the same deferred-close path. The endpoint updates after readback and
+  any newer unsaved edit survives. These internal lane moves have no TeX
+  manual impact.
 - **A2.2.** The shared Finish regression holds a real recorder in native
   close. Analysis waits for its verified terminal checkpoint. The same Finish
   proceeds on release and leaves an empty session without a rendered report.
@@ -454,54 +395,29 @@ original per-dialog and retired frontend observations.
   old-server capability refusal preserves the established legacy protocol when
   no pending recovery attempt exists. A temporary capability outage stays
   passive and retries under one cancellable owner.
-- **A2.3 and A2.5.** Tk can retain an ordinary restart while only the exact AI
-  worker remains active. Its Stop request prevents new claims, and the shell
-  observes physical release before closing. A newer explicit Exit replaces the
-  pending Restart. Existing backend-switch and updater admission still apply.
 - **A6.7 and A1.5.** The existing Tk and Qt updater dialogs animate an
   indeterminate indicator during verified installation preparation. The byte
   progress bar remains reserved for downloads. Terminal handoff, failure and
   shutdown clear the animation through the existing UI owners.
-- **A4.2 and A6.9.** If the Tk updater physically exits without a result, its
-  event-loop poll issues one existing failure status and clears preparation.
-  An admitted worker that raises a process-level exception also emits a
-  sanitized outcome. Both keep the verified offer available and suppress
-  automatic installer replay. No TeX manual impact for recovering the
-  existing update dialog when its worker ends unexpectedly.
-- **A6.7.** Tk Support diagnostics can immediately show or copy the cached
-  report during a held log read. One optional reader adds the redacted log
-  excerpt to the matching panel generation. Existing manual text already
-  describes immediate support access during a held optional read.
-- **A6.7.** Both Support reports can distinguish the effective UTC choice
-  from pending persistence without opening the sidecar or contacting the
-  simulator. They report the actual writer, time since the choice and the
-  next retry delay while the save is outstanding. No TeX manual impact for
-  adding these fields to the existing technical diagnostics.
-- **A5.1 and A6.2.** An optional Activity snapshot denied by the filesystem
-  gets one delayed publication attempt under its existing owner. The retry
-  reuses the complete snapshot without adding events twice. Both accepted-work
-  storage and report finalization remain independent of this optional writer.
-- **A3.3.** A verified server retry, including a safe inventory refusal with
-  a valid HTTP 503 Retry-After, uses the current owner's monotonic timer.
-  The existing saved wall deadline covers restart. Focused fixtures cover
-  forward and backward wall-clock changes, status projection and FIFO order.
-  The Retry-After parser also accepts the three HTTP-date representations with
-  the same bounds, including the fixed-width `asctime` date with implicit UTC.
-  Duplicated and folded hints remain invalid. [RFC 9110, section 5.6.7](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.7).
-- **A5.2 and A5.4.** Complete accepted-work ledger publishers check the
-  encoded UTF-8 envelope before replacement and require file fsync. An
-  over-limit or unflushed write keeps the previous readable ledger. The
-  existing binding-first ownership fence remains available after refusal.
-  The repeated large-Import fixture measures full snapshot bytes and checks
-  exact retained histories across a fresh store and binding owner.
-- **A4.2 and A4.6.** Tk catalogue admission preserves an already-started
-  worker through a late start exception. A refused start clears its own
-  admission so the same workspace can retry. The native fixtures check
-  obsolete generation handling and the terminal result of the actual owner.
-- **A4 and A6.** The active Photos viewport in Tk and Qt retains its rendered
+- **A6.7, UTC Support.** Both reports show effective versus pending UTC,
+  actual writer, elapsed time and next delay from cached facts without sidecar
+  or simulator I/O. No TeX manual impact.
+- **A5.1/A6.2, Activity isolation.** One delayed attempt reuses the whole
+  optional snapshot after filesystem denial without duplicating events.
+  Accepted-work storage and report finalization remain independent.
+- **A3.3, retry clocks.** Apply the [queue retry contract](UPLOADER_QUEUE.md#rate-limits-and-automatic-continuation).
+  This includes safe inventory refusal with valid HTTP 503 Retry-After.
+  Fixtures move wall time both ways and check status and FIFO order. Reject
+  duplicated/folded hints; accept all three HTTP-date forms, including
+  fixed-width asctime in implicit UTC. [RFC 9110 §5.6.7](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.7).
+- **A5.2/A5.4, ledger envelopes.** Apply the [accepted-work publication
+  contract](UPLOADER_QUEUE.md#ownership-and-durable-admission). The repeated
+  large-Import fixture measures full snapshot bytes and compares exact
+  histories across fresh store and binding owners.
+- **A4 and A6.** The active Qt Photos viewport retains its rendered
   thumbnails across a typed temporary read failure. `GalleryThumbnailRetry`
   owns the validated server delay, physical release witness and bounded backoff.
-  Both frontends ask it for the next wake and use their native timers to resume
+  Qt asks it for the next wake and uses its native timer to resume
   missing thumbnails. Consecutive temporary failures increase the local wait up
   to thirty seconds. Gallery ownership changes retire stale retries. An
   unclassified error retains its existing safety boundary.
@@ -573,6 +489,8 @@ original per-dialog and retired frontend observations.
   Windows provider callbacks, removable and network disconnects, and Cloud
   Files recall require disposable mounts on the corresponding real host.
 
+[Original retired toolkit fixture paths and edge cases](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_STABILIZATION.md#automatic-recovery-decisions).
+
 ## Automatic recovery decisions
 
 | State and authority | Automatic action | Condition for awaiting review |
@@ -582,7 +500,7 @@ original per-dialog and retired frontend observations.
 | Watcher, Import job or continuation replace synced but first read failed | Re-read under the same cooperative writer and adopt only the complete intended row | Persistently unreadable or divergent evidence retains its bytes and blocks mutation |
 | Read-only projection differs from literal journal | Present verified normalization and compare the next write with the literal file | Malformed original evidence prevents a new empty baseline |
 | Version-two Watcher pending paths appear out of order | Confirm identical path counts, sync and read back the exact damaged journal into one bounded `.watch-drain-repair-witness` in the session, then restore and verify the FIFO order | A temporary witness or publication failure leaves the primary retryable. Changed membership or invalid item/order evidence blocks repair. The witness carries no replay authority |
-| Pending startup Finish with proven original binding and single session | Retry transient inspection with one reader. Both shells can keep observing an exact armed missing journal after the window opens and admit the same verified Finish once | Explicit interruption, force finish, target or scope change, or multiple possible sessions |
+| Pending startup Finish with proven original binding and single session | Retry transient inspection with one reader. Qt keeps observing an exact armed missing journal after the window opens and admit the same verified Finish once | Explicit interruption, force finish, target or scope change, or multiple possible sessions |
 | Accepted Import at restart | Passively restore the exact accepted job, original binding, source selection and journal; never infer work from Activity history or a temp file | Retry is available only after exact binding/source/order validation. A missing order is recoverable only from an untouched one-file predecessor; otherwise retain the job for Review. A confirmed receipt may repair the journal only when it matches the exact accepted item |
 | Explicitly paused Import at restart | Restore the job and pause without starting an upload. One Resume retries a recognized temporary read refusal in the job state, binding or FIFO. Each attempt releases its mode lease before retrying. The admitted worker revalidates the original scope, sources and order | Missing or divergent journal, binding, scope or receipt retains the pause. Abandoned preparation, stale workers and ordinary Retry have no authority to clear it |
 | Import-only profile verification refused at Qt startup | Leave Photos and local history available. Re-observe the saved job, run intent or pause revision, binding and FIFO without opening another page | A divergent or unreadable authority cannot admit the job. A verified pause still awaits explicit Resume |
@@ -593,9 +511,8 @@ original per-dialog and retired frontend observations.
 | Report delivery reply lost | Query status using the exact report ID, original checksum and size. Adopt a verified receipt | Unresolved upload preserves the local PDF and original delivery identity |
 | Installer or ordinary restart checkpoint | Retain active writers until drain and durable exact continuation verify | Unconfirmed nonce, old live owner, or failed publication holds handoff |
 | Explicit Qt Restart or Exit while its Settings operation remains active | Keep one request and observe readiness for the exact Settings generation. After verified completion, re-enter normal close admission | A failed save, replaced generation or competing owner invalidates the request. A later explicit close choice supersedes the earlier one. Provider and installed acceptance need separate evidence |
-| Explicit Tk Restart or Exit while Settings is the only blocker | Keep one request and observe the current Settings generation in the existing event pump | Proceed only when that generation committed successfully and remains current, with no competing owner. Failed save, replaced generation, explicit Stop, or conflicting work invalidates the pending action |
-| Explicit Tk or Qt Exit or Restart during Watcher startup | Request cancellation of that exact startup. Re-enter ordinary close after its terminal acknowledgement | A newer startup generation or another conflicting owner requires fresh admission |
-| Explicit Tk or Qt Exit or Restart during ordinary Finish | Retain the latest explicit close choice and proceed when the same finalizer completes and releases its owners, including verified closure of its temporary Gallery access | A failed, cancelled or replaced finalizer, or a competing write owner, withdraws the deferred close. An unresolved key keeps the existing scoped retry or review reachable |
+| Explicit Qt Exit or Restart during Watcher startup | Request cancellation of that exact startup. Re-enter ordinary close after its terminal acknowledgement | A newer startup generation or another conflicting owner requires fresh admission |
+| Explicit Qt Exit or Restart during ordinary Finish | Retain the latest explicit close choice and proceed when the same finalizer completes and releases its owners, including verified closure of its temporary Gallery access | A failed, cancelled or replaced finalizer, or a competing write owner, withdraws the deferred close. An unresolved key keeps the existing scoped retry or review reachable |
 | Explicit Qt Exit or Restart while only the UTC handle is draining | Retain the latest close choice, keep the event loop responsive and resume ordinary close after the exact UTC reservation releases | A changed UTC demand or reservation, a paused recorder still holding its native handle, or another admitted owner requires fresh close admission |
 | Explicit Qt Exit or Restart while a link command is writing | Wait for that exact credential owner to release. Re-enter ordinary close once if it was the sole blocker | A competing writer or another link generation invalidates the pending close. Pending permission checks can be withdrawn before any credential write is admitted |
 | Confirmed Qt Watcher Reset while a UTC setter still owns its call | Withdraw further corrections. Leave the event loop available while the Reset command waits for native release, then clean only the owned queue | A live writer continues to own its operation. Screenshot originals remain available across the exact Reset |
@@ -604,17 +521,11 @@ original per-dialog and retired frontend observations.
 | Thumbnail batch preference hits a proven temporary file lock | Retry the same latest choice on one local writer. Verify it before making it effective | After the bounded attempts or a permanent refusal, leave the draft editable and keep the last verified value in use |
 | Qt next-launch interface choice hits a proven temporary file lock | Keep the prior verified value and save the exact new choice off the event loop. Retry without an extra confirmation. Let the existing restart owner apply it after readback | Keep the draft available on permanent refusal. Existing Exit, Restart and installer handoff retain priority |
 | Qt close granted while optional Activity is writing | Observe the existing bounded flush budget on the Qt timer and recheck close admission before retiring the writer | A newly conflicting protected owner can still refuse closure. Activity remains writable if closure is refused |
-| Legacy Tk ordinary close after Stop has been requested | Observe required writers on one UI timer and complete the original Exit or Restart after physical release | A slow writer keeps the close pending and its owner is logged once. The existing close-to-tray action can withdraw a draining ordinary Exit. Explicitly retained Force Finish transport keeps its separate bounded exit policy |
-| Legacy Tk AI start with edited settings | Verify the captured configuration on the existing Settings worker before requesting fresh AI mode admission | A failed save keeps the draft. Explicit Stop or a pending Exit withdraws AI launch while the Settings owner finishes its transaction |
 | UTC/recorder close or admitted AI heartbeat still physical | Stop new work and retain the current resource owner while unrelated work uses its own path | The dependent action remains pending while native or network release is unknown |
 | Linked credential no longer fresh | Use supported refresh under the exact existing issuer, account and scope | Expired or revoked consent requires explicit authorization |
-| Temporary saved-link discovery or refresh failure | Both shells use one bounded safe retry after physical release. Refresh retries the original grant only after proven no dispatch and rollback of its local rotation fence | A dispatched refresh with an unconfirmed outcome stays fenced. New consent remains explicit |
+| Temporary saved-link discovery or refresh failure | Qt uses one bounded safe retry after physical release. Refresh retries the original grant only after proven no dispatch and rollback of its local rotation fence | A dispatched refresh with an unconfirmed outcome stays fenced. New consent remains explicit |
 | AI claim or completion reply lost on a recovery-capable server | Read status for the exact saved attempt. Reissue only the same supported claim request. Once a completion has been attempted, observe its result until the original lease resolves | Missing protocol support, changed credential scope or unverifiable local or server state holds the previous attempt. Stop withdraws further admission |
 | Contended optional Photos cache or Activity sidecar | Read through the existing authorized path or continue accepted-work storage under its separate owner | If current authorizing evidence is unavailable, the request remains fenced |
-| Legacy Tk local cache status probe cannot construct or start | Restore the current snapshot to the existing coalesced timer. Keep a worker that entered before the error until its result drains | Replaced session, cancelled generation or disposed workspace invalidates the probe |
-| Tk Photos read worker cannot construct or start | Retry once after a proven refusal while the same view and read remain authorized. Both thumbnail transports keep the pending rows and use the shared viewport retry | After the second confirmed local refusal, the existing scoped retry becomes available. A worker that already entered remains the exact result owner |
-| A current Tk detail worker retires without reporting | Keep the mounted grid and publish one scoped retry action after observing physical exit and draining queued outcomes | An obsolete selection or closed view withdraws the error. A new read still uses the current detail's exact authorization |
-| Tk updater worker retires without completing its visible phase | Settle the preparation indicator once and preserve the verified offer. Leave checkpoint cleanup on its original path | A missing result gives no authority for automatic installation or helper launch |
 | Visible thumbnails partially loaded when a temporary read fails | Keep admitted pixels and retry missing visible rows on one backoff timer after the prior request retires. Honor valid Retry-After | Unknown server pause, unclassifiable response or expired authority remains fenced |
 | Qt album reads temporarily fail while the same gallery is open | Keep that gallery and retry after the monotonic delay and physical release. Preserve current selection and still-authorized Lightbox content | An album or session replacement withdraws the old retry. Refused authorization and unclassified responses require their existing scoped actions |
 | Qt Lightbox opens while the same gallery has a pending thumbnail retry | Serve the selected authorized detail independently. Keep the existing thumbnail deadline and physical-release witness, and resume the original retry when the Lightbox closes | Leaving the gallery or changing the session invalidates its saved retry. An old detail result cannot replace the current photo |
@@ -647,7 +558,6 @@ own authority permits.
 | Tk and Qt close, restart, and close-to-tray | Close-to-tray is a separate explicit choice. Tk `shutdown.py:close` and Qt `qt_application.py:closeEvent` keep the known Settings, Watcher startup or Finish generation and recheck it after physical release. Optional window geometry uses the shared `AsyncLayoutWriter`, which publishes behind its separate profile lease. Ordinary close observes the last submission on the GUI loop and seals the old writer before handoff. | The optional close wait is bounded. An already leased write can finish before its successor publishes. Queued old samples are withdrawn. A missing optional layout never grants or affects accepted-work authority. |
 | Tk and Qt UTC toggle and protected Settings save | Tk `watcher.py` and Qt `DesktopCapture.set_utc_sync` give OFF directly to the shared runtime preference. The worker must release native ownership before the latest ON can start. Readback refusal leaves the explicit runtime choice pending. Both backends keep identity and vault changes under `GuiModeOwner.save` and `ModeCoordinator.save_and_rebind`. | A cold launch after forced process loss can use only a durable preference. Non-UTC Settings callbacks and installed simulator acceptance need separate coverage. |
 | Tk and Qt installer preparation | Tk `UpdateController` and `QtUpdater` use their existing checkpoint owner before the closed-process handoff. A failed, cancelled or stale worker cannot launch the helper. The installer remains tied to its verified size, digest and source. | Installed handoff is qualified for the documented predecessor pairs. A held optional window-layout write and real OS/provider release require separate evidence. |
-| Tk Photos catalogue, thumbnails and detail | `photos/tk/workspace/catalogue.py` owns the current request and snapshot. `NativeGalleryQueueMixin` retains actual workers through late starts and cancellation. While a thumbnail batch retires, there can be one selected detail worker and one pending replacement. Disposal withdraws timers and stale results. | Page, refresh and prefetch retain their existing shared viewer owner. Remote requests still share the fair authenticated session gate, and a pending thumbnail retry still needs its physical release witness. |
 | Qt foreground detail, thumbnails and preload | Active reads retain their physical `QtReadLane`. The presentation generation can withdraw results and keep one replacement request. Foreground detail can use its authorized transport without the contended optional thumbnail cache. Native fixtures verify stale-photo rejection, callback failure and saturated data delivery. | Work sharing one active lane or authenticated issuer capacity waits for that owner. The independent detail path still obeys permission and rendition checks. |
 | Qt preload start is refused before thread entry | Retry the same gallery, grant and retention choice once under the shared Photos limit. If entry already occurred, observe the exact worker through its terminal snapshot | Repeated refusal settles with one inline status. Prior entry consumes the existing admission and is never retried |
 | Import startup, receipt repair and explicit Pause | `inspect_gui_profile_work()` distinguishes a preflight draft, a bound accepted job and an unknown target or FIFO. `ManualUploadThread.request_persistent_pause()` fences the next dispatch. Tk and Qt restore a saved pause and expose Resume for that exact job. The accepted-work owner clears the pause only after it verifies the saved revision, binding, scope and FIFO. | Startup cannot infer a Pause from a legacy record. A matching durable receipt can repair a lagging journal head. Ambiguous or changed evidence retains the original work for Review. |
@@ -747,34 +657,34 @@ dispatch. The oldest waiting original reached 9,005 virtual seconds.
 
 ## Finding-to-test crosswalk
 
-The table maps the historical source paths above to observed behavior in the
-205-selector Windows replay on `f59498d09c439bb2ab977ad71d1254724a1b4a03`.
-Test names below are in its `winapp-selected-ids.json` artifact. The last column
-identifies where the focused evidence stops. [Focused Windows replay](https://github.com/klusik/PHP_gallery/actions/runs/46690549713/attempts/2).
+The [exact finding-to-test mapping](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_STABILIZATION.md#finding-to-test-crosswalk)
+records all case names and excludes later qualification. The 205-selector
+Windows replay at `f59498d09c439bb2ab977ad71d1254724a1b4a03` preserves its
+selector manifest as `winapp-selected-ids.json`. [Focused replay](https://github.com/klusik/PHP_gallery/actions/runs/46690549713/attempts/2).
 
-| Finding | Current evidence and representative hosted test | Residual scope |
+| Finding | Scoped observation | Remaining scope |
 | --- | --- | --- |
-| WLA-001 | Implemented and exercised with a held native transmit and Qt heartbeat in `test_stop_returns_while_native_transmit_is_held` and `test_capture_utc_stop_stays_responsive_during_native_write`. | Full entry-point parity and physical MSFS. |
-| WLA-002 | Implemented single physical owner, held native open/close, and refused delayed starts in `test_manager_retains_owner_through_held_native_open_and_close` and `test_manager_start_failure_fences_late_worker_entry`. | Simulator and driver behavior is external. |
-| WLA-003 | Tested original slot retention after start raises and ambiguous loopback upload in `test_transport_start_exception_retains_admitted_worker` and `test_loopback_upload_lost_reply_keeps_one_ambiguous_dispatch`. | The global physical gate is an intentional mutation and credential fence. A held resolver can delay another session. |
-| WLA-004 | Tested construction failure, stale callbacks, bounded mailbox and independent terminal publication in `test_read_lane_construction_failure_recovers_admission` and `test_read_lane_terminal_is_independent_of_full_data_mailbox`. | A live predecessor can still retain its lane. |
-| WLA-005 | Verified optional filesystem lock bypass for authorized full detail in `test_foreground_detail_bypasses_held_thumbnail_cache_lock`. | The authorized network path still observes physical transport contention. |
-| WLA-006 | Verified explicit Settings persistence while the event loop remains active in `test_write_runs_off_tk_and_result_updates_only_on_delivery` and `test_runtime_settings_save_keeps_qt_responsive_and_guards_storage`. | Complete bootstrap, secondary preferences and held vault parity are open. |
-| WLA-007 | Verified bounded legacy response, stopped polling after ambiguous claim and no contradictory completion in `test_legacy_response_limit_stops_without_route_replay` and `test_ambiguous_ai_success_completion_is_not_reported_again`. | Platform DNS, blocked headers and opaque wrappers can outlive body observation. |
-| WLA-008 | Verified retained AI mode owner during a real held heartbeat thread in `test_ai_worker_retains_active_state_until_heartbeat_returns`. | Process exit requires server-side claim evidence to resolve the last request. |
-| WLA-009 | Verified a shared SimBrief deadline and eligible GET retry in `test_simbrief_total_deadline_stops_a_slow_drip` and `test_simbrief_retries_one_transient_get_within_shared_deadline`. | Provider I/O is injected. |
-| WLA-010 | Verified a slow report reply that requires exact receipt reconciliation in `test_slow_response_body_reconciles_without_upload_replay`. | Only a verified target/report/checksum outcome authorizes a result. |
-| WLA-011 | Verified optional Activity isolation while Import saves and reads back its accepted job in `test_held_activity_sidecar_does_not_block_real_import_save`. | Optional history still follows its independent capacity policy. |
-| WLA-012 | Existing reserve and malformed-read fences exercised by `test_admission_reserve_keeps_room_to_acknowledge_existing_head` and `test_failed_restore_cannot_authorize_empty_initialization`. | Long Import history growth and complete crash-boundary coverage remain open. |
-| WLA-013 | Reproduced a late disposed Qt Music menu and verified its guard in `test_gallery_music_popup_allows_hide_after_native_disposal`. Native Tk detail/slideshow passed `test_page_detail_manual_slideshow_and_close`. | Tk Photos worker and callback fault coverage is partial. |
-| WLA-014 | Verified shared full-detail bypass and its rendition boundary in `test_foreground_detail_bypasses_held_thumbnail_cache_lock` and `test_pixel_limit_fallback_uses_only_authorized_thumbnail_once`. | Thumbnail/batch eviction, authorization and exact media proof retain their existing owners. |
-| WLA-015 | Verified one bounded latest catalogue slot and process exit while an optional write is held in `test_writer_coalesces_process_wide_behind_one_daemon` and `test_held_optional_save_does_not_keep_process_alive`. | Interruption can retain the sole in-progress staging file. |
-| WLA-016 | Verified a real held workspace check during Tk close and updater progress in `test_ordinary_close_keeps_tcl_responsive_during_real_lease_verification` and `test_checkpoint_preparation_does_not_block_updater_poll`. | Held cancellation and all configuration/layout/vault stages remain open. |
-| WLA-017 | Verified responsive cancel and exact `.part` writer retention in `test_cancel_while_download_fsync_is_held_waits_for_worker_completion`. | A physical provider/OS stall can still outlast the caller. |
-| WLA-018 | Verified updater post-admission start exceptions and delayed refused linked target in `test_worker_start_exception_after_admission_keeps_owner` and `test_transport_failed_start_fences_delayed_target`. | Other start paths have their own ownership contracts. |
-| WLA-019 | Verified same recorder retained through failed close and the report checkpoint dependency in `test_native_close_failure_retains_recorder_until_release_is_confirmed` and `test_report_drain_requires_live_recorder_terminal_checkpoint`. | A persistent native failure retains the dependency. |
-| R-001 | Reproduced ticket competition synthetically. Verified stable ticket and later preload backlog with `test_transport_keeps_its_fifo_ticket_across_cancellation_polls` and `test_foreground_stays_ahead_of_sustained_preloads`. | Production starvation and accepted-upload reorder were never established. |
-| R-002 | Reproduced growth of replaceable current snapshots when the Tk consumer pauses. Verified coalescing without control reorder in `test_tk_capture_queue_coalesces_snapshots_without_reordering_controls`. | Bounding the generic lossless stream needs explicit producer semantics. |
+| WLA-001 | Held UTC transmit and native Qt heartbeat | Full entry-point parity and physical MSFS. |
+| WLA-002 | Single physical owner through held native open/close and delayed start refusal | Simulator and driver behavior is external. |
+| WLA-003 | Post-admission start error and ambiguous loopback upload retain ownership | The global physical gate is an intentional mutation and credential fence. A held resolver can delay another session. |
+| WLA-004 | Construction failure, stale callbacks, bounded mailbox and independent terminal publication | A live predecessor can still retain its lane. |
+| WLA-005 | Authorized full detail bypasses optional filesystem contention | The authorized network path still observes physical transport contention. |
+| WLA-006 | Explicit Settings save with responsive event loop | Complete bootstrap, secondary preferences and held vault parity are open. |
+| WLA-007 | Bounded legacy response, ambiguous claim stops polling, no contradictory completion | Platform DNS, blocked headers and opaque wrappers can outlive body observation. |
+| WLA-008 | Physical heartbeat retains AI mode owner | Process exit requires server-side claim evidence to resolve the last request. |
+| WLA-009 | SimBrief shared deadline and eligible GET retry | Provider I/O is injected. |
+| WLA-010 | Slow report reply with exact receipt reconciliation | Only a verified target/report/checksum outcome authorizes a result. |
+| WLA-011 | Held optional Activity while accepted Import publishes and reads back | Optional history still follows its independent capacity policy. |
+| WLA-012 | Journal admission reserve and malformed-read fence | Long Import history growth and complete crash-boundary coverage remain open. |
+| WLA-013 | Disposed Qt Music callback guarded; native Tk detail/slideshow passed | Tk Photos worker and callback fault coverage is partial. |
+| WLA-014 | Authorized full detail bypass and rendition boundary | Thumbnail/batch eviction, authorization and exact media proof retain their existing owners. |
+| WLA-015 | One coalesced latest catalogue slot and process exit despite optional write | Interruption can retain the sole in-progress staging file. |
+| WLA-016 | Held workspace check during Tk close and updater progress | Held cancellation and all configuration/layout/vault stages remain open. |
+| WLA-017 | Responsive cancel and retained exact `.part` writer | A physical provider/OS stall can still outlast the caller. |
+| WLA-018 | Updater post-admission start error and delayed refused linked target | Other start paths have their own ownership contracts. |
+| WLA-019 | Recorder retained through failed close and dependent report waits for checkpoint | A persistent native failure retains the dependency. |
+| R-001 | Synthetic ticket competition, stable ticket and preloads yield | Production starvation and accepted-upload reorder were never established. |
+| R-002 | Paused Tk consumer; replaceable snapshots coalesce without control reorder | Bounding the generic lossless stream needs explicit producer semantics. |
 
 ## HTTP owner boundaries
 
@@ -804,40 +714,46 @@ real-host throughput; those require the separate fixture and runtime evidence
 tracked by the relevant criteria. No TeX manual impact: this is maintainer
 qualification evidence, not user-facing operation or architecture guidance.
 
-## Hosted checkpoints
+## Installed flight and report acceptance
 
-The [complete checkpoint ledger](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/WINAPP_STABILIZATION.md#hosted-checkpoints)
-preserves every original SHA, run/attempt, artifact, case set, failure, retry
-and boundary. These historical checkpoints use comparison base
-`9779d8a8e44a810109eab6fc78568d571bddfce6`. Evidence is exact-candidate only.
+Retain current provider/recorder/workflow/report/delivery fixtures, including
+`test_simconnect_flight.py`, `test_flight_workflow.py`,
+`test_flight_report.py` and `test_flight_delivery.py`. Installed Windows
+and live simulator are separate. On MSFS 2020/2024 inspect final approach and
+rollout through 100 ft AGL, the 20 Hz capture target, normal cadence after
+15 kt for ten seconds, go-around, unknown speed, pause/disconnect and empty
+native drain. Check camera/location and UTC independently of recorder success.
 
-- `83ea6072`: 167/168 focused and four common broad fixture findings.
-- `fd10f2d0`: 187 native callbacks but rejected order and source findings.
-- `1c8909935`: 190/194 focused; installed profile comparison failed at the Activity sidecar.
-- `36c58a30`: 195/197 focused and 18/18 installed predecessor journeys.
-- `dc956c2a`: 201/202 focused, complete Linux broad, incomplete Windows broad.
-- `d1690369`: 203/203 focused; broad Windows report separate.
-- `29e53afd`: 204/204 focused; one Windows broad assertion failure.
-- `f59498d0`: 205/205 after same-SHA retry, completed broad on both OSes,
-  and 18/18 installed predecessor journeys.
-- `552c2726`: 209/209 focused; Linux broad found untranslated messages.
-  The separate synthetic capacity run measured 19,900 source
-  generations at 17,747,062 bytes. Restore took 5.96 s and replacement with
-  strict readback took 3.00 s. The longest observed Tk timer gap was 635 ms.
-- `71d0239d` and `6653db3d`: passing individual native checks alongside
-  incomplete runs. `dbced1e1`: 268 native callbacks but the parent rejected
-  selector order. `0c3e1e99`: four restart journeys and 217/218 native selections.
-- `d34a7cdb`: BASIC, recovery source and both PHP DB lanes passed.
-  Same-SHA [focused retry](https://github.com/klusik/PHP_gallery/actions/runs/46811774270/attempts/2)
-  retained all 363 canonical IDs with zero skips, failures or errors after an
-  interpreter-finalization crash. The
-  [broad report](https://github.com/klusik/PHP_gallery/actions/runs/46811776730)
-  covered all 2,134 IDs across eleven children on both OSes. The frozen
-  [installer](https://github.com/klusik/PHP_gallery/actions/runs/46811775622)
-  passed all 18 applicable predecessor journeys. The
-  [restart artifact](https://github.com/klusik/PHP_gallery/actions/runs/46811774270/artifacts/15572135356)
-  verifies the original bytes, damaged pending projection repair under a held
-  Activity writer, receipt identities and separate unknown-original retention.
+Under Qt check all four completion rows and reachable actions at 390×560.
+Verify the successful three-second countdown at a monotonic rounding boundary.
+The [original synthetic overlay captures](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#flight-completion-overlays-and-pdf-titles)
+are prior fixture evidence, not proof of current native fit or physical flight.
+
+Print or inspect a fixed closed flight copy in EN/CS/DE/SV: 297×210 mm A4
+landscape, fonts/line clipping, chart axes, wind, gaps and footer. Preserve
+actual source cadence in sparse touchdowns; unavailable fits stay unavailable.
+Check live Windows compact/resized IAS/ALT/V/S, report browser, Ctrl/Shift
+selection, explicit Finish with reports off, local generation/cancel,
+replacement-key upload and passive status after a lost response. Prior PDFs,
+receipts and an unrelated ongoing flight remain intact. Wrong target,
+unsupported capability and failed/revoked key are separate cases. For
+confirmed offline abandonment use a disposable deleted target/key, actual
+inventory 401, retain files through restart and save a new connection.
+Repeat without pending sessions and with active upload/recording workers.
+
+Standalone Stop affects only its capture/UTC/recorder, preserves API key,
+and leaves unrelated AI/Import/preflight active. Confirmed Revoke drains other
+authenticated producers and requires original consent. Do not use a live user
+key for tests. Keep live provider, aircraft/build, exact native upgrade and
+printed acceptance open until recorded. [Original full flight matrix](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/TESTING.md#flight-recording-and-report-delivery).
+
+<a id="hosted-checkpoints"></a>
+
+## Hosted qualification evidence
+
+Require exact-source owned reports from each required lane. Failed/incomplete
+attempts, missing IDs and historical predecessor checks do not qualify a
+candidate. [Original scoped pass/failure and upgrade evidence](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_STABILIZATION.md#hosted-checkpoints).
 
 UTC Stop closes setter admission at the worker fence. An already admitted
 setter can reach the native call while draining. No later setter or competing
@@ -846,26 +762,18 @@ after the click. In held-response receipt tests, release the response after
 retained Stop and lease assertions, or during cleanup. Keep individual event
 loop watchdogs and production transport deadlines.
 
-Historical paused Tk measurements verified replaceable Watcher snapshots
-only. The shared tuple stream's terminal, upload, receipt, refresh and Activity
-control backlog was unbounded. Any future bound requires producer
-classification before delivery and pressure coverage for both policies.
+Coalesce only replaceable Watcher snapshots. A bound on terminal, upload,
+receipt, refresh or Activity events requires producer classification and
+pressure coverage before changing delivery semantics.
 
 ### Retained acceptance limits
 
-- An authenticated WinApp 2.0.8 common-onedir predecessor from Gallery release
-  `v_1.8.8` was admitted for a higher tracked target. The two helper journeys
-  use independent predecessor Tk and Qt profiles, active capture, the exact
-  frozen target and profile/setup readback. The historical matrix recorded
-  `NOT_APPLICABLE` because its tracked target was still 2.0.8. Exact
-  2.0.8-to-2.0.9 migration evidence and protected FULL remain separate.
-- Installed 2.0.7 reports concern MSFS 2020 and 2024 only. The maintainer's
-  export recorded 8,665 valid samples, 148/148 confirmed photographs,
-  completed session and four PDF editions matching manifests and receipts.
-  The 2020 export was unavailable to the audit. A 2.0.8 support report's
-  matching sample count and adjacent SimConnect errors carry no per-flight
-  version. They do not prove physical simulator acceptance for 2.0.8 or the
-  2.0.9 #458 candidate.
-- Synthetic capacity, restart and installed fixture observations do not cover
-  live provider throughput, prolonged Import history, application rendering
-  or native host/provider stalls. Preserve exact owner and candidate scopes.
+- Use authenticated supported predecessor installers with independent profiles,
+  active capture and the exact frozen candidate. Verify profile/setup readback,
+  native migration and protected qualification. [Original predecessor
+  selection and release identities](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/WINAPP_STABILIZATION.md#retained-acceptance-limits).
+- Verify both MSFS 2020/2024 with version-specific installed evidence. Sample
+  totals and adjacent errors without per-flight version do not prove physical
+  acceptance. Synthetic capacity, restart and installer fixtures do not qualify
+  live throughput, long Import history, application rendering or native
+  provider stalls.

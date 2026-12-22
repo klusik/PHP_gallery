@@ -96,22 +96,16 @@ side-panel owner marks its bulk form for the existing delegated AJAX pipeline.
 
 ## Evidence and acceptance
 
-Hosted BASIC checks syntax and declaration documentation only. It does not run
-these regressions, provide performance evidence or qualify browser/database
-behavior. The central PHP tree contains
-`admin_gallery_images_deferred_test.php`;
-the existing Node delegation owner unconditionally awaits its Images queue
-scenarios without changing the protected BASIC registry.
-
-The isolated PHP fixture exercises 0, 1, 50, 500, 1000 and 3001 direct images,
-scope/count, bounded complete canonical rows, withheld thumbnail sources, stale
-settings/order observations, malformed paging and authentication precedence.
-Its shell/full response byte sizes and timings use the same disposable SQLite
-connection and prepared rendering stubs. They measure orchestration/row markup,
-not a full PHP installation, network, image decoding, EXIF or hosting latency.
-The Node fixture exercises production queue admission, real parallel work at
-that boundary, decode/error/timeout settlement, cancellation and the same sizes.
-Physical browser heap and server parallelism cannot be inferred from Node mocks.
+Hosted BASIC covers syntax/declarations. The central PHP
+`admin_gallery_images_deferred_test.php` exercises 0/1/50/500/1000/3001
+direct images, scoped complete rows, withheld URLs, drift, malformed paging and
+authorization precedence with disposable SQLite and rendering stubs. Its
+bytes/timings measure shell and row orchestration. The existing Node delegation
+owner unconditionally awaits production queue admission, concurrent resource
+starts, decode/error/timeout and cancellation at the same sizes. Exact evidence
+and limits remain in the [original fixture record](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/ADMIN_IMAGES_PRELOAD.md#evidence-and-acceptance).
+Hosted BASIC, isolated SQLite and Node results do not qualify live requests,
+browser heap, production DB, actual decoding, EXIF or server parallelism.
 
 Record exact hosted candidates and comparative live timings in the issue.
 Remaining live acceptance must cover cold/warm cache, representative
@@ -121,3 +115,10 @@ desktop and narrow/mobile layouts, broken 403/404 resources, peak request
 concurrency, main-thread response and physical peak memory. Six workers are
 the conservative initial policy; live measurements can justify changing it.
 No claim of sub-second hosting performance follows from the implementation.
+
+For Renamer, use the registered same-directory 171/172/240/255-byte staging and
+cache identity fixtures. Verify pre-confirmation no-op, reviewed plans and
+stale/conflicting apply, interrupted rollback, exact bytes and exclusive
+destination. The browser case holds 35 items across 15/15/5 slices with
+acknowledged progress and one final Images refresh preserving draft.
+Check actual Windows locks and unobscured narrow controls independently.

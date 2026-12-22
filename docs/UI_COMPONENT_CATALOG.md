@@ -157,17 +157,18 @@ popover, mounted Admin drawer, contextual help, disclosure, menus and
 specialized full-screen media viewers retain their respective semantics and
 lifecycles. The existing public modal lifecycle still handles its own layers.
 
-## Early migration checkpoints
+<a id="early-migration-checkpoints"></a>
 
-[Original pilot inventory](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/UI_COMPONENT_CATALOG.md#L161-L181) records the first Settings, Gallery editor,
-viewer sign-in, download, upload, description and SimBrief migrations. The
-[Stage 5 audit](#stage-5-migration-audit) and current production census own
-current inventory. Keep native controls and existing authorization, save,
+## Appearance migration invariants
+
+Use the [production inventory](#production-component-inventory). Keep native controls and existing authorization, save,
 retry, focus and download lifecycle owners during appearance migrations.
 Public and editable tags retain separate appearance scopes. Shared feedback
 owns the legacy notice palette; preserve compatibility for remaining users.
 
-## Stage 3 inventory
+<a id="stage-3-inventory"></a>
+
+## Feedback and interaction ownership
 
 [ce272bd9 baseline, findings and Chromium capture](https://github.com/klusik/PHP_gallery/blob/a68b7a57e8c55ee3038915ef9466c72b6d1df3ba/docs/UI_COMPONENT_CATALOG.md#L183-L202). Its fixed-color
 notice defect and then-current consumer list are historical. The current
@@ -176,7 +177,9 @@ Keep empty states local, classify progress by its measured scope, and retain
 native mount, refresh, focus, editing and confirmation behavior. Existing
 download, viewer and upload fixtures own the corresponding interaction proof.
 
-## Stage 4 inventory
+<a id="stage-4-inventory"></a>
+
+## Navigation, table and tag ownership
 
 Use the immutable starting tree to reproduce the source audit.
 
@@ -198,6 +201,8 @@ git grep -n -E 'gallery-row-action|admin-tag-row|tag-selected-pill|tag-suggestio
 | Admin tag entry | `tag-suggestions.js` creates named removable buttons and a listbox with a combobox relationship. Mouse selection and keyboard selection use the same normalized tag payload. | The original field name moves to the existing hidden input. Backspace, separator commit and focus return stay in the entry lifecycle. `quick-photo-tags.js` retains its dedicated popover and authorized save path. |
 | Icon actions and switches | `ui-button.css` owns the quiet icon target and focus appearance. `ui-switch.css` uses Theme semantic roles and keeps its native forced-colors track. | Existing contextual gallery controls, media-player actions, PDF tools, public map controls and the WinApp have specialist owners. Gallery/editor selection checkboxes retain their selection meaning. |
 
+### Public tag appearance and acceptance
+
 Public tag foreground, fill, border, radius, padding, type, gap, hover and focus
 resolve through `--ui-chip-public-*` in `ui-chip.css`. They inherit the same
 installed Theme palette used by previews. Admin entry uses `--ui-chip-admin-*`
@@ -214,6 +219,20 @@ The inspector uses `[data-public-tag-pill]` for links and read-only labels.
 It offers verified card, hero, or photo selectors when available. Passive
 overflow and disclosure remain separate native variants. Managed CSS remains
 a draft until Save overrides, and installed CSS precedence is unchanged.
+
+Review a gallery with more than 20 tags across direct/contained groups,
+unequal use and long names. Verify defaults (most used, disclosure on, 20
+tags, scroll enabled above five rows), synchronized slider/numeric ranges
+(1–200 tags, 1–12 rows), retained inactive values and save/reload. Check
+first paint, group-boundary/exact-limit/display-all variants, alphabetical
+ties, viewport bounds, no horizontal overflow, reduced motion, native
+no-JavaScript disclosure, Escape/focus and dynamic replacement in anonymous
+and authenticated views. Current browser coverage allows 0.02 CSS px per
+coordinate only when checking repeated module initialization. Preserve strict
+geometry elsewhere and exact labels/order. Tag-page columns, rows and design
+must preserve ordinary gallery layout and linked Admin settings navigation.
+Use the registered `gallery_tags.html`, `hero_tag_theme_model_test.php` and
+`tag_page_theme_model_test.php` owners.
 
 ```html
 <nav class="ui-tabs ui-tabs--segments" aria-label="Sort galleries">
@@ -232,17 +251,12 @@ control a panel. A sortable table still uses table semantics, and a linked tag
 list still uses links. Apply the tighter card tag metrics only in the compact
 contexts whose line height controls the number of visible rows.
 
-## Stage 5 migration audit
+<a id="stage-5-migration-audit"></a>
 
-The initial audit used `9348b7b70663031cb2532856df868b1430933b68`. The
-completion baseline is `d436e8d1b155a24b2c1655817364bb0c69d6750c` (1.14.8).
-It includes Stage 5A and 5B, the #522 public asset and HTML work, #549 Admin
-composition and palette isolation, and #575 Configuration Audit and Cron
-asset revision. The source census includes the PHP entry points and renderers,
-browser entry modules, route and aggregate stylesheets, and generated Theme
-rules. The [original findings](https://github.com/klusik/PHP_gallery/issues/297)
-and [Stage 5A and 5B handover](https://github.com/klusik/PHP_gallery/issues/519#issuecomment-7708686886)
-record the earlier snapshots and qualification.
+## Production component inventory
+
+Include PHP entry points and renderers, browser entry modules, route and
+aggregate stylesheets, and generated Theme rules in the source census.
 
 `shared_layout_admin_stylesheet_files()` loads `admin-layout.css` after
 `admin.css` for both Admin and authenticated public documents. The Admin
@@ -271,15 +285,11 @@ php tests/ui_component_ownership_test.php --inventory
 
 Use `--inventory=/path/to/checkout` to review an immutable extracted tree.
 The report records a source path, family, marker, context, appearance owner,
-classification and available verification. The 1.14.8 baseline has 879
-first-party sources (685 PHP, 132 JavaScript, 62 CSS), three installation CSS
-templates and two bundled dependencies. The source guard reports zero
-violations, 2,949 canonical markers, 48 compatibility markers, three legacy
-disclosures (the Archive Policy editor, diagnostics and evidence), two scoped
-passive specimens and 699 native or generic review markers. A `ui-help` that
-uses `details`, a progress label that announces status, and a tab button can
-produce review markers for another family. Several source markers may belong
-to the same rendered element. A single producer may create many instances.
+classification and available verification. Historical source totals and classifications appear in the [original
+completed census](https://github.com/klusik/PHP_gallery/blob/f9bcbcc899c8d82c9d2996d420d5f3aaf6f1734c/docs/UI_COMPONENT_CATALOG.md#stage-5-source-census-checkpoint).
+Generic review markers may reflect a native control used by another family,
+such as a details-based help, progress announcement or tab button. Several
+markers can describe one element, and a producer may create many instances.
 
 The [original F01–F31 census](https://github.com/klusik/PHP_gallery/blob/15844d92bd314b719efa3d74663974030be8f796/docs/UI_COMPONENT_CATALOG.md#L284-L317)
 records the migration and remaining scope at 1.14.8. The sections below report
@@ -321,25 +331,16 @@ destinations and CSRF fields. The pre-asset `setup-gallery.php` bootstrap
 retains embedded CSS. Admin Diagnostics consumes the Theme-paired
 `.account-settings-readiness` compatibility selector. See F22 and F27.
 
-The reviewed packaged `install.php` migration is included with Stage 5B. The
-frozen Stage 5A capacity policy could not resolve this standalone entry point
-for either owner. Its separately qualified #490 entry-point proof allows the
-installer to proceed through the ordinary qualification path. The installer
+The packaged `install.php` is an independently resolved installer entry point.
+Apply ordinary qualification to it. The installer
 uses 44px native controls even during an incomplete application upload. The
 disposable no-JavaScript fixture covers root, nested and locked entry points.
 
-Independent Chromium review used actual renderers and generated Theme colors.
-The dark narrow Overview toolbar measured 77px after the change, down from
-103px. Primary work descriptions measured 9.34:1, up from 2.99:1. The dark
-Viewer Delete control measured 4.75:1 in rest, hover and keyboard-focus states.
-Mobile WebDAV fit within 390 CSS pixels in the final capture. The production
-navigation and Features fixtures check the current-page marker, group
-disclosure, scroll anchoring, focus return and narrow interaction geometry.
-The catalog regression checks the surface variants, danger contrast and row
-heading semantics in the existing Chromium journeys.
-Headless WebKit checked the narrow native date input, keyboard shortcuts,
-focus return, read-only state and no-JavaScript fallback. Physical Safari
-calendar interaction remains outside that evidence.
+Production Chromium checks the current navigation destination, Features
+disclosure/scroll anchoring, focus return and narrow interaction geometry,
+including surface variants, danger contrast and row headings. Headless WebKit
+covers native date input, keyboard shortcuts, focus return, read-only state and
+no-script fallback. Physical Safari calendar interaction remains separate.
 
 ### Admin workspaces and operational tools
 
@@ -347,23 +348,19 @@ The standalone and mounted Gallery editor, Identity, Display, Access, Media
 and Presentation use shared surfaces and native fields. Organizer, discovery,
 migration and renamer keep their existing ownership and completion safeguards.
 The Admin Move dialog uses native radio choices and the existing destination
-routes, with focus return on dismissal. In the actual dark narrow drawer,
-the dialog decreased from 1,641px to 835px and the text contrast increased
-from 1.11:1 to 11.75:1. Copy remains a separate Picture Manager action.
+routes, with focus return on dismissal. Copy remains a separate Picture Manager action.
 
 The gallery tree preserves row identity, native selection and the cached
 drag handle. Visibility options use the anchored disclosure and shared
 pressed-state chrome. Smart Gallery rule edits retain group nesting and
 restore focus after structural changes. API keys and SimBrief keep their
 credential and consent boundaries. The OFP summary uses the server-confirmed
-attachment state. The dark Smart drawer title improved from 1.10:1 to
-13.52:1 and narrow removal controls reach 44px in both dimensions.
+attachment state. Narrow removal controls reach 44px in both dimensions.
 
 Logs, Telemetry, Updates, Patch Notes, Trash and operational diagnostics use
 shared tables, statuses, native controls and dialogs. Read-only fixture output
-retains report, chart and print geometry. The narrow dark report filter improved
-from 1.06:1 to 14.72:1. Storage and Search Diagnostics constrain wide data to
-their table scrollports and fit inside the tested 390px document. Shared Admin
+retains report, chart and print geometry. Storage and Search Diagnostics confine
+wide data to their table scrollports. Shared Admin
 progress measures observed counts or bytes. Preparation, server acknowledgment
 and uncertain outcomes use an indeterminate track and a named status. The
 track aliases in `ui-progress.css` serve cached markup. The layout hook
@@ -386,11 +383,6 @@ geometry remain specialized. The hosted gates complement the matched Chromium
 and headless WebKit renders. Physical device and assistive-technology checks
 remain distinct coverage.
 
-The interim Stage 5B inventory, taken before the archived standalone
-installer amendment, reported 2,873 canonical markers, 48 compatibility
-aliases, two scoped specializations and 695 native or generic markers. It
-reported zero reliable findings and zero recognized legacy markers for that
-snapshot. The 1.14.8 baseline above includes later release and feature work.
 
 ### Gallery Dates and Theme workspaces
 
@@ -398,55 +390,28 @@ Gallery Dates uses the workspace heading, canonical table headers, selected
 row feedback, scoped empty and unavailable states and a named local table
 scrollport. The renderer retains the checkbox for row selection and both named
 date inputs. The date enhancement uses the shared calendar and shortcut actions.
-Matched live PHP Gallery captures at 375–1920 CSS pixels used the same seeded
-EXIF date and native posted values. At 430 px the document's horizontal
-overflow dropped from 146 px to zero. The selection label grew from 18 to 44
-px there. At 1366 px the workspace heading shrank from 162 to 94 px. The
-row containing both date fields and their shortcuts measured about 68 px,
-compared with 58 px on the baseline. Its secondary text can wrap within the
-shared table cells when the viewport or translation requires it.
+Retain the 44 px narrow selection label, responsive heading and room for both
+native date inputs, shortcuts and wrapping secondary text. Compare identical seeded EXIF dates and posted values at matched viewports.
 
-Theme Language uses compact in-flow disclosures for the design field groups,
-pack import, key differences and naming conventions. The pack and diagnostics
-records use shared tables inside named scrollports. Two identical legacy
-CSS blocks in `admin.css` and `admin-gallery-list.css` supplied the same 63
-declarations. The Language workspace retains the needed layout in
-`admin-theme-language.css` and the component owners supply the presentation.
-In live Chromium the desktop disclosure targets grew from about 20 to 30 px.
-The 44 px narrow targets and the existing viewer-selector preview are preserved.
-The registered browser fixture checks the field groups, native table headers,
-draft resets, pack submission and scoped preference updates.
+Theme Language uses compact in-flow disclosures for design groups, pack import,
+key differences and naming conventions. Shared tables retain named scrollports.
+`admin-theme-language.css` owns the necessary layout; canonical components own
+appearance. Retain the 44 px narrow targets and viewer-selector preview.
+The browser fixture checks field groups, native headers, draft reset, pack
+submission and scoped preference updates.
 
 Layout's rendering help and grid reset and Media's background maintenance
 use the same native disclosure owner. Their browser fixtures open the
 secondary actions, preserve the renderer help association and verify the
 original confirmation, form submitters and existing upload behavior.
 
-### Stage 5 source census checkpoint
+<a id="stage-5-source-census-checkpoint"></a>
 
-The 2026-12-20 source review compared the 1.14.8 baseline with the working
-candidate using the same production file scope, including the two Theme CSS
-generators. Both inventories include the same 879 first-party files.
+### Source census and specialist classification
 
-| Source marker result | 1.14.8 baseline | Stage 5 candidate |
-| --- | ---: | ---: |
-| Canonical markers | 2,949 | 3,817 |
-| Compatibility aliases | 48 | 48 |
-| Legacy markers recognized by the registry | 3 | 0 |
-| Scoped passive specimens | 2 | 2 |
-| Native or generic review markers | 699 | 425 |
-| Explicit specialized document builders | 0 | 2 |
-| Reliable source findings | 0 | 0 |
-
-The three recognized legacy disclosures were in the Archive Policy view.
-The Renamer search and plan tables, Admin Viewer Accounts controls, Music
-Manager editing disclosures and the Create Gallery and Theme controls were
-reviewed with their existing owners. The remaining review markers include
-specialist media producers, assistive-technology status announcements,
-cross-family native elements and PHP expressions whose final markup spans
-multiple fragments. Dashboard maintenance actions, photo-editor fields and
-Custom CSS receipts use the shared owners. The `--inventory` command reproduces
-the source counts and lists the two registered document builders separately.
+`--inventory` reports current totals and specialist builders. Review specialist
+media, assistive announcements, cross-family elements and split source
+fragments. Generic/native markers alone do not prove component ownership.
 
 Archive Policy, diagnostics and evidence use native disclosures. The shared
 flat variant also groups Dashboard maintenance, editor settings and secondary
