@@ -8662,9 +8662,16 @@ Endast ägaren kan ladda ned eller ta bort ett verifierat resultat. Ett jobb
 körs åt gången och reserverar en av två platser för sparade resultat. Resultat
 upphör efter 24 timmar. Ett jobb utan sparade framsteg under 24 timmar
 misslyckas. Ta bort en tidigare export för att frigöra plats.
-Små ZIP-exporter av hela historiken hämtas direkt. För större exporter laddar
-du efter verifiering ned manifestet och alla numrerade ZIP-delar. Varje del
-innehåller motsvarande \filepath{logs.csv} och \filepath{logs.json}.
+Små ZIP-exporter av hela historiken hämtas direkt. För större exporter väljer
+du \ui{Ladda ned komplett ZIP} efter verifieringen. Arkivet innehåller manifestet
+och alla numrerade ZIP-delar. Under \ui{ZIP-delar} kan du även ladda ned
+manifestet och delarna separat. Varje numrerad del innehåller motsvarande
+\filepath{logs.csv} och \filepath{logs.json}.
+Använd \ui{Tidsintervall} för att begränsa poster, grupper och exporter
+oberoende av sorteringen. Ett slutdatum utan sluttid omfattar hela dagen.
+En angiven sluttid utesluter den minuten och senare poster. Anpassade tider
+använder programmets visade tidszon. \ui{Köa ZIP för valt omfång} använder
+det valda exportomfånget, även när alla filtrerade poster över flera sidor väljs.
 
 Dagligt administrationsarbete skapar användbar historik: uppladdningar,
 galleriändringar, säkerhetsbeslut, underhållsresultat, varningar och andra

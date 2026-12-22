@@ -377,6 +377,31 @@ function thumbnail_warmup_log_event(
 }
 
 /**
+ * Observe one expected warmup refusal through the bounded diagnostic owner.
+ *
+ * @param 'disabled'|'busy'|'empty' $reason Stable refusal reason.
+ * @param string $message Fixed fallback text for standalone callers.
+ * @param int $candidateCount Number of normalized candidates in the request.
+ * @return void Preserves the normal warmup response even during diagnostic failure.
+ */
+function thumbnail_warmup_log_refusal(string $reason, string $message, int $candidateCount): void
+{
+    $eventKey = 'thumbnail_warmup.' . $reason;
+    try {
+        if (function_exists('Gallery\\Core\\admin_log_incident_load')) {
+            \Gallery\Core\admin_log_incident_load();
+        }
+        if (function_exists(__NAMESPACE__ . '\\admin_log_incident_observe')) {
+            admin_log_incident_observe($eventKey, $reason, ['batch_count' => $candidateCount], 'info');
+            return;
+        }
+        thumbnail_warmup_log_event('info', $eventKey, $message, ['accepted' => $candidateCount]);
+    } catch (\Throwable) {
+        // Expected refusals must remain successful warmup receipts.
+    }
+}
+
+/**
  * Return a compact, non-secret summary of normalized warmup candidates.
  *
  * @param list<array{id:int,token:string,sizes:list<int>}> $items Normalized warmup candidates.
@@ -568,13 +593,6 @@ function thumbnail_warmup_process_items(array $items): array
 {
     // $startedAt stores the request start time used in the admin-log summary.
     $startedAt = microtime(true);
-    // $baseContext stores request metadata shared by all thumbnail warmup log entries.
-    $baseContext = array_merge(thumbnail_warmup_log_request_context(), [
-        'accepted' => count($items),
-        'candidates' => thumbnail_warmup_log_candidate_summary($items),
-        'thumbnail_policy' => thumbnail_warmup_request_policy_summary($items),
-    ]);
-
     if (!thumbnail_warmup_enabled()) {
         $response = [
             'ok' => true,
@@ -586,12 +604,10 @@ function thumbnail_warmup_process_items(array $items): array
             'failed' => 0,
             'busy' => false,
         ];
-        thumbnail_warmup_log_event(
-            'info',
-            'thumbnail_warmup.disabled',
+        thumbnail_warmup_log_refusal(
+            'disabled',
             'Background thumbnail warmup was requested but the feature is disabled.',
-            array_merge($baseContext, $response),
-            ['severity' => 'notice'],
+            count($items),
         );
         return $response;
     }
@@ -609,21 +625,21 @@ function thumbnail_warmup_process_items(array $items): array
             'failed' => 0,
             'busy' => true,
         ];
-        thumbnail_warmup_log_event(
-            'info',
-            'thumbnail_warmup.busy',
+        thumbnail_warmup_log_refusal(
+            'busy',
             'Background thumbnail warmup was skipped because another warmup worker is already running.',
-            array_merge($baseContext, $response, [
-                'elapsed_ms' => (int) round(
-                    (microtime(true) - $startedAt) * 1000,
-                ),
-            ]),
-            ['severity' => 'notice'],
+            count($items),
         );
         return $response;
     }
 
     try {
+        // Collect detailed policy facts only for a worker that was admitted.
+        $baseContext = array_merge(thumbnail_warmup_log_request_context(), [
+            'accepted' => count($items),
+            'candidates' => thumbnail_warmup_log_candidate_summary($items),
+            'thumbnail_policy' => thumbnail_warmup_request_policy_summary($items),
+        ]);
         // $maxImages stores the guarded amount of source images one request may decode and resize.
         $maxImages = current_user() ? 4 : 2;
         // $deadlineSeconds stores the request budget before the absolute deadline is calculated.

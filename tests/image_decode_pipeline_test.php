@@ -438,6 +438,19 @@ namespace {
         );
         $GLOBALS['image_decode_fixture_limits'] = [];
         unlink($target);
+        $callsBeforeProbe = $GLOBALS['image_decode_fixture_decoder_calls'];
+        $probe = thumbnail_ensure_image_thumbnail_variant_file(
+            $image,
+            $gallery,
+            32,
+            'jpg',
+            false,
+        );
+        image_decode_pipeline_assert(
+            $probe === null && !is_file($target)
+                && $GLOBALS['image_decode_fixture_decoder_calls'] === $callsBeforeProbe,
+            'Existing-only media delivery must not decode or generate a missing derivative.',
+        );
         $repaired = thumbnail_ensure_image_thumbnail_variant_file(
             $image,
             $gallery,
@@ -446,7 +459,7 @@ namespace {
         );
         image_decode_pipeline_assert(
             is_array($repaired) && is_file($repaired['path']),
-            'Public repair should succeed again after memory policy admits it.',
+            'Authorized inline repair should succeed again after memory policy admits it.',
         );
 
         // Ordinary supported codecs are exercised with 64x48 disposable sources only.

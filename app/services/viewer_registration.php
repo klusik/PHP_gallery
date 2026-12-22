@@ -1025,16 +1025,19 @@ function viewer_registration_capacity_recount_locked(): int
  * The caller must hold the singleton registration-state row lock.
  *
  * @param int $limit Maximum rows reclaimed; defaults to 1000.
+ * @param ?int $lockedCount Previously observed counter value under the current lock, when available.
  * @return int Remaining staged-row count.
  */
 function viewer_registration_cleanup_requests_locked(
     int $limit = VIEWER_REGISTRATION_CLEANUP_DEFAULT_BATCH,
+    ?int $lockedCount = null,
 ): int
 {
     return viewer_registration_model_cleanup_requests_locked(
         VIEWER_REGISTRATION_STATE_KEY,
         now_sql(),
         $limit,
+        $lockedCount,
     );
 }
 
@@ -2032,12 +2035,12 @@ function viewer_registration_maintenance_cleanup(): array
         return ['storage' => 'unavailable'];
     }
     return viewer_registration_model_transaction(static function (): array {
-        viewer_registration_capacity_lock();
+        $lockedCount = viewer_registration_capacity_lock();
         $now = now_sql();
         $verificationTokensDeleted =
             viewer_registration_model_maintenance_delete_verification($now);
         $before = viewer_registration_model_request_count();
-        $remaining = viewer_registration_cleanup_requests_locked();
+        $remaining = viewer_registration_cleanup_requests_locked(lockedCount: $lockedCount);
         $requestsDeleted = max(0, $before - $remaining);
         $oldInvitationCutoff = date('Y-m-d H:i:s', time() - 604800);
         $invitationsDeleted = viewer_registration_model_maintenance_delete_invitations(

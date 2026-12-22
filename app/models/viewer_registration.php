@@ -293,15 +293,20 @@ function viewer_registration_model_capacity_lock(
  *
  * @param string $stateKey Singleton capacity-counter key.
  * @param string $now Current SQL timestamp used for expiry and update comparisons.
+ * @param ?int $lockedCount Previously observed counter value under the current lock, when available.
  * @return int Recounted staged-registration row count.
  */
 function viewer_registration_model_capacity_recount_locked(
     string $stateKey,
     string $now,
+    ?int $lockedCount = null,
 ): int {
     $count = (int) db()
         ->query('SELECT COUNT(*) FROM viewer_registration_requests')
         ->fetchColumn();
+    if ($count === $lockedCount) {
+        return $count;
+    }
     db()
         ->prepare(
             'UPDATE viewer_registration_state SET active_request_count = ?, updated_at = ? WHERE state_key = ?',
@@ -316,18 +321,20 @@ function viewer_registration_model_capacity_recount_locked(
  * @param string $stateKey Singleton capacity-counter key.
  * @param string $now Current SQL timestamp used for expiry and update comparisons.
  * @param int $limit Maximum number of rows deleted or returned.
+ * @param ?int $lockedCount Previously observed counter value under the current lock, when available.
  * @return int Remaining staged-registration count after deleting expired rows.
  */
 function viewer_registration_model_cleanup_requests_locked(
     string $stateKey,
     string $now,
     int $limit,
+    ?int $lockedCount = null,
 ): int {
     $limit = max(1, min(1000, $limit));
     $stmt = db()->prepare('DELETE FROM viewer_registration_requests WHERE expires_at < ? LIMIT '
         . $limit);
     $stmt->execute([$now]);
-    return viewer_registration_model_capacity_recount_locked($stateKey, $now);
+    return viewer_registration_model_capacity_recount_locked($stateKey, $now, $lockedCount);
 }
 
 /**

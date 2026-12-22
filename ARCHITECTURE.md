@@ -1033,6 +1033,13 @@ structural deltas are compared with the immutable trusted base for review.
 Phase/operation timings overlap, and native file-call counts are not OS I/O
 proof.
 
+Storage refresh checkpoint events use diagnostic version 2. They share the
+terminal run ID and report the current stage, phase work, and the duration of
+the step that emitted the checkpoint. The final complete or partial event
+retains the full version 1 diagnostic snapshot. In site maintenance completion
+events, the before/after thumbnail metadata snapshots are in the public state.
+Historical events may also contain copies at the top level.
+
 The existing database-maintenance Service owns inspection timing and source-word
 indexing. Its per-source accumulator retains broad lexical references separately
 from production/test SQL evidence and requires table/column co-occurrence inside
@@ -4708,6 +4715,15 @@ a new module URL even when another asset has a newer or future timestamp.
 
 Thumbnails are generated and served through the thumbnail service family.
 
+The public image and thumbnail controllers resolve HEAD with read-only
+derivative access. Successful responses send representation and cache headers,
+including Content-Length, before returning without streaming or media-transfer
+telemetry. Conditional matches return 304 during header evaluation.
+Ordinary public GET resolves existing derivatives as well. Authorized
+administrator browsing retains inline repair, and scheduled maintenance and
+warmup continue to own background generation. An unavailable legacy variant
+returns the existing opaque not-found response.
+
 Important concepts:
 
 1. Thumbnails are derived files, not source data.
@@ -4904,6 +4920,19 @@ generation, public warmup and scheduled maintenance all use the same thumbnail
 code path. Maintenance mode disables the heavier Imagick WebP metadata writer
 and saves the cursor before each source image so one hazardous file cannot keep
 the cycle repeating the same earlier images.
+
+Thumbnail reconciliation loads the raw variant rows for one image together,
+checks the physical files and compares the fields that the active schema
+stores. Matching variants require no mutation. Changes are written only while
+the observed source identity still matches the current image row. The
+`metadata_rows_refreshed` counter counts durable variant changes and
+`metadata_rows_unchanged` counts observations that matched existing rows.
+
+Each thumbnail slice persists its final checkpoint before emitting its progress
+or failure summary. The step dispatcher also persists cleanup completion, and
+the thumbnail owner persists the transition to cleanups before logging it.
+An active cycle records when it first pauses outside the window and clears the
+marker when it resumes. Repeated polls of the paused cycle reuse that marker.
 
 Available runners:
 
@@ -5861,6 +5890,44 @@ app/controllers/admin_logs.php
 Logs support category, severity, status, subject, request id, route, method,
 AJAX flag and fingerprint fields. This gives enough structure for an admin
 diagnostics UI without requiring an external log server.
+
+The export jobs panel reads the installation-wide quota again when an active
+job reaches a terminal state or the operator cancels or deletes a job. Newer
+quota reads supersede earlier requests from the same panel.
+
+Completed multipart ZIP jobs can stream a ZIP32 bundle with the verified
+manifest followed by the numbered parts. The outer archive uses STORE so each
+inner file matches the SHA-256 in the manifest. The same job lease protects
+verification and output from deletion. Preflight reads one file at a time,
+computes its SHA-256 and CRC-32 together, and stops at the verification budget.
+Output reads the same retained files and writes no temporary archive or DB
+export. A transfer uses the hosting server's normal download limits. On slower
+storage or connections the individual parts stay available for retry.
+
+Admin Logs resolves time ranges against the PHP application timezone used by
+the log table's local DATETIME column. Date-only end values include the entire
+selected day by using the next calendar midnight as the exclusive boundary.
+Explicit times have minute precision and the end time is exclusive. Elapsed-time
+presets project onto local wall time across clock changes, omitting skipped
+times. A local DATETIME matches when either occurrence of an ambiguous time
+falls inside the requested interval.
+The same timestamp predicates apply before grouping, pagination and export.
+Resumable jobs persist the resolved bounds at admission, including relative
+presets, so later slices use the same interval.
+
+Browser telemetry groups contributions with identical normalized hourly keys
+within one write transaction. Plain decimal samples are rounded individually to
+the storage scale and summed as integer ten-thousandths. Other numeric forms
+retain their original SQL conversion path. Raw rows and session accounting
+keep their existing semantics.
+
+Telemetry collection failures use independent bounded incident slots for
+browser and server producers. A confirmed successful write can recover the
+corresponding slot. Warmup refusals record bounded expected observations for
+disabled, busy and empty requests. Their existing response values and successful
+work and error diagnostics remain available. Automatic update completion
+records a recovery reference only when a previous failure belongs to the same
+job, and writes the operator log message in English.
 
 The targeted public photo-tag mutation reports persistence failures as
 `image.public_quick_tag_failed`. Its constant-message Admin event records only

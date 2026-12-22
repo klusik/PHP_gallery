@@ -267,6 +267,41 @@ function admin_log_normalize_time_sort(?string $timeSort): string
 }
 
 /**
+ * Collect the bounded filter coordinates shared by forms, links, and export requests.
+ *
+ * @param array<string,mixed> $input Request values or prepared filter coordinates.
+ * @return array<string,string> Time range preset and its custom inputs when needed.
+ */
+function admin_log_time_range_input(array $input): array
+{
+    $preset = $input['time_range'] ?? 'all';
+    $range = ['time_range' => is_string($preset) && strlen($preset) <= 16 ? $preset : 'invalid'];
+    if ($range['time_range'] === 'custom') {
+        foreach (['time_from_date', 'time_from_clock', 'time_to_date', 'time_to_clock'] as $name) {
+            $value = $input[$name] ?? '';
+            $range[$name] = is_string($value) && strlen($value) <= 10 ? $value : 'invalid';
+        }
+    }
+    return $range;
+}
+
+/**
+ * Resolve active filters for member listing and export routes with no persisted UI defaults.
+ *
+ * @param array<string,mixed> $input Request filter fields.
+ * @return array<string,mixed> Validated semantic filters with fixed timestamp bounds.
+ */
+function admin_log_export_request_filters(array $input): array
+{
+    return [
+        'category' => is_string($input['category'] ?? null) ? $input['category'] : '',
+        'severities' => admin_log_normalize_severity_filter($input['severities'] ?? []),
+        'q' => is_string($input['q'] ?? null) ? trim($input['q']) : '',
+        'time_sort' => admin_log_normalize_time_sort(is_string($input['time_sort'] ?? null) ? $input['time_sort'] : null),
+    ] + \Gallery\Services\admin_log_resolve_time_range(admin_log_time_range_input($input));
+}
+
+/**
  * Return the app-settings key used for the persistent admin log severity filter.
  *
  * @return string Text result for the caller.
@@ -604,6 +639,8 @@ function admin_log_filter_url(array $overrides = []): string
         'log_page' => admin_log_normalize_page_number($_GET['log_page'] ?? 1),
     ];
 
+    $params += admin_log_time_range_input($_GET);
+
     // Preserve multi-select severities when building sort links. Legacy single severity links
     // are normalized into the new array-shaped query parameter.
     $activeSeverities = admin_log_request_has_severity_filter_input()
@@ -799,6 +836,7 @@ function admin_log_export_labels(): array
         'replace' => 'Replace my oldest completed export if full',
         'start_complete' => 'Start complete TXT export',
         'manifest' => 'Download manifest',
+        'bundle' => 'Download complete ZIP',
         'parts' => 'ZIP parts',
         'storage' => '{retained}/{limit} retained · {active} active · {used}/{quota} MiB',
         'estimating' => 'Estimating',
@@ -874,7 +912,7 @@ function admin_log_table_row_view_models(
                 'category' => (string) ($filters['category'] ?? ''),
                 'severities' => (array) ($filters['severities'] ?? []),
                 'q' => (string) ($filters['q'] ?? ''),
-            ] as $name => $value) {
+            ] + admin_log_time_range_input($filters) as $name => $value) {
                 if ($value !== '' && $value !== []) {
                     $exportParams[$name] = $value;
                 }
@@ -895,7 +933,10 @@ function admin_log_table_row_view_models(
             ? url_for('admin_log_group_members', [
                 'id' => (int) ($entry['id'] ?? 0),
                 'group' => (string) $entry['group_hash'],
-            ])
+            ] + array_intersect_key($exportParams, array_flip([
+                'category', 'severities', 'q', 'time_range',
+                'time_from_date', 'time_from_clock', 'time_to_date', 'time_to_clock',
+            ])))
             : '';
         $entry['context_pretty_json'] = $context !== []
             ? (string) json_encode(
@@ -2028,6 +2069,11 @@ function cms_admin_logs(): void
         'time_sort' => $timeSort,
     ];
     // $totalRows stores the filtered row count after optional grouping.
+    $rangeInput = admin_log_time_range_input($_GET);
+    $filters += $rangeInput + \Gallery\Services\admin_log_resolve_time_range($rangeInput);
+    $rangeError = empty($filters['invalid_time_range'])
+        ? ''
+        : t('admin.logs.time_range.invalid', 'Enter a valid start and end for the time range.');
     $totalRows = $grouped
         ? admin_log_grouped_count($status, $filters)
         : admin_log_count($status, $filters);
@@ -2056,6 +2102,14 @@ function cms_admin_logs(): void
         $pageSize,
     );
 
+    $diagnosticExportUrl = url_for('admin_log_export', [
+        'diagnostic' => '1',
+        'category' => $category,
+        'severities' => $selectedSeverities,
+        'q' => $query,
+        'time_sort' => $timeSort,
+    ] + $rangeInput);
+
     if ((string) ($_GET['ajax'] ?? '') === '1') {
         if (ob_get_level() > 0) {
             ob_end_clean();
@@ -2072,6 +2126,8 @@ function cms_admin_logs(): void
             'per_page' => $pageSize,
             'grouped' => $grouped ? 1 : 0,
             'time_sort' => $timeSort,
+            'range_error' => $rangeError,
+            'diagnostic_url' => $diagnosticExportUrl,
             'empty_html' => view_render_admin_log_empty(admin_log_english_t(
                 'admin.logs.no_entries_match',
                 'No log entries match the current filters.',
@@ -2082,19 +2138,27 @@ function cms_admin_logs(): void
 
     // Prepare the live-log presentation model after all filtering/query work is complete.
     $nextTimeSort = $timeSort === 'desc' ? 'asc' : 'desc';
-    $diagnosticExportParams = [
-        'diagnostic' => '1',
-        'category' => $category,
-        'severities' => $selectedSeverities,
-        'q' => $query,
-        'time_sort' => $timeSort,
-    ];
     $liveViewModel = [
         'notice' => $notice,
         'category' => $category,
         'selected_severities' => $selectedSeverities,
         'query' => $query,
         'time_sort' => $timeSort,
+        'range_input' => $rangeInput,
+        'range_error' => $rangeError,
+        'range_timezone' => date_default_timezone_get(),
+        'range_options' => [
+            'all' => t('admin.logs.time_range.all', 'All time'),
+            'hour' => t('admin.logs.time_range.hour', 'Last hour'),
+            'day' => t('admin.logs.time_range.day', 'Last 24 hours'),
+            'today' => t('admin.logs.time_range.today', 'Today'),
+            'yesterday' => t('admin.logs.time_range.yesterday', 'Yesterday'),
+            'week' => t('admin.logs.time_range.week', 'Last 7 days'),
+            'month_rolling' => t('admin.logs.time_range.month_rolling', 'Last 30 days'),
+            'month' => t('admin.logs.time_range.month', 'This month'),
+            'previous_month' => t('admin.logs.time_range.previous_month', 'Previous month'),
+            'custom' => t('admin.logs.time_range.custom', 'Custom range'),
+        ],
         'next_time_sort' => $nextTimeSort,
         'time_sort_symbol' => $timeSort === 'desc' ? '↓' : '↑',
         'page_size' => $pageSize,
@@ -2115,7 +2179,7 @@ function cms_admin_logs(): void
             'grouped' => $grouped ? '1' : '0',
             'per_page' => $pageSize,
             'log_page' => $currentPage,
-        ]),
+        ] + $rangeInput),
         'pagination_html' => $paginationHtml,
         'rows_html' => render_admin_log_table_rows($logs, $query, $filters),
         'export_tokens' => array_column(
@@ -2134,10 +2198,7 @@ function cms_admin_logs(): void
             'live' => url_for('admin_logs'),
             'export_all_zip' => url_for('admin_logs_export_zip'),
             'export_text' => url_for('admin_log_export'),
-            'export_diagnostic' => url_for(
-                'admin_log_export',
-                $diagnosticExportParams,
-            ),
+            'export_diagnostic' => $diagnosticExportUrl,
             'reset_severity' => url_for('admin_logs', [
                 'reset_severity' => '1',
             ]),
@@ -2148,6 +2209,13 @@ function cms_admin_logs(): void
             'update' => url_for('admin_log_update'),
         ],
         'labels' => array_merge(admin_log_export_labels(), [
+            'time_range' => t('admin.logs.time_range.label', 'Time range'),
+            'time_from_date' => t('admin.logs.time_range.from_date', 'From date'),
+            'time_from_clock' => t('admin.logs.time_range.from_clock', 'Start time'),
+            'time_to_date' => t('admin.logs.time_range.to_date', 'To date'),
+            'time_to_clock' => t('admin.logs.time_range.to_clock', 'End time'),
+            'reset_filters' => t('admin.logs.time_range.reset', 'Reset filters'),
+            'filtered_zip' => t('admin.logs.export_jobs.scoped_zip', 'Queue ZIP for scope'),
             'complete_export' => admin_log_english_t(
                 'admin.logs.complete_export',
                 'Queue complete TXT export',
@@ -2340,6 +2408,7 @@ function cms_admin_log_group_members(): void
         $entry,
         ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE + 1,
         $offset,
+        admin_log_export_request_filters($_GET),
     );
     $hasMore = count($page) > ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE;
     if ($hasMore) {
@@ -2856,8 +2925,7 @@ function cms_admin_log_export(): void
             cms_admin_log_diagnostic_selection_export();
             return;
         }
-        if (is_string($_POST['complete_export'] ?? null)
-            && $_POST['complete_export'] === '1') {
+        if (in_array($_POST['complete_export'] ?? null, ['1', 'zip'], true)) {
             cms_admin_log_complete_export_selection();
             return;
         }
@@ -2875,7 +2943,7 @@ function cms_admin_log_export(): void
             cms_not_found();
             return;
         }
-        cms_admin_log_export_job_download($_GET['job_id'], (int) $part);
+        cms_admin_log_export_job_download($_GET['job_id'], (int) $part, ($_GET['bundle'] ?? '') === '1');
         return;
     }
     if (is_string($_GET['diagnostic'] ?? null)
@@ -2910,15 +2978,7 @@ function cms_admin_log_export(): void
         }
         $isGroupedExport = true;
     }
-    $groupFilters = [
-        'category' => is_string($_GET['category'] ?? null)
-            ? $_GET['category']
-            : '',
-        'severities' => admin_log_normalize_severity_filter(
-            $_GET['severities'] ?? [],
-        ),
-        'q' => is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '',
-    ];
+    $groupFilters = admin_log_export_request_filters($_GET);
 
     // $fileName stores a filesystem-safe diagnostic export name.
     $fileName =
@@ -3017,20 +3077,7 @@ function cms_admin_log_diagnostic_export(): void
 {
     $filePath = '';
     try {
-        $filters = [
-            'category' => is_string($_GET['category'] ?? null)
-                ? $_GET['category']
-                : '',
-            'severities' => admin_log_normalize_severity_filter(
-                $_GET['severities'] ?? [],
-            ),
-            'q' => is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '',
-            'time_sort' => admin_log_normalize_time_sort(
-                is_string($_GET['time_sort'] ?? null)
-                    ? $_GET['time_sort']
-                    : null,
-            ),
-        ];
+        $filters = admin_log_export_request_filters($_GET);
         $filePath = admin_log_export_temp_path();
         $size = admin_log_diagnostic_write_export($filePath, $filters);
         $handle = @fopen($filePath, 'rb');
@@ -3115,20 +3162,7 @@ function cms_admin_log_diagnostic_selection_export(): void
         return;
     }
 
-    $filters = [
-        'category' => is_string($_POST['category'] ?? null)
-            ? $_POST['category']
-            : '',
-        'severities' => admin_log_normalize_severity_filter(
-            $_POST['severities'] ?? [],
-        ),
-        'q' => is_string($_POST['q'] ?? null) ? trim($_POST['q']) : '',
-        'time_sort' => admin_log_normalize_time_sort(
-            is_string($_POST['time_sort'] ?? null)
-                ? $_POST['time_sort']
-                : null,
-        ),
-    ];
+    $filters = admin_log_export_request_filters($_POST);
     $filePath = '';
     try {
         $filePath = admin_log_export_temp_path();
@@ -3137,6 +3171,7 @@ function cms_admin_log_diagnostic_selection_export(): void
             : admin_log_diagnostic_write_selection_export(
                 $filePath,
                 $selection,
+                $filters,
             );
         $handle = @fopen($filePath, 'rb');
         if (!is_resource($handle)) {
@@ -3184,6 +3219,7 @@ function cms_admin_log_export_wants_json(): bool
 function cms_admin_log_export_return_url(?string $jobId = null): string
 {
     $params = $jobId === null ? [] : ['export_job' => $jobId];
+    $params += admin_log_time_range_input($_POST + $_GET);
     foreach (['category', 'q', 'time_sort', 'grouped', 'per_page', 'log_page'] as $name) {
         $raw = $_POST[$name] ?? $_GET[$name] ?? null;
         if (is_string($raw)) {
@@ -3320,20 +3356,12 @@ function cms_admin_log_complete_export_selection(): void
             }
             $selection = admin_log_export_selection($tokens);
         }
-        $filters = [
-            'category' => is_string($_POST['category'] ?? null)
-                ? $_POST['category']
-                : '',
-            'severities' => admin_log_normalize_severity_filter(
-                $_POST['severities'] ?? [],
-            ),
-            'q' => is_string($_POST['q'] ?? null) ? trim($_POST['q']) : '',
-        ];
+        $filters = admin_log_export_request_filters($_POST);
         $job = \Gallery\Services\admin_log_export_job_create(
             $filters,
             (int) (\Gallery\Core\current_user()['id'] ?? 0),
             $selection,
-            'txt',
+            ($_POST['complete_export'] ?? '') === 'zip' ? 'zip' : 'txt',
             ($_POST['replace_oldest_export'] ?? '') === '1',
             $scope,
         );
@@ -3461,9 +3489,10 @@ function cms_admin_log_export_job_process(): void
  * Stream only a completed, owner-authorized and digest-verified job artifact.
  * @param string $jobId Validated runner-generated identifier.
  * @param int $part Verified ZIP part number, or zero for TXT and ZIP manifests.
+ * @param bool $bundle Whether the owner requested the complete ZIP of retained parts.
  * @return void Sends the authenticated attachment or an unavailable response.
  */
-function cms_admin_log_export_job_download(string $jobId, int $part = 0): void
+function cms_admin_log_export_job_download(string $jobId, int $part = 0, bool $bundle = false): void
 {
     $lock = null;
     $handle = null;
@@ -3477,6 +3506,13 @@ function cms_admin_log_export_job_download(string $jobId, int $part = 0): void
         $lock = \Gallery\Services\admin_log_export_job_lock($jobId);
         if (!is_resource($lock)) {
             throw new RuntimeException('Export artifact is busy.');
+        }
+        if ($bundle) {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            cms_admin_log_export_job_download_bundle($jobId, $actorId);
+            return;
         }
         $descriptor = \Gallery\Services\admin_log_export_job_download_descriptor(
             $jobId,
@@ -3499,8 +3535,25 @@ function cms_admin_log_export_job_download(string $jobId, int $part = 0): void
         header('Content-Length: ' . (int) $descriptor['size']);
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
-        fpassthru($handle);
+        if (\Gallery\Core\request_method() !== 'HEAD') {
+            fpassthru($handle);
+        }
     } catch (Throwable) {
+        if ($bundle) {
+            if (headers_sent()) {
+                return;
+            }
+            http_response_code(503);
+            header_remove('Content-Disposition');
+            header_remove('Content-Length');
+            header('Content-Type: text/plain; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo t(
+                'admin.logs.export_job_bundle_unavailable',
+                'Complete ZIP unavailable. Try again or download the individual ZIP parts.',
+            );
+            return;
+        }
         flash_message('admin_notice', t(
             'admin.logs.export_failed_plain',
             'Unable to export admin logs.',
@@ -3514,6 +3567,45 @@ function cms_admin_log_export_job_download(string $jobId, int $part = 0): void
             fclose($lock);
         }
     }
+}
+
+/**
+ * Stream the complete ZIP after its manifest and parts pass verification under the job lease.
+ *
+ * @param string $jobId Runner-generated job identifier.
+ * @param int $actorId Authenticated administrator identity.
+ * @return void Sends the authorized ZIP or returns after a disconnected transfer.
+ */
+function cms_admin_log_export_job_download_bundle(string $jobId, int $actorId): void
+{
+    $bundle = \Gallery\Services\admin_log_export_job_bundle_descriptor($jobId, $actorId);
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    header('Content-Type: application/zip');
+    header('Content-Disposition: attachment; filename="php-gallery-logs-complete.zip"');
+    header('Content-Length: ' . $bundle['size']);
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    if (\Gallery\Core\request_method() === 'HEAD') {
+        return;
+    }
+
+    foreach ($bundle['files'] as $entry) {
+        $handle = @fopen($entry['path'], 'rb');
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Export artifact became unavailable.');
+        }
+        try {
+            echo $entry['header'];
+            if (fpassthru($handle) === false || connection_aborted()) {
+                return;
+            }
+        } finally {
+            fclose($handle);
+        }
+    }
+    echo $bundle['directory'];
 }
 
 /**
@@ -3577,18 +3669,7 @@ function cms_admin_log_export_selection(): void
         ));
         redirect_to(cms_admin_log_export_return_url());
     }
-    $filters = [
-        'category' => is_string($_POST['category'] ?? null)
-            ? $_POST['category']
-            : '',
-        'severities' => admin_log_normalize_severity_filter(
-            $_POST['severities'] ?? [],
-        ),
-        'q' => is_string($_POST['q'] ?? null) ? trim($_POST['q']) : '',
-        'time_sort' => admin_log_normalize_time_sort(
-            is_string($_POST['time_sort'] ?? null) ? $_POST['time_sort'] : null,
-        ),
-    ];
+    $filters = admin_log_export_request_filters($_POST);
     // Existing browser bundles negotiate both receipt JSON and plain clipboard text.
     $copy = ($_POST['clipboard'] ?? null) === '1'
         || ($wantsJson && str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'text/plain'));

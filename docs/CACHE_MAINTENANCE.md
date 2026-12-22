@@ -61,6 +61,13 @@ remaining bounded burst after all independently due areas have had their turn;
 completed healthy regions wait one hour, and failed regions back off for fifteen
 minutes. Last service and last successful completed check remain separate.
 
+The worker commits regional observations and removal receipts together. The
+follow-up fairness rotation changes the turn in the existing checkpoint
+without resending findings or receipts. When an attempt throws, the retry
+update records its service time, backoff and failure count while retaining the
+last checkpoint. Scheduled registry callbacks with no observed progress reuse
+the lifecycle summary and skip the additional maintenance checkpoint event.
+
 DB checkpoints are the only authority for regional stacks, catalog offsets, plan
 write/read fences and detached deletion cursors. Private filesystem journals
 hold catalog names, queued proof records and detached payloads. They do not

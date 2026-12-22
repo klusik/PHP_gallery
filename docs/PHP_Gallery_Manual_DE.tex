@@ -9301,9 +9301,17 @@ Ergebnis herunterladen oder löschen. Es läuft jeweils ein Auftrag, der einen
 der zwei Plätze für aufbewahrte Ergebnisse reserviert. Ergebnisse laufen nach
 24 Stunden ab. Ein Auftrag ohne gespeicherten Fortschritt schlägt nach 24
 Stunden fehl. Löschen Sie einen älteren Export, um Platz freizugeben.
-Kleine Gesamt-ZIP-Exporte stehen sofort bereit. Laden Sie bei größeren Exporten
-nach der Prüfung das Manifest und alle nummerierten ZIP-Teile herunter. Jeder
-Teil enthält die zugehörigen Dateien \filepath{logs.csv} und \filepath{logs.json}.
+Kleine Gesamt-ZIP-Exporte stehen sofort bereit. Wählen Sie nach der Prüfung
+größerer Exporte \ui{Vollständige ZIP herunterladen}. Das Archiv enthält das
+Manifest und alle nummerierten ZIP-Teile. Unter \ui{ZIP-Teile} können Sie das
+Manifest und die Teile einzeln herunterladen. Jeder nummerierte Teil enthält
+die zugehörigen Dateien \filepath{logs.csv} und \filepath{logs.json}.
+Der \ui{Zeitraum} begrenzt Einträge, Gruppen und Exporte unabhängig von der
+Sortierung. Ein Enddatum ohne Endzeit schließt den ganzen Tag ein. Eine
+angegebene Endzeit schließt die gewählte Minute und spätere Einträge aus.
+Eigene Zeiten verwenden die angezeigte Zeitzone der Anwendung. Mit
+\ui{ZIP für die Auswahl vormerken} gilt der gewählte Exportumfang, auch für
+alle gefilterten Einträge über mehrere Seiten.
 
 Alltägliche Verwaltungsarbeit erzeugt einen nützlichen Verlauf: Uploads,
 Galerieänderungen, Sicherheitsentscheidungen, Wartungsergebnisse, Warnungen und

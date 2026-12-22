@@ -117,6 +117,15 @@ const ADMIN_LOG_EXPORT_JOB_MAX_ARTIFACT_BYTES = 134217728;
  */
 const ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS = 2048;
 
+/**
+ * Allow bounded read-only verification of the full retained ZIP download.
+ * Type: int. Units: seconds. Scope: one complete ZIP download preflight.
+ * Consumers: admin_log_export_job_bundle_descriptor.
+ * Rationale: verify the existing parts before publishing response headers.
+ * Value: 10 seconds, after which the individually verified parts remain available.
+ */
+const ADMIN_LOG_EXPORT_JOB_BUNDLE_VERIFY_SECONDS = 10;
+
 /** Cap the combined old results, resumable segments, manifests and final TXT.
  * Type: int. Units: bytes. Scope: all retained Admin log export jobs.
  * Consumers: job admission and each segment/assembly reservation.

@@ -781,6 +781,7 @@ function site_maintenance_run_cleanup_operation(
             $operation === 'cache_lifecycle'
             && is_array($value)
             && ($value['skipped'] ?? false) !== true
+            && (empty($value['ok']) || ($value['registry_progressed'] ?? true) === true)
             && function_exists(__NAMESPACE__
                 . '\\cache_cleanup_diagnostic_event')
         ) {
@@ -972,7 +973,7 @@ function site_maintenance_new_state(string $cycleDate, string $source): array
 /**
  * Return zero counters for a maintenance run.
  *
- * @return array{images_seen:int,images_processed:int,images_interrupted:int,images_with_repairs_needed:int,images_deferred:int,thumbs_created:int,thumbs_skipped:int,variants_missing_or_invalid:int,webp_skipped:int,failed:int,invalid_geometry_deleted:int,metadata_rows_refreshed:int,metadata_source_syncs:int,errors:list<string>} Zero-valued run counters and an empty error list.
+ * @return array{images_seen:int,images_processed:int,images_interrupted:int,images_with_repairs_needed:int,images_deferred:int,thumbs_created:int,thumbs_skipped:int,variants_missing_or_invalid:int,webp_skipped:int,failed:int,invalid_geometry_deleted:int,metadata_rows_refreshed:int,metadata_rows_unchanged:int,metadata_source_syncs:int,errors:list<string>} Zero-valued run counters and an empty error list.
  */
 function site_maintenance_empty_totals(): array
 {
@@ -989,6 +990,7 @@ function site_maintenance_empty_totals(): array
         'failed' => 0,
         'invalid_geometry_deleted' => 0,
         'metadata_rows_refreshed' => 0,
+        'metadata_rows_unchanged' => 0,
         'metadata_source_syncs' => 0,
         'errors' => [],
     ];
@@ -1952,7 +1954,7 @@ function site_maintenance_register_cache_trigger(
  *   central_job_id?:int,central_phase?:string,continuation_queued?:bool,
  *   batch_results?:list<array{worked:bool,phase:string,processed_images?:int,
  *     seen_images?:int,created?:int,skipped?:int,failed?:int,deferred?:int,
- *     interrupted?:int,metadata_rows_refreshed?:int,metadata_source_syncs?:int,
+ *     interrupted?:int,metadata_rows_refreshed?:int,metadata_rows_unchanged?:int,metadata_source_syncs?:int,
  *     duration_seconds?:float,cursor_image_id?:int,next_phase?:string,
  *     cleanup?:array<string,int>,cleanup_diagnostics?:array<string,array{
  *       ok:bool,error_code?:string,exception_class?:string,duration_ms?:int}>}>,
@@ -2145,7 +2147,7 @@ function site_maintenance_run(array $options = []): array
         ));
 
         if (!$force && empty($schedule['within_window'])) {
-            if ($isRunning) {
+            if ($isRunning && empty($state['window_paused_at'])) {
                 $state['window_paused_at'] = now_sql();
                 site_maintenance_save_state($state);
             }
@@ -2216,6 +2218,9 @@ function site_maintenance_run(array $options = []): array
                         : [],
                 ],
             );
+        } elseif (!empty($state['window_paused_at'])) {
+            $state['window_paused_at'] = null;
+            site_maintenance_save_state($state);
         }
 
         try {
@@ -2338,7 +2343,6 @@ function site_maintenance_run_active_state(
         $steps++;
         $stepResult = site_maintenance_run_one_step($state, $deadline);
         $batchResults[] = $stepResult;
-        site_maintenance_save_state($state);
 
         if ((string) ($state['status'] ?? '') !== 'running') {
             break;
@@ -2392,16 +2396,6 @@ function site_maintenance_run_active_state(
             [
                 'cycle_date' => $cycleDate,
                 'state' => site_maintenance_public_state($state),
-                'thumbnail_metadata_start_snapshot' => is_array(
-                    $state['thumbnail_metadata_start_snapshot'] ?? null,
-                )
-                    ? $state['thumbnail_metadata_start_snapshot']
-                    : [],
-                'thumbnail_metadata_end_snapshot' => is_array(
-                    $state['thumbnail_metadata_end_snapshot'] ?? null,
-                )
-                    ? $state['thumbnail_metadata_end_snapshot']
-                    : [],
                 'duration_from_state_seconds' =>
                     site_maintenance_state_duration_seconds($state),
             ],
@@ -2425,7 +2419,7 @@ function site_maintenance_run_active_state(
  *
  * @param array<string,mixed> $state Mutable maintenance checkpoint.
  * @param float $deadline Deadline value.
- * @return array{worked:false,phase:string}|array{worked:bool,phase:string,cleanup:array<string,mixed>,cleanup_diagnostics:array<string,mixed>}|array{worked:true,phase:string,processed_images:0,seen_images:0,next_phase:string}|array{worked:bool,phase:string,processed_images:int,seen_images:int,created:int,skipped:int,failed:int,deferred:int,interrupted:int,metadata_rows_refreshed:int,metadata_source_syncs:int,duration_seconds:float,cursor_image_id:int} Progress for one thumbnail or cleanup step.
+ * @return array{worked:false,phase:string}|array{worked:bool,phase:string,cleanup:array<string,mixed>,cleanup_diagnostics:array<string,mixed>}|array{worked:true,phase:string,processed_images:0,seen_images:0,next_phase:string}|array{worked:bool,phase:string,processed_images:int,seen_images:int,created:int,skipped:int,failed:int,deferred:int,interrupted:int,metadata_rows_refreshed:int,metadata_rows_unchanged:int,metadata_source_syncs:int,duration_seconds:float,cursor_image_id:int} Progress for one thumbnail or cleanup step.
  */
 function site_maintenance_run_one_step(array &$state, float $deadline): array
 {
@@ -2435,11 +2429,14 @@ function site_maintenance_run_one_step(array &$state, float $deadline): array
     }
 
     if ($phase === 'cleanups') {
-        return site_maintenance_process_cleanup_step($state, $deadline);
+        $result = site_maintenance_process_cleanup_step($state, $deadline);
+        site_maintenance_save_state($state);
+        return $result;
     }
 
     $state['status'] = 'complete';
     $state['finished_at'] = now_sql();
+    site_maintenance_save_state($state);
     return ['worked' => false, 'phase' => 'complete'];
 }
 
@@ -2448,7 +2445,7 @@ function site_maintenance_run_one_step(array &$state, float $deadline): array
  *
  * @param array<string,mixed> $state Mutable maintenance checkpoint.
  * @param float $deadline Deadline value.
- * @return array{worked:true,phase:string,processed_images:0,seen_images:0,next_phase:string}|array{worked:bool,phase:string,processed_images:int,seen_images:int,created:int,skipped:int,failed:int,deferred:int,interrupted:int,metadata_rows_refreshed:int,metadata_source_syncs:int,duration_seconds:float,cursor_image_id:int} Thumbnail scan progress or phase-transition marker.
+ * @return array{worked:true,phase:string,processed_images:0,seen_images:0,next_phase:string}|array{worked:bool,phase:string,processed_images:int,seen_images:int,created:int,skipped:int,failed:int,deferred:int,interrupted:int,metadata_rows_refreshed:int,metadata_rows_unchanged:int,metadata_source_syncs:int,duration_seconds:float,cursor_image_id:int} Thumbnail scan progress or phase-transition marker.
  */
 function site_maintenance_process_thumbnail_step(
     array &$state,
@@ -2468,6 +2465,7 @@ function site_maintenance_process_thumbnail_step(
         $state['cursor_image_id'] = 0;
         $state['current_image_id'] = 0;
         $state['current_image_started_at'] = null;
+        site_maintenance_save_state($state);
         site_maintenance_log_event(
             'info',
             'site_maintenance.thumbnails_checked',
@@ -2564,6 +2562,7 @@ function site_maintenance_process_thumbnail_step(
         );
 
         $metadataRowsWritten = (int) ($status['metadata_rows_written'] ?? 0);
+        $metadataRowsUnchanged = (int) ($status['metadata_rows_unchanged'] ?? 0);
         $metadataSourceSyncs = (int) ($status['metadata_source_syncs'] ?? 0);
         $totals['webp_skipped'] =
             (int) ($totals['webp_skipped'] ?? 0)
@@ -2573,6 +2572,9 @@ function site_maintenance_process_thumbnail_step(
         $totals['metadata_rows_refreshed'] =
             (int) ($totals['metadata_rows_refreshed'] ?? 0)
             + $metadataRowsWritten;
+        $totals['metadata_rows_unchanged'] =
+            (int) ($totals['metadata_rows_unchanged'] ?? 0)
+            + $metadataRowsUnchanged;
         $totals['metadata_source_syncs'] =
             (int) ($totals['metadata_source_syncs'] ?? 0)
             + $metadataSourceSyncs;
@@ -2584,6 +2586,9 @@ function site_maintenance_process_thumbnail_step(
         $step['metadata_rows_refreshed'] =
             (int) ($step['metadata_rows_refreshed'] ?? 0)
             + $metadataRowsWritten;
+        $step['metadata_rows_unchanged'] =
+            (int) ($step['metadata_rows_unchanged'] ?? 0)
+            + $metadataRowsUnchanged;
         $step['metadata_source_syncs'] =
             (int) ($step['metadata_source_syncs'] ?? 0) + $metadataSourceSyncs;
 
@@ -2736,6 +2741,8 @@ function site_maintenance_process_thumbnail_step(
                 'images_processed' => (int) ($totals['images_processed'] ?? 0),
                 'thumbnails_created' => (int) ($totals['thumbs_created'] ?? 0),
                 'invalid_thumbnails_removed' => (int) ($totals['invalid_geometry_deleted'] ?? 0),
+                'metadata_rows_refreshed' => (int) ($totals['metadata_rows_refreshed'] ?? 0),
+                'metadata_rows_unchanged' => (int) ($totals['metadata_rows_unchanged'] ?? 0),
                 'duration_seconds' => $now - ($startedAt ?: $now),
             ],
         );
@@ -2768,6 +2775,7 @@ function site_maintenance_process_thumbnail_step(
         'metadata_rows_refreshed' => (int) (
             $step['metadata_rows_refreshed'] ?? 0
         ),
+        'metadata_rows_unchanged' => (int) ($step['metadata_rows_unchanged'] ?? 0),
         'metadata_source_syncs' => (int) ($step['metadata_source_syncs'] ?? 0),
         'duration_seconds' => (float) ($step['duration_seconds'] ?? 0.0),
         'cursor_image_id' => (int) ($state['cursor_image_id'] ?? 0),
@@ -2778,7 +2786,7 @@ function site_maintenance_process_thumbnail_step(
  * Clear the current image marker after one image was safely checked.
  *
  * @param array<string,mixed> $state Mutable maintenance checkpoint.
- * @param array{images_seen?:int,images_processed?:int,images_interrupted?:int,images_with_repairs_needed?:int,images_deferred?:int,thumbs_created?:int,thumbs_skipped?:int,variants_missing_or_invalid?:int,webp_skipped?:int,failed?:int,invalid_geometry_deleted?:int,metadata_rows_refreshed?:int,metadata_source_syncs?:int,errors?:list<string>} $totals Current accumulated counters.
+ * @param array{images_seen?:int,images_processed?:int,images_interrupted?:int,images_with_repairs_needed?:int,images_deferred?:int,thumbs_created?:int,thumbs_skipped?:int,variants_missing_or_invalid?:int,webp_skipped?:int,failed?:int,invalid_geometry_deleted?:int,metadata_rows_refreshed?:int,metadata_rows_unchanged?:int,metadata_source_syncs?:int,errors?:list<string>} $totals Current accumulated counters.
  * @return void
  */
 function site_maintenance_finish_current_image(
@@ -2794,9 +2802,9 @@ function site_maintenance_finish_current_image(
 /**
  * Return a compact summary for the last thumbnail step.
  *
- * @param array{images_seen?:int,images_processed?:int,images_with_repairs_needed?:int,variants_missing_or_invalid?:int,thumbs_created?:int,thumbs_skipped?:int,invalid_geometry_deleted?:int,metadata_rows_refreshed?:int,metadata_source_syncs?:int,images_deferred?:int,failed?:int,duration_seconds?:int|float,image_ids?:list<int>} $step Thumbnail maintenance step counters and observed image IDs.
+ * @param array{images_seen?:int,images_processed?:int,images_with_repairs_needed?:int,variants_missing_or_invalid?:int,thumbs_created?:int,thumbs_skipped?:int,invalid_geometry_deleted?:int,metadata_rows_refreshed?:int,metadata_rows_unchanged?:int,metadata_source_syncs?:int,images_deferred?:int,failed?:int,duration_seconds?:int|float,image_ids?:list<int>} $step Thumbnail maintenance step counters and observed image IDs.
  * @param int $cursorImageId Last committed image cursor.
- * @return array{images_checked:int,repair_attempts:int,repairs_needed:int,variants_missing_or_invalid:int,thumbnails_created:int,valid_thumbnails_reused:int,invalid_thumbnails_removed:int,metadata_rows_refreshed:int,metadata_source_syncs:int,deferred_images:int,failed_images:int,duration_seconds:float,image_id_range:list<int>,cursor_image_id:int} Compact counters and observed image range for the step.
+ * @return array{images_checked:int,repair_attempts:int,repairs_needed:int,variants_missing_or_invalid:int,thumbnails_created:int,valid_thumbnails_reused:int,invalid_thumbnails_removed:int,metadata_rows_refreshed:int,metadata_rows_unchanged:int,metadata_source_syncs:int,deferred_images:int,failed_images:int,duration_seconds:float,image_id_range:list<int>,cursor_image_id:int} Compact counters and observed image range for the step.
  */
 function site_maintenance_step_summary(array $step, int $cursorImageId): array
 {
@@ -2815,6 +2823,7 @@ function site_maintenance_step_summary(array $step, int $cursorImageId): array
         'metadata_rows_refreshed' => (int) (
             $step['metadata_rows_refreshed'] ?? 0
         ),
+        'metadata_rows_unchanged' => (int) ($step['metadata_rows_unchanged'] ?? 0),
         'metadata_source_syncs' => (int) ($step['metadata_source_syncs'] ?? 0),
         'deferred_images' => (int) ($step['images_deferred'] ?? 0),
         'failed_images' => (int) ($step['failed'] ?? 0),

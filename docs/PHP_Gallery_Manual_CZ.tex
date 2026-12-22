@@ -8365,9 +8365,16 @@ Ověřený výsledek může stáhnout nebo odstranit pouze jeho vlastník. Souč
 běží jedna úloha, která má rezervované jedno ze dvou míst pro výsledky.
 Výsledky expirují za 24 hodin. Úloha bez uloženého postupu po 24 hodinách
 selže. Odstraněním staršího exportu uvolníte místo i úložnou kvótu.
-Malý export všech logů ZIP se stáhne okamžitě. U rozsáhlého exportu stáhněte
-po ověření manifest a všechny očíslované části ZIP. Každá obsahuje
-odpovídající soubory \filepath{logs.csv} a \filepath{logs.json}.
+Malý export všech logů ZIP se stáhne okamžitě. U rozsáhlého exportu po ověření
+zvolte \ui{Stáhnout kompletní ZIP}. Archiv obsahuje manifest a všechny
+očíslované části ZIP. Manifest i jednotlivé části můžete také stáhnout v nabídce
+\ui{Části ZIP}. Každá očíslovaná část obsahuje odpovídající soubory
+\filepath{logs.csv} a \filepath{logs.json}.
+Časový rozsah omezuje záznamy, skupiny i exporty nezávisle na pořadí řazení.
+Koncové datum bez času zahrne celý den. Zadaný koncový čas vyloučí danou
+minutu a pozdější záznamy. Vlastní časy používají zobrazené časové pásmo
+aplikace. Tlačítko \ui{Zařadit ZIP pro zvolený rozsah} použije zvolený rozsah
+exportu, včetně všech filtrovaných záznamů napříč stránkami.
 
 Každodenní správa vytváří užitečnou historii: nahrávání, změny galerií,
 bezpečnostní rozhodnutí, výsledky údržby, upozornění a~další provozní události

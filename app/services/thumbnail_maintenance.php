@@ -101,7 +101,7 @@ const THUMBNAIL_MAINTENANCE_SUMMARY_CACHE_TTL_SECONDS = 180;
  * @param array<string,mixed> $gallery Owning gallery row used for safe cache paths.
  * @param array<int,int> $sizes Supported derivative sizes to inspect.
  * @param bool $mutate Mutate value.
- * @return array{required:int,missing:int,webp_skipped:int,target_formats:list<string>,thumbnail_policy:array<string,mixed>|null,invalid_geometry_deleted?:int,invalid_geometry_detected?:int,invalid_geometry_files?:list<string>,metadata_rows_written?:int,metadata_source_syncs?:int} Required/missing counts with runtime format and geometry details.
+ * @return array{required:int,missing:int,webp_skipped:int,target_formats:list<string>,thumbnail_policy:array<string,mixed>|null,invalid_geometry_deleted?:int,invalid_geometry_detected?:int,invalid_geometry_files?:list<string>,metadata_rows_written?:int,metadata_rows_unchanged?:int,metadata_source_syncs?:int} Required/missing counts with runtime format and geometry details.
  */
 function thumbnail_maintenance_status_for_sizes(
     array $image,
@@ -162,9 +162,13 @@ function thumbnail_maintenance_status_for_sizes(
     $missing = 0;
     // $metadataRowsWritten counts durable thumbnail rows refreshed by this scan.
     $metadataRowsWritten = 0;
+    $metadataRowsUnchanged = 0;
     // $metadataSourceSyncs counts master image source metadata refreshes.
     $metadataSourceSyncs = 0;
 
+    $existingVariants = $mutate && function_exists(__NAMESPACE__ . '\thumbnail_metadata_raw_variants_for_image')
+        ? thumbnail_metadata_raw_variants_for_image($image, $sizes, $formats)
+        : [];
     foreach ($sizes as $size) {
         foreach ($formats as $format) {
             $required++;
@@ -234,9 +238,13 @@ function thumbnail_maintenance_status_for_sizes(
                     $targetPath,
                     $sourcePath,
                     false,
+                    $existingVariants[$size][$format] ?? [],
                 );
                 if (!empty($metadataResult['metadata_written'])) {
                     $metadataRowsWritten++;
+                }
+                if (!empty($metadataResult['metadata_unchanged'])) {
+                    $metadataRowsUnchanged++;
                 }
                 if (!empty($metadataResult['source_synced'])) {
                     $metadataSourceSyncs++;
@@ -255,6 +263,7 @@ function thumbnail_maintenance_status_for_sizes(
         'invalid_geometry_detected' => $invalidGeometryDetected,
         'invalid_geometry_files' => $invalidGeometryFiles,
         'metadata_rows_written' => $metadataRowsWritten,
+        'metadata_rows_unchanged' => $metadataRowsUnchanged,
         'metadata_source_syncs' => $metadataSourceSyncs,
     ];
 }

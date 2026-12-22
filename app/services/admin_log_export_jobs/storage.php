@@ -752,6 +752,9 @@ function admin_log_export_job_create(
  */
 function admin_log_export_normalize_filters(array $filters): array
 {
+    if (!empty($filters['invalid_time_range'])) {
+        throw new RuntimeException('Invalid export time range.');
+    }
     $query = is_string($filters['q'] ?? null) ? trim($filters['q']) : '';
     if (strlen($query) > 200) {
         throw new RuntimeException('The export filter is too long.');
@@ -769,7 +772,7 @@ function admin_log_export_normalize_filters(array $filters): array
             : '',
         'severities' => $severities,
         'q' => $query,
-    ];
+    ] + array_intersect_key($filters, array_flip(['created_from', 'created_before', 'created_intervals']));
 }
 
 /**
@@ -1310,6 +1313,121 @@ function admin_log_export_job_download_descriptor(
     } catch (Throwable) {
         return null;
     }
+}
+
+/**
+ * Prepare a deterministic ZIP of the verified manifest and already compressed parts.
+ *
+ * The controller retains the existing job lease during verification and output.
+ * Two sequential passes avoid scratch files and allow integrity checking before
+ * sending any response bytes. The existing job limits fit all ZIP32 fields.
+ *
+ * @param string $jobId Runner-generated job identifier.
+ * @param int $actorId Authenticated administrator identity.
+ * @return array{size:int,files:list<array{path:string,header:string}>,directory:string} Verified streaming descriptor.
+ * @throws RuntimeException When the bundle is unavailable or cannot be verified in budget.
+ */
+function admin_log_export_job_bundle_descriptor(string $jobId, int $actorId): array
+{
+    $state = admin_log_export_job_read_state($jobId);
+    if ($actorId <= 0
+        || (int) ($state['owner_id'] ?? 0) !== $actorId
+        || ($state['status'] ?? '') !== 'completed'
+        || ($state['format'] ?? '') !== 'zip'
+        || !is_array($state['segments'] ?? null)
+        || count($state['segments']) > ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS
+        || admin_log_export_job_expires_at($state) <= time()) {
+        throw new RuntimeException('Complete ZIP export is unavailable.');
+    }
+
+    $pathPrefix = admin_log_export_job_directory($jobId) . DIRECTORY_SEPARATOR;
+    $entries = [[
+        'name' => 'php-gallery-export-manifest.json',
+        'path' => $pathPrefix . 'result.json',
+        'size' => (int) ($state['zip_index_bytes'] ?? -1),
+        'digest' => (string) ($state['artifact_digest'] ?? ''),
+    ]];
+    foreach (array_values($state['segments']) as $index => $segment) {
+        $name = sprintf('part-%08d.zip', $index + 1);
+        $entries[] = [
+            'name' => $name,
+            'path' => $pathPrefix . $name,
+            'size' => (int) ($segment['bytes'] ?? -1),
+            'digest' => (string) ($segment['text_sha256'] ?? ''),
+        ];
+    }
+    if (array_sum(array_column($entries, 'size')) > ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES) {
+        throw new RuntimeException('Complete ZIP export exceeds its byte budget.');
+    }
+
+    $deadline = microtime(true) + ADMIN_LOG_EXPORT_JOB_BUNDLE_VERIFY_SECONDS;
+    $offset = 0;
+    $files = [];
+    $directory = '';
+    foreach ($entries as $entry) {
+        $name = $entry['name'];
+        $size = $entry['size'];
+        $crc = admin_log_export_job_bundle_crc($entry['path'], $size, $entry['digest'], $deadline);
+        // ZIP32 framing uses STORE, with fixed DOS date 1980-01-01 and no extra data.
+        $header = pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, 0, 0x21, $crc, $size, $size, strlen($name), 0)
+            . $name;
+        $directory .= pack(
+            'VvvvvvvVVVvvvvvVV',
+            0x02014b50, 20, 20, 0, 0, 0, 0x21, $crc, $size, $size, strlen($name), 0, 0, 0, 0, 0, $offset,
+        ) . $name;
+        $files[] = ['path' => $entry['path'], 'header' => $header];
+        $offset += strlen($header) + $size;
+    }
+    // Close the single-disk archive with a ZIP32 end-of-central-directory record.
+    $count = count($files);
+    $directory .= pack('VvvvvVVv', 0x06054b50, 0, 0, $count, $count, strlen($directory), $offset, 0);
+    return ['size' => $offset + strlen($directory), 'files' => $files, 'directory' => $directory];
+}
+
+/**
+ * Verify a retained artifact and compute its stored ZIP checksum in the same pass.
+ *
+ * @param string $path Deterministic path inside the leased job directory.
+ * @param int $size Expected byte length recorded at publication.
+ * @param string $digest Expected SHA-256 from the job checkpoint.
+ * @param float $deadline Absolute preflight deadline in wall seconds.
+ * @return int Unsigned ZIP CRC-32 bit pattern.
+ * @throws RuntimeException If the artifact is invalid or verification exceeds its budget.
+ */
+function admin_log_export_job_bundle_crc(string $path, int $size, string $digest, float $deadline): int
+{
+    clearstatcache(true, $path);
+    if ($size < 0 || is_link($path) || !is_file($path) || filesize($path) !== $size) {
+        throw new RuntimeException('Complete ZIP export contains an unavailable artifact.');
+    }
+    $handle = @fopen($path, 'rb');
+    if (!is_resource($handle)) {
+        throw new RuntimeException('Complete ZIP export contains an unreadable artifact.');
+    }
+    $sha = hash_init('sha256');
+    $crc = hash_init('crc32b');
+    try {
+        $remaining = $size;
+        while ($remaining > 0) {
+            if (microtime(true) >= $deadline) {
+                throw new RuntimeException('Complete ZIP verification exceeded its time budget.');
+            }
+            // Read at most one standard 64 KiB stream buffer at a time.
+            $chunk = fread($handle, min(65536, $remaining));
+            if (!is_string($chunk) || $chunk === '') {
+                throw new RuntimeException('Complete ZIP export contains an incomplete artifact.');
+            }
+            $remaining -= strlen($chunk);
+            hash_update($sha, $chunk);
+            hash_update($crc, $chunk);
+        }
+    } finally {
+        fclose($handle);
+    }
+    if (!hash_equals($digest, hash_final($sha))) {
+        throw new RuntimeException('Complete ZIP export artifact verification failed.');
+    }
+    return unpack('Ncrc', hash_final($crc, true))['crc'];
 }
 
 /**

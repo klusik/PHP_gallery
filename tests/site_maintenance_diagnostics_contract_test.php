@@ -49,6 +49,20 @@ namespace Gallery\Core {
     }
 }
 
+namespace Gallery\Models {
+    /**
+     * Supply a missing-gallery image followed by a slice with no valid image identity.
+     *
+     * @param int $cursorImageId Last image identity examined.
+     * @param int $limit Maximum rows requested by maintenance.
+     * @return list<array{id:int,gallery_id:int}> One synthetic row per slice.
+     */
+    function site_maintenance_model_source_images_after_id(int $cursorImageId, int $limit): array
+    {
+        return [['id' => $cursorImageId === 0 ? 1 : 0, 'gallery_id' => 0]];
+    }
+}
+
 namespace Gallery\Services {
     /** Read one isolated maintenance fixture setting.
      *
@@ -70,6 +84,9 @@ namespace Gallery\Services {
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['site_maintenance_test_settings'][$key] = $value;
+        if ($key === SITE_MAINTENANCE_STATE_SETTING) {
+            $GLOBALS['site_maintenance_test_checkpoints'][] = json_decode($value, true);
+        }
     }
 
     /** Delete isolated maintenance fixture settings.
@@ -134,6 +151,7 @@ namespace {
     $root = dirname(__DIR__);
     $GLOBALS['site_maintenance_test_settings'] = [];
     $GLOBALS['site_maintenance_test_logs'] = [];
+    $GLOBALS['site_maintenance_test_checkpoints'] = [];
     require_once $root . '/app/services/site_maintenance.php';
 
     $state = ['cycle_date' => 'manual-2026-09-19-100000', 'source' => 'admin'];
@@ -229,6 +247,33 @@ namespace {
             && str_contains($serviceSource, "'site_maintenance.thumbnail_slice_failed'")
             && !str_contains($serviceSource, "'site_maintenance.slice_progress'"),
         'Routine thumbnail summaries must use the persisted interval while preserving failure events.',
+    );
+
+    $cycle = Gallery\Services\site_maintenance_new_state('2026-09-19', 'cli_cron');
+    Gallery\Services\site_maintenance_run_active_state($cycle, 5, false);
+    $checkpoints = $GLOBALS['site_maintenance_test_checkpoints'];
+    site_maintenance_diagnostics_assert(
+        count($checkpoints) === 4
+            && array_column($checkpoints, 'current_image_id') === [1, 0, 0, 0]
+            && ($checkpoints[2]['last_step_summary']['failed_images'] ?? 0) === 1
+            && ($checkpoints[3]['totals']['failed'] ?? 0) === 1,
+        'Each slice must persist its summary once and retain both per-image recovery checkpoints.',
+    );
+
+    require_once $root . '/app/services/thumbnail_metadata.php';
+    $existing = [
+        'width' => null, 'file_size' => '0', 'status_reason' => '',
+        'gallery_id' => '7', 'thumbnail_rel_path' => 'thumbs/legacy.webp',
+        'checked_at' => '2026-09-18 00:00:00',
+    ];
+    $observed = array_replace($existing, ['file_size' => 0, 'gallery_id' => 7, 'checked_at' => '2026-09-19 00:00:00']);
+    site_maintenance_diagnostics_assert(
+        Gallery\Services\thumbnail_metadata_variant_payload_matches($existing, $observed)
+            && !Gallery\Services\thumbnail_metadata_variant_payload_matches($existing, ['width' => ''])
+            && !Gallery\Services\thumbnail_metadata_variant_payload_matches($existing, ['file_size' => null])
+            && !Gallery\Services\thumbnail_metadata_variant_payload_matches($existing, ['status' => null])
+            && !Gallery\Services\thumbnail_metadata_variant_payload_matches($existing, ['thumbnail_rel_path' => 'thumbs/new.webp']),
+        'Variant equality must preserve semantic NULL, zero, empty and missing values and include legacy fields.',
     );
 
     echo "site_maintenance_diagnostics_contract_test: ok\n";

@@ -736,13 +736,15 @@ function viewer_account_capacity_lock(): int
 /**
  * Recount durable viewer accounts while the singleton capacity row is locked.
  *
+ * @param ?int $lockedCount Previously observed counter value under the current lock, when available.
  * @return int Reconciled durable viewer-account count.
  */
-function viewer_account_capacity_recount_locked(): int
+function viewer_account_capacity_recount_locked(?int $lockedCount = null): int
 {
     return viewer_account_model_capacity_recount_locked(
         VIEWER_ACCOUNT_CAPACITY_STATE_KEY,
         now_sql(),
+        $lockedCount,
     );
 }
 
@@ -760,8 +762,7 @@ function viewer_account_capacity_reconcile(): int
     }
 
     return viewer_account_model_transaction(static function (): int {
-        viewer_account_capacity_lock();
-        return viewer_account_capacity_recount_locked();
+        return viewer_account_capacity_recount_locked(viewer_account_capacity_lock());
     });
 }
 

@@ -138,7 +138,7 @@ namespace Gallery\Services {
     { if ($status['state'] === 'unknown') { throw new \RuntimeException($message); } }
     /** Capture safe updater logs without external persistence. @param string $level Severity. @param string $event Name. @param string $message Safe message. @param array<string,scalar|list<string>|null> $context Context. @param array<string,string> $options Log options. @return void Retains isolated structured evidence. */
     function admin_log_event(string $level, string $event, string $message, array $context = [], array $options = []): void
-    { $GLOBALS['recovery_log_events'][] = ['event' => $event, 'context' => $context]; }
+    { $GLOBALS['recovery_log_events'][] = ['event' => $event, 'context' => $context, 'message' => $message]; }
     /** Capture the real worker diagnostic transport without external persistence.
      * @param string $level Event severity.
      * @param string $event Owner event identity.
@@ -1440,6 +1440,12 @@ namespace {
         file_put_contents($root . '/app/core-manifest.json', $savedManifest);
         $ordinary = \Gallery\Services\application_update_create_job('stable_update',
             ['branch' => 'main', 'target_version' => '1.2.1'], 'background');
+        \Gallery\Services\application_update_record_failure_diagnostic(
+            $ordinary,
+            new \RuntimeException('Synthetic earlier attempt'),
+            'FIXTURERECOVERY',
+        );
+        \Gallery\Services\application_update_save_job($ordinary);
         $ordinaryRoot = \Gallery\Services\application_update_job_dir($ordinary['id'])
             . '/extract';
         $ordinaryFiles = \Gallery\Core\release_file_policy_paths($repositoryRoot, 'updater');
@@ -1532,8 +1538,10 @@ namespace {
                 && $event['context']['job_id'] === $ordinary['id']));
         recovery_check(count($completionEvents) === 1
             && $completionEvents[0]['context']['installed_version'] === '1.2.1'
-            && $completionEvents[0]['context']['previous_version'] === '1.2.0',
-            'Automatic completion lacks exact versions or was logged again on a passive terminal read.');
+            && $completionEvents[0]['context']['previous_version'] === '1.2.0'
+            && $completionEvents[0]['context']['recovered_failure_reference'] === 'FIXTURERECOVERY'
+            && $completionEvents[0]['message'] === 'Automatic update completed: 1.2.1.',
+            'Automatic completion must preserve the same-job recovery reference, stable message and one durable event.');
         echo "Updater recovery integration tests passed.\n";
     } finally {
         $GLOBALS['recovery_pdo'] = null;

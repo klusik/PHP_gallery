@@ -39,6 +39,8 @@
  * @phpstan-type StorageRefreshLogContext array{diagnostic_version?:int,run_id?:string,
  *     workflow_status?:string,phase?:string,wall_seconds?:float,other_wall_seconds?:float,
  *     stages?:list<array{phase:string,status:string,processed:int,total:int,failed:int}>,
+ *     stage?:array{phase:string,status:string,processed:int,total:int,failed:int},
+ *     phase_steps?:int,phase_work_seconds?:float,step_work_seconds?:float,
  *     diagnostics?:StorageRefreshDiagnostics,coverage?:string,exception_class?:string,
  *     table_count?:int,failed_table_count?:int,started_at_utc?:string,
  *     checkpoint_at_utc?:string,runtime?:array{php_version:string,os_family:string,
@@ -293,6 +295,7 @@ function admin_storage_refresh_all_step(string $workflowId, int $actorId): array
         if (!in_array($phase, ADMIN_STORAGE_REFRESH_PHASES, true)) {
             return admin_storage_refresh_error_payload($workflowId);
         }
+        $previousPhaseSeconds = (float) ($state['diagnostics']['phases'][$phase]['seconds'] ?? 0.0);
         if ($phase === 'files') {
             $state = admin_storage_refresh_step_files($state);
         } elseif ($phase === 'database') {
@@ -305,14 +308,14 @@ function admin_storage_refresh_all_step(string $workflowId, int $actorId): array
         $state['updated_at'] = time();
         admin_storage_refresh_write_state($state);
         if ($state['phase'] !== $phase) {
-            admin_storage_refresh_log_run($state, 'stage_completed', $phase);
+            admin_storage_refresh_log_run($state, 'stage_completed', $phase, $previousPhaseSeconds);
         } elseif (
             (
                 ($state['diagnostics']['phases'][$phase]['steps'] ?? 0)
                 % ADMIN_STORAGE_REFRESH_LOG_STEP_INTERVAL
             ) === 0
         ) {
-            admin_storage_refresh_log_run($state, 'progress', $phase);
+            admin_storage_refresh_log_run($state, 'progress', $phase, $previousPhaseSeconds);
         }
         if ($state['phase'] === 'complete') {
             admin_storage_refresh_log_run($state, 'completed');

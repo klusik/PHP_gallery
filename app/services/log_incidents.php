@@ -121,6 +121,10 @@ final class AdminLogIncidents
                 'write_failed_unknown',
             ],
         ],
+        'telemetry.ingest_failed' => ['reasons' => ['write_failed']],
+        'thumbnail_warmup.disabled' => ['reasons' => ['disabled']],
+        'thumbnail_warmup.busy' => ['reasons' => ['busy']],
+        'thumbnail_warmup.empty' => ['reasons' => ['empty']],
         'admin_log.archive_maintenance_failed' => [
             'reasons' => ['worker_error', 'workspace_blocked', 'orphan_cleanup_blocked'],
         ],
@@ -567,7 +571,8 @@ final class AdminLogIncidents
      */
     private static function isExpected(string $eventKey): bool
     {
-        return $eventKey === 'seo.request_guard_rejected';
+        return $eventKey === 'seo.request_guard_rejected'
+            || str_starts_with($eventKey, 'thumbnail_warmup.');
     }
 
     /**
@@ -638,7 +643,9 @@ function admin_log_incident_buffer(): AdminLogIncidents
                 match ($state['state']) {
                     'active' => 'Operational incident observed.',
                     'recovered' => 'Operational recovery confirmed.',
-                    default => 'Expected security refusals observed.',
+                    default => str_starts_with($state['event_key'], 'thumbnail_warmup.')
+                        ? 'Background thumbnail warmup could not start.'
+                        : 'Expected security refusals observed.',
                 },
                 [
                     'fingerprint' => $state['fingerprint'],
@@ -657,7 +664,8 @@ function admin_log_incident_buffer(): AdminLogIncidents
                     'actor_user_id' => null,
                     'severity' => $level,
                     'category' => match ($state['event_key']) {
-                        'telemetry.database_observer_flush_failed' => 'telemetry',
+                        'telemetry.database_observer_flush_failed', 'telemetry.ingest_failed' => 'telemetry',
+                        'thumbnail_warmup.disabled', 'thumbnail_warmup.busy', 'thumbnail_warmup.empty' => 'thumbnail',
                         'admin_log.archive_maintenance_failed' => 'admin',
                         default => 'security',
                     },

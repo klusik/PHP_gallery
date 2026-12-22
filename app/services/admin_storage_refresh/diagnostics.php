@@ -152,12 +152,14 @@ function admin_storage_refresh_record_files(array &$state, array $file): void
  * @param StorageRefreshState $state Canonical state with optional legacy diagnostics.
  * @param string $event Code-owned lifecycle event suffix.
  * @param string $phase Optional completed phase; empty for whole-run events.
+ * @param float $previousPhaseSeconds Phase work accumulated before the current step.
  * @return void Best-effort safe Admin event; logging never changes workflow results.
  */
 function admin_storage_refresh_log_run(
     array $state,
     string $event,
     string $phase = '',
+    float $previousPhaseSeconds = 0.0,
 ): void {
     if (!function_exists(__NAMESPACE__ . '\\admin_log_event'))
         return;
@@ -166,7 +168,7 @@ function admin_storage_refresh_log_run(
         return;
     $wall = max(0.0, microtime(true) - $diagnostics['started_at']);
     $context = [
-        'diagnostic_version' => 1,
+        'diagnostic_version' => $event === 'completed' ? 1 : 2,
         'run_id' => $diagnostics['run_id'],
         'started_at_utc' => gmdate(
             'Y-m-d\TH:i:s\Z',
@@ -180,30 +182,46 @@ function admin_storage_refresh_log_run(
             0.0,
             $wall - $diagnostics['phase_work_seconds'],
         ),
-        'stages' => $state['stages'],
-        'diagnostics' => $diagnostics,
-        'runtime' => [
-            'php_version' => PHP_VERSION,
-            'os_family' => PHP_OS_FAMILY,
-            'cms_version' => defined('Gallery\\Core\\CMS_VERSION')
-                ? (string) constant('Gallery\\Core\\CMS_VERSION')
-                : 'unknown',
-            'memory_limit' => (string) ini_get('memory_limit'),
-            'max_execution_seconds' => (int) ini_get('max_execution_time'),
-        ],
-        'batch_sizes' => [
-            'photos' => ADMIN_STORAGE_REFRESH_FILE_BATCH_SIZE,
-            'database_tables' => ADMIN_STORAGE_REFRESH_DATABASE_BATCH_SIZE,
-        ],
-        'coverage' =>
-            'Instrumented application calls; not OS physical disk I/O.'
-                . ' Phase times exclude workflow cache/lock/log overhead and request gaps.'
-                . ' Nested operation times overlap and must not be summed.'
-                . ' db.* counts named model/service operations, not all SQL statements.'
-                . ' Inspection stages and source reads are timed separately.'
-                . ' Individual inspection SQL statements and path-builder internals'
-                . ' are not fully instrumented.',
     ];
+    if ($event === 'completed') {
+        $context += [
+            'stages' => $state['stages'],
+            'diagnostics' => $diagnostics,
+            'runtime' => [
+                'php_version' => PHP_VERSION,
+                'os_family' => PHP_OS_FAMILY,
+                'cms_version' => defined('Gallery\\Core\\CMS_VERSION')
+                    ? (string) constant('Gallery\\Core\\CMS_VERSION')
+                    : 'unknown',
+                'memory_limit' => (string) ini_get('memory_limit'),
+                'max_execution_seconds' => (int) ini_get('max_execution_time'),
+            ],
+            'batch_sizes' => [
+                'photos' => ADMIN_STORAGE_REFRESH_FILE_BATCH_SIZE,
+                'database_tables' => ADMIN_STORAGE_REFRESH_DATABASE_BATCH_SIZE,
+            ],
+            'coverage' =>
+                'Instrumented application calls; not OS physical disk I/O.'
+                    . ' Phase times exclude workflow cache/lock/log overhead and request gaps.'
+                    . ' Nested operation times overlap and must not be summed.'
+                    . ' db.* counts named model/service operations, not all SQL statements.'
+                    . ' Inspection stages and source reads are timed separately.'
+                    . ' Individual inspection SQL statements and path-builder internals'
+                    . ' are not fully instrumented.',
+        ];
+    } elseif ($phase !== '') {
+        foreach ($state['stages'] as $stage) {
+            if ($stage['phase'] === $phase) {
+                $context['stage'] = $stage;
+                break;
+            }
+        }
+        $timing = $diagnostics['phases'][$phase] ?? [];
+        $phaseSeconds = (float) ($timing['seconds'] ?? 0.0);
+        $context['phase_steps'] = (int) ($timing['steps'] ?? 0);
+        $context['phase_work_seconds'] = $phaseSeconds;
+        $context['step_work_seconds'] = max(0.0, $phaseSeconds - $previousPhaseSeconds);
+    }
     try {
         $partial = $state['workflow_status'] === 'partial';
         admin_log_event(

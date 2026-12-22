@@ -67,6 +67,52 @@ const ADMIN_LOG_ARCHIVE_ACTIVE_POLL_MILLISECONDS = 5000;
 const ADMIN_LOG_ARCHIVE_WAIT_POLL_MILLISECONDS = 15000;
 
 /**
+ * Track the current quota read for each export jobs panel.
+ * @type {WeakMap<Element, AbortController>}
+ */
+const adminLogExportStorageReads = new WeakMap();
+
+/**
+ * Refresh the installation-wide export quota after an observed lifecycle change.
+ * @param {HTMLFormElement} form A job form with the authenticated route URL.
+ * @param {Record<string, string>} labels Localized export job status labels.
+ * @returns {Promise<void>} Applies the newest available quota to this panel.
+ */
+async function refreshAdminLogExportStorage(form, labels) {
+    const panel = form.closest('.admin-log-export-jobs');
+    const label = panel?.querySelector('[data-export-job-storage]');
+    if (!label || !labels.job_storage) return;
+
+    adminLogExportStorageReads.get(panel)?.abort();
+    const controller = new AbortController();
+    adminLogExportStorageReads.set(panel, controller);
+    const url = new URL(form.action, window.location.href);
+    url.searchParams.set('export_storage', '1');
+    try {
+        const response = await fetch(url, {
+            headers: {'Accept': 'application/json'},
+            signal: controller.signal,
+            cache: 'no-store',
+        });
+        if (response.redirected || !response.ok) return;
+        const storage = await response.json();
+        if (adminLogExportStorageReads.get(panel) !== controller || !label.isConnected) return;
+        label.textContent = labels.job_storage
+            .replace('{retained}', String(storage.retained))
+            .replace('{limit}', String(storage.max_retained))
+            .replace('{active}', String(storage.active))
+            .replace('{used}', (storage.bytes / 1048576).toFixed(1))
+            .replace('{quota}', String(storage.max_bytes / 1048576));
+    } catch {
+        // A failed read does not invalidate the completed export transition.
+    } finally {
+        if (adminLogExportStorageReads.get(panel) === controller) {
+            adminLogExportStorageReads.delete(panel);
+        }
+    }
+}
+
+/**
  * Drive one owner-scoped export from its durable checkpoint while this tab is visible.
  * @returns {void} Binds one sequential worker loop per active export.
  */
@@ -138,10 +184,11 @@ function setupAdminLogExportJobs() {
                     : (['queued', 'building'].includes(job.status) ? labels.job_estimating : '');
                 error.textContent = job.error_code || '';
                 download.hidden = !job.download_ready;
-                if (job.download_ready && job.parts > 0) {
+                if (job.download_ready && job.format === 'zip') {
                     const links = document.createDocumentFragment();
                     for (let part = 1; part <= job.parts; part++) {
                         const url = new URL(download.href);
+                        url.searchParams.delete('bundle');
                         url.searchParams.set('part', String(part));
                         const link = document.createElement('a');
                         link.href = url.href;
@@ -156,6 +203,7 @@ function setupAdminLogExportJobs() {
                     toggle.hidden = true;
                     cancel.hidden = true;
                     remove.hidden = false;
+                    void refreshAdminLogExportStorage(form, labels);
                     return;
                 }
                 busyAttempts = job.busy ? busyAttempts + 1 : 0;
@@ -195,16 +243,8 @@ function setupAdminLogExportJobs() {
                 });
                 if (response.redirected || !response.ok) throw new Error('Export update unavailable');
                 const result = await response.json();
-                const storage = result.storage;
-                const storageLabel = form.closest('.admin-log-export-jobs')?.querySelector('[data-export-job-storage]');
-                if (storage && storageLabel) {
-                    storageLabel.textContent = labels.job_storage
-                        .replace('{retained}', String(storage.retained))
-                        .replace('{limit}', String(storage.max_retained))
-                        .replace('{active}', String(storage.active))
-                        .replace('{used}', (storage.bytes / 1048576).toFixed(1))
-                        .replace('{quota}', String(storage.max_bytes / 1048576));
-                }
+                if (result.code !== 'ok') throw new Error('Export update unavailable');
+                void refreshAdminLogExportStorage(form, labels);
                 if (submitter === remove) {
                     const panel = form.parentElement;
                     form.remove();
@@ -550,7 +590,10 @@ function setupAdminLogExports() {
         const filters = document.querySelector('[data-admin-log-filter-form]');
         if (!filters) return;
         for (const [name, value] of new FormData(filters)) {
-            if (!['category', 'q', 'time_sort', 'severities[]', 'grouped', 'per_page', 'log_page'].includes(name)) continue;
+            if (![
+                'category', 'q', 'time_sort', 'severities[]', 'grouped', 'per_page', 'log_page',
+                'time_range', 'time_from_date', 'time_from_clock', 'time_to_date', 'time_to_clock',
+            ].includes(name)) continue;
             const input = document.createElement('input');
             input.type = 'hidden';
             input.name = name;
@@ -1198,8 +1241,12 @@ export function setupAdminLogLiveFilters() {
                 linkUrl.searchParams.set('log_page', '1');
                 timeSortLink.href = linkUrl.toString();
             }
+            const diagnosticLink = document.querySelector('[data-admin-log-diagnostic-export]');
+            if (diagnosticLink && typeof result.diagnostic_url === 'string') {
+                diagnosticLink.href = result.diagnostic_url;
+            }
             window.history.replaceState(null, '', resultUrl.toString());
-            setLiveState(liveText.updated, 'success');
+            setLiveState(result.range_error || liveText.updated, result.range_error ? 'error' : 'success');
         } catch (error) {
             if (generation === filterGeneration && error.name !== 'AbortError') {
                 setLiveState(liveText.failed, 'error');
@@ -1225,6 +1272,13 @@ export function setupAdminLogLiveFilters() {
 
     form.querySelectorAll('[data-admin-log-live-filter]').forEach((control) => {
         control.addEventListener('change', () => {
+            if (control.name === 'time_range') {
+                const customRange = form.querySelector('#admin-log-custom-range');
+                if (customRange) {
+                    customRange.hidden = control.value !== 'custom';
+                    customRange.disabled = customRange.hidden;
+                }
+            }
             setPage(1);
             updateSeveritySummary();
             refreshLogs();

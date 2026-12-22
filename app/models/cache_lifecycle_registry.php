@@ -161,6 +161,37 @@ function cache_registry_model_save(
 }
 
 /**
+ * Persist the next inventory/cleanup turn without copying checkpoint or findings through PHP.
+ *
+ * @param string $key Existing region identity held by the worker.
+ * @param 'scan'|'cleanup' $turn Next bounded operation when both owners have work.
+ * @return void Updates only the fairness cursor under the caller's region lock.
+ */
+function cache_registry_model_set_turn(string $key, string $turn): void
+{
+    $query = cache_registry_model_database()->prepare(
+        "UPDATE cache_lifecycle_regions SET checkpoint_json = JSON_SET(checkpoint_json, '$.turn', ?) WHERE region_key = ?",
+    );
+    $query->execute([$turn, $key]);
+}
+
+/**
+ * Record a failed region attempt without replacing the last reliable observations.
+ *
+ * @param string $key Existing region identity held by the worker.
+ * @param int $now Current Unix seconds for the failed attempt.
+ * @param int $retryAt Earliest Unix time for another attempt.
+ * @return void Updates only retry and servicing metadata under the caller's region lock.
+ */
+function cache_registry_model_mark_retry(string $key, int $now, int $retryAt): void
+{
+    $query = cache_registry_model_database()->prepare(
+        'UPDATE cache_lifecycle_regions SET last_serviced_at = ?, retry_at = ?, failures = failures + 1 WHERE region_key = ?',
+    );
+    $query->execute([$now, $retryAt, $key]);
+}
+
+/**
  * Return bounded passive evidence without fetching traversal stacks or catalogs.
  * @param int $limit Maximum admitted region rows plus one overflow indicator.
  * @return list<CacheRegistryEvidence> Region paths, indexed timing and compact findings; no filesystem I/O is performed.

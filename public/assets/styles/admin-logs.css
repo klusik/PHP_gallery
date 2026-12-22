@@ -87,6 +87,22 @@
     flex: 1 1 9rem;
 }
 
+.admin-page .admin-log-custom-range:not([hidden]) {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: .35rem .5rem;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.admin-page .admin-log-custom-range .ui-field {
+    flex: 0 1 10rem;
+    min-inline-size: 0;
+}
+
 .admin-page .admin-log-filter-control label,
 .admin-page .admin-log-filter-actions button,
 .admin-page .admin-log-filters-header-actions a,

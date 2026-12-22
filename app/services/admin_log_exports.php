@@ -314,11 +314,13 @@ function admin_log_diagnostic_text_chunks(array $filters): Generator
  *
  * @param list<array{entry:array<string,int|string|null>,group:bool}> $selection
  *     Validated selection with overlapping individual rows already removed.
+ * @param array<string,mixed> $filters Semantic filters shared with the listing.
  * @return Generator<int,string> Sampled text report with per-selection totals
  *     and an explicit cumulative count of emitted individual records.
  */
 function admin_log_diagnostic_selection_text_chunks(
     array $selection,
+    array $filters = [],
 ): Generator {
     yield "PHP Gallery Admin log selection diagnostic\n";
     yield "Report type: SAMPLED (not a complete export)\n";
@@ -329,7 +331,7 @@ function admin_log_diagnostic_selection_text_chunks(
         $entry = $item['entry'];
         $isGroup = $item['group'];
         if ($isGroup) {
-            $summary = admin_log_group_member_summary($entry);
+            $summary = admin_log_group_member_summary($entry, $filters);
             $entry['group_count'] = max(
                 0,
                 (int) ($summary['group_count'] ?? 0),
@@ -342,13 +344,16 @@ function admin_log_diagnostic_selection_text_chunks(
             );
             $sampleRows = admin_log_export_model_diagnostic_samples(
                 $entry,
-                [],
+                $filters,
                 ADMIN_LOG_DIAGNOSTIC_SAMPLE_ROWS_PER_GROUP,
                 array_keys(admin_log_category_options()),
                 array_keys(admin_log_severity_options()),
                 ADMIN_LOG_DIAGNOSTIC_CONTEXT_FETCH_BYTES,
             );
         } else {
+            if (!admin_log_entry_matches_time_range($entry, $filters)) {
+                continue;
+            }
             $entry['group_count'] = 1;
             $entry['first_created_at'] = (string) ($entry['created_at'] ?? '');
             $entry['latest_created_at'] = (string) ($entry['created_at'] ?? '');
@@ -413,16 +418,18 @@ function admin_log_diagnostic_write_export(string $path, array $filters): int
  *     temp-path owner and owned by the current request.
  * @param list<array{entry:array<string,int|string|null>,group:bool}> $selection
  *     Resolved selection with deduplicated group overlaps.
+ * @param array<string,mixed> $filters Semantic filters shared with the listing.
  * @return int Bytes written to the staged report.
  * @throws \RuntimeException When output cannot be written or exceeds its cap.
  */
 function admin_log_diagnostic_write_selection_export(
     string $path,
     array $selection,
+    array $filters = [],
 ): int {
     return admin_log_diagnostic_write_chunks(
         $path,
-        admin_log_diagnostic_selection_text_chunks($selection),
+        admin_log_diagnostic_selection_text_chunks($selection, $filters),
     );
 }
 

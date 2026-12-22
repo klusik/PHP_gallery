@@ -265,6 +265,37 @@ function admin_log_model_time_sort(array $filters): string
 }
 
 /**
+ * Compile the shared local timestamp bounds for listings and selected exports.
+ *
+ * @param array{created_from?:string,created_before?:string,created_intervals?:list<array{from:string,before:string}>,invalid_time_range?:bool,...} $filters Validated time scope.
+ * @return array{predicates:list<string>,params:list<string>} Bound predicates on the Admin Logs table alias.
+ */
+function admin_log_model_time_range_predicates(array $filters): array
+{
+    if (!empty($filters['invalid_time_range'])) {
+        return ['predicates' => ['1 = 0'], 'params' => []];
+    }
+    if (!empty($filters['created_intervals'])) {
+        $intervals = [];
+        $params = [];
+        foreach ($filters['created_intervals'] as $interval) {
+            $intervals[] = '(l.created_at >= ? AND l.created_at < ?)';
+            array_push($params, $interval['from'], $interval['before']);
+        }
+        return ['predicates' => ['(' . implode(' OR ', $intervals) . ')'], 'params' => $params];
+    }
+    $predicates = [];
+    $params = [];
+    foreach (['created_from' => '>=', 'created_before' => '<'] as $name => $operator) {
+        if (isset($filters[$name])) {
+            $predicates[] = 'l.created_at ' . $operator . ' ?';
+            $params[] = $filters[$name];
+        }
+    }
+    return ['predicates' => $predicates, 'params' => $params];
+}
+
+/**
  * Build a model-owned filter clause from semantic Admin log filters.
  *
  * @param ?string $status Requested workflow status.
@@ -282,8 +313,9 @@ function admin_log_model_filter_sql(
     array $validCategories,
     array $validSeverities,
 ): array {
-    $params = [];
-    $where = [];
+    $time = admin_log_model_time_range_predicates($filters);
+    $params = $time['params'];
+    $where = $time['predicates'];
     if ($status !== null && in_array($status, $validStatuses, true)) {
         $where[] = 'l.status = ?';
         $params[] = $status;
@@ -672,14 +704,22 @@ function admin_log_model_export_row_length_sql(): string
  * @param array<string,int|string|null> $entry Representative grouped log row defining the group.
  * @param int $limit Maximum rows in the page before the model safety clamp.
  * @param int $offset Nonnegative result offset.
+ * @param array<string,mixed>|null $filters Active filters from the grouped listing.
+ * @param list<string> $categories Supported log categories.
+ * @param list<string> $severities Supported log severities.
  * @return list<array<string,int|string|null>> Descending raw log rows for the requested group page.
  */
 function admin_log_model_group_member_page(
     array $entry,
     int $limit,
     int $offset,
+    ?array $filters = null,
+    array $categories = [],
+    array $severities = [],
 ): array {
-    $filter = admin_log_model_group_member_filter($entry, 'l');
+    $filter = $filters === null
+        ? admin_log_model_group_member_filter($entry, 'l')
+        : admin_log_model_group_export_filter($entry, $filters, $categories, $severities);
     $stmt = db()->prepare(
         'SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id = l.user_id'
             . ' WHERE '
