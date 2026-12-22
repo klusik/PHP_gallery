@@ -317,7 +317,7 @@ jobs:
     needs: [select, publish-candidate]
     if: ${{ !cancelled() && !inputs.recover_existing && needs.select.result == 'success' && needs.publish-candidate.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 65
     permissions:
       contents: read
 
@@ -460,6 +460,124 @@ jobs:
             ${{ runner.temp }}/runtime-plan-admission.json.report.json
           if-no-files-found: error
           retention-days: 90
+
+      # The same read-only job gates FULL and publication through inherited BASIC.
+      # Run the canonical profiles against final A before any source can publish.
+      - uses: actions/setup-python@v6
+        id: qualification-python
+        with:
+          python-version-file: .github/ci-python-version
+
+      - name: Verify the exact qualification checkout
+        env:
+          CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          SOURCE_BRANCH: ${{ needs.select.outputs.branch }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^)" = "$DEVELOP_SHA"
+          test "$(git rev-parse refs/remotes/origin/develop)" = "$DEVELOP_SHA"
+          test -z "$(git status --porcelain)"
+          git switch -c "${SOURCE_BRANCH#refs/heads/}"
+
+      - name: Run canonical authoring
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.qualification-python.outputs.python-path }}
+        run: php scripts/audit.php --profile=authoring
+
+      - name: Install Linux web and Qt system packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y apache2 libapache2-mod-php xvfb xauth fontconfig fonts-dejavu-core fonts-liberation \
+            libegl1 libgl1 libx11-xcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-shape0 libxcb-randr0 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libxcb-xkb1 libxkbcommon-x11-0
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: ctype, curl, dom, exif, gd, intl, mbstring, pdo_mysql, pdo_sqlite, tokenizer, zip
+          ini-values: memory_limit=512M
+          coverage: none
+
+      - name: Provision isolated runtime and database
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.qualification-python.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          test "$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')" = '8.5'
+          browser="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)"
+          php_module="$(find /usr/lib/apache2/modules -name 'libphp*.so' | sort -V | tail -1)"
+          test -x "$browser"
+          test -f "$php_module"
+          audit_tmp="$(mktemp -d "$RUNNER_TEMP/gallery-hosted-audit.XXXXXX")"
+          export TMPDIR="$audit_tmp"
+          python_bin="$(php scripts/gallery_workflow_run.php --prepare-local-python)"
+          test -x "$python_bin"
+          {
+            echo "PHP_GALLERY_BROWSER=$browser"
+            echo "GALLERY_WORKFLOW_BROWSER=$browser"
+            echo "PHP_GALLERY_PYTHON=$python_bin"
+            echo "PHP_GALLERY_APACHE=$(command -v apache2)"
+            echo "PHP_GALLERY_APACHE_MODULE_DIR=/usr/lib/apache2/modules"
+            echo "PHP_GALLERY_APACHE_PHP_MODULE=$php_module"
+            echo "TMPDIR=$audit_tmp"
+          } >> "$GITHUB_ENV"
+          root_secret="$(openssl rand -hex 24)"
+          db_secret="$(openssl rand -hex 24)"
+          echo "::add-mask::$root_secret"
+          echo "::add-mask::$db_secret"
+          docker run -d --name gallery-hosted-audit-db --hostname gallery-workflow-ci \
+            -p 127.0.0.1:13316:3306 -e "MARIADB_ROOT_PASSWORD=$root_secret" mariadb:10.11
+          ready=0
+          for _ in {1..60}; do
+            if docker exec -e "MYSQL_PWD=$root_secret" gallery-hosted-audit-db \
+              mariadb --protocol=tcp -h 127.0.0.1 -uroot -e 'SELECT 1' >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          cat <<SQL | docker exec -i -e "MYSQL_PWD=$root_secret" gallery-hosted-audit-db mariadb -uroot
+          CREATE USER 'gallery_workflow_runner'@'%' IDENTIFIED BY '$db_secret';
+          GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, CREATE TEMPORARY TABLES, ALTER, DROP, INDEX, REFERENCES ON \`gallery\\_workflow\\_%\`.* TO 'gallery_workflow_runner'@'%';
+          SQL
+          {
+            echo 'GALLERY_WORKFLOW_ENABLE=disposable-only'
+            echo 'GALLERY_WORKFLOW_DB_HOST=127.0.0.1'
+            echo 'GALLERY_WORKFLOW_DB_PORT=13316'
+            echo 'GALLERY_WORKFLOW_DB_USER=gallery_workflow_runner'
+            echo "GALLERY_WORKFLOW_DB_PASSWORD=$db_secret"
+          } >> "$GITHUB_ENV"
+
+      - name: Run canonical local-integration on Actions
+        run: php scripts/gallery_workflow_run.php --audit-local-integration
+
+      - name: Verify the qualification checkout remained immutable
+        env:
+          CANDIDATE: ${{ needs.publish-candidate.outputs.final_source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test -z "$(git status --porcelain)"
+
+      - name: Retain hosted authoring and integration reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: develop-integration-hosted-qualification
+          path: cache/test-audit/
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Remove disposable database service
+        if: always()
+        run: |
+          if docker container inspect gallery-hosted-audit-db >/dev/null 2>&1; then
+            docker rm -f gallery-hosted-audit-db
+          fi
 
   # Privileged boundary: accept only verified generated files, recheck S/P,
   # and optionally fold them into the same one-commit feature candidate A.

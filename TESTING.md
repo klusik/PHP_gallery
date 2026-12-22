@@ -3005,19 +3005,25 @@ Read the [root verification and branch rules](AGENTS.md#mandatory-agent-verifica
 and the applicable scoped instructions. Verify the branch and its remote before
 writes. Refresh `origin/main` and `origin/develop` before choosing the branch
 and comparison base. Use a checkout with complete history. During
-implementation, run focused checks as needed. Run the authoring preflight from
-the repository root before protected integration.
-Use the agent's own workspace, including Codex Cloud or containers with
-disposable fixtures. Reproduce ordinary failures with the smallest applicable
-local owner before starting another hosted run. Reserve hosted runs for
-exact-candidate qualification and required platform or infrastructure evidence.
+implementation, run quick focused checks as needed. The default complete
+qualification runs inside the existing owner-authorized **Integrate into
+develop** workflow. After preparation and exact-SHA BASIC, the read-only
+inherited BASIC job runs the unmodified `authoring` and disposable
+`local-integration` profiles on an Ubuntu GitHub-hosted runner against the same
+final prepared SHA. Both must pass before FULL and publication. Download the
+`develop-integration-hosted-qualification` artifact for the source-bound reports,
+including fixture preflight, all suite outcomes and cleanup. An incomplete
+profile blocks integration. A separate complete Codex audit is unnecessary.
+
+The same commands remain available in a complete local environment when useful
+for diagnosis or manual verification.
 
 ```bash
 php scripts/audit.php --profile=authoring
 ```
 
-Before protected dispatch, run the central local planner and
-its selected cases on the same source inputs as authoring.
+For focused local feedback, run the central planner and its selected cases on
+the same source inputs as authoring.
 
 ```bash
 php scripts/audit.php --profile=local-focused
@@ -3221,8 +3227,8 @@ Build a second inventory from the selected batch's final report, then run
 case requires a unique explicit child PASS with matching suite, test identity,
 base and environment. Skips, unmatched environments, incomplete outputs and
 unexecuted tests cannot resolve a case. Diagnostic output carries no
-qualification authority. Stabilize the complete diff before the final
-local-integration, authoring and protected BASIC/FULL gates.
+qualification authority. Stabilize the complete diff before the protected authoring, local-integration,
+BASIC and FULL gates.
 
 The authoring audit tests current worktree bytes and changes already committed on the
 branch. It includes staged edits present on disk, unstaged edits, new admitted

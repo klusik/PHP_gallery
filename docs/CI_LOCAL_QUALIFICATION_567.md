@@ -12,6 +12,16 @@ the portable counts and exact identity.
 [PR #568](https://github.com/klusik/PHP_gallery/pull/568) ·
 [FULL run and artifacts](https://github.com/klusik/PHP_gallery/actions/runs/50439756092).
 
+## Default execution of the two profiles
+
+The protected integration inherited BASIC job runs both profiles on a read-only
+GitHub-hosted Ubuntu runner after candidate preparation. A failed or incomplete
+profile blocks FULL. Its `develop-integration-hosted-qualification` artifact
+retains source-bound audit, progress and fixture cleanup reports. Agent
+workspaces may continue to use focused checks without duplicating complete
+hosted qualification. The owner table and measurements below describe the
+profile contracts and the original #567 comparison.
+
 ## Owners and execution boundaries
 
 The audit registry defines the suite inventory. `audit.php` owns suite
