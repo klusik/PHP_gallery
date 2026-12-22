@@ -43,7 +43,7 @@ namespace Gallery\Core;
  * Consumers: diagnostics, updater, assets, release checks and manuals.
  * Rationale: synchronize the canonical version during release preparation.
  */
-const CMS_VERSION = '1.15.6';
+const CMS_VERSION = '1.15.7';
 
 /**
  * Canonical repository used by updater source links and release metadata.
