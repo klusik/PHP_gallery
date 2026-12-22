@@ -9160,5 +9160,7 @@
     "admin.configuration_audit.working": "Aktualizuji audit konfigurace…",
     "admin.cron.details": "Zobrazit podrobnosti úlohy {task}",
     "admin.cron.task.configuration_audit": "Audit konfigurace",
-    "admin.cron.wait_progress": "Uplynulý čas čekacího intervalu"
+    "admin.cron.wait_progress": "Uplynulý čas čekacího intervalu",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled": "Upozornění na chybějící náhledy",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled.hint": "Zobrazovat upozornění na chybějící náhledy v administraci. Ruční údržba a opravy na pozadí zůstávají nezávislé."
 }

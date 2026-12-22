@@ -9160,5 +9160,7 @@
     "admin.configuration_audit.working": "Uppdaterar konfigurationsgranskningen…",
     "admin.cron.details": "Visa uppgiftsinformation för {task}",
     "admin.cron.task.configuration_audit": "Konfigurationsgranskning",
-    "admin.cron.wait_progress": "Förfluten tid i väntfönstret"
+    "admin.cron.wait_progress": "Förfluten tid i väntfönstret",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled": "Aviseringar om saknade miniatyrbilder",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled.hint": "Visa varningar om saknade miniatyrbilder på administratörens översikt. Manuellt underhåll och bakgrundsreparation påverkas inte."
 }

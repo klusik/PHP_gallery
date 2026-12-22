@@ -9160,5 +9160,7 @@
     "admin.configuration_audit.working": "Updating configuration audit…",
     "admin.cron.details": "Show task details for {task}",
     "admin.cron.task.configuration_audit": "Configuration Audit",
-    "admin.cron.wait_progress": "Elapsed time in this waiting window"
+    "admin.cron.wait_progress": "Elapsed time in this waiting window",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled": "Missing thumbnail notifications",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled.hint": "Show missing thumbnail warnings on the Admin dashboard. Manual maintenance and background repair remain independent."
 }

@@ -9160,5 +9160,7 @@
     "admin.configuration_audit.working": "Konfigurationsprüfung wird aktualisiert…",
     "admin.cron.details": "Aufgabendetails für {task} anzeigen",
     "admin.cron.task.configuration_audit": "Konfigurationsprüfung",
-    "admin.cron.wait_progress": "Verstrichene Zeit im Wartefenster"
+    "admin.cron.wait_progress": "Verstrichene Zeit im Wartefenster",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled": "Hinweise zu fehlenden Vorschaubildern",
+    "admin.settings.item.thumbnail_maintenance_notice_enabled.hint": "Hinweise zu fehlenden Vorschaubildern im Admin-Dashboard anzeigen. Manuelle Wartung und Hintergrundreparatur bleiben unabhängig."
 }

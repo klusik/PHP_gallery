@@ -577,18 +577,21 @@ function cms_admin_thumbnail_repair_filter_image_ids(
 }
 
 /**
- * Return true when the current thumbnail maintenance warning is temporarily hidden.
+ * Return true when the current thumbnail maintenance warning is hidden.
  *
- * Both conditions must match: the dismissal timestamp must still be in the
+ * For a temporary dismissal, both conditions must match: the dismissal timestamp must still be in the
  * future, and the image inventory fingerprint must match the current summary.
- * If either value is stale, the dismissal settings are removed so later checks
- * start from a clean state.
+ * A disabled notification preference hides the warning indefinitely. Stale
+ * temporary dismissal records are ignored without changing stored settings.
  *
  * @param array{inventory_fingerprint?:string} $summary Current thumbnail inventory summary.
- * @return bool True when the condition matches.
+ * @return bool True when notices are disabled or the temporary dismissal is active.
  */
 function thumbnail_maintenance_notice_is_dismissed(array $summary): bool
 {
+    if ((string) app_setting('thumbnail_maintenance_notice_enabled', '1') === '0') {
+        return true;
+    }
     // $dismissedUntil stores the UTC SQL timestamp after which the warning must reappear.
     $dismissedUntil = trim((string) app_setting(
         'thumbnail_notice_dismissed_until',
@@ -599,30 +602,22 @@ function thumbnail_maintenance_notice_is_dismissed(array $summary): bool
         'thumbnail_notice_dismissed_inventory',
         '',
     ));
-    // $currentInventory stores the current fingerprint supplied by thumbnail_maintenance_summary().
-    $currentInventory = (string) (
-        $summary['inventory_fingerprint'] ?? thumbnail_inventory_fingerprint()
-    );
-
     if ($dismissedUntil === '' || $dismissedInventory === '') {
         return false;
     }
 
     // $expiresAt stores the parsed Unix timestamp for the dismissal.
     $expiresAt = strtotime($dismissedUntil . ' UTC');
-    if (
-        $expiresAt === false
-        || $expiresAt <= time()
-        || !hash_equals($currentInventory, $dismissedInventory)
-    ) {
-        delete_app_settings([
-            'thumbnail_notice_dismissed_until',
-            'thumbnail_notice_dismissed_inventory',
-        ]);
+    if ($expiresAt === false || $expiresAt <= time()) {
         return false;
     }
 
-    return true;
+    // $currentInventory stores the current fingerprint supplied by thumbnail_maintenance_summary().
+    $currentInventory = (string) (
+        $summary['inventory_fingerprint'] ?? thumbnail_inventory_fingerprint()
+    );
+
+    return hash_equals($currentInventory, $dismissedInventory);
 }
 
 /**

@@ -36,6 +36,7 @@ const CONFIGURATION_AUDIT_REGISTRY_IDS = [
     'theme_hero_tag_sort_mode', 'theme_gallery_info_motion_ms', 'theme_admin_side_panel_motion_ms',
     'public_thumbnail_rendering_mode', 'gallery_pdf_render_dpi', 'theme_lightbox_browsing_mode',
     'exif_gps_maps_default_enabled', 'thumbnail_background_warmup_enabled',
+    'thumbnail_maintenance_notice_enabled',
     'admin_legacy_upload_navigation_enabled', 'download_archive_pdf_global',
     'download_archive_music_global', 'music_show_file_extensions',
     'admin_upload_client_format_mode', 'admin_upload_auto_rename_enabled',

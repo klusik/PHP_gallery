@@ -42,7 +42,8 @@ theme_hero_tag_visible_limit, theme_hero_tag_sort_mode,
 theme_gallery_info_motion_ms, theme_admin_side_panel_motion_ms,
 public_thumbnail_rendering_mode, gallery_pdf_render_dpi,
 theme_lightbox_browsing_mode, exif_gps_maps_default_enabled,
-thumbnail_background_warmup_enabled, admin_legacy_upload_navigation_enabled,
+thumbnail_background_warmup_enabled, thumbnail_maintenance_notice_enabled,
+admin_legacy_upload_navigation_enabled,
 download_archive_pdf_global, download_archive_music_global,
 music_show_file_extensions, admin_upload_client_format_mode,
 admin_upload_auto_rename_enabled, browser_upload_enabled,
@@ -681,3 +682,12 @@ Classic/Solid pills/Outline/Soft cards/Minimal, live color (including
 Transparent), range/select/toggle previews without save and independent
 field/preset/all resets without altering viewer availability. Save/reload
 synchronizes both owners. Mutate only disposable fixtures.
+
+## Missing thumbnail notifications
+
+`thumbnail_maintenance_notice_enabled` is an installation-wide Media setting,
+enabled by default. Disabling it hides the Admin dashboard warning without
+changing background repair, manual maintenance or inventory statistics.
+Re-enabling clears any previous dismissal. A temporary dismissal lasts seven
+days or until the image inventory changes. Passive evaluation ignores stale
+dismissal records without writing settings.
