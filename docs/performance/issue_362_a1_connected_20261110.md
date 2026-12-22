@@ -191,9 +191,9 @@ Windows GUI rendering, concurrent PHP-FPM pool limits.
 | T7, faults | **PARTIAL: 429/502/503, truncation, cancellation** | Automatic retry/backoff, connect timeout, complete shutdown |
 | T8, contention | **PARTIAL: real FIFO Watcher inventory** | Multipart upload and sustained worker fairness |
 
-The original A1 issue checkbox must remain **UNCHECKED**. Do not use
-these observations as grounds to implement batch thumbnail API
-or a new production tree-cache algorithm yet.
+At this checkpoint A1 remained partial. The [later verification and decision](issue_362_a1_final_20261110.md#quantified-bottleneck-ranking-and-decision)
+separates subsequent results from this report's evidence and preserves the
+authorization boundaries for batch and tree-cache work.
 
 ## Rerun and cleanup contract
 

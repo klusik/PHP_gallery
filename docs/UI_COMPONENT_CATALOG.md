@@ -279,9 +279,13 @@ Custom CSS override retain the precedence described above.
 
 The table and list stylesheet is loaded for Admin and authorized overlays,
 including the PDF and music editors. Visitor media lists keep their feature
-table rules. The PDF panel shares its repeated View and Download SVG shapes
-within each rendered panel and keeps the existing named controls. See the
-[asset ownership contract](../ARCHITECTURE.md#public-assets).
+table rules. See the [asset ownership contract](../ARCHITECTURE.md#public-assets).
+
+### Shared SVG shapes
+
+Share repeated SVG shapes through existing owners. The PDF panel shares the
+View and Download shapes within each rendered panel and retains the existing
+named controls.
 
 Run the production consumer census from the existing PHP contract owner.
 
@@ -580,7 +584,9 @@ Image ISS074E0247458 is credited to NASA. The sample contains no installation me
 ## Maintenance contract
 
 Start a component proposal with its interaction, required native semantics and
-the production consumers that need it. Compare it with the variants in the
+the production consumers that need it. Preserve translation keys, explanations,
+setting scope, native semantics and persistence when consolidating controls.
+Compare it with the variants in the
 registry and the live Component Library. Describe any missing behavior or
 appearance in terms of actual consumer needs, including keyboard, focus,
 disabled and hidden behavior, installed Theme, responsive and Custom CSS
@@ -593,7 +599,10 @@ the new variant and necessary states to the protected catalog using production
 markup. Show a realistic example and describe when to use it. Name the feature
 that owns any placement, motion, authorization or state transition. Give a
 legitimate specialization its own scope, rationale, appearance owner and
-verification in the consumer inventory.
+verification in the consumer inventory. When adopting or retiring an appearance
+variant, synchronize the registry, consumer inventory, catalog and negative
+probes with production markup. Use the [production census](#stage-5-migration-audit)
+and production browser fixtures to verify dynamic consumers and the cascade.
 
 Before retiring a variant or compatibility class, check PHP renderers, dynamic
 markup, loaded CSS, generated Theme rules, retained markup and installed Custom

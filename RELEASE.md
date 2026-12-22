@@ -7,23 +7,12 @@ audit, compare test engines or reopen historical qualification archives.
 
 ## Integrate source first
 
-Finish source, tests and permanent documentation, including all four TeX source
-editions. Push the authorized feature and obtain BASIC. In GitHub Actions
-**Integrate into develop → Run workflow**, select main or the intended feature
-workflow ref and its source branch. Changed feature tests/CI execute directly.
-FULL must pass on the exact final one-commit candidate before guarded develop
-FF.
-
-Successful execution is retained before publication. `qualify_only` leaves
-develop unchanged; `qualified_run` publishes an identical sealed candidate/base
-without another FULL. Source changes require new execution. Failed mandatory
-tests must be repaired, not bypassed. See the
-[CI contract](docs/CI_COVERAGE_REUSE_CONTRACT.md).
-
-For an explicitly authorized CI-only installation ahead of a release, base the
-feature on main and dispatch **Basic source checks** with `install_ci`.
-Its complete FULL and release audit produce the bot PR under normal review
-protections. This installs infrastructure, not a production version.
+Finish source, tests and affected permanent docs, including the four TeX source
+editions when applicable. [Push for BASIC](TESTING.md#remote-work-checkpoints)
+and use the [authorized exact-candidate integration](docs/CI_COVERAGE_REUSE_CONTRACT.md#exact-source-admission).
+Use [sealed recovery](docs/CI_COVERAGE_REUSE_CONTRACT.md#seal-execution-before-publication)
+or [CI-only main installation](docs/CI_COVERAGE_REUSE_CONTRACT.md#ci-only-installation-on-main)
+only under their existing authority.
 
 ## Prepare the release
 
@@ -57,8 +46,7 @@ The automated release workflow:
    reproducible
    release timestamp. Compiler/build errors remain assembly failures.
 5. Generates production inventory and the complete-file integrity manifest last.
-   Build the WinApp installer only when shipped companion inputs changed;
-   otherwise preserve its independent version and verified existing assets.
+   Apply the [Windows installer contract](#windows-installer-change-detection).
 6. Commits generated release inputs to the same release branch using a checked
    head lease. It does not repeat source qualification.
 7. Retains lifecycle-schema-4 assembly metadata and prepares complete
@@ -131,10 +119,16 @@ including LF and CRLF line endings. Preparation changes only the registered
 version value and retains the surrounding layout and historical version prose;
 consistency checks recognize the same wrapped markers.
 
-Windows installer change detection excludes `winapp/README.md`,
-`winapp/AGENTS.md`, and tests. Changes to these documentation and fixture paths
-alone reuse the verified existing installer; runtime and build inputs still
-require a fresh installer.
+### Windows installer change detection
+
+The installer in `winapp/dist/` is the only normally needed distributable
+build artifact. Rebuild it only if shipped WinApp code, assets, dependencies,
+runtime binaries or installer/build behavior changed since the previous
+installer. CMS-only release markers, documentation and test-only fixes leave
+`winapp/dist/` untouched and reuse the verified existing installer. Change
+detection excludes `winapp/README.md`, `winapp/AGENTS.md` and tests. Preserve
+the independent WinApp version unless the user explicitly requests a change.
+These rules take precedence over general packaging suggestions in this guide.
 
 The draft attachment reader applies these same exclusions before reusing the
 previous published installer. Post-tag attachment recovery keeps the original

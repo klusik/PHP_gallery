@@ -186,6 +186,10 @@ from dominating recommendations. Browser font shaping and emoji grapheme
 clusters
 may differ; the report does not claim pixel-perfect GitHub measurements.
 
+For lengthy arguments, arrays, objects and lists, prefer one item per indented
+line. Group Boolean terms by meaning and separate logical steps with blank
+lines. Preserve semantics, types, comments and necessary longer literals.
+
 PHP/JS/MJS recommend one blank line between adjacent named declaration siblings.
 Python recommends two at module scope and one between class members, using AST
 spans and attached decorators. PHPDoc/JSDoc stays attached to the declaration.
@@ -234,6 +238,9 @@ suppression. Existing suppression reasons, stale exceptions and complete
 unsuppressed findings all remain downloadable.
 
 ## Focused before/after and split-diff examples
+
+Review focused edits in the stored GitHub split diff. Editor soft-wrap changes
+only the local display.
 
 These are proposals copied from maintained source, not applied cleanups. The
 baseline is source commit `bbe3d5e5068897193425a41bc1d883c51e283708`.

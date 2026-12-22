@@ -8,7 +8,13 @@ declaration checks. The same fail-fast audit step first runs the complete
 separate JSON evidence. The historical central BASIC profile/task list stays
 unchanged for inherited evidence readers. Failure or incomplete coverage in
 either command fails the hosted BASIC job. `scripts/audit.php` and its registries
-remain the sole test orchestrator. BASIC does not replace complete integration.
+remain the sole test orchestrator. BASIC checks complete changed PHP/JS/MJS files
+against the frozen ancestor base and reports separate language counts. It reports
+a reason for whole-tree fallback on evaluator/parser/configuration changes.
+Missing baseline evidence blocks; FULL keeps whole-tree syntax and all required
+owners. An ordinary push may also match a scoped trigger such as website
+preview. Bot writes do not recursively qualify: the caller invokes the
+reusable matrix.
 
 Use the [working push procedure](../TESTING.md#remote-work-checkpoints) to save
 reviewed batches and run targeted workspace checks where useful. Protected
@@ -45,7 +51,8 @@ that final SHA can qualify it.
 
 The central audit registry classifies each effective owner by purpose,
 workload and permitted profile. It covers delegated children, discovery,
-wrappers and build tools. Unknown or conflicting execution fails its audit
+wrappers, recursive discovery, subprocesses and build/install tools. Unknown
+or conflicting execution fails its audit
 contract. An ordinary FULL run retains the real bounded archive and export
 regressions and all other mandatory owners. Running a capacity profile
 through a nested owner is invalid.
@@ -191,6 +198,52 @@ The owner-selected feature dispatcher may publish the protected non-force FF
 after that complete qualification. A feature push or an unselected pull request
 does not authorize the write. GitHub branch protections remain enforced.
 
+## Prepared candidate checkpoint
+
+After maintainer-controlled installation of the automatic mode, the integration
+input `auto_squash_generated` defaults to true. It authorizes only the exact
+selected feature-ref replacement after read-only preparation of only the three
+allowlisted generated files. Preserve the original message, record
+`Prepared-From`, and bind fresh BASIC/native checks and FULL to the new SHA.
+No-op preparation preserves SHA. Recovery and CI-authority updates retain their
+existing paths. Failure, timeout or moved refs stop; do not retry writes
+blindly.
+Feature source alone does not install this behavior into main.
+
+Count every generated bot commit. Only when installed automatic mode is disabled
+or unavailable and preparation publishes a child, stop before expensive FULL and
+use the separately authorized manual checkpoint: fetch its head, preserve the
+prepared tree, squash the feature onto the same observed develop base, and
+verify
+tree identity (plus reviewed fixes), exact parent, one commit and clean
+checkout.
+Push with the exact old-head `--force-with-lease`, obtain fresh BASIC and retry.
+Repeat if another child appears; idempotent preparation and FULL must retain the
+final one-commit candidate that integration will fast-forward.
+
+## Platform and owner map
+
+- Current contract 5 requires Linux/Windows packaging among 18 native FULL
+  owners. Three shared-fixture database jobs each retain one complete central
+  regression/runtime report; the aggregate proves their exact four-way logical
+  test assignment, preserving exactly 27 logical result rows without relabeling
+  them as native jobs. Contract 4 and earlier retain their historical owner
+  maps. Dispatch advisory macOS from the selected feature workflow on the exact
+  prepared SHA/base in a separate run. Unless `fresh_advisory_macos` is
+  explicitly selected, adopt one matching authenticated active or successful
+  run. Failed/cancelled runs are not reusable; an ambiguous matching history
+  returns a nonblocking refusal, and explicit fresh dispatch remains available.
+  Preserve its real result; runner waits, failure, timeout or
+  dispatch refusal cannot block integration or share the protected aggregate
+  context/concurrency. Historical contracts 1–3 retain mandatory macOS through
+  authenticated immutable workflow bytes.
+- Bind delegated suites and every PHP shard to the same exact candidate. Require
+  all native owners in aggregates and authenticated readers. For contract 5,
+  authenticate the database service image against its engine axis and prove
+  each derived row matches the exact modulo-four assignment from its complete
+  raw report. Preserve exclusive barriers and private resources.
+  Distinguish separate runner jobs from processes sharing one runner.
+
 ## Seal execution before publication
 
 The read-only **Retain integration execution** job uploads the original
@@ -250,14 +303,9 @@ After creation, the publisher reads each Check's exact external ID and the
 Commit Status rollup and history within bounded windows. If GitHub temporarily
 omits a record, it waits for the exact ID using read-only requests.
 
-`qualified_run` is publish-only recovery for an already sealed successful
-execution. It reuses the authenticated original BASIC and FULL provenance,
-including the FULL owner set, run and attempt, workflow identity, artifacts
-and candidate/base/tree. It skips candidate generation and FULL. Preparation is
-skipped; the exact candidate and source/develop leases are revalidated before
-the protected publication. Any changed candidate, base, tree, invalid seal,
-missing original artifact or failed owner blocks reuse. If a later API reply is
-lost, reconcile provider state before attempting another protected write.
+`qualified_run` performs publish-only recovery. It skips generation and FULL,
+revalidates exact candidate and source/develop leases, and rejects invalid seal
+or missing original evidence. Reconcile provider state after any lost reply.
 
 ## Integration diagnostics and timing observations (#476)
 
@@ -345,57 +393,15 @@ created by installation. Product changes stay on the normal develop path.
 
 ## Release trusts protected develop
 
-**A commit admitted to protected develop is qualified.** A separately authorized
-release freezes source A from that branch. It does not rerun BASIC/FULL,
-download
-historical test archives, compare evaluator versions or requalify the preceding
-release. Historical Actions artifact expiry cannot invalidate a new release.
-
-The release workflow assembles B: version/date metadata, editorial patch notes,
-all four maintained manual sources/PDFs, production inventory, final manifest,
-conditional installer and complete attachments. It still detects build failure,
-missing files and stale generated hashes. Those are assembly failures, not a new
-source qualification stage.
-
-Lifecycle schema 4 explicitly records `protected-develop-v1`, frozen source/tree
-and assembly outcome. It carries no synthetic BASIC delta or invented FULL PASS.
-Git operations bind the actual main/release heads, origin, existing stable tag,
-reviewed Q, merge parents/tree and immutable tag. Untagged protected main
-maintenance merges are followed through their first-parent history to the real
-stable tag, without changing the tag or replaying maintenance tests.
-
-The workflow opens the release PR. After one human approval it completes the
-protected merge, version tag, safe develop synchronization and authenticated
-attachment filling of an unpublished draft. Manual **Publish release** stays
-separate. Parallel develop work blocks an unsafe synchronization, not a correct
-already completed tag/draft.
-
-After `DRAFT_READY` and retention of the completion artifact, a final same-run
-job automatically retires the exact release ref with a Q lease. It independently
-checks assembly/review, immutable M/tag, retained M ancestry on both protected
-branches, uploaded asset sizes/digests and branch dependencies. Failed or
-missing
-proof blocks cleanup; incomplete synchronization keeps the ref. Cleanup retries
-use immutable Q and the retained artifact, including after a lost delete
-response.
-Publication remains manual. The existing separately reviewed retirement path
-continues to serve historical refs; automatic cleanup never sweeps them.
-
-Release preparation links the frozen main history before review without changing
-the prepared tree. Schema-4 completion fast-forwards unchanged selected develop
-to the actual tagged main commit, using verified source ancestry, assembly
-qualification and scoped Actions status authority. Equal trees with different
-histories do not qualify as synchronized. No commit is generated for this step.
-The permanent receipt binds the actual main result/tree/base;
-future initialization trusts protected develop instead of reopening historical
-reconciliation archives. Only the post-assembly observer handles approval.
-
-The target develop ruleset retains deletion/non-force protection, strict exact
-Actions checks and no bypass while admitting reviewed main merge ancestry.
-Historical linear policy remains readable for ordinary feature integration, but
-release readiness and PR creation explicitly block it. Installing the example
-policy or migrating already divergent refs needs separate maintainer action;
-candidate execution never changes GitHub settings or forces a protected ref.
+Protected develop admits the qualified source. Use the
+[release qualification boundary](RELEASE_LIFECYCLE.md#qualification-boundary),
+[identity rules](RELEASE_LIFECYCLE.md#source-and-git-identities) and
+[completion and synchronization](RELEASE_LIFECYCLE.md#develop-synchronization-draft-and-attachments).
+Historical Actions artifact expiry cannot invalidate a new schema-4 release.
+Release readiness and PR creation block a historical linear-only develop policy
+that cannot admit the reviewed main merge. Installing example policy or migrating
+divergent refs requires separate maintainer action. Candidate execution never
+changes GitHub settings or forces a protected ref.
 
 ## Compatibility and acceptance
 

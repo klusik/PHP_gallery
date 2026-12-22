@@ -386,180 +386,33 @@ and A10 fixture on `72a94e0d769ded0585bbdfe72db3df962a9d31c6`
 
 ## Interim hosted evidence
 
+See the [77-row reconciliation register](WATCHER_LIVENESS_RECONCILIATION.md)
+for owner-specific status and exact qualification limits. For original source,
+focused, broad and installed result identities and failure chronology, consult
+the [pinned hosted evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#interim-hosted-evidence)
+and [PR #456](https://github.com/klusik/PHP_gallery/pull/456). No checkpoint
+qualifies later source.
+
 ### Latest hosted attempt (not qualified)
 
-Candidate `e791727cf189e56e3a2a2947ef89c8c97b7d005a` passed central BASIC and
-source contracts. Its exact focused native report [run 46542546081](https://github.com/klusik/PHP_gallery/actions/runs/46542546081)
-ran 144 selected cases and reported 104 passed, 5 failed and 35 errors. It is
-not a qualification result. The report includes a support snapshot expectation
-that incorrectly inferred a current receipt from a historical success; health
-was corrected to keep pending receipt certainty separate. It also exposed a
-test harness missing the Watcher diagnostic static helper, several lease
-release/flight fixture errors owned outside this health batch, and other
-continuation failures. Those exact results remain red; the health correction
-and harness repair require a later hosted run. Do not infer qualification from
-the earlier `11d66fc7` result.
-
-Earlier candidate `a7ede889` passed BASIC/source contracts but its focused
-native report completed only 103 of 138 selected cases. It exposed a
-`NameError` in the health projection (`transport_phase_age` was referenced
-outside its definition scope), causing errors across Health, support and UI
-projection cases. The projection scope was corrected afterward; e791 included
-that correction but remains unqualified for the separate failures above.
+Historical `e791727c` passed BASIC/source contracts but its
+[native report](https://github.com/klusik/PHP_gallery/actions/runs/46542546081)
+returned 104 passes, 5 failures and 35 errors in 144 selected cases. Preserve
+the [original diagnostic](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#latest-hosted-attempt-not-qualified).
 
 ### Last fully qualified feature checkpoint
 
-Candidate `11d66fc7c8d3a8d800393e281827454ce37254b9` was the last feature
-candidate with exact hosted BASIC, source-contract, focused, broad, benchmark
-and installed evidence. BASIC passed in [run 46519753876](https://github.com/klusik/PHP_gallery/actions/runs/46519753876);
-source contracts and the strict 107/107 Tk/Qt liveness selection passed in
-[run 46519753664](https://github.com/klusik/PHP_gallery/actions/runs/46519753664).
-The Windows/Linux broad partitions passed in [run 46520201776](https://github.com/klusik/PHP_gallery/actions/runs/46520201776):
-Windows 1,791 PASS / 115 SKIP; Linux 1,609 PASS / 297 SKIP; each platform
-reported 10 complete partitions and 1,906 distinct names with no failures or
-errors. PHP regression passed 414 with 27 skips; import policy found no issues
-across 382 files. The exact-base capacity benchmark passed in
-[run 46520208359](https://github.com/klusik/PHP_gallery/actions/runs/46520208359),
-and the frozen installer plus installed Tk/Qt journeys passed 18/18 in
-[run 46520385157](https://github.com/klusik/PHP_gallery/actions/runs/46520385157).
-
-The paired historical synthetic workload preserved and acknowledged all 52
-byte-exact originals, recorded 39 receipts and 13 duplicate dispositions, and
-dispatched no duplicate. A separate `11d66fc7` fixture run observed outage
-detection of 0.379 ms, fixture-controlled recovery of 0.113 s, and passive
-callback latency of 0.563 ms during held transport. Its workload file SHA was
-`fecd2404d1a5bfd970673c24e56031f81f312ac0b615ddbb2e899f3322ad2f7d`, different
-from the historical paired fixture SHA
-`27024e97b4cbaf595033f4dd6bb9b39279f42a298bd1b43f31a89772b06ad570`; treat
-those metrics as a separate observation, not a paired comparison or live
-throughput. The capacity benchmark covered 1,000 / 5,000 / 10,000 /
-19,900 generations; at 19,900, verified restore took 9.81 s, durable publish
-and readback 4.62 s, reconciliation 6.25 s, idle head selection 2.16 s and
-selection while publish was held 4.52 s. The exact checkpoint and artifacts
-are also summarized in [Draft PR #456](https://github.com/klusik/PHP_gallery/pull/456).
-
-A follow-up exact-base hosted benchmark at `b6311dc8d04550f97e08dc62d8b7c3e01367f9f3`
-([run 46525557298](https://github.com/klusik/PHP_gallery/actions/runs/46525557298),
-base `160c18c4f0969ba4d652880a2dfcf39f2c9c8852`) directly timed
-`discover_watch_sources_partial` over synthetic PNG metadata files, separately
-from journal creation/publication/reconciliation. All requested 1,000 / 5,000 /
-10,000 / 19,900 files completed: source scan 0.119 / 0.609 / 1.324 / 2.513 s;
-the 19,900-file sample reported complete discovery. It does not measure image
-decoding, network work, full Tk rendering, live-gallery throughput or stalls in
-real filesystem providers.
-
-Later source changes are separate candidates and do not inherit these results.
-The 54d22ba3 hosted BASIC attempt found a single declaration-shape finding in
-the loopback test handler; its argument documentation and native type have
-since been corrected. The same candidate's selector had a class-name mismatch,
-which desktop corrected before the next focused run. Those repairs still need
-their own exact hosted evidence. No protected integration, release, or
-production acceptance is implied.
-
-The implementation is being carried in the open [Draft PR #456](https://github.com/klusik/PHP_gallery/pull/456), based on immutable comparison base `160c18c4f0969ba4d652880a2dfcf39f2c9c8852`. Historical checkpoint [`a08adfc19380a0daf7721a48e9d3516ab137e21f`](https://github.com/klusik/PHP_gallery/commit/a08adfc19380a0daf7721a48e9d3516ab137e21f) had a focused Windows result of 74 passed, 3 failed and 3 errors out of 80 selected cases in [run 46486916503](https://github.com/klusik/PHP_gallery/actions/runs/46486916503), and the broad Linux WinApp partition recorded 1,582 passed, 4 failed, 5 errors and 296 skips in [run 46486915059](https://github.com/klusik/PHP_gallery/actions/runs/46486915059). Later checkpoint [`39fc960adb9f946a876d3ed6ae4f47d7b05d829a`](https://github.com/klusik/PHP_gallery/commit/39fc960adb9f946a876d3ed6ae4f47d7b05d829a) had a native selection of 93 cases: 85 passed, 4 failed, 4 errors and no skips in [run 46493163685](https://github.com/klusik/PHP_gallery/actions/runs/46493163685). BASIC [run 46493127813](https://github.com/klusik/PHP_gallery/actions/runs/46493127813) reported one `return.type` declaration finding in recovery source, now corrected in the current candidate; the same native batch exposed a missing Qt `QSizePolicy` import and invalid Flight/Tk fixture assumptions, also corrected in the current source. These red checkpoint results do not qualify the current candidate. Exact final evidence remains linked from the [Draft PR](https://github.com/klusik/PHP_gallery/pull/456). Earlier candidate results below are interim and do not qualify subsequent heads. The 77-row [reconciliation register](WATCHER_LIVENESS_RECONCILIATION.md) keeps per-case status tied to named evidence.
-
-At exact feature candidate `5740f35f7ada8a177dbd8676877f54bc6527cb9b`,
-central BASIC passed in
-[run 46465696381](https://github.com/klusik/PHP_gallery/actions/runs/46465696381).
-The native Qt selection passed 42/42 in
-[run 46465733176](https://github.com/klusik/PHP_gallery/actions/runs/46465733176),
-with screenshot artifact ID `15400312760` attached to that run.
-Broad Windows/Linux partitions passed in
-[run 46465731078](https://github.com/klusik/PHP_gallery/actions/runs/46465731078).
-The exact candidate's synthetic workload replay is
-[run 46465735375](https://github.com/klusik/PHP_gallery/actions/runs/46465735375);
-it is baseline workload evidence and not a throughput or live-server claim.
-The selected native run exercised the focused recovery-marker and capacity
-fixtures referenced by reconciliation rows 36 and 39. All these results are
-interim at 5740f35f and do not qualify later source changes.
-
-Candidate `434653fa4eac77800ffde6a6cf3d182c2cef7c06` is based on the pinned
-source and is interim, not final qualification. Its focused Windows Tk/Qt
-liveness selection passed 39/39 in
-[run 46459114784](https://github.com/klusik/PHP_gallery/actions/runs/46459114784).
-Central BASIC passed at the same candidate in
-[run 46459070638](https://github.com/klusik/PHP_gallery/actions/runs/46459070638).
-The broader Linux and Windows WinApp regression partitions passed in
-[run 46459121250](https://github.com/klusik/PHP_gallery/actions/runs/46459121250);
-the Linux report recorded 1,560 passed and 290 skipped. That run did not run the
-separate focused liveness selection or complete recovery partitions.
-
-The unchanged-runtime replay used baseline `42f7cf122bfacad3d6bcd94d661db061f8478994`
-and the identical candidate workload fixture at
-[run 46457482992](https://github.com/klusik/PHP_gallery/actions/runs/46457482992).
-Its proof records candidate fixture SHA256
-`ba2a0afb15dc5a77aea1dce14d26cb1a68a3e755a268f2a2d19e13ede72c8ff9`, confirms
-the uploader runtime and all other tracked bytes matched baseline, and verifies
-the fixture hash after the run. The expected baseline workload fault was
-`accepted_head_blocked_until_discovery_recovery`: 4 sources were accepted and
-acknowledged, 3 confirmed upload receipts were recorded, 0 duplicate
-dispatches occurred, and all 4 originals remained. The passive recovery
-callback took 3.043 seconds and did not complete during the held transport.
-
-At candidate `434653fa`, the same mixed synthetic workload accepted, journaled
-and acknowledged all 4 sources, recorded 3 confirmed receipts, dispatched 3
-times with no duplicate dispatch, and retained all 4 originals. Its passive
-callback completed during the held transport in 0.338 milliseconds. This is
-evidence about the injected local/transport fixture only; the durations are not
-a live-server throughput guarantee.
-
-The fixture-only pre-fix checkpoint at
-[run 46461562136](https://github.com/klusik/PHP_gallery/actions/runs/46461562136)
-confirmed two remaining faults before their runtime changes: the A7 hard
-item-cap refusal prevented the accepted head's `scan_once()` upload, and the A8
-Qt receipt path blocked in the UI event queue's `put()` after its acknowledgement
-was already durable, before the producer wake could be delivered. The test
-observed that the wake did not fire until the bounded queue had space. These red
-results exercised test-only changes over the unchanged runtime. They do not
-qualify the subsequent fixes.
+The former `11d66fc7` scoped feature checkpoint and later `f876a662` feature
+evidence are indexed in the [reconciliation register](WATCHER_LIVENESS_RECONCILIATION.md).
+The [historical run sequence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#last-fully-qualified-feature-checkpoint)
+retains the original aggregation and incomplete/failed runs.
 
 ### Paired rolling-workload replays
 
-Two later Windows replays used the same workload fixture SHA-256
-`27024e97b4cbaf595033f4dd6bb9b39279f42a298bd1b43f31a89772b06ad570` and
-recorded the same totals: 52 admitted, 39 unique confirmed receipts, 13
-duplicate-byte dispositions, zero duplicate dispatches, and 52 byte-exact
-originals retained. The unchanged-runtime replay used test harness
-`42f7cf122bfacad3d6bcd94d661db061f8478994`, whose runtime bytes match pinned
-baseline `160c18c4`; run [46481969252](https://github.com/klusik/PHP_gallery/actions/runs/46481969252)
-observed the passive callback take 3.066 seconds and complete only after held
-transport release. The `5740f35f` candidate replay in
-[run 46482926466](https://github.com/klusik/PHP_gallery/actions/runs/46482926466)
-passed with its callback completing in 0.486 ms while transport remained held.
-These paired synthetic observations demonstrate the fixture's passive callback
-behavior; they are not throughput or live-server claims and do not qualify the
-current PR head.
-
-The E checkpoint workload artifact from [run 46493163685](https://github.com/klusik/PHP_gallery/actions/runs/46493163685)
-separately recorded 52 admitted and acknowledged sources, 39 confirmed
-receipts, 13 duplicate dispositions, zero duplicate dispatches, all 52
-originals preserved byte-exactly, and a persisted completed queue. Its passive
-recovery callback latency was 0.0003749 seconds during held transport; the
-discovery outage was detected in 0.0003051 seconds and recovered in 0.0935442
-seconds. The last acknowledgement followed transport release by 9.6027371
-seconds. This artifact confirms only the synthetic workload observation. The
-same run's native 85/4/4/0 aggregate remains red as stated above.
-
-At historical checkpoint `21b17516bd004e1ffa1c4e6dfb3b8b7656a6d5ea`,
-BASIC passed in [run 46496353374](https://github.com/klusik/PHP_gallery/actions/runs/46496353374),
-the focused native selection passed 93/93 in
-[run 46496405547](https://github.com/klusik/PHP_gallery/actions/runs/46496405547),
-and the broad Windows/Linux partitions passed in
-[run 46496405917](https://github.com/klusik/PHP_gallery/actions/runs/46496405917).
-The broad Linux report recorded 1,596 passed and 296 skipped; Windows recorded
-1,778 passed and 114 skipped. Linux Python import policy passed with zero
-findings across 380 source files, and PHP regression passed 414 with 27 skips.
-The hosted installed-update attempt
-[46496406831/attempt 1](https://github.com/klusik/PHP_gallery/actions/runs/46496406831/attempts/1)
-passed 16 of 18 stages. Authentic upgrades and active Tk/Qt backend switches
-preserved the exact queue and source. Two linked journeys failed: the linked
-switch fixture began in its default Qt backend while expecting Tk, and a
-separate-profile shared-executable orderly-close journey also failed; whether
-the second failure cascaded from the fixture mismatch is unproven. Attempt 2
-was cancelled early after the deterministic fixture mismatch was identified.
-The follow-up fixture now seeds Tk before the linked journey. These results are
-historical checkpoint evidence; exact final evidence remains linked from the
-Draft PR and no current-head qualification is claimed here.
+Pinned [measurements and provenance](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#paired-rolling-workload-replays)
+record fixture SHA, baseline/candidate replay pairing, source retention, receipt
+and duplicate counts, callback timing, and installed-update limitations. The
+paired results are synthetic observations, not live-host or throughput proof.
 
 ## Remaining bounded scope
 
@@ -651,7 +504,13 @@ owners. Statuses are scoped to the evidence named in each row; a narrow
 implemented invariant does not by itself satisfy a different row's named
 behavior or external acceptance boundary.
 
-Historical checkpoint `a08adfc19380a0daf7721a48e9d3516ab137e21f` produced 74 passed, 3 failed and 3 errors among 80 selected cases in [run 46486916503](https://github.com/klusik/PHP_gallery/actions/runs/46486916503); its broad Linux partition had 1,582 passed, 4 failed, 5 errors and 296 skips in [run 46486915059](https://github.com/klusik/PHP_gallery/actions/runs/46486915059). Neither report qualifies the feature. Subsequent source and fixture corrections—including the attempts/retry and held-Finish fixtures and the incomplete-scan completion gate—require exact-candidate hosted evidence. The implementation carries partial recursive discovery only after a proven initial baseline, durable FIFO admission, incomplete-scan freshness barriers, and recovery decisions that perform slow local reads outside the journal lock before exact snapshot revalidation. The initial boundary remains fail-closed, and Finish remains unavailable while discovery is incomplete. Targeted behavior fixtures are in `winapp/tests/test_watch_queue.py`, `winapp/tests/test_flight_watch_drain.py` and `winapp/tests/test_watch_recovery_integration.py`. No local tests, audits, builds or desktop runs were performed. Earlier hosted results and paired workload observations above apply only to their stated SHAs and fixture bytes; they do not qualify later heads.
+The [original change evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/docs/WATCHER_LIVENESS.md#change-evidence)
+retains past run identities and corrections. Current initial discovery remains
+fail-closed; partial recursive discovery requires a proved initial baseline.
+Preserve durable FIFO, incomplete-scan freshness barriers and the Finish gate.
+Slow recovery reads happen outside the journal lock followed by exact snapshot
+revalidation. Existing owners include `winapp/tests/test_watch_queue.py`,
+`test_flight_watch_drain.py` and `test_watch_recovery_integration.py`.
 
 All four maintained TeX source editions now include the user-visible lifecycle
 and capacity handoff guidance. This Markdown records the internal

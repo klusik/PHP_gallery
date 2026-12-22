@@ -33,9 +33,13 @@ Use small transparent actions, mild rounding and Theme foreground/panel tokens.
 Automatically inspect actual desktop and narrow-screen rendering, including the
 production cascade, before handoff; source review alone is insufficient.
 
+## Contextual panel reference
+
 The approved visitor notification panel is the **default reference for new
 contextual panels**, together with the PDF/music launchers. Reuse its production
-markup/CSS treatment automatically; do not invent a different popup skin.
+markup/CSS treatment from
+`Gallery\Views\view_render_gallery_visit_notifications()` and
+`public/assets/styles/public-shared.css`. Keep the shared panel skin.
 The panel follows the PDF/music launcher surface: mix the
 Theme panel at 42% over the page, retain readable backdrop blur, and use Theme
 line separators and compact 0.85rem heading text with a small accent icon.
@@ -73,17 +77,6 @@ then scroll the notification list, with the heading and bulk actions retained.
   with the current WinApp interface.
 - Do not use large blue buttons with white text as prominent calls to action.
   Avoid hero panels and metric tiles for simple actions.
-- Keep the toolbar on one level. Its control target is 28 px with a 16 px glyph;
-  preserve comfortable, accessible tap interaction on mobile.
-- Public-page anonymous preview/Exit preview, Admin, Test run, Updates and
-  Logout actions use compact 32 px-square transparent outlined icon controls
-  with 16 px glyphs. Keep localized names as screen-reader-only text and native
-  hover tooltips, including disabled Test run and pending Updates states.
-  Anonymous Admin login uses the same treatment, including in anonymous
-  previews. Show gallery map uses a pin icon matching the existing gallery hero
-  actions and retains its localized tooltip and accessible name. Header and
-  gallery-map targets grow to at least 44 px on narrow/coarse screens; language
-  choices remain governed by Theme settings.
 - Do not underline Admin UI text, labels, links, or controls. Use color,
   spacing, icons, and borders to communicate hierarchy and interaction.
 - Every rounded surface must expose its actual surrounding surface outside
@@ -104,6 +97,23 @@ dialogs. Unboxed actions and range artwork must match the actual parent
 surface. Keep compact header metrics, consistent glyph sizes, and accessible
 pointer/keyboard interaction. Do not reproduce retired Tk styles, widget
 constructors or tests. See the [binding Qt-only policy](WINAPP_GUI_BACKENDS.md).
+
+## Component dimensions
+
+- Keep the toolbar on one level. Its control target is 28 px with a 16 px glyph;
+  preserve comfortable, accessible tap interaction on mobile.
+- Public-page anonymous preview/Exit preview, Admin, Test run, Updates and
+  Logout actions use compact 32 px-square transparent outlined icon controls
+  with 16 px glyphs. Keep localized names as screen-reader-only text and native
+  hover tooltips, including disabled Test run and pending Updates states.
+  Anonymous Admin login uses the same treatment, including in anonymous
+  previews. Show gallery map uses a pin icon matching the existing gallery hero
+  actions and retains its localized tooltip and accessible name. Header and
+  gallery-map targets grow to at least 44 px on narrow/coarse screens; language
+  choices remain governed by Theme settings.
+- Use the existing [shared action](#shared-button-appearance),
+  [switch-track](#switches-and-row-anatomy) and [overlay](#controls-and-layout)
+  dimensions for their respective components.
 
 ## Admin information density
 
@@ -228,6 +238,14 @@ clear of primary gallery/photo previews as well as header and action controls.
   place the scope option on its own row. Pagination wraps naturally without
   horizontal scrolling. These changes preserve the existing search behavior,
   native checkbox semantics, page URLs and no-JavaScript pagination.
+
+### Live filter request lifecycle
+
+Invalidate superseded requests at the input event, before debounce. Capture
+each request URL once. Check freshness before and after JSON parsing, then
+commit rows, counts and history only for the current response. Extend the
+existing fixture with an older response during debounce and a stale body
+finishing after newer data, including an empty result.
 
 ## Public gallery Admin bars
 
@@ -489,8 +507,7 @@ geometry with the feature. Public tag appearance uses its own Theme tokens.
 Render binary preferences as switches, with no visible square checkbox in
 normal themes. Retain the native input's checked/disabled state, associated
 label, keyboard activation and form submission; a styled `input[type=checkbox]`
-is the reference implementation. Under forced colors, preserve the visible
-native control when needed for system contrast.
+is the reference implementation. Follow [forced-colors behavior](#forced-colors-behavior).
 
 Use `ui-switch` on the native checkbox for existing and new switch controls.
 `public/assets/styles/ui-switch.css` owns their shared track, thumb, focus,
@@ -517,6 +534,12 @@ selecting a row is not a persisted binary preference. Explicit tasks such as
 resetting gallery overrides or regenerating paths remain separate actions with
 their existing safety requirements. The autosave rule concerns preferences and
 does not turn bulk/destructive operations into switches.
+
+### Forced-colors behavior
+
+Preserve native accessible rendering and system colors in forced-colors mode.
+When required for system contrast, show the native input for compact switches.
+Keep each control's checked, disabled, focus and selection behavior.
 
 ### Names link to detailed settings
 

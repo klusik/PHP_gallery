@@ -121,3 +121,11 @@ integrity proof. The builder's real directory/ZIP validation owns that proof.
 Fast policy tests, a compact real-builder safety fixture and complete positive
 production packages on Ubuntu, Windows and macOS have distinct central audit
 owners. SQL-independent packaging is not replayed in each database profile.
+
+## Local development state
+
+Ignore local settings, paths and notes under `.claude/`, `.codex/`, `.agent/`,
+`.agent-local/` and new local-state directories. Exclude local state from
+packages. Keep the tracked `.agents/` and `.github/` directories under their
+existing repository ownership. Use `config.example.php` and existing access
+services instead of committing installation configuration or credentials.

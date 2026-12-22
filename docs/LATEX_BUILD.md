@@ -1,17 +1,8 @@
 # Building the PHP Gallery manual
 
-During ordinary development, treat all four TeX manual sources as living
-documentation. When source changes affect public or administrator behavior,
-architecture, security, deployment, runtime dependencies, CI qualification, or
-developer/maintainer workflows, update the corresponding current-behavior
-sections in all four languages as part of the same source candidate. Review that
-impact before final candidate preparation, even for internal-only tooling fixes.
-If no TeX content is affected, record a brief reason in the issue or handoff. Do
-not rely on the release workflow to compose documentation: it updates edition
-metadata and builds existing sources, but does not write technical prose. Do not
-alter `PATCH_NOTES.md` for routine development. Do not compile PDFs after
-ordinary code or documentation edits; tracked PDFs may lag until final release
-preparation, and a local TeX installation is not required.
+Follow the [manual authoring and PDF review rules](AGENTS.md#all-manual-language-editions).
+Ordinary work preserves edition version/date markers. The release tooling
+synchronizes markers without writing technical prose.
 
 The GitHub-hosted release workflow compiles all four manuals together after the
 final release source/metadata edits and before the final manifest and
@@ -51,15 +42,18 @@ packages supplied by normal MiKTeX and TeX Live installations. Package
 installation prompts may appear during the first compilation on a minimal MiKTeX
 setup.
 
-Update `\version` and `\manualdate` once near the beginning of
-`PHP_Gallery_Manual.tex` when preparing a new edition. The title page, footer,
-introductory text, and references reuse those commands. Review references, index
-entries, screenshots, command examples, and implementation descriptions against
-the local project before publishing a rebuilt PDF. Keep the manual as permanent
-product documentation: do not add a version-by-version “What is new” or
-patch-note section at the beginning. Release history belongs in
-`PATCH_NOTES.md`; a manual appendix is the only appropriate place for historical
-material if it is deliberately required later.
+## English typography
+
+In `PHP_Gallery_Manual.tex` prose, bind short function words forward with
+nonbreaking `~` even across source wraps. Apply throughout headings, captions,
+lists, footnotes and explanatory table text. Bind standalone one-letter words
+(typically `a` and `I`), ordinary two-letter words, and appropriate common
+three-letter function words (`the`, `and`, `for`, `but`, `nor`, `yet`, `are`,
+`was`, `can`, `may`, `has`, `had`, `did`, `not`, `per`, `via`) case-insensitively.
+Chain naturally, as in `on~the~menu`. Leave uppercase technical abbreviations
+and operators (`UI`, `IP`, `OS`, `DB`, `ID`, `AND`, `OR`, `NOT`) untouched.
+Do not alter commands, arguments, URLs, paths, setting names, labels,
+references, citation/index keys, math, literal strings, listings or verbatim.
 
 ## Release-documentation workflow
 
@@ -80,14 +74,11 @@ sections of `README.md`, `ARCHITECTURE.md`, `DATABASE.md`, `TESTING.md`,
 `CODEMAP.md`, and `docs/ADMIN_SETTINGS_INVENTORY.md` for stale behavior
 descriptions.
 
-At final release preparation, build all four PDFs together on GitHub; when a
-local build is explicitly requested, repeat the four commands above for every
-basename from `docs/`. Check compiler success and final reference/index/layout
-warnings. Do not routinely render or read the generated PDFs; visual review is
-limited to an explicit request or a concrete layout failure. Confirm that the
-opening guide flows from the purpose/reading guide directly into “How to use
-this manual” and contains no release-news block. Intermediate `.aux`, `.idx`,
-`.ilg`, `.log`, and related files are disposable and remain ignored;
+Check compiler success and final reference/index/layout warnings. Review
+references, index entries, screenshots, command examples and implementation
+descriptions in the source against the project. Enforce the
+[manual opening and visual review policy](AGENTS.md#all-manual-language-editions).
+Intermediates (`.aux`, `.idx`, `.ilg`, `.log`) remain ignored.
 `docs/PHP_Gallery_Manual.pdf` is the tracked English release artifact.
 
 The manual build does not refresh application integrity data. Hosted candidate
@@ -110,9 +101,8 @@ Czech, German and Swedish editions use `PHP_Gallery_Manual_CZ`,
 `PHP_Gallery_Manual_DE` and `PHP_Gallery_Manual_SV` as their source/PDF
 basenames.
 Run the same four-pass sequence for each basename, including `makeindex` on its
-own `.idx` file. Update each translated source's `\version` and localized
-`\manualdate` when preparing a release: `prepare_release.php` updates the
-English edition automatically, while translated edition markers require review.
-Compile all four PDFs in the final release batch and check compiler diagnostics
-before the final manifest and release audit. Source edits during development do
-not trigger this build.
+own `.idx` file. Release tooling owns each edition's `\version` and localized `\manualdate`.
+`scripts/prepare_release.php` mechanically updates English only. Hosted release
+preparation aligns all four; maintainers still review translated markers and
+manual content. The title, footer, introduction and references reuse these
+commands.

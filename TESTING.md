@@ -1,7 +1,19 @@
 # Testing Guide
 
-Start with the [agent execution rule](#agent-execution-rule) for pre-integration
-source feedback, focused tests and fixture setup.
+## Start here
+
+| Task | Owner and verification |
+| --- | --- |
+| Working branch and source feedback | [Checkpoints](#remote-work-checkpoints) and [agent execution](#agent-execution-rule) |
+| Candidate preparation and CI | [Generated state](#generated-candidate-preparation) and [installed qualification](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract) |
+| Failures and fixture setup | [Repair batches](#failure-inventory-and-repair-batches) and [isolated fixtures](#runtime-and-isolated-fixtures) |
+| Declaration, policy and attribution | [Whole-tree source contracts](#whole-tree-source-contracts) |
+| Browser, WinApp, schema or other focused suites | [Task routing](CODEMAP.md) and the existing central audit registry |
+| Release evidence | [Release lifecycle](docs/RELEASE_LIFECYCLE.md#qualification-boundary) |
+
+Find available suites in `scripts/audit_registry.php` and PHP lanes in
+`scripts/audit_php_registry.php`. Read the applicable contract rather than
+the complete historical test record.
 
 ## WinApp verification priorities
 
@@ -264,18 +276,10 @@ subdirectory/non-rewrite routes and a no-JavaScript Play POST remain explicit
 live-installation smoke coverage. Inspect actual row heights, keyboard focus,
 mobile touch targets and dark/light Theme colors.
 
-The authorized `localhost/Galerie` browser smoke on 2026-10-23 observed
-33 px desktop rows, 28 px desktop Play, 44 by 44 px mobile Play at a 390 px
-viewport, contained table scrolling, both directions of timestamp sorting
-with unknown times last, live owner-state changes, keyboard help/Escape,
-and one manual updater-cache admission completing without page navigation.
-The follow-up smoke verified the preview pause freezes values and resumes
-immediately, inline Play, absolute/relative deadlines, factual absent-deadline
-labels and existing owner links. A generated local hosting URL had the correct
-installation path and 64-hex token; its first call returned a due-only result
-and its immediate repeat returned `throttled`. These calls do not qualify
-no-JavaScript submission, real shared hosting or the complete hosted suites.
-
+The 2026-10-23 authorized localhost smoke observed layout, sorting, owner
+state, keyboard help, nonnavigating cache refresh, and due-only/throttled
+hosting calls. It did not qualify no-JavaScript POST, real shared hosting or
+the complete hosted suites. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L267-L279)
 
 ## Scheduled gallery publication
 
@@ -1637,65 +1641,20 @@ The workflow appears in the sidebar after reviewed default-branch installation.
 
 ## CI optimization contracts
 
-Active workflows use PHP 8.1 and PHP 8.5 only; all three database
-engines retain their complete scenarios on PHP 8.5. Ubuntu packaging also checks
-the PHP 8.1 floor, while Windows and advisory macOS packaging use PHP 8.5.
-Historical
-qualification records retain their authenticated original matrix. The newest
-representative advances only through an explicit reviewed update. Reports use
-separate PHP/JS/MJS counts.
+Use the [installed CI contract](docs/CI_COVERAGE_REUSE_CONTRACT.md#current-operational-contract)
+for BASIC selection, generated-state and whole-tree gates. Use the
+[hosted owner table](#hosted-coverage-ownership) with the
+[versioned platform map](docs/CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map).
+PHP 8.1 and PHP 8.5 are the current runtime axes. All three database scenarios
+use PHP 8.5. Ubuntu packaging also checks the PHP 8.1 floor. Windows and advisory
+macOS packaging use PHP 8.5. Advance the representative runtime only through
+reviewed policy and interpret historical records through their original matrix.
 
-Contract 5 ordinary FULL has exactly 18 physical/native owners and 27 logical
-result rows. The three database owners each run one complete shared-fixture
-central report; twelve database rows are derived by the authenticated
-four-way assignment, not separate Actions jobs. Keep both counts when reading
-aggregates or comparing timing.
-
-Ordinary feature BASIC checks complete PHP/JS/MJS files changed from the frozen
-ancestor base. Reports include separate language counts and an explicit reason
-for a whole-tree fallback when evaluator/parser/configuration inputs change.
-Unavailable baseline evidence blocks; FULL retains whole-tree syntax and all
-functional owners. The maintainer can select the feature workflow directly in
-**Integrate into develop**, including its changed tests/registries/evaluators.
-CI-only main installations use the reusable `install_ci` qualification and bot
-PR.
-`tests/feature_qualification_test.mjs` covers selected feature execution, sealed
-publication recovery, adverse owners and release trust in protected develop.
-
-The selected integration first adopts an authorized `candidate-preparation`
-run for the exact prepared branch and SHA if it is queued, active or successful.
-Terminal failure blocks. If a dispatch response is lost, the workflow
-reconciles by run identity, workflow path, event, branch, candidate SHA, actor
-and attempt using bounded provider reads; it never blindly repeats dispatch.
-If preparation changes the candidate, fresh BASIC must bind the final SHA.
-Before expensive reusable FULL owners start, read-only `candidate-preflight`
-checks exact checkout, generated-state freshness, workflow integrity and cheap
-immutable-base changed-source headers. The shared source-contract owner still
-runs its whole-candidate contracts, so this early check is additional feedback
-and does not reduce required coverage.
-
-Advisory macOS packaging is dispatched independently on the exact prepared
-SHA/base. The dispatcher normally reuses one exact authenticated active or
-successful advisory run; failed/cancelled runs are not reused. Ambiguous
-matching history produces a nonblocking refusal, and `fresh_advisory_macos`
-explicitly requests a new diagnostic run. Unavailable dispatch does not block
-integration, and no advisory failure is treated as package success.
-The adverse-path integration diagnostics job reports S/P/A, run/attempt, phase,
-owner outcomes, queue and elapsed times, and available artifact identity. It is
-read-only and nonblocking; missing provider fields stay unknown and its report
-cannot turn missing qualification into PASS.
-
-`qualified_run` resumes publication from the original authenticated seal. It
-verifies the same candidate/tree/base, BASIC, all FULL owners, run/attempt,
-workflow identity and original artifacts, then skips generation and FULL.
-Changed or incomplete provenance
-blocks. If publication succeeded but source cleanup failed, `cleanup_run` is a
-separate owner-dispatched cleanup-only mode. It authenticates the retained
-successful publication, exact checks/status and `develop == candidate`, and
-deletes only the source branch still at the candidate SHA. It cannot publish or
-qualify again. See the [CI evidence and #476 observation protocol](docs/CI_COVERAGE_REUSE_CONTRACT.md#integration-diagnostics-and-timing-observations-476)
-for lost-reply handling, event eligibility, timing fields and the 30-run
-natural-observation procedure.
+`tests/feature_qualification_test.mjs` covers selected feature execution,
+sealed publication recovery, adverse owners and release trust in protected develop.
+Use the [seal and publication recovery](docs/CI_COVERAGE_REUSE_CONTRACT.md#seal-execution-before-publication)
+and [diagnostic protocol](docs/CI_COVERAGE_REUSE_CONTRACT.md#integration-diagnostics-and-timing-observations-476)
+for identity, lost replies and naturally occurring timing observations.
 
 Admin import tests validate actual module targets, explicit revision values,
 shared URL identity and payload/importer invalidation against the immutable
@@ -2909,17 +2868,8 @@ sources and profiles.
 
 ### Automatic generated-candidate integration
 
-After the reviewed integration workflow is installed on main,
-`auto_squash_generated` defaults to true. Read-only preparation may produce only
-the three allowlisted generated files. Its trusted publisher retains the
-prepared
-tree in one commit directly above the observed develop parent, conditionally
-replaces only the selected feature ref under its exact old-head lease,
-dispatches
-fresh BASIC and authenticates the exact run/attempt and native/custom checks
-before FULL. No-op preparation retains the original SHA. Disabled automatic mode
-retains the manual squash checkpoint; recovery and authority updates are
-excluded.
+The [prepared-candidate checkpoint](docs/CI_COVERAGE_REUSE_CONTRACT.md#prepared-candidate-checkpoint)
+defines automatic replacement and manual recovery.
 
 The registered `tests/develop_integration_test.mjs` fixture covers atomic
 feature
@@ -2974,14 +2924,30 @@ Observer capture took 0.28, 1.86 and 2.66 ms, respectively. Flush took less than
 0.01, 1.56 and 2.50 ms and persisted zero, one and three aggregate rows.
 Those are isolated single runs, independent of production configuration.
 
+### Generated candidate preparation
+
+Finish source, tests and permanent docs. Stage additions/deletions before
+inventory generation, which reads the Git index. Source-review inventory
+includes development and documentation even when production packaging excludes
+them. Production membership alone does not establish full inventory freshness.
+
+Hosted `scripts/prepare_candidate.php` generates runtime modules, production
+inventory and final complete-file integrity manifest in dependency order. Follow the [working-branch handoff](ARCHITECTURE.md#runnable-checkout-handoff).
+Verify the exact candidate SHA and read-only `--check`. Local
+preparation is maintainer recovery when explicitly requested or when hosted
+preparation is unavailable. Follow the [authorized generated-ref procedure](docs/CI_COVERAGE_REUSE_CONTRACT.md#prepared-candidate-checkpoint).
+
 ### Remote work checkpoints
 
 Save each meaningful batch on the authorized working branch for the task.
 Refresh and verify `origin/develop` before creating a branch. Reuse an existing
-suitable branch after verifying its history and remote head. The existing
+suitable branch after verifying its history and remote head. Prefer
+`git switch --no-track --create feature/name origin/develop` for a new feature.
+The existing
 integration branch validator accepts `feature/`, `fix/`, `bugfix/`, `hotfix/`
 and `codex/`. Continue using the same branch through development and final
-candidate preparation.
+candidate preparation. Avoid routine ref pruning and unnecessary Git history
+or reference operations.
 
 Before each working push, verify that both `origin` URLs identify
 `klusik/PHP_gallery` on GitHub. Verify branch authorization, write access and
@@ -3327,6 +3293,81 @@ reports optional fixture capabilities as observations. The owning suite
 verifies actual startup and coverage. Keep capacity workloads on the standalone
 owner-requested path.
 
+#### HTTP fixture contract
+
+- Model each provider endpoint's actual response separately, including omitted
+  fields; creation, collection and combined responses need not share a shape.
+  Seed request-guard probes with each route's own valid base query. Compare
+  semantic allowlists and exercise generated same-origin public URLs through
+  the confined transport, retaining unknown/repeated-value rejection.
+- After a write, distinguish failed persistence from failed readback or a lost
+  reply: uncertainty does not imply rollback. When replacing page markup, update
+  route-probe markers and load every shared stylesheet in its browser fixture.
+  Use resource-specific names for response bodies and retained original paths
+  in long workflow fixtures; preserve later phases' owned values across loops.
+- When an owner exposes a filtered verified list, assert its actual
+  unavailable result (for example, no receipt) separately from exceptions raised
+  when a listed item fails a later integrity read. Keep missing/corrupt payloads
+  as explicit negative cases and verify recovery through the owning retry path.
+
+#### Fixture source and adapter contract
+
+- Preserve strict literal expectations when runtime/owner matrices or browser
+  import URLs change. For covered Admin import relationships use the existing
+  relational contract, as explained in the authoring reference.
+- Always search fixtures for both complete imports and bare revision tokens,
+  plus the old callable signature, when changing a browser module interface.
+  Update every affected extraction/assertion while retaining behavioral checks.
+- Always use single namespace separators in executable fully qualified PHP
+  fixture calls. Double separators belong only to escaped string literals;
+  review the executable and string layers separately before committing adapters.
+- Document named object-literal mock methods with the same declaration contract
+  as production methods, and describe assertion inputs with their actual scalar,
+  ordered-list or row-field shapes.
+
+- Audit every source-extraction dependency against its adapter table, including
+  single/bulk owned delegates and argument shapes. Name missing adapters safely.
+  Include stop/cleanup delegates reached only by a newly added terminal path.
+- Assert negative HTTP status, error contract and unchanged persistence
+  separately;
+  report safe test-authored expected/actual values and assertion call sites.
+
+#### Bounded worker fixture contract
+
+Define counters relative to their identity: a new manual cycle starts fresh,
+regional continuations advance their own durable round, and lifetime confirmed
+removal receipts survive both. Keep the current incomplete-check marker and
+counters visible across status, messages, diagnostics and browser progress.
+Extend the existing fixture for both fresh-cycle and continuation behavior.
+
+Size crash admission for the worker's real observation semantics, including
+metadata and dot entries. Reuse the neighboring fixture's setup and assert the
+intended physical mutation before interruption; retain production caps/suite
+limits. Assert short-opportunity caps, durable continuation progress and
+admission exhausting a deadline without assuming a first-attempt slice.
+
+For ZIP expiry, require positive producer-format proof, creation/payload age and
+the shared construction/serving lease. ctime detects replacement, not birth or
+renewed TTL after permission changes. Keep current manual-operation counters
+separate from retained regional observations and lifetime removal receipts.
+
+#### Async fixture contract
+
+- For each async phase, identify the in-flight operation, terminal success/error
+  and next permitted action. Await failed reads before changing mocked
+  connectivity;
+  await returned async timer callbacks before asserting their terminal phase,
+  including across VM realms, rather than guessing a fixed microtask count.
+  For repeated browser API calls, compare counters with the current phase's
+  snapshot and await its own deferred resolver; an earlier success does not
+  establish readiness of a newly opened control.
+  Await the released write's expected revision before owner teardown. Serve the
+  coordinator's visible URL with the real method/envelope and owner generation.
+  Capture layout immediately before each operation; preserve exact revision,
+  node
+  and scroll assertions after completion, accounting for prior validation
+  reflow.
+
 #### Results and hosted qualification
 
 Read the compact task results and the printed report path. Authoring saves
@@ -3502,18 +3543,10 @@ required job outcomes and remote-head check. Measure step/job wall time and
 runner cost separately; avoid inferring savings from a static ownership map.
 Use the current source identity and complete hosted results to assess qualification.
 
-After preparation, integration dispatches `Advisory macOS production package`
-through the existing reusable workflow's separate manual-dispatch mode,
-selecting
-the feature branch and checking out the exact prepared SHA. It executes the same
-central package suite on PHP 8.5 and retains its real outcome and diagnostics.
-The separate run has independent concurrency and cannot emit the protected
-`Complete required CI matrix` context. A queued, failed, timed-out, cancelled or
-unavailable advisory run never blocks integration. Regression fixtures cover
-those outcomes, missing mandatory Linux/Windows owners and provider refusal.
-Historical contracts 1–3 still require macOS: authenticating their immutable
-workflow source prevents missing old owners from being reinterpreted as
-advisory.
+Use the [versioned platform coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map)
+for advisory macOS and required Linux/Windows packaging. The registered
+qualification regressions cover missing required owners, advisory outcomes
+and provider refusal.
 
 ### Source-only authoring feedback
 
@@ -3879,6 +3912,13 @@ remaining costs rather than dropping coverage.
 
 ### Required Chromium CI
 
+The required `browser-tests` job sets `PHP_GALLERY_BROWSER_REQUIRED=1` and uses
+central `--suite=browser-map`. Missing, unstartable or silently skipped Chromium
+must fail. Database/runtime jobs disable browsers at job scope. Local optional
+discovery and the disposable DB browser journey remain supported; an isolated
+fixture PASS does not qualify a live installation. Preserve the manual matrices
+in TESTING.md and report unperformed coverage.
+
 `.github/workflows/gallery-workflows.yml` contains one `browser-tests` job on
 PHP 8.5 and Node 22. It explicitly discovers Chrome/Chromium, prints its
 version, exports the executable as `PHP_GALLERY_BROWSER`, sets
@@ -4233,42 +4273,11 @@ replace. The writer reuses the already composed snapshot under the same owner.
 It verifies one copy of each event and unchanged accepted-work bytes. No TeX
 manual impact for this bounded retry of optional history.
 
-Historical Windows allocation at run 46771158582 assigned the complete WinApp
-inventory by whole class. Its reports measured roughly 40 seconds for the two
-real Tk restart journeys, 11 seconds for WatchDrain and six seconds for native
-Review. The former coordinator weighted those groups by observed cost. The
-current six/eight Windows plan and its Qt chunks are documented in the WinApp
-diagnostics section above. The original child and whole-run deadlines and exact
-discovery proof remain in force. No TeX manual impact for this audit scheduling
-adjustment.
-
-Windows run 46781221955 recorded 649 of 653 tests before its ninth child
-reached the deadline. The coordinator weights the measured Import, thumbnail
-cache, backend preference and native process classes with their observed cost.
-Whole-class assignment and complete discovery still apply. No TeX manual
-impact for this audit scheduling adjustment.
-
-Windows run 46804172626 measured 9.67 seconds for the Flight Report class
-and reached the same shard deadline while the long Watcher workload was
-still producing its original waves. The weights now distribute those two
-durable filesystem workloads across the existing shards. The deadlines and
-exact test inventory still apply. No TeX manual impact for the assignment.
-
-Historical Windows diagnostics for runs 46806763111 and 46807958882 split the
-fourteen canonical children between two Actions runners. The first held two
-native viewer slices and four isolated media benchmarks; the second held the
-remaining classes and native restart cases. Both reached the 480-second
-coordinator cap without individual test failures. The current six/eight Qt
-chunk allocation is documented in the WinApp diagnostics section above. The
-90-second child and 480-second coordinator caps are unchanged. Collection
-still checks exact source SHA, immutable base, workflow attempt and segment
-scope, then requires the complete disjoint union. Serial and protected audit
-modes retain their own plans.
-
-Windows run 46810258461 exposed a Photos slideshow variable that still looked
-up a default Tk root when opening an embedded viewer. The native batch probe
-now opens the viewer with only its explicit host. No TeX manual impact for
-binding the existing tooltip to its own window.
+Historical Windows runs 46771158582, 46781221955, 46804172626, 46806763111,
+46807958882 and 46810258461 retain their measured allocation, original
+timeouts and Tk slideshow probe. Current exact-source/attempt identity,
+complete disjoint partition proof, original deadlines and distinct serial and
+protected plans remain required by [WinApp diagnostics](#winapp-diagnostics). [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L4236-L4272)
 
 The focused Watcher projection case interrupts a separate Python process
 immediately after the exact damaged bytes have been verified as a witness,
@@ -4467,27 +4476,11 @@ preloads enter the real fair queue. On release the foreground is served first,
 then the preloads in admission order. This measures transport admission rather
 than acceptance order of original files in a capture.
 
-The retired `test_redesign.WatcherActionTests` exercised event delivery with a
-paused Tk consumer. One fixture drove 1,000 live queue projections through
-`WatcherThread.emit_queue_snapshot()`, interleaved with terminal controls and
-Activity tuples. The latest projection kept its original worker identity and
-accepted count. Controls and Activity tuples kept their publication order.
-Other cases verified publication with no consumer and fenced projections from
-the previous capture.
-
-Retired Tk updater and ordinary close fixtures held or refused checkpoint
-preparation. They checked that the install gate preceded dispatch, that close
-kept its generation through restart-record verification, and that helper
-staging followed writer drain and readback.
-The retired updater identity fixture checked the normal Tk poll and verified
-that opening the exact cached installer in source mode left Watcher running.
-The retired Tk ordinary close case had checked duplicate close and event-loop
-responsiveness during workspace lease verification and checkpoint publication.
-The native Qt close test opens Activity during the held publication and
-confirms that the lease remains exclusive. Close waits for matching primary
-and mirror records with the original session and nonce. The queue stays
-byte-identical across publication. The retired Tk case also compared the
-original source bytes.
+Historical Tk Watcher and updater fixtures remain evidence for ordered
+publication, exact worker identity, one close generation and checkpoint
+drain/readback. The native Qt close test opens Activity while publication is
+held, keeps the lease exclusive, and waits for matching primary and mirror
+records with the original session/nonce and byte-identical queue. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L4470-L4491)
 
 The Qt saved API-key fixture holds the mode publication callback after
 one explicit selection. The existing Settings lifetime keeps the command
@@ -7934,15 +7927,11 @@ ten-minute killed-manual-slice path and manual FTP/repair policies. These are
 acceptance requirements; this guide does not claim their hosted result or
 deployed-client acceptance.
 
-The 2026-10-28 read-only provider observation for develop `9cb0125e` received
-HTTP 200 for a source ZIP Range request. Its complete 16,485,474-byte response
-took about 2.23 seconds on that connection; a separately capped two-second
-request ended with 11,182,369 bytes. The published `v_0.144.14/production.zip`
-returned HTTP 206 and exactly 1,024 requested bytes. These are observations of
-one connection, not hosting performance guarantees. Real slow-host acceptance
-must verify the old-client first hop and published-asset continuation on an
-owned staging installation; the new downloader cannot run before it is
-installed.
+The October 2026 observation recorded HTTP 200 on the develop source ZIP
+range request and HTTP 206 on the published production asset. Qualify the
+old-client first hop and published-asset continuation on owned slow-host
+staging. A downloader cannot run before it is installed. The historical
+connection's byte counts and timings are evidence, not a hosting guarantee. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L7937-L7946)
 
 The recovery fixture overlays the real declared updater file set in its owned
 installation, retains extra local PHP and old backup bytes, simulates a legacy
@@ -10324,23 +10313,11 @@ remain separate.
 
 ### Currently installed release pre-generation tiers (#101, #139, #140)
 
-Until the #185 replacement is installed on main and verified by real hosted CI,
-the current release workflow and its required checks remain authoritative. The
-Stage A/B description below records that installed behavior. The target
-described
-above removes those source-preflight tiers and the full matrix on prepared B.
-
-`Release qualification` runs Stage A (`release-preflight`,
-source/syntax/policy/debt
-contracts) and Stage B (`release-stage-b`, centrally owned MVC and mutation
-contracts) before the Copilot, TinyTeX and PDF steps. Both stages must pass.
-On Stage A/B failure, the workflow stores the `release-source-preflight`
-artifact
-with source SHA/comparison base, bounded structured reports, and relevant
-failing
-suite diagnostics. These checks do **not** supersede the mandatory full release
-matrix against the exact generated candidate SHA. No additional agent-local full
-audit is required by this tiering.
+Historical Stage A/B release preflight and prepared-candidate FULL apply to
+their original workflow evidence only. The exact commands, report identities
+and blocker semantics are preserved at the [original documentation snapshot](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#currently-installed-release-pre-generation-tiers-101-139-140).
+Use the [schema-4 qualification boundary](docs/RELEASE_LIFECYCLE.md#qualification-boundary)
+for a current release.
 
 The first preparation for an absent target-version metadata entry uses an
 immutable commit epoch (`RELEASE_INITIAL_EPOCH`) instead of the runner clock.
@@ -11024,16 +11001,11 @@ not use PHP or MariaDB, and does not establish installed-machine responsiveness,
 remote latency, or monitor scanout. The native regression fixture also checks
 exact root/sibling order, local-tail appends, interleaved insertion fallback,
 late-parent attachment, cycle reachability and refresh selection/order. The
-post-change run for source SHA
-`8c2418344e2e6bf241eec08b2ed6fc9e4322f3b8`
-([hosted run 43111401537](https://github.com/klusik/PHP_gallery/actions/runs/43111401537))
-measured cold and warm display at 4,222.154 ms and 3,823.707 ms, with zero
-`_ordered_index` calls across the 10,000-row traversal. Cold/warm mount p95 was
-4.432/4.146 ms. First-row timings were 222.955/124.360 ms versus the baseline
-186.106/119.967 ms, so these measurements do not show a first-row improvement.
-Changed-tree reconciliation was 3,160.253 ms versus 3,185.736 ms. They are
-synthetic hosted observations, not installed-machine responsiveness, remote
-latency or monitor scanout.
+historical run 43111401537 records cold/warm 10,000-row traversal, mount,
+first-row and reconciliation timings, including zero ordered-index calls.
+The result did not establish first-row improvement, installed responsiveness
+or monitor scanout. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L11027-L11036)
+
 The separate batch physical window retains 300 seconds and at most 256
 operations, counts attempts and bytes once, and reports tail timing as unknown
 below 100 single-send samples. Aggregated multi-send TTFB is not a per-request
@@ -11293,38 +11265,11 @@ or SDR screenshot as proof of HDR output.
 
 ## Issue #510 baseline browser observations
 
-The before-change owner reproduction used Chromium 156 on Debian, headless SDR,
-at a 1440×900 viewport, with the synthetic Ultra HDR gain-map JPEG and paired
-SDR fixture. Cold manual navigation sampled the SDR full source underneath an
-SDR preview transition at 6 ms, 60 ms and 110 ms. The preview remained alone at
-176 ms; the full gain-map source was promoted at 327 ms. With the full target
-already decoded in the browser cache, the transition still used the preview at
-5–109 ms, displayed it alone at 142 ms, and promoted the full source at 275 ms.
-Automatic presentation used the exact full JPEG URL at the transition samples
-from 510 through 1,027 ms and retained it after commit at 1,176 ms. Each manual
-or automatic probe recorded four media requests totaling 24,268 response bytes.
-
-A same-byte, source-fixed compositor probe sampled 5×5 near-white screenshot
-patches alone/mid-transition/after commit. In headless SDR, production
-`plus-lighter` measured 246/245/246 per channel for both the gain-map JPEG and
-the paired SDR base. Normal blending measured 246/186/246, showing midpoint
-darkening in that specific test composition; removing figure isolation,
-`will-change`, equivalent clipping, equivalent centering transform, and HUD
-backdrop filters kept 246/245/246. Disabling opacity transition produced
-246/246 without a midpoint. These SDR pixel values diagnose source/layer and
-blend behavior only. They neither establish that the user's physical HDR
-output was toned down nor prove which compositor stage caused a physical
-brightness change. The before-change evidence supports the narrower finding
-that manual fullscreen selected a preview for its transition and promoted the
-full source later, while the slideshow already prepared the full source.
-
-The outgoing-stage fade for issue #510 was measured separately with the same
-bytes and source-fixed geometry. In headless SDR, the sampled gain-map and
-paired SDR patches each remained 246/246/246 alone, mid-transition and after
-commit. The incoming image remained opacity 1 with normal blending while the
-outgoing stage group reached opacity 0.575. The Chromium run established SDR
-layer ownership and pixel behavior. Physical HDR output and display headroom
-require separate measurements.
+The [source-pinned Chromium 156 SDR evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#issue-510-baseline-browser-observations)
+preserves cold/warm manual preview promotion, automatic full-source behavior,
+media bytes and 5×5 baseline/outgoing-stage pixel samples. It establishes
+source and layer behavior only. Physical HDR/headroom acceptance remains open
+without measurements on an actual qualifying display.
 
 For physical qualification, use the same test media and current production
 build on a gain-map-capable HDR/EDR display. Record the OS, exact browser and
@@ -11957,28 +11902,11 @@ suite is the supported Windows diagnostic. Exact command-help, Watcher and
 SimBrief checks remain separate selected-ID diagnostics and cannot substitute
 for complete WinApp coverage.
 
-The issue-scoped benchmark workflow runs for explicit `[tk-measure]` feature
-commit requests or manual workflow dispatch. This gate prevents an unchanged
-baseline from replaying during ordinary source/functional checkpoints. BASIC
-and the relevant functional workflow remain automatic.
-
-The optional `watcher-tk-performance` audit suite delegates the versioned
-Tkinter benchmark to isolated processes on the hosted Windows runner. Its
-[protocol](docs/performance/issue_361_tk_canvas.md) defines baseline-first
-sequencing, production callback workloads with synthetic offline data,
-cold/warm cache separation, run-level statistics and balanced comparisons on
-one VM. Raw JSON/CSV and environment metadata remain Actions artifacts. Tk
-callback/update timing is not physical monitor presentation or proof that
-flicker has disappeared. This opt-in experiment does not replace functional
-WinApp qualification or authorize protected integration.
-
-The [Phase 2 protocol](docs/performance/issue_434_tk_responsiveness.md) uses
-the same central suite and paired statistics for Watcher, Import, Photos and
-Lightbox. Its hosted Windows matrix records the exact production and harness
-SHAs, private fixture dimensions, software feedback and resource usage.
-The initial B0 evidence and comparisons use the same measured workload
-definitions. Failed, truncated or missing children remain in the retained
-matrix diagnostics.
+Historical [issue 361](docs/performance/issue_361_tk_canvas.md) and
+[Phase 2](docs/performance/issue_434_tk_responsiveness.md) Tk benchmarks record
+their original opt-in gates, paired matrix, exact SHAs, artifacts and workload.
+Their idle-proxy/CPU measures do not establish monitor presentation or current
+Qt qualification. Retain rejected/missing/truncated attempts in provenance. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L11960-L11982)
 
 The central WinApp regression owner checks retained Watcher monitor artwork,
 contextual visibility transitions, an ordered Activity batch with one
@@ -12001,46 +11929,12 @@ and final raster equality with Pillow's original resampler. The Phase 2
 comparisons measure Tk Canvas attachment separately for preview and final
 quality. The mounted Windows gallery suite checks the integrated viewer.
 
-The active primary matrix, narrowed by the owner on 2026-11-17, contains
-100, 500 and 2000 photos: 12 pilot processes, 60 repeated baseline processes
-and 120 paired-comparison processes. The 5000-photo/79-page case is a separate
-stress test; a reported timeout does not block P1. A valid repeated primary
-baseline is sufficient to start the actual Canvas prototype. Immediately after
-the first functional prototype, run targeted hosted checks and an orientational
-A/B observation, then optimize and complete statistical qualification. Earlier
-16/80/160 counts below belong to the superseded four-extent calibration, not
-the active blocking matrix. No invalid result is reclassified as PASS.
-
-Issue 399 selects its protocol by the allowlisted
-`PHP_GALLERY_TK_PERF_PROTOCOL` filename. Application baseline A is the optimized
-PR 398 checkpoint (`ab245719ddf65ccba51a83ac10564a795a03dee9`); workflow and
-harness SHAs are tracked separately. The pilot admits 100, 500, 2,000 and 5,000
-catalog rows through real 64-item pages. It records Tk idle-proxy input latency,
-not physical presentation. Initial geometry is 900×680 at origin; resize
-scenarios use 640 and 960 client widths at origin, after screen/maxsize
-qualification and before the unchanged strict-width check.
-
-The full-16 pilot at workflow/harness SHA
-`01379b6b78ca178d1b87d892c2a3ef27fb830d3f` (run
-[44011416072](https://github.com/klusik/PHP_gallery/actions/runs/44011416072))
-and targeted diagnostic at SHA `9d4ea91b0766032aef3153939da06892cce8d23b`
-(run [44012529759](https://github.com/klusik/PHP_gallery/actions/runs/44012529759))
-are invalid attempts, not accepted measurements. In the targeted run Windows
-constrained the requested 1,100-pixel client width to 1028×680; the strict
-root-width wait hung despite all 24 visible items being loaded, an empty event
-queue and no active worker. The benchmark driver publishes the full generated `summary.md` and concise JSON
-in the GitHub Actions job summary; issue comments remain compact. The later
-repeated primary baseline and formal 120-process comparison are recorded in the
-linked experiment; G4 remains a historical measured NO-GO for general performance qualification;
-it is not a statistical PASS. On 2026-11-17, after the user's positive desktop
-scrolling experience, the owner selected Canvas as the persisted default for
-new profiles and legacy profiles missing the setting. Explicit saved False and
-environment value 0 or an invalid present value retain native widgets. This
-product decision does not establish screen-reader parity or general accessibility.
-See
-[the issue 399 protocol](docs/performance/issue_399_virtualized_canvas.md).
-The Tk workflow requires `[tk-measure]`; issue 399 functional checks run only
-for `[winapp-full]` or manual dispatch.
+The retired issue 399 [experiment record](docs/performance/issue_399_virtualized_canvas.md)
+retains the original paces, protocols, workload sizes, G4 NO-GO and the
+historical Canvas default decision. The 2026-11-17 100/500/2,000-photo primary
+and separate 5,000-photo stress scopes were distinct. Failed pilots
+44011416072 and 44012529759 remain invalid, not accepted evidence. This does
+not establish current renderer selection, performance or accessibility. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12004-L12044)
 
 Issue 399 Photos metadata ordering uses a bounded current-session cache of
 complete display metadata only (four galleries and 10,000 rows total). Its
@@ -12052,73 +11946,24 @@ first newest-first open without that snapshot still requires a full ascending
 API read because the server has no reverse cursor and the disk tree cache lacks
 photo IDs/titles. Cold-open delay is not qualified as fixed. For a timeout while awaiting response headers on the read with phase `media` and route `app_linking_media`, with no HTTP status, the validated prefix and cursor are retained. One full refresh invocation permits at most one automatic retry, and only when the prior physical completion event is absent or set. If it is unset, the refresh returns the existing error without waiting or scheduling another attempt, preserving the safe cursor for manual Retry. The retry uses the existing per-request timeout; neither that limit nor metadata freshness is extended. Cancellation, authorization failure, or a malformed response discards partial state. HTTP 429 continues through its existing quota/Retry-After path. A cold open still requires the complete ordered scan.
 
-The issue 399 scroll recorder separates setup from timed interaction. It counts
-real Tk operations in both phases, aggregates setup callback timings as fixed
-count/total/maximum values without per-callback raw events, and retains initial
-mount, first-page admission, first viewport and full-catalogue preparation as
-separate scalar timings. Measured cold/warm scroll events start after catalogue
-admission; warm priming is excluded. The 20,000-event cap and 90-second child /
-2,400-second driver deadlines remain unchanged; measured-event truncation still
-fails.
-
-The subsequent full pilot
-[44014467364](https://github.com/klusik/PHP_gallery/actions/runs/44014467364),
-at workflow/harness SHA `5d2bfd26139ded40488fb437bcfc8d6192e5392e`, completed
-the 100/500 extents (8/16 cells). In the 2,000-photo cold/instrumentation-on
-cell, all 50 input actions and three lifecycle transitions passed, then catalogue
-preparation filled the 20,000-event cap and truncated another 20,265
-observations before required interaction-feedback raw evidence existed. This full pilot and partial records
-are invalid, not accepted baseline evidence.
-
-The next harness revision packages the existing deterministic PNG/JPEG fixtures once per driver in a fixed-epoch `ZIP_STORED` archive. A manifest records the seed, fixture generator common-module SHA, Pillow version, and each body's length and SHA-256. Every independent child verifies the expected archive SHA and body hashes, recomputes its prefix dataset digest and checks the mounted gallery, then uses only its requested catalogue in its fresh process; its application profile/session/cache remain isolated. Fixture preparation and child `fixture_load_ms` are separate; `scenario_elapsed_ms` starts after verified loading and ends before lifecycle. The complete driver child interval includes loading, lifecycle and teardown. GUI startup scalars and the primary scroll CPU interval retain their existing boundaries. Bundle input is capped at 128 MiB, its manifest at 1 MiB and each member at 32 MiB; these shared writer/reader bounds preserve the fixed 5000-photo maximum. A diagnostic sidecar is limited to 16 KiB and updated every eight page reads/actions. Bundling is not evidence of application or rendering improvement.
-
-The full 16-process pilot [44016215794](https://github.com/klusik/PHP_gallery/actions/runs/44016215794), at source SHA `612a38df0e7601874a1cc1da4db97459432e705b`, saved 12 rows and timed out at the unchanged outer 90-second limit during the first 5,000-photo cold/instrumentation-on child. Diagnostic comment [6938434856](https://github.com/klusik/PHP_gallery/issues/399#issuecomment-6938434856) reports a 398.6-second sum for 12 saved child intervals and 62.5–78.6-second intervals for saved 2,000-photo cells, but does not prove root cause. The attempt and partial records are invalid and were not pooled into the later accepted repeated baseline.
-
-
+The retired Tk recorder/harness proof retains separate setup, measurement and
+warm-priming boundaries, exact fixture bytes/caps and fail-closed event limits.
+Runs 44014467364 and 44016215794 are partial failed pilots, not members of the
+accepted repeated baseline. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12055-L12078)
 
 ### Issue 399 decoded-thumbnail capacity comparison
 
-A leading `[tk-cache]` commit on `feature/399-virtualized-canvas-gallery`
-selects the separate `issue_399_tk_cache_protocol.json` profile in **Issue 361
-Tk performance benchmark**. The central audit pairs 16 MiB / 256 decoded
-entries with 256 MiB / 4,096 decoded entries from one exact application SHA.
-Each Windows job fixes one renderer, extent and phase. The complete suite
-covers native and Canvas at 100, 500 and 2,000 photos, with ten independent
-AB/BA pairs on the same VM per regime. Each of the six sweep jobs runs 40
-children (cold and warm). Each separate warm gallery-return job runs 20, for
-360 children overall. All trials use the existing 21:9 card format to reach
-the full extent in the native Windows grid.
+This is a retired Tk experiment. The [pinned cache comparison protocol](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#issue-399-decoded-thumbnail-capacity-comparison)
+retains the 16/256 MiB contrasts, per-process stratification, independent
+samples, exact deadlines and failure rules. The
+[experiment record](docs/performance/issue_399_virtualized_canvas.md) records
+the G4 NO-GO and distinct scroll-only workload. Neither supplies current Qt
+qualification or dispatch authority.
 
-The first cold sweep starts with an empty decoded cache. The warm case primes
-the same full sweep outside the measurement and remounts the viewer using the
-same cache owner. Both directions have to show real Tk images for all N
-descriptors. A fresh return-phase child primes a complete sweep, opens another
-gallery, then measures the full original-N load and traversal on return. This
-keeps both phases inside unchanged deadlines without pooling their samples.
-All mounting uses the actual Tk viewer and a deterministic offline fixture for
-the supported public thumbnail batch path. The fixture exercises production
-decode, asynchronous publication and cache admission without timing real HTTP.
-The fixture's per-photo authority callbacks retain no mocking call history, so
-the reported working set does not include a growing test-call ledger.
-Only the decoded-cache capacity differs between paired treatments.
-
-Each job retains raw samples and independent-process statistics for
-hits, misses, evictions, decode attempts, PhotoImage publication p95/p99, CPU
-and peak working set. Raw events cover the declared capacity metrics without
-duplicating GUI and worker resize traces from the older scroll workload.
-The 90-second child limit, 2,400-second driver limit and
-20,000 measured-event cap remain in force. Missing, truncated or incomplete
-trials fail qualification. Keep renderer and extent strata separate, and
-retain every failure. The 5,000-photo case remains separate stress. The
-[issue 399 experiment record](docs/performance/issue_399_virtualized_canvas.md)
-keeps the original G4 NO-GO and its distinct scroll-only protocol.
-
-
-The issue-scoped `issue-361-winapp-functional.yml` workflow runs the canonical
-Windows `winapp-partitioned` suite and Linux `winapp` suite under Xvfb. macOS
-uses the same complete partitioned suite after an observed whole-discovery
-timeout; it remains advisory, with actual failures and skips reported. The workflow
-publishes one exact-SHA aggregate checkpoint; advisory failures remain visible.
+The former issue-361 Windows/Linux and advisory macOS functional workflow is
+historical. Use current [WinApp diagnostics](#winapp-diagnostics) and the
+[installed platform map](docs/CI_COVERAGE_REUSE_CONTRACT.md#platform-and-owner-map)
+for exact-source results and advisory admission. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12117-L12122)
 
 The optional `winapp-frozen-installer` suite runs the existing real Windows
 builder from an owned temporary source copy and retains the installer, update
@@ -12168,20 +12013,13 @@ evidence, the coordinator places all classes discovered from
 benchmark classes `ThumbnailCacheSmallBenchmarkTests` and
 `ThumbnailCacheLargeBenchmarkTests` into separate children,
 `GalleryPreloadWorkerTests` into a fourth, and the unchanged durable dense-return
-case in `NativeGalleryDenseReturnTests` into a fifth. The six-child Windows
-run 43969245636 placed 1,270 tests in its last child, which reached 90.03
-seconds with no structured report after starting
-`FlightDeliveryCoordinationTests.test_legacy_duplicate_or_unproven_zip_is_not_removed`.
-That START record identifies the case active at the deadline; without its END
-record it does not distinguish a case-specific stall from accumulated remainder
-work. Pre-optimization Windows run 43957959829 completed its entire 1,420-test
-inventory; the current candidate discovers 1,427 tests.
-The initial seven-child split later exhausted its remainder deadline on
-Windows runs 45645021519, 45646864051 and 45648688561. The coordinator
-splits only the exact remaining inventory into three
-deterministic least-loaded, class-preserving shards; test order within each shard
-follows canonical discovery. Issue #445 run 45751719204 reached the last
-remainder deadline after several costly native and FIFO classes ran together.
+case in `NativeGalleryDenseReturnTests` into a fifth. Historical Windows runs 43969245636, 43957959829, 45645021519,
+45646864051, 45648688561 and 45751719204 retain original inventories, failed
+aggregation and native timing evidence. START without END identifies the
+active test at expiry without proving a specific stall. Split only the exact
+remaining inventory into three deterministic least-loaded, class-preserving shards
+and keep canonical order within each shard. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12171-L12184)
+
 The comparator uses measured class weights for those owners and test counts
 for the rest. Windows Tk-only run 45932615592 recorded 17.48 seconds across
 16 recovery cases, 12.88 seconds in queue tests, and 18.88 seconds in native
@@ -12210,34 +12048,11 @@ The audit owner installs both WinApp source and test import roots explicitly;
 selected children cannot depend on another module alphabetically bootstrapping
 `uploader` imports. The dense-return class shares the native viewer setup and
 retains its cache, transport and measurement assertions.
-The 480-second whole-run cap was also retained when the coordinator first used
-eight bounded children. The complete suite now uses fourteen serial children.
-Windows runs `46875760768` and `46877731130` each reached the existing
-90-second limit in different final cases of the 140-ID native viewer child.
-Two consecutive slices retain normal selected-child discovery and fixtures.
-Both report under the same child deadline and exact full-inventory proof.
-Run `46882130908` completed both viewer slices and exceeded the unchanged
-child limit in a separate remainder group after 650 of 726 IDs. The other
-two remainder children took 70.2 and 78.3 seconds. A fourth whole-class
-remainder bucket distributes this work while leaving the exact inventory,
-normal fixtures and deadlines in force.
-The two attempts of Windows run `46786222307` reached the unchanged 90-second
-limit in the same child during a native Watcher restart. Isolation reduced the
-aggregate cost. In Windows run `46889997728`, the isolated restart class still
-hit its original limit after finishing Tk late recovery, lost reply and retry
-in 27.191, 20.005 and 19.297 seconds. Tk tray exit was in progress and the
-three Qt identities were environment skips. One native restart child now owns
-late recovery and Tk tray exit. The other owns ordinary retry and ambiguous
-upload recovery. Both use the same fixtures, assertions and individual limits.
-The four remainder shards still preserve classes. The exact canonical proof
-binds both restart subgroups and every other identity. The thirteen-child
-nonvisual suite delegates only the existing visual class.
-
-The issue #361 functional workflow also runs the existing central `php-fast`
-suite in a separate required Linux job. That registered suite includes
-`tests/audit_runner_test.php`; the Python partition report fixtures remain in
-the complete WinApp inventory. The workflow retains both native audit reports
-and publishes the actual coordinator-contract job result.
+Historical Windows viewer/restart splits and runs 46875760768, 46877731130,
+46882130908, 46786222307 and 46889997728 retain their original inventory,
+timings, failures and old Tk/UI coverage. Their partial reports remain
+nonqualifying. Preserve class/fixture ownership, exact disjoint inventory and
+original per-child/coordinator limits under the current registered suite. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12213-L12241)
 
 Only the coordinator performs complete canonical discovery. An explicitly
 selected child discovers the exact local `test_` modules represented in its ID
@@ -12326,40 +12141,17 @@ to its dedicated feature branch. Failed Windows summaries retain compact
 partition coverage/exit/timeout fields and tails of audit-owned child logs;
 incomplete reports remain failures even if their observed tests passed.
 
-The issue #361 Windows seven-partition run 43973205610 completed all 1,427
-canonical identities. Its only error came from the new history fixture's
-negative synthetic Unix timestamp, rejected by Windows `time.localtime`.
-The shared synthetic job factory now uses offsets from 2000-01-01 UTC,
-retaining ordering, row-cap, selection and recovery assertions on all platforms.
-No application timestamp handling or execution deadline changes.
-No TeX manual impact: this is a portable test-data correction only.
-
-The first gated frozen attempt in run 43974284723 was BLOCKED before build
-execution: its adapter treated the central Git resolver's nullable executable
-path as an argument list. The adapter now accepts the existing non-empty string
-contract and constructs the explicit `rev-parse HEAD` argument vector. Exact
-event-SHA and audit-source identity checks remain required. Failed frozen
-summaries retain at most 12,000 terminal diagnostic characters from the central
-report, for compiler, dependency or smoke failure diagnosis on the hosted runner.
-No TeX manual impact: build adapter and failure reporting only.
-
-The next frozen preflight (run 43975529379) exposed Windows PHP `tempnam`
-prefix truncation, documented in [the PHP manual source](https://github.com/php/doc-en/blob/master/reference/filesystem/functions/tempnam.xml).
-Windows keeps three prefix characters. The adapter retains the exact name
-created by `tempnam` and requires both the resolved immediate parent to equal
-the system temp root and the resolved basename to equal that reserved name.
-The existing containment check remains; build/copy/recursive cleanup cannot
-proceed from a differently resolved path. No TeX manual impact: private build
-workspace ownership proof only.
-
-The first issue #361 paired experiment (run 43979228202, source
-`2f92c60503d2690a47fdbb83ae912866b4f55e03`) reached the unchanged 2,400-second
-outer deadline. Its incomplete report and rejected publication remain FAIL;
-partial artifact 14284287759 is diagnostic evidence only. The authenticated
-artifact reader's `benchmark` kind summarizes completed child reports, partial
-combined report validity, recorded process wall time and retained CSV sizes
-without executing a workload or qualifying the current inspection candidate.
-No TeX manual impact: inspection of a failed hosted experiment only.
+Retain the original issue #361 historical outcomes from runs 43973205610,
+43974284723, 43975529379 and 43979228202. Use portable fixture offsets from
+2000-01-01 UTC and keep ordering, row-cap, selection and recovery checks.
+For frozen preflight, pass the non-empty Git executable with explicit
+`rev-parse HEAD`, require exact event-SHA/source identity, and retain at most
+12,000 terminal diagnostic characters on failure. On Windows, validate the
+exact reserved `tempnam` basename and resolved immediate temp-root parent
+before manipulating the workspace. The partial benchmark report was FAIL.
+The read-only authenticated benchmark artifact reader summarizes completed
+reports, validity, process time and CSV sizes without executing or qualifying
+the current candidate. [Original evidence](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12329-L12363)
 
 The issue #361 controller now checkpoints each newly completed process by
 appending its raw CSV rows and compact `progress.jsonl` metadata. Individual
@@ -12518,30 +12310,10 @@ Browser timing is a bounded loopback sample and varies with process scheduling.
 The network-confined journey observes the gallery-map response. The separate
 map regression exercises markers and navigation at the Leaflet boundary.
 
-The paired run on PHP 8.4.27, MariaDB 10.11 and Chromium 156 gave these cold
-HTML results. The HTTP response body used identity encoding in both runs.
-
-| Metric | Anonymous before | Anonymous after | Admin before | Admin after |
-| --- | ---: | ---: | ---: | ---: |
-| Raw HTML and HTTP body bytes | 118,482 | 88,686 | 297,936 | 268,914 |
-| Local gzip bytes | 14,866 | 13,604 | 24,319 | 23,080 |
-| Elements | 738 | 720 | 2,234 | 2,234 |
-| Attributes | 2,400 | 2,275 | 7,321 | 7,214 |
-| Observed database queries | 149 | 149 | 133 | 133 |
-| PHP peak allocation, bytes | 27,262,976 | 27,262,976 | 31,457,280 | 31,457,280 |
-
-The warm documents kept the same raw sizes and counts. Their query counts were
-149 for anonymous requests and 132 for Admin requests on both revisions. The
-anonymous sample had one unique default overlay serialized 18 times before
-the change. The candidate omitted all 18 objects and needed no overlay override
-for this fixture. Decoded map fields fell from 8,086 to 482 bytes and quality
-fields fell from 2,221 to 322 bytes. At the final map checkpoint the first
-paired Chromium run reported the same request-entry counts and a reduction of
-about 24.5 kB in same-origin transfer bytes in each viewport and cache cohort.
-That journey used no lightbox metadata request for these already visible cards
-and one gallery-map request when the map opened. These bounds describe the
-fixture. TTFB, LCP and time to decoded photo vary between runs and across cache
-cohorts.
+Historical P2-B paired samples retain identity-body and local gzip bytes,
+structure counts, query/allocation results and cold/repeat Chromium requests.
+This single fixture and its scheduling-dependent timings are not performance
+or transfer guarantees. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12521-L12545)
 
 #### Localization and initialization sample (#522 P2-C)
 
@@ -12553,47 +12325,17 @@ track using the sidecar formats exercised by `gallery_workflow_integration_test.
 Keep those inputs and preferences identical on both revisions. The sample used
 PHP 8.4.27, MariaDB 10.11 and Chromium 156 on loopback.
 
-The installed catalog set kept ten JSON and four PHP files. The four maintained
-JSON catalogs have 8,903 keys each, up from 8,900. Total JSON bytes changed
-from 3,433,874 to 3,434,317. PHP fallback bytes changed from 919,049 to
-909,354 with the same fallback membership. The 9,164 definitions maintained
-in both formats became 9,167 generated entries after the three previously
-PHP-only Czech keys gained JSON equivalents in the maintained languages.
+Historical P2-C catalog inventory records its exact counts, sizes and PHP
+fallback membership before and after the sample. Current catalogs may differ. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12556-L12562)
 
 For each locale and role, use a fresh cookie jar and the route probe described
 above. Fetch the catalog URL from the actual document `<script src>` on the
 first gallery request and again on the repeat in that jar. The first request
 is cold for the client cohort. The Admin jar has already logged in. The
 cohorts share server and operating-system caches. The HTTP response uses
-identity encoding. The table gives bytes in the first response pair.
-
-| Locale and viewer | HTML before → after | Catalog before → after | Both responses with HTTP headers before → after |
-| --- | ---: | ---: | ---: |
-| EN visitor | 83,852 → 83,458 | 3,648 → 3,701 | 89,062 → 88,721 |
-| CS visitor | 100,892 → 100,229 | 4,057 → 4,170 | 106,511 → 105,961 |
-| DE visitor | 100,098 → 99,627 | 4,127 → 4,183 | 105,787 → 105,372 |
-| SV visitor | 99,357 → 98,861 | 3,869 → 3,938 | 104,788 → 104,361 |
-| EN Admin | 264,777 → 264,767 | 744,648 → 223,472 | 1,010,777 → 489,591 |
-| CS Admin | 285,289 → 285,270 | 813,536 → 242,519 | 1,100,177 → 529,141 |
-| DE Admin | 284,829 → 284,813 | 843,113 → 252,053 | 1,129,294 → 538,218 |
-| SV Admin | 281,377 → 281,364 | 798,811 → 237,730 | 1,081,540 → 520,446 |
-
-Each fixture document requested one catalog. The visitor gallery used 64 → 65
-catalog keys because playback and history messages moved out of its HTML. A
-Home response with Visit Progress alone uses its ten keys. The inline Admin
-gallery used 8,902 → 2,641 keys. The warm English response pairs used
-89,978 → 89,637 bytes for the visitor and 1,010,777 → 489,591 bytes for Admin.
-The other warm pairs kept the same raw body sizes as their first samples.
-
-Both revisions executed 145 queries for the English visitor document and 129
-for each other visitor locale. English Admin executed 129 on the first request
-and 128 on the repeat. The other Admin documents executed 112. Catalogs
-executed 19 visitor queries or 20 Admin queries. Peak PHP document allocations
-matched at 26 MiB for visitors and 30 MiB for Admin. Catalog peaks matched by
-cohort and ranged from 18 to 26 MiB. Median first-request document TTFB across
-the four locales was 209 → 308 ms for visitors and 234 → 273 ms for Admin.
-Warm medians were 206 → 362 ms and 225 → 315 ms. These loopback timings include
-executor scheduling and represent one paired sample per locale and cohort.
+identity encoding. The historical P2-C paired evidence keeps per-role,
+per-locale cold/repeat bytes, queries, allocation and TTFB, with exactly
+one paired loopback sample per locale and cohort. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12568-L12597)
 
 In the paired English desktop Chromium journeys, reload in the same profile
 for the warm sample. Observe same-origin Navigation and Resource Timing before
@@ -12602,12 +12344,8 @@ mounting for the visitor and a decoded photo after the direct-link launch in
 both roles. Read the transfer totals alongside request-entry counts, as image
 loads scheduled before the checkpoint can vary between profiles.
 
-| Viewer and cohort | Request entries before → after | Transfer bytes before → after | DOMContentLoaded before → after |
-| --- | ---: | ---: | ---: |
-| Visitor first | 49 → 47 | 662,464 → 660,006 | 2,068 → 1,786 ms |
-| Visitor repeat | 58 → 58 | 832,846 → 834,295 | 951 → 913 ms |
-| Admin first | 202 → 202 | 6,516,224 → 5,995,815 | 5,729 → 4,645 ms |
-| Admin repeat | 202 → 201 | 6,509,018 → 4,913,412 | 827 → 871 ms |
+The historical English Chromium table records first/repeat request counts,
+transfers and DOMContentLoaded by role. Compare only within each cohort. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12605-L12611)
 
 The first English visitor sample recorded the Visit Progress module response
 ending at 1,182 → 937 ms. Its 263-byte JSON config preserved the access-scoped
@@ -12627,55 +12365,17 @@ and Chromium 156 on loopback.
 
 Collect the document and same-origin resource entries from a fresh browser
 profile. Reload in the same profile for the warm observation. Count stylesheet
-links and record the actual module requests separately. The table gives raw
-and gzip-level-six bytes for the CSS and JavaScript resources observed on
-anonymous Home. The JavaScript column covers static module files. The browser
-localization response is included in total transfer. The CLI server sent
-identity encoding. The gzip columns compare compression of the observed
-bodies separately.
-
-| Anonymous Home | Before | After |
-| --- | ---: | ---: |
-| CSS files | 23 | 22 |
-| CSS raw / gzip bytes | 415,658 / 86,480 | 413,481 / 85,601 |
-| JavaScript files | 10 | 9 |
-| JavaScript raw / gzip bytes | 195,002 / 52,375 | 156,360 / 42,236 |
-| Cold request entries / transfer bytes | 41 / 647,431 | 39 / 603,912 |
-| Warm request entries / transfer bytes | 40 / 631,460 | 38 / 587,967 |
-
-Home, tag results and the password prompt skipped the eager player module in
-the browser sample. Physical and Smart Galleries with a playlist kept it.
-The anonymous stylesheet plan also dropped one stylesheet on direct photo,
-search and mounted documents. An authorized Admin gallery kept 61 stylesheet
-links and its editable media tables. The ordinary language selector markup
-removed 929 bytes of inline properties from each sampled document. Those
-properties are served by the already linked Theme stylesheet.
-
-| HTTP document | Raw before → after | Gzip before → after | Queries at both revisions |
-| --- | ---: | ---: | ---: |
-| Anonymous Home | 15,118 → 14,019 | 3,466 → 3,183 | 65 |
-| Anonymous Seed | 87,440 → 85,585 | 12,975 → 12,737 | 146 |
-| Authorized Admin Seed | 284,722 → 280,460 | 23,161 → 22,992 | 115 |
-
-Peak PHP allocation for these three requests matched by cohort at 22, 26
-and 30 MiB. In the Home cold pair, TTFB was 166 → 172 ms and LCP was
-456 → 532 ms. The decoded first image in the paired desktop Seed interaction
-took 344 → 263 ms. These timings describe one loopback sample and vary with
-image scheduling and executor load.
-
-Five visitor PDF rows had five View drawings and five Download drawings
-before the change. The two panel symbols now supply the same shapes to those
-ten controls without another request. The parsed panel serialized to
-10,480 → 9,644 raw bytes and 1,185 → 1,252 gzip bytes. Its stylesheet grew
-by 220 raw bytes and 66 gzip bytes and is shared across documents. This
-preserves a raw transfer saving on the identity fixture. The isolated panel
-costs 67 additional gzip bytes, while the combined public document and
-stylesheet plan uses fewer compressed bytes.
+links and record the actual module requests separately. For anonymous Home
+CSS and static modules, record identity-body and local gzip-level-six bytes
+separately. Count browser localization in total transfer, apart from
+static modules. The historical P2-D sample retains requests, payloads, queries,
+allocations, PDF symbols and cold/warm timing. Size deltas from an isolated
+compressed panel differ from deltas for the full page plus shared stylesheet. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12630-L12674)
 
 At matched viewports compare computed selector spacing, tag scroll height
-and SVG bounds, fill and stroke. The desktop gallery screenshot matched
-pixel for pixel before opening the media panel. The paired open-panel view
-preserved the PDF glyphs and differed in the asynchronous music row label.
+and SVG bounds, fill and stroke. The paired screenshots retain pre/open-panel
+results, including the observed asynchronous music row label difference. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12676-L12678)
+
 Existing appearance, music, HDR and drawer fixtures cover narrow layouts,
 Theme variations, playback and refresh. The real HTTP fixture checks the
 Theme URL changes with the saved selector preset and preserves installed
@@ -12693,31 +12393,11 @@ origins and warmed thumbnail variants at both revisions. Sample the physical
 gallery in EN, CS, DE and SV, Home, Smart Gallery, direct photo, password gate,
 and authorized Admin views and panel fragments.
 
-The paired sample used PHP 8.4.27, MariaDB 10.11.20 and Chromium 156.
-Loopback served the response with identity encoding. The gzip column gives
-the size of each response compressed locally at level six. Line lengths count
-Unicode characters. For the structural width, omit indivisible attribute and
-JSON string values longer than 120 characters from the count. The width
-measurements are advisory.
-
-| Warm HTTP metric | EN Seed before | EN Seed after |
-| --- | ---: | ---: |
-| Raw HTML bytes | 66,513 | 89,771 |
-| Gzip bytes | 10,694 | 11,993 |
-| Source lines | 25 | 976 |
-| Longest line, characters | 62,398 | 654 |
-| Longest structural line, characters | 57,268 | 654 |
-| Median PHP request wall time, ms | 82.29 | 75.57 |
-| Peak PHP allocation, MiB | 4 | 6 |
-| Database queries | 116 | 116 |
-
-Wall time summarizes ten requests at each revision in two alternating passes.
-Peak allocation reports the allocator's measured peak for the paired
-responses. The formatting added 1,299 bytes to the locally compressed Seed
-response. Home reached 179 lines and the Smart Gallery reached 787 lines.
-The authorized Admin overlay on Seed went from a 185,143-character longest
-line to 5,518 characters. Dedicated Admin editors retain their own view
-renderers inside the shared document shell.
+The historical P2-E loopback comparison records identity-body bytes and
+local level-six gzip separately. Count Unicode characters and exclude
+indivisible attribute/JSON strings longer than 120 characters from structural
+width. Width remains advisory. The paired evidence retains timing, layout
+and allocation for the recorded fixture and runtimes. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12696-L12721)
 
 Compare parsed elements, ordered attributes and retained text nodes. Permit
 the generated indentation between structural siblings and account for
@@ -12773,93 +12453,12 @@ visitor journey on cold and repeat Chromium loads at matched desktop and
 narrow viewports. Count same-origin navigation and resource entries and
 measure Lightbox readiness after the selected image decodes.
 
-The local pair used PHP 8.5.13 and MariaDB 10.11.20. Both viewers had one
-first document request and ten alternating repeat requests per revision.
-The Admin cookie jar had completed login. Both arms share operating-system
-and database caches. Byte and structure counts below use a representative
-repeat response. HTTP body bytes exclude response headers.
-
-| Metric | Visitor baseline → candidate | Admin baseline → candidate |
-| --- | ---: | ---: |
-| HTML and HTTP identity body, B | 145,394 → 147,732 | 337,043 → 339,505 |
-| Local gzip level six, B | 15,246 → 15,718 | 25,041 → 25,492 |
-| Actual loopback HTTP gzip body, B | 15,221 → 15,700 | 24,768 → 25,224 |
-| Lines | 1,388 → 1,446 | 1,797 → 1,853 |
-| Longest line, characters | 2,141 → 2,149 | 5,529 → 5,529 |
-| Longest structural line, characters | 2,141 → 2,149 | 5,529 → 5,529 |
-| Line length p95, characters | 363 → 371 | 475 → 464 |
-| Blank / 1–80 / 81–120 / 121+ character lines | 7 / 815 / 216 / 350 → 36 / 818 / 245 / 347 | 7 / 967 / 351 / 472 → 35 / 968 / 381 / 469 |
-| Section comments | 7 → 35 | 7 → 34 |
-| Standalone comments with spacing, B | 253 → 1,626 | 253 → 1,570 |
-| Comment and spacing cost in local gzip, B | 95 → 591 | 94 → 588 |
-| Elements / attributes | 707 / 2,333 → 704 / 2,327 | 2,239 / 7,205 → 2,236 / 7,199 |
-| Stylesheet links | 22 → 22 | 61 → 61 |
-| SQL queries, first / repeat | 130 / 130 → 130 / 130 | 114 / 113 → 114 / 113 |
-| Peak PHP allocation, first / repeat, MiB | 6 / 4 → 6 / 4 | 6 / 6 → 6 / 6 |
-| PHP wall time, first, ms | 201.79 → 183.54 | 131.96 → 129.24 |
-| PHP wall time, repeat median, ms | 155.26 → 139.12 | 122.47 → 142.17 |
-| HTTP TTFB, first / repeat median, ms | 199.77 / 151.50 → 181.18 / 147.48 | 128.10 / 116.68 → 127.58 / 138.38 |
-
-For the warm visitor HTML, the comments contribute 1,373 additional bytes
-including their spacing. The three removed meta elements occupied 388
-bytes in the baseline. Their isolated removal there saves 22 bytes with
-local gzip. The three missing DOM elements account for the difference in
-element count. The other changes include indentation and different text in
-the retained description fields. The PHP wall time samples range from
-121–350 to 134–302 ms for visitors and from 94–159 to 113–245 ms for Admin.
-These bounded loopback timings vary with scheduling.
-
-The candidate visitor sample yielded 22,609 B on Home, 139,567 B on the
-18-card Smart Gallery, and 147,901 B on the direct photo URL. The empty
-and password-gated pages had zero rendered photo cards. The smaller
-fixture had one card and the second page of the larger one had 18. The
-CS, EN, DE and SV physical pages each rendered 18 cards.
-
-The 1440 × 960 fixture original selected a 1280 × 853 rendition. The
-HTTP media checks read 1280 × 853 from the JPEG preview in legacy mode
-and from the WebP preview in modern mode. The structured WebP
-`contentUrl` served the same dimensions recorded in JSON-LD.
-
-The installation matrix exercised an HTTP root, an HTTPS subdomain and
-an HTTPS subdirectory through a configured loopback reverse proxy. The
-gallery used a 217-character public path and a long Unicode title. Each
-canonical and Open Graph URL kept the expected installation prefix.
-Each advertised image route returned readable media through the fixture.
-
-Chromium 156 exercised the anonymous gallery with fresh and reused
-profiles at 1280 × 900 and 390 × 844. Geometry matched for the header,
-hero, PDF panel, grid and first card. The narrow screenshot matched pixel
-for pixel. The desktop captures sampled different moments in the
-asynchronous soundtrack duration display. Both revisions opened and
-decoded the requested Lightbox photo and its next neighbor.
-With JavaScript disabled, Chromium followed the candidate's native photo
-link to a new document with the selected photo and a closed Lightbox.
-
-| Viewport and profile | Document request entries / transfer B before → after | TTFB / LCP ms before → after | First / next decoded photo ms before → after |
-| --- | ---: | ---: | ---: |
-| Desktop, first | 64 / 1,016,765 → 61 / 982,237 | 379 / 1,020 → 255 / 664 | 417 / 43 → 525 / 49 |
-| Desktop, repeat | 68 / 2,347,295 → 68 / 2,349,633 | 197 / 664 → 188 / 680 | 214 / 48 → 268 / 35 |
-| Narrow, first | 60 / 1,014,491 → 60 / 1,017,064 | 524 / 1,064 → 259 / 584 | 456 / 39 → 669 / 176 |
-| Narrow, repeat | 67 / 2,347,295 → 67 / 2,349,633 | 261 / 1,148 → 312 / 1,304 | 158 / 44 → 270 / 27 |
-
-Through the second photo, cold desktop transfer was 4,123,577 → 4,125,979 B
-over 85 → 86 same-origin entries. Cold narrow transfer was
-4,121,876 → 5,205,025 B over 83 → 88 entries. The repeated journeys used
-about 4.08 MB at both revisions. The checkpoints include work scheduled
-before the click or decode completes. The browser rows describe individual
-loopback journeys. The authenticated pair above covers HTTP and PHP.
-
-On 2026-12-16 the public showcase gallery returned HTTP/2 200 and 284,751
-body bytes for `Accept-Encoding: identity`. A separate request returned
-HTTP/2 200, `Content-Encoding: gzip` and 34,623 body bytes. The gzip body
-decoded to 284,751 bytes. Both responses advertised `Vary: Accept-Encoding`.
-This is a live hosting observation for the deployed public gallery.
-[Public showcase gallery](https://galerie.klusik.cz/gallery/game-screens/flight-simulators/)
-
-The older production snapshot, the 18-photo P2-B payload comparison, the
-P2-C catalog comparison, the P2-D Home transfer sample and P2-E's 14-photo
-source fixture have different comparison revisions or inputs. Compare
-within each published pair.
+Historical P2-E–G evidence keeps the exact local HTTP/PHP samples and
+browser checkpoint tables, covering locale, role, thumbnails, installation
+prefixes, JavaScript-disabled photo navigation and both viewports. It also
+records the 2026-12-16 live identity/gzip observation separately. These values
+are limited to their paired fixtures, browser schedules and hosting
+observation. Compare P2-B, P2-C, P2-D and P2-E–G within each original pair. [Original measurements](https://github.com/klusik/PHP_gallery/blob/b602cee01d2b0057641f25db076913c7e029ca86/TESTING.md#L12776-L12863)
 
 No TeX manual impact. The changes concern generated source, crawler
 metadata and maintainer qualification.
@@ -12908,3 +12507,36 @@ browser owners retain real Chromium protocol/navigation/application assertions;
 finite hosted repeats are evidence, not proof that future infrastructure
 failures are impossible. The linking workflow preserves per-stage records in
 `cache/test-audit/`; website artifacts upload the same helper checkpoints.
+
+
+### Browser observation contract
+
+After a production media swap, query the currently owned image node again before
+asserting decode or geometry. Keep identity/source assertions: a detached
+initial
+placeholder cannot establish the state of its decoded replacement.
+When a load listener owns final image geometry, observe completion of that event
+before checking bounds. Image complete/naturalWidth can precede the queued load
+event; preserve strict geometry assertions and report actual bounds on failure.
+For a lazily mounted overlay, open it before querying its image and register the
+load observer synchronously before yielding the opening task.
+Passive browser observations can cross a fixture reload. Admit a lost execution
+context only after verifying the exact surviving page target and loopback origin;
+retain the original deadline and terminal result requirement. Never replay
+mutating input or suppress application exceptions and unrelated protocol errors.
+An omitted target URL needs matching committed main-frame URL and security
+origin; empty or malformed URLs alone do not establish fixture ownership.
+When a counter announces navigation intent before media commit, await the target
+image identity and completed decode before asserting its final geometry.
+
+Hold a follow-up passive read while asserting a mutation response, then release
+it separately to test refresh without racing snapshots. For live filtering,
+exercise old responses during debounce and old JSON bodies finishing after newer
+results; commits and history must belong to the captured current request URL.
+
+Send browser-harness controls (such as viewport changes) through the captured
+native fetch, outside application mocks. Keep product method/credential
+assertions
+strict. Isolated render fixtures explicitly require the owning view module
+before
+calling its named typed presentation helper.

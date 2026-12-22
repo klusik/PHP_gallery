@@ -1,68 +1,24 @@
 # PHP Gallery Architecture
 
+## Start here
+
+Use the [task map](CODEMAP.md#task-routing) and [PHP scope rules](app/AGENTS.md)
+to choose source and verification owners.
+
+| Concern | Current contract |
+| --- | --- |
+| Layering and runtime | [Core design](#core-design-principles), [entry points](#runtime-entry-points), [request graph](#runtime-plan-review) |
+| Schema and DB ownership | [Database layer](#database-layer), [migration authoring](DATABASE.md#migration-authoring-guidelines), [schema safety](docs/AGENT_SCHEMA_POLICY.md) |
+| Admin mutations | [Capabilities](#canonical-capability-policy), [mutation completion](#canonical-admin-mutation-completion-pipeline) |
+| Public presentation | [Generated HTML](#generated-html), [assets](#public-assets), [localization](#localization-model) |
+| Upgrades and verification | [Updater operation](docs/AUTOUPDATE.md), [compatibility register](docs/COMPATIBILITY_LIFECYCLE.md), [test routing](TESTING.md#start-here) |
+
 ## Administrator release email
 
-`admin_release_email.php` renders one fixed localized version template and reuses
-`configured_mail.php`. The updater calls it only after files, migrations and
-cleanup have produced a durably completed upgrade. Account saves attempt the same
-message for a newly entered or changed address after the profile write succeeds.
-Delivery failure cannot undo either operation. There is no mail queue, retry
-subsystem, confirmation link or viewer-account integration.
-
-The authentication model selects nonempty `users.email` values with role `admin`
-only, after verified email-column readiness. One default-enabled canonical
-`release_email_notifications` capability owns both Features and Account controls;
-the Account switch saves in place through the shared mutation envelope. Existing
-addresses need no re-entry. `translations.php` remembers the administrator
-interface language in `admin_interface_language.<user-id>` when the interface is
-used or its language changes, allowing a background updater to localize without
-a browser session. Missing history uses the installation language; missing
-catalog entries use English. Public language overrides do not replace this value.
-
-Runtime-plan review distinguishes hard graph and request-resource contracts
-from structural observations. The persisted plan records its historical
-post-composition inventory (96 modules, 4,066 direct file entries, 413 unique
-files and 3,653 repeated direct ownership entries) and the pre-refactor
-inventory (93, 6,565, 410 and 6,155). These dated counts explain the earlier
-composition work; they are not current architectural targets or growth caps.
-The legacy allowance of max(4, 5%) more direct entries and two additional
-modules, and the zero-growth duplicate ceiling, are retired as hard ratchets.
-Current reports retain counts, closure overlap and actual includes for
-comparison and review. Route ownership, valid references, acyclic dependencies,
-deterministic generation and equivalent composed/legacy loading remain hard
-contracts. Shared files across routes are legitimate; duplicate route keys are
-invalid.
-
-Ten real HTTP probes cover robots, anonymous home/gallery/thumbnail/media,
-authenticated Admin, telemetry and Maintenance Center, and denied
-Admin/telemetry requests.
-Per-route absolute PHP allocation ceilings remain hard limits. Actual loaded
-paths, structural closure sizes, database query execution counts and repeated
-latency samples are evidence; latency summaries are informational because
-wall-time noise is not a stable gate. Probe reports identify exact base and
-candidate revisions, runtime and database versions, cache state and fixture
-conditions. The test server records application bootstrap duration and block
-I/O where the process exposes those counters.
-Historical baselines and subsequent reviewed reports remain auditable; a
-candidate cannot approve its own changed policy or bless its own baseline.
-See [runtime qualification](TESTING.md#runtime-plan-qualification) for the
-measurement and review procedure.
-
-Mail stays in account/updater consumers; passive maintenance readers do not
-acquire it. Setup reuses the existing `http-not-found` owner: its response
-closure is contained in Setup, removing 42 repeated entries without adding
-loaded files. Setup gains one logical dependency and sits outside the probe
-matrix. The historical review recorded 98 modules, 4,125 direct entries and
-3,653 repeated entries before preparation. The prepared result recorded 98
-modules, 4,090 direct entries, 473 unique files and 3,617 repeated entries.
-Hosted preparation produces the generated plan, inventory and manifest.
-
-The dispatcher applies the dashboard's existing `require_admin()` boundary
-before loading its presentation module, retaining the controller guard too.
-Anonymous dashboard denials therefore preserve their redirect/JSON contract
-without compiling views that the response will never render. This keeps the
-denied-route memory allowance intact; route identities, roots and limits remain
-unchanged.
+See [administrator version emails](docs/AUTOUPDATE.md#administrator-version-emails)
+for template, Account/Features ownership, recipient/localization policy and
+completion receipts. Passive maintenance readers must not acquire the mail
+owner.
 
 ## Gallery request read paths
 
@@ -1575,7 +1531,7 @@ controller-local toggles. `app/services/feature_flags.php` remains the public
 module entry point and compatibility surface; implementation is split into
 `registry.php`, `adapters.php`, `policy.php`, `admin.php`, and `routes.php`.
 
-The registry is declarative. Each capability may declare its group, user-facing
+The registry is declarative. Register stable keys in `feature_capability_definitions()`. Each capability may declare its group, user-facing
 metadata, dependencies, route ownership, storage source, Admin editability,
 non-destructive disable policy, operational behavior tags, and a specialized
 Settings destination. Three persisted storage models are supported: the
@@ -1628,13 +1584,12 @@ key and are filtered through the central policy. The centralized Settings
 registry indexes feature ownership for discovery but does not become a second
 persistence layer.
 
-The compact Features tables put native switches before their feature names.
-Tinted group headers apply explicit patches to editable members. Autosave sends
-only the requested keys through `save_feature_flags_from_post()`; absent keys
-remain untouched. The direct/no-JavaScript complete form retains its historical
-absence-as-disabled semantics and explicit Save action. Both paths require the
-registry revision, Admin authentication and CSRF. The revision includes group
-membership and factory values as well as editability, sources and dependencies.
+See the [Features preferences presentation](docs/ADMIN_DESIGN.md#admin-settings-reference).
+Feature autosave sends only requested keys through `save_feature_flags_from_post()`.
+Absent keys remain untouched. Direct/no-JavaScript complete forms retain
+absence-as-disabled and explicit Save. Both writes require the registry revision,
+Admin authentication and CSRF. The revision covers group membership, factory
+values, editability, sources and dependencies.
 
 Factory comparison/reset uses `fresh_default_enabled` when declared, otherwise
 `feature_capability_default_enabled()`. Reset restores only editable capability
@@ -1907,6 +1862,68 @@ DEV does not load this module; closing stops monitoring and setup teardown
 removes the panel. Diagnostics never initiate media or metadata requests.
 
 ## Runtime Entry Points
+
+### Runtime plan review
+
+Use the scoped [graph and runtime rules](app/AGENTS.md#php-runtime-and-graph).
+The [trusted-base comparison and resource probes](TESTING.md#whole-tree-source-contracts)
+must retain the enforced absolute request-resource ceilings and the canonical
+qualification evidence. Structural growth calls for explicit review based on
+actual closures and measured deltas, independently of those absolute limits.
+
+Preserve valid references, deterministic generation and equivalent composed and
+legacy loading. Shared files across routes are legitimate; duplicate route keys
+are invalid. Candidates cannot approve their own changed policy or baseline.
+[Runtime qualification](TESTING.md#runtime-plan-qualification) measures real HTTP
+allow/deny routes, including Admin, Telemetry and Maintenance, against
+per-route PHP allocation ceilings. Exact revisions, runtime/database versions,
+cache and fixture identity establish comparison scope. Include/closure counts,
+queries, bootstrap duration, block I/O where available and repeated timing
+samples are structural or informational evidence. Absolute policy remains hard.
+
+Setup reuses the `http-not-found` owner whose closure it already contains.
+Passive maintenance readers stay separate from mail. The dispatcher applies
+the Dashboard's Admin guard before loading presentation, retaining controller
+defense and the anonymous redirect/JSON and request-memory contracts.
+The retired ceilings and before/after inventories have
+[immutable review evidence](https://github.com/klusik/PHP_gallery/blob/5cba6f71b21b66b62e0508002e09c2ff7f3dea6a/ARCHITECTURE.md#administrator-release-email).
+
+
+Keep shared media-layout helpers in an existing shared view owner and pass
+prepared description HTML. Leave caller-specific Markdown/link discovery with
+its current owner so sharing a hero does not expand unrelated route closures.
+Keep compact help and factory-value renderers used by several Admin views in
+the existing shared UI owner. Review every rendering fixture's imports and
+stubs when moving a helper. Preserve each caller's existing translation key,
+fallback explanation and setting scope when compacting a shared control;
+place long explanations in contextual help on the edited surface.
+When a caller explicitly loads a deferred owner, register both its module roots
+and the guarded call edges in runtime_module_roots.php; keep presence checks
+before the load and actual deferred calls after it.
+
+### Runnable checkout handoff
+
+CI regeneration prepares its temporary checkout, not the developer's checkout.
+After route/root or updater-managed input changes, persist the complete canonical
+hosted `app/runtime/modules.php`, `app/production-files.json` and
+`app/core-manifest.json` outputs on the authorized feature branch. Use the approved
+preparation path or its exact-source-SHA artifact and review all three together.
+An optional route still needs a plan entry with its capability OFF: startup
+validates every registered route, including routes not advertised in discovery.
+
+Before claiming a runnable checkout, qualify the persisted commit and compare
+its generated files with that SHA's hosted re-preparation outputs. Later edits
+invalidate this proof. Use [authoring and focused tests](TESTING.md#agent-execution-rule)
+for source and fixture feedback. Never hand-edit the plan, compile during web
+requests or bypass the stale guard.
+Do not dispatch protected integration/release merely to obtain generated files.
+
+When localhost smoke is explicitly requested, reload the exact mount and open a
+content route after persistence. On `Server error`, correlate its visible
+reference with the configured PHP emergency log, repair the owning state and
+repeat the browser check. CI success alone is not evidence that localhost runs.
+
+### Runtime consumers
 
 Compact Dashboard help and factory-value rendering live in the existing
 `app/views/admin_ui.php` owner, shared with gallery editors. Maintenance-only
@@ -2230,12 +2247,15 @@ the chunks, avoiding a transient flat dictionary for every detected language.
 Metadata-only discovery releases otherwise unused language dictionaries; active
 and fallback lookups retain only their own requested packs in the cache.
 
+### Translation compatibility
+
 The bundled Czech, English, German and Swedish JSON files are the authored
-catalogs. `scripts/generate_translation_fallbacks.php` reproduces the older
-PHP arrays using their recorded key membership. The PHP files are shipped for
-installations that temporarily lack a JSON file and for older readers that
-include the PHP path directly. Custom PHP packs still use the translation
-service. Candidate preparation verifies the checked-in arrays before deriving
+catalogs. Run `php scripts/generate_translation_fallbacks.php` and commit
+generated PHP dictionaries with their JSON sources. The generator preserves
+historical membership from `scripts/translation_fallback_keys.txt`. The shipped
+PHP dictionaries support installations temporarily missing JSON and older direct
+readers. The translation service must continue loading PHP-only custom packs
+when their JSON catalog is absent. Candidate preparation verifies the checked-in arrays before deriving
 the production inventory and integrity manifest.
 
 Server-side `t()` lookup order is the active JSON/PHP pack, the configured
@@ -2662,6 +2682,25 @@ them new local registration timestamps.
 
 ### Split Modules
 
+When a model, service, or controller module grows past comfortable reading
+length, split it into part files inside a sibling directory named after the
+module, and keep the original file as the module entry point holding the module
+docblock, shared constants, shared types, and an ordered `require_once` list. Do
+not register part files in a top-level layer loader and do not require a part
+file from outside its own module, so the historical include contract and load
+order stay intact. A part file lives one directory deeper than the entry file,
+so re-base every filesystem-relative expression you move into one: the project
+root is `dirname(__DIR__, 3)`, and the `dirname(__DIR__, 2)` that was correct in
+the entry file silently resolves to `app/` instead. Byte-identical function
+bodies do not prove equivalence here, and `php -l` cannot catch it;
+`tests/module_split_path_resolution_test.php` enforces the depth and the
+resulting storage locations. Widen any path filter that names its own module,
+such as backtrace filtering, to cover the whole part directory. Source-level
+contract checks must read the whole module: tests use `module_source()` from
+`tests/support/module_source.php`, and
+`scripts/check_admin_mutation_contracts.php` does the same inside
+`contract_file()`.
+
 A service or controller that grows past comfortable reading length is split into
 part files under a sibling directory named after the module. The original file
 stays at its original path and becomes the module entry point: it keeps the
@@ -2918,9 +2957,7 @@ exception diagnostics and unvalidated object names never enter the model.
 
 ### NSFW pilot validation before wider conversion
 
-Phase 8 reviewed the complete NSFW pilot before allowing another feature to
-adopt the three-state model. The result contract is intentionally retained
-without renaming. Object inspections expose `state`, `object_type`, `table`,
+The NSFW pilot established the current result contract. Object inspections expose `state`, `object_type`, `table`,
 `object`, `error_code`, and `diagnostic`; feature aggregates expose `state`,
 `feature`, and `requirements`. Policy callers normally use
 `schema_inspection_is_available()`, `schema_inspection_is_missing()`, and
@@ -2935,22 +2972,11 @@ gallery inheritance checks, image policy checks, readiness predicates, and
 other NSFW helpers reuse those two structured results. A later HTTP request gets
 a fresh cache by design.
 
-Migration execution is a cache invalidation boundary. `run_migrations()` clears
-request-local schema inspection state after bootstrapping `schema_migrations`,
-after successful or safely duplicate-replayed schema DDL (`CREATE`, `ALTER`,
-`DROP`, `RENAME`), and after successful migration `after` repair callbacks.
-This ensures a migration callback or same-process post-migration validator
-cannot reuse a capability answer observed before the schema change. Data-only
-migration statements do not clear the schema cache because they cannot change a
-table, column, or index capability.
+See [migration cache invalidation](docs/AGENT_SCHEMA_POLICY.md#migration-cache-invalidation).
 
-The Phase 8 review accepted the public and Admin presentation split unchanged.
-Public human routes use translated minimal HTML, structured routes use JSON, and
-media/crawler routes use plain text, all with HTTP 503 and the same redaction
-boundary. Admin health continues to distinguish `missing` from `unknown`.
-Logging remains best-effort and bounded to the stable security event and safe
-context. No repository-wide caller conversion begins until these pilot
-contracts and the full regression suite remain green.
+See [NSFW response and diagnostic policy](docs/AGENT_SCHEMA_POLICY.md#schema-inspection-reliability-guidelines).
+The pilot decision and historical rollout wording are preserved in
+[the pre-consolidation commit](https://github.com/klusik/PHP_gallery/blob/5cba6f71b21b66b62e0508002e09c2ff7f3dea6a/ARCHITECTURE.md#nsfw-pilot-validation-before-wider-conversion).
 
 ### Phase 9 security and authentication capability conversion
 
@@ -3416,34 +3442,9 @@ architecture/database/testing documentation rather than a temporary phase plan.
 
 ## Migration System
 
-`app/migrations.php` implements the migration runner.
-
-Migration rules:
-
-1. Files are read from `database/migrations/*.php`.
-2. Files are sorted lexically, so timestamp prefixes define execution order.
-3. Each migration returns a validated definition containing `statements` and may
-   provide an `after` repair callback. Legacy files may still return a plain SQL
-   statement list.
-4. The complete pending definition set is loaded and validated before execution
-   starts.
-5. Each SQL statement is executed by `apply_migration_statement()`.
-6. The optional `after` callback runs before the migration is recorded.
-7. The migration is recorded in `schema_migrations` only after all statements
-   and repair callbacks complete.
-8. Duplicate DDL errors are treated as safe replays for common MySQL/MariaDB
-   object-exists cases.
-
-The migration table is created automatically:
-
-```sql
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    version VARCHAR(64) NOT NULL PRIMARY KEY,
-    applied_at DATETIME NOT NULL
-)
-```
-
-Use migrations for all schema changes. Do not alter tables from controller code.
+Use [migration definitions and execution](DATABASE.md#migration-system) and
+[migration authoring](DATABASE.md#migration-authoring-guidelines). Infrastructure
+owns DDL; do not alter tables from controllers.
 
 ## Database Maintenance Architecture
 
@@ -3805,21 +3806,8 @@ button requests, pure-PHP entry points, and automatic background updates. Legacy
 functions in `updates_install.php` now start a durable job instead of
 downloading, extracting, copying, migrating, and cleaning in one request.
 
-Automatic stable eligibility is sourced from GitHub's published latest stable
-release, independently of mutable `main`/`master` version markers. The release
-must be published, non-draft and non-prerelease, use the canonical
-`v_<version>` tag, and expose one uploaded `production.zip` with release/asset
-ids, canonical URL, positive size and provider SHA-256. The exact Git tag ref is
-resolved and annotated tags are peeled to a commit before stable availability
-is offered. The updater persists that identity before transfer and verifies the
-downloaded length, raw digest, archive structure and target version. Explicit
-Advanced commit installs retain their separate beta/develop/feature source
-semantics; newly created Advanced commit jobs use only their selected source
-archive, while stable jobs download the exact production asset directly. This
-discovery change does not alter production membership,
-updater-owned paths, cleanup of already deployed files, or identities in
-already persisted jobs. Automatic installation requires a strictly newer
-version; same or older stable releases remain explicit return choices.
+See [stable source identity, download admission and deployment recovery](docs/AUTOUPDATE.md)
+and the scoped [updater rules](app/AGENTS.md#updater-boundaries).
 
 ### Durable state machine and checkpoints
 
@@ -3993,76 +3981,10 @@ card in place, and automatically resumes a running job when the update UI is
 opened again. Ordinary POST/redirect forms remain the JavaScript-disabled
 fallback.
 
-Automatic stable updates also create `trigger=background` jobs. Discovery and
-package processing are deliberately separate invocations, so a slow metadata
-probe cannot be followed by a second long package slice in the same request.
-Safe normal page requests may advance a small slice through
-`application_autoupdate_maybe_run()`. After a successful visit the Core
-maintenance
-boundary registers a shutdown handoff for a running automatic stable job.
-The deferred `updates_background.php` owner holds single-use hashed tickets and
-a
-nonblocking installation-wide chain lock. The existing configured-origin
-maintenance transport carries each ticket under its private token; the
-controller validates both before loading the worker. Each independent request
-advances three seconds of normal checkpoint work and dispatches its successor
-without waiting for the successor's response. No idle timer or browser poll is
-needed. A live chain lease keeps other visitors out of heavy updater work.
-Private maintenance requests bypass all implicit request maintenance before
-authentication. Manual jobs, beta operations, blocked SEO requests and failed
-visitor responses cannot start this chain. Caught background failures wait at
-least
-60 seconds, then pass through `application_update_retry_job()` so package-stage
-failures discard untrusted partial artifacts before another worker attempt.
-`scripts/application_update.php` provides a bounded CLI cron runner for idle
-sites. Unattended background runners refuse to advance Admin/manual jobs,
-including beta installs. A true long-lived background worker is not assumed on
-shared hosting.
-See [automatic update operation](docs/AUTOUPDATE.md) for forward recovery,
-configured-origin TLS requirements and retained request/CLI fallbacks.
-
-**Automatic discovery cadence (issue #198).** Admin > Updates > Automatic
-updates
-stores one `application_autoupdate_interval_seconds` preference with the
-explicit
-allowlist 300/900/1800/3600 (5/15/30/60 minutes). The fallback is 300 seconds
-for new and existing installations with no saved preference, including upgrades.
-Existing saved choices take priority. The enable checkbox is separate, and the
-new interval never turns disabled automatic installation back on. GET/HEAD
-request-triggered discovery, explicit Admin check-due, and the bounded CLI
-runner
-use the same normalized interval. Every automatic attempt compares the most
-recent automatic or manual discovery timestamp under the existing nonblocking
-`cache/update-discovery.lock`, preventing duplicate probes when multiple PHP
-workers, CLI cron and Admin collide. Manual force/dry checks bypass the local
-interval, not GitHub `Retry-After` or primary-quota reset. An active resumable
-installation advances before fresh metadata throttling and remains on its
-bounded
-worker budget; passive Admin GET and media/mutation routes never initiate
-network discovery. GitHub 403/429 without explicit backoff now applies bounded
-exponential secondary-limit delays. Conditional ETag/304 reuse and existing
-GitHub API diagnostics remain in the sole `app/services/github.php` gateway.
-
-For an unattended shared-hosting installation where PHP CLI is available, an
-operator can configure an external five-minute cron entry (paths vary by host):
-
-```cron
-*/5 * * * * /path/to/php /path/to/gallery/scripts/application_update.php --time-budget=8
-```
-
-Running this command every five minutes does **not** force five-minute remote
-network traffic: disabled automatic updates, beta installations, outstanding
-resumable jobs, the saved discovery interval and GitHub backoff still govern
-behavior. Without cron, a low-traffic site can be late until an eligible page
-request arrives. A healthy one-API-call five-minute cadence is approximately
-12 unauthenticated requests per hour per installation; the standard anonymous
-GitHub REST limit is 60 requests/hour **per shared egress IP**, so other
-installs,
-fallback requests, and forced checks matter. Successful authenticated
-conditional
-304 responses have a documented primary-limit exemption, but unauthenticated
-304 responses must not be assumed free. Authentication is optional and
-server-side.
+Automatic stable updates use the existing visitor-set scheduler and separate
+discovery from durable package processing. For the private worker, configured
+origin, saved cadence and retained CLI/visitor behavior see
+[discovery and background execution](docs/AUTOUPDATE.md#discovery-and-background-execution).
 
 The standalone `setup-gallery.php` first-install bootstrap is intentionally
 outside this engine because the application, authentication layer, and updater
@@ -6348,59 +6270,27 @@ local workload/retention policy requires it.
 
 ## Testing
 
-Tests live in `tests/`. Current tests are direct PHP scripts rather than a
-PHPUnit suite.
+Follow [TESTING.md](TESTING.md) for the canonical audit, exact candidate
+qualification and distinct PASS/FAIL/SKIP/BLOCKED evidence. The central
+registries own quick/full/release selection and serial reasons. Use direct CLI
+PHP tests, not PHPUnit. `tests/run.php` is the full PHP-regression compatibility
+wrapper. Tests are source-review material; only opt-in local folders/ZIPs may
+include them, never FTP deployments. See [production policy](docs/PRODUCTION_FILES.md).
 
-`scripts/audit.php` is the canonical source-tree quality gate. The `quick`
-profile uses the curated `php-fast` subset from
-`scripts/audit_php_registry.php`; `full` and `release` retain the complete PHP
-regression suite, whole-tree zero enforcement for reliable source contracts,
-and WinApp coverage.
-`release` adds release checks. `scripts/audit_registry.php` owns suite/profile
-membership and exceptional invocations, while `scripts/audit_php_registry.php`
-owns the fast list and serial-test reasons. PHP suites use a portable bounded
-`proc_open` worker pool (default four, configurable from one through eight);
-exclusive entries drain the pool before running alone, and results remain in
-input order. Successful child stdout is collapsed into suite counts, while
-Markdown/JSON summaries and drill-down logs are written under
-`cache/test-audit/`. PASS/FAIL/SKIP/BLOCKED remain distinct so unavailable
-MySQL/browser/GD coverage cannot be misreported as a passing assertion.
-`tests/run.php` is a compatibility wrapper for the complete PHP-regression suite
-only. Deployment filtering still treats `tests/` as source-review material: it
-is excluded by default and may be included only in an explicitly opted-in local
-folder or ZIP, never an FTP deployment.
+[PHP scheduling](TESTING.md#php-worker-scheduling) owns the bounded ordered
+worker pool, exclusive barriers and evidence. [Source contracts](TESTING.md#whole-tree-source-contracts)
+own equivalent analyzer inventory, zero reliable findings including unchanged
+code, advisory review and exact-base failure evidence. `scripts/audit_source_evidence.php`
+reuses analyzer reports without rescanning. [Generated HTML](#generated-html)
+owns the separate public response contract.
 
-Root `AGENTS.md` owns the authoring contract; `docs/AGENT_AUTHORING.md` provides
-examples checked directly by the registered regression. Coding agents write
-named declarations and their complete documentation/types/shapes together,
-independently explaining runtime policy sites. The `authoring` profile checks
-the agent's local source before hosted qualification. The inventory validates
-both analyzers against the same admitted file set and rejects every reliable
-finding across that set. The zero-only policy keeps historical measurements
-as provenance and applies to unchanged source. Its three semantic advisory
-families support review at the owning declaration or policy. Authored-source
-readability advice and generated public response contracts have their own
-owners. [Source contracts](TESTING.md#whole-tree-source-contracts) ·
-[Generated HTML](#generated-html).
-`scripts/audit_source_evidence.php` resolves the requested comparison base once,
-records source HEAD/dirty state, and renders all failed source findings from
-existing analyzer reports without rescanning source. Hosted candidate flows
-retain this evidence and full value-free JSON inventories. Final qualification
-still follows generated-artifact preparation for the exact candidate; see
-`TESTING.md` for immutable merge-base selection and failure handling.
-
-The quick/full/release profiles run fresh-child probes for the early-runtime and
-application-bootstrap include phases. The early-runtime ceiling is one included
-PHP file and 16 MiB peak memory. The small application-bootstrap phase has a
-baseline of 24 files and ceilings of 40 files and 16 MiB. These include-only
-probes stop before `cms_run()`. The registered runtime-performance suite also
-measures nine representative route lifecycles when an owned disposable
-database/HTTP fixture is available; without one, it reports an explicit SKIP.
-Route ceilings are 160 files/32 MiB for robots, 230/40 MiB for home, 300/48 MiB
-for gallery, 200/40 MiB for thumbnail and media, 270/48 MiB for Admin, and
-200/40 MiB for Admin telemetry; anonymous Admin denials use their corresponding
-Admin ceilings. Wall time is observational in both suites. See
-[TESTING.md](TESTING.md) for fixture setup, schema, and measurement limits.
+[Clean include probes](TESTING.md#clean-php-include-phase-probes) run before
+`cms_run()` (early: 1 file/16 MiB; bootstrap: 24-file baseline, 40 files/16 MiB
+ceilings). [Runtime plan qualification](TESTING.md#runtime-plan-qualification)
+uses an owned disposable database/HTTP fixture or reports SKIP. Route ceilings
+(files/MiB): robots 160/32, home 230/40, gallery 300/48, thumbnail and media
+200/40, Admin 270/48 and Admin Telemetry 200/40. Anonymous denials use their
+corresponding Admin ceilings. Wall time remains evidence.
 
 Examples:
 
@@ -6414,67 +6304,38 @@ tests/simbrief_description_model_test.php
 tests/url_rewrite_settings_test.php
 ```
 
-When adding logic-heavy services, prefer creating a direct test script that
-exercises pure functions or model logic without requiring a browser.
+Prefer direct scripts for pure service/model logic; use a browser for browser contracts.
 
 ## Coding Rules for Future Changes
 
-1. Preserve existing file docstrings.
-2. Prefer complete, overwrite-ready files when providing patches.
-3. Keep new modules small and named after the feature responsibility.
-4. Put DB changes in migrations only.
-5. Use `db()` for database access.
-6. Use service helpers for schema checks when supporting older partially
-   migrated installs.
-7. Validate admin mutations with CSRF.
-8. Escape rendered output.
-9. Keep source images immutable unless the feature is explicitly an
-   image-editing operation.
-10. Do not hardcode public paths when URL helper functions already exist.
-11. Keep comments practical and close to the relevant code.
-12. Avoid adding new dependencies unless the feature cannot be implemented
-    reasonably without them.
+Follow [scoped PHP instructions](app/AGENTS.md). Prefer complete, overwrite-ready
+files when providing patches. Use migrations for schema changes, `db()` for DB
+connections and established schema services for partial upgrades. Require Admin
+mutation CSRF and escape output. Keep original images immutable except for
+explicit image edits. Use existing URL helpers. Add dependencies only when the
+feature cannot reasonably work without them.
 
 ### Comment and Docstring Rules
 
-Docstrings are required only for named functions, methods, and classes or
-class-like declarations (interfaces, traits, and enums). Place PHPDoc, JSDoc, or
-the equivalent Python docstring directly at the declaration. Start with one
-factual purpose sentence; functions and methods list every explicit parameter
-with a concrete type and short description, plus a typed return contract
-including `void`. Mention important caller context, dependencies, or downstream
-service calls only when that context helps maintenance.
-
-Anonymous functions, closures, arrow functions, and callbacks do not require
-docstrings, including callbacks assigned to variables or object members.
-Variables, constants, and class properties also have no declaration-docstring
-requirement. Use ordinary comments for local reasoning instead of inserting
-docblocks into argument lists or extracting helpers solely for the documentation
-gate. Named declarations nested inside anonymous callbacks still require their
-own documentation. File attribution, native signature types, and
-operational-policy comments are separate contracts.
-
-Keep descriptions brief and factual. Do not remove existing file headers or
-function docstrings while editing unrelated logic. Prefer normal inline comments
-for local reasoning, avoid decorative separator lines, and keep comments near
-the code they explain.
+Follow [root authoring rules](AGENTS.md#declaration-documentation-and-types) and
+the [checked examples](docs/AGENT_AUTHORING.md#declaration-contracts). Preserve
+existing headers/docstrings. Variables, constants and properties need no
+declaration docstring. Use ordinary comments near local reasoning. Avoid
+decorative separator lines. Mention callers/dependencies or downstream services
+when they help maintenance.
 
 ## Recommended AI Maintenance Workflow
 
-When asking an AI agent to modify this project, include these documents with the
-ZIP:
+Start from [CODEMAP](CODEMAP.md) and open only relevant sections. For schema
+changes use [DATABASE.md](DATABASE.md) and add a migration; leave historical
+migrations intact. Update affected current contracts in the same patch. For a
+requested ZIP handoff, include the applicable references:
 
 ```text
 ARCHITECTURE.md
 CODEMAP.md
 DATABASE.md
 ```
-
-For small changes, the agent should first inspect `CODEMAP.md` and only open the
-relevant files. For database changes, the agent should inspect `DATABASE.md`,
-then create a new migration instead of editing historical migrations.
-
-After any structural change, update these docs in the same patch.
 
 ## Smart Gallery Architecture
 
@@ -6613,43 +6474,16 @@ Detailed behavior is documented in `docs/SMART_GALLERIES.md`.
 
 ## Release Documentation
 
-The automatic reviewed release architecture is in
-[docs/RELEASE_LIFECYCLE.md](docs/RELEASE_LIFECYCLE.md). A maintainer push
-initializes
-an immutable O directly after selected develop D0. Existing Stage A/B, AI notes,
-locked TinyTeX/manuals and complete hosted matrix qualify exact prepared Q.
-The bot opens one PR and dispatches completion at Q through the already
-registered
-workflow filename. Its observer waits for one owner approval before protected
-standard merge
-M=[P,Q], full-tree verification, create-only tag and independent safe develop
-FF.
-GitHub Release publication remains manual. Previous main M need not be an
-ancestor
-of later Q. A tagged predecessor remains usable before manual publication when
-its exact hosted qualification and reviewed merge can be proved.
+Use the [installed release lifecycle](docs/RELEASE_LIFECYCLE.md) for source
+identity, assembly, review, protected publication and recovery. Preserve the
+separate approvals, exact merge-parent/tree proof, create-only tag and develop
+reconciliation. Unreadable protection or stale qualification blocks writes.
+Parallel develop work remains untouched. Follow [release and artifact instructions](RELEASE.md).
 
-`release-promotion.mjs` now owns verification and literal bounded transports;
-`release-completion.mjs` owns the automatic PR/merge/tag/FF orchestration.
-`release-completion-handoff.mjs` owns automatic ref dispatch, bounded approval
-observation/continuation and guarded completion retry. Safe standard Auto-merge
-metadata is supported; no long-lived native Auto-merge is armed before approval.
-`start-new-release.mjs` initializes an existing pushed release branch inside the
-same preparation run. `release-assets.mjs` produces checked manual-publication
-assets. `release-readiness.mjs` records actual token policy visibility
-read-only.
-Unreadable effective policy, red or stale CI and different merge parents/trees
-fail
-closed. Ruleset IDs/targets and all effective protections are checked. Omitted
-bypass membership is reported explicitly and remains server enforced; visible
-bypass and malformed policy are rejected for both protected branches. Parallel
-develop work remains untouched and reports blocked reconciliation.
-Historical origin and reconciliation readers remain for immutable prior
-evidence;
-manual initialization/reconciliation workflows and automatic publication are
-retired.
-Optional separately approved branch retirement keeps its historical gates.
-No runtime application responsibilities or production routes change.
+Earlier Stage A/B, manual publication, workflow ownership and readiness evidence
+remain available in the [immutable pre-consolidation release section](https://github.com/klusik/PHP_gallery/blob/5cba6f71b21b66b62e0508002e09c2ff7f3dea6a/ARCHITECTURE.md#release-documentation).
+Those records do not authorize a new release. Runtime routes remain independent
+of release orchestration.
 
 ## Phase 1.0 Viewer Account HTTP Boundary
 

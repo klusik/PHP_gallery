@@ -33,16 +33,8 @@ result.
 The production ZIP may be larger than a source archive; byte savings are not
 guaranteed.
 
-Discovery creates the durable background job. After a successful visitor
-response, the server sends one private continuation to the installation's
-configured `base_url`. Each independent worker advances a normal three-second
-slice and sends the next continuation. This continues through the existing
-download, validation, staging, backup, activation, migration and cleanup engine
-until the job completes. The user may close the page immediately. No hosting
-cron needs to be configured. The server does not keep an idle worker waiting
-for the next five-minute discovery boundary. On a host without a worker
-successor or configured cron, a later eligible visit provides the next
-opportunity for discovery or a cooled-down retry of the same immutable artifact.
+Discovery creates a durable job. Workers continue through validation, staging,
+backup, activation, migration and cleanup. The browser may close immediately.
 
 The installation origin must be reachable from its own server. HTTPS uses
 normal certificate verification. The transport never uses the incoming Host
@@ -50,6 +42,78 @@ header, never follows an arbitrary URL, and waits at most one second for
 connection/write admission, without waiting for the child response. A host must
 have enough PHP capacity to serve independent requests. Single-worker built-in
 development servers retain the ordinary visitor-driven fallback.
+
+## Discovery and background execution
+
+Automatic stable updates also create `trigger=background` jobs. Discovery and
+package processing are deliberately separate invocations, so a slow metadata
+probe cannot be followed by a second long package slice in the same request.
+Safe normal page requests may advance a small slice through
+`application_autoupdate_maybe_run()`. After a successful visit the Core
+maintenance
+boundary registers a shutdown handoff for a running automatic stable job.
+The deferred `updates_background.php` owner holds single-use hashed tickets and
+a
+nonblocking installation-wide chain lock. The existing configured-origin
+maintenance transport carries each ticket under its private token; the
+controller validates both before loading the worker. Each independent request
+advances three seconds of normal checkpoint work and dispatches its successor
+without waiting for the successor's response. No idle timer or browser poll is
+needed. A live chain lease keeps other visitors out of heavy updater work.
+Private maintenance requests bypass all implicit request maintenance before
+authentication. Manual jobs, beta operations, blocked SEO requests and failed
+visitor responses cannot start this chain. Caught background failures wait at
+least
+60 seconds, then pass through `application_update_retry_job()` so package-stage
+failures discard untrusted partial artifacts before another worker attempt.
+`scripts/application_update.php` provides a bounded CLI cron runner for idle
+sites. Unattended background runners refuse to advance Admin/manual jobs,
+including beta installs. A true long-lived background worker is not assumed on
+shared hosting.
+For failure handling, see [recovery admission](#recovery-admission).
+
+**Automatic discovery cadence (issue #198).** Admin > Updates > Automatic
+updates
+stores one `application_autoupdate_interval_seconds` preference with the
+explicit
+allowlist 300/900/1800/3600 (5/15/30/60 minutes). The fallback is 300 seconds
+for new and existing installations with no saved preference, including upgrades.
+Existing saved choices take priority. The enable checkbox is separate, and the
+new interval never turns disabled automatic installation back on. GET/HEAD
+request-triggered discovery, explicit Admin check-due, and the bounded CLI
+runner
+use the same normalized interval. Every automatic attempt compares the most
+recent automatic or manual discovery timestamp under the existing nonblocking
+`cache/update-discovery.lock`, preventing duplicate probes when multiple PHP
+workers, CLI cron and Admin collide. Manual force/dry checks bypass the local
+interval, not GitHub `Retry-After` or primary-quota reset. An active resumable
+installation advances before fresh metadata throttling and remains on its
+bounded
+worker budget; passive Admin GET and media/mutation routes never initiate
+network discovery. GitHub 403/429 without explicit backoff now applies bounded
+exponential secondary-limit delays. Conditional ETag/304 reuse and existing
+GitHub API diagnostics remain in the sole `app/services/github.php` gateway.
+
+For an unattended shared-hosting installation where PHP CLI is available, an
+operator can configure an external five-minute cron entry (paths vary by host):
+
+```cron
+*/5 * * * * /path/to/php /path/to/gallery/scripts/application_update.php --time-budget=8
+```
+
+Running this command every five minutes does **not** force five-minute remote
+network traffic: disabled automatic updates, beta installations, outstanding
+resumable jobs, the saved discovery interval and GitHub backoff still govern
+behavior. Without cron, a low-traffic site can be late until an eligible page
+request arrives. A healthy one-API-call five-minute cadence is approximately
+12 unauthenticated requests per hour per installation; the standard anonymous
+GitHub REST limit is 60 requests/hour **per shared egress IP**, so other
+installs,
+fallback requests, and forced checks matter. Successful authenticated
+conditional
+304 responses have a documented primary-limit exemption, but unauthenticated
+304 responses must not be assumed free. Authentication is optional and
+server-side.
 
 ## Administrator version emails
 
@@ -78,14 +142,25 @@ switch remains independent. Transport acceptance is not proof of inbox delivery.
 Missing/unknown email schema suppresses announcements and the address reminder;
 mail configuration and safe delivery events remain in Account and Admin logs.
 
+`admin_release_email.php` owns the fixed template and reuses
+`configured_mail.php`. Query verified nonempty email only for role `admin`.
+The canonical `release_email_notifications` capability owns Features and
+Account; the Account change saves via the shared mutation envelope.
+`translations.php` stores `admin_interface_language.<user-id>` on Admin use or
+language change. Missing history falls back to installation language and
+missing catalog entries to English. Public language overrides never change
+this history. Run after committed files/migrations/cleanup or a successful
+Account write. Passive maintenance does not load mail.
+
 ## Download source and interrupted transfers
 
 Stable jobs pin the published release and asset identity and download its
 canonical `production.zip` directly. New Advanced explicit commit jobs pin one
 full GitHub commit and use only its source archive. The downloader refreshes PHP's stat
 cache before measuring an existing partial archive and after writing response
-bytes. A supported HTTP Range continuation appends to that exact source; HTTP
-200 replaces the old prefix. Positive short writes in the PHP stream fallback
+bytes. A supported HTTP Range continuation appends to that verified source and carries
+the stored `ETag` or `Last-Modified` using `If-Range`. A successful HTTP 200
+replaces the full prefix. Admit only successful 200/206 data responses. Positive short writes in the PHP stream fallback
 are errors, and unresolved redirects are not ZIP data.
 
 GitHub's source-archive endpoint may ignore Range. Previously persisted jobs

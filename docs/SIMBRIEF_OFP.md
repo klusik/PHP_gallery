@@ -285,3 +285,23 @@ independent of the current PNG conversion lifecycle.
 - A complete hosted browser/integration test must also exercise a real multipage
   SimBrief PDF, restricted galleries, the zoom UI, and optional Imagick on a
   capable host.
+
+## Public attachment delivery and route admission
+
+Saved OFP PDF links use the dedicated, gallery-scoped `gallery_ofp_pdf` route.
+The public gallery controller emits a same-origin `index.php` URL from the
+actual script mount path rather than an absolute `base_url`; it must work on
+subdirectory installations with rewrite disabled and never expose the local PDF
+path or the remote SimBrief URL. The existing `media&ofp=1` form remains
+compatible. Enforce `simbrief_ofp_visitor_access_allowed()` against the **source
+gallery** before opening the validated local attachment: public and unpublished
+galleries work for fresh anonymous visitors through their direct URLs,
+access-gated galleries require the same password/share/NSFW grants, genuinely
+private galleries are unavailable without the normal gallery visitor grant, and
+administrator access must not leak into anonymous preview. The separate
+generated page subgallery remains private. Denied, missing and invalid PDF
+assets return the same no-store plain-text 404 without loading a gallery HTML
+template. Treat `gallery_ofp_pdf` as a public-policy media route in both
+dispatcher and authored runtime-module roots. Keep the real HTTP regression in
+the central PHP test registry, and update all four permanent TeX manuals for any
+future behavior changes.

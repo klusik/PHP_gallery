@@ -1,5 +1,11 @@
 # PHP Gallery Database Documentation
 
+The owned schema is `database/migrations/`; `app/migrations.php` runs the
+validated chain. Use the [engine contract](#database-engine),
+[migration system](#migration-system), [authoring rules](#migration-authoring-guidelines),
+[schema safety policy](docs/AGENT_SCHEMA_POLICY.md), and
+[persistence ownership](#mvc-persistence-ownership).
+
 ## Admin rename catalogue revision
 
 The Admin media renamer uses `app_settings.gallery_writer_catalogue_revision`
@@ -609,10 +615,13 @@ persistence.
 
 ## Migration System
 
-Applied migrations are recorded in:
+The runner records successful migrations in its automatically created ledger:
 
 ```sql
-schema_migrations(version, applied_at)
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version VARCHAR(64) NOT NULL PRIMARY KEY,
+    applied_at DATETIME NOT NULL
+)
 ```
 
 Updater recovery adds no table or migration. Private checkpoints retain fresh
@@ -642,9 +651,15 @@ pending
 migrations. This repair requires no new migration, trigger or elevated server
 role.
 
-Migration files are PHP files returning validated definitions with SQL
-statements and optional repair callbacks. Legacy statement-list files remain
-supported. Files are sorted by filename and applied in order.
+Use migrations for all schema changes. The runner reads timestamped PHP files
+from `database/migrations/` in lexical order. It loads and validates the whole
+pending set before `apply_migration_statement()` executes its SQL. Current
+definitions carry `statements` and an optional `after` repair callback; legacy
+statement lists remain supported. Run the callback before recording the ledger
+row. Recognized duplicate-object DDL remains replay-safe under the engine
+contract. The runner automatically creates the migration ledger when absent.
+For cache invalidation and preloaded-runtime callback tests, see the
+[schema policy](docs/AGENT_SCHEMA_POLICY.md#migration-cache-invalidation).
 
 Current migration sequence:
 
@@ -2749,6 +2764,11 @@ rule/access query and stable image-id tie breaker.
 
 ## Migration Authoring Guidelines
 
+For numeric or Boolean placeholders compared with SQL literals, use
+`bindValue(..., PDO::PARAM_INT)` where required and preserve the strict real-driver
+fixture. `execute(array)` may bind integers as strings; SQLite distinguishes
+a string bind from a numeric literal even when MySQL/MariaDB coerces it.
+
 Use this pattern for future migration files:
 
 ```php
@@ -2764,7 +2784,8 @@ return [
 
 Rules:
 
-1. Use a new timestamped file name.
+1. New migration filenames must start with a timestamp, for example
+   `202606040001_mobile_webdav_upload_tokens.php`.
 2. Do not edit old migrations unless fixing a syntax error before release.
 3. Keep statements independent when possible.
 4. Include indexes in the same migration when the new query pattern needs them.
@@ -2779,90 +2800,55 @@ Rules:
 
 ## Phase 1.0 Viewer Account HTTP Use
 
-Phase 1.0 adds no database migration and no parallel viewer schema. The
-reachable HTTP controllers use the Phase 0 through 0.7 tables and transactional
-service contracts already documented above: `viewer_invitations`,
-`viewer_registration_requests`, `viewer_registration_state`, `viewer_accounts`,
-`viewer_email_verification_tokens`, `viewer_sessions`, `viewer_remember_tokens`,
-`viewer_password_reset_tokens`, `viewer_rate_limit_buckets`,
-`viewer_rate_limits`, and `viewer_security_events`.
+[Viewer HTTP](ARCHITECTURE.md#phase-10-viewer-account-http-boundary) adds no schema.
+Reuse the Phase 0–0.7 invitation, staging/capacity, account, verification,
+session, remember, reset, rate-limit and security-event tables in
+[Core Tables](#core-tables).
 
-Administrator invitation listing reads only operational invitation metadata and
-staged registration status. Invitation token hashes are never returned to the
-Admin UI. Invitation creation also performs a conservative durable-capacity
-preflight, while final activation still relies on the existing transactional
-account-cap singleton lock and recount/reconciliation path. The preflight is not
-an authorization substitute and cannot consume capacity.
-
-No password is stored in pending registration rows. The invitation recipient
-first verifies email through the scanner-safe token exchange, then supplies the
-password only while holding short-lived server-side activation authority. Final
-durable viewer creation remains the existing atomic
-`viewer_registration_activate_verified()` transaction.
-
-Phase 1.0 introduces no mail queue or transport tables. Viewer verification and
-password-reset messages use the existing configured PHP-mail/SMTP transport
-after the viewer mail-abuse budget service has authorized the send. Remember-me
-continues to store only selector plus verifier hash in `viewer_remember_tokens`;
-the plaintext verifier exists only in the dedicated browser cookie.
+Admin invitation lists return operational metadata and staging status only,
+never token hashes. Creation checks durable capacity conservatively without
+granting authority or consuming capacity. Atomic
+`viewer_registration_activate_verified()` retains the singleton lock and recount.
+Pending rows store no password. Scanner-safe email verification precedes
+short-lived server-side password/activation authority. Viewer mail uses the
+existing PHP-mail/SMTP transport after approved mail-abuse budgets, with no
+queue or transport tables. Remember rows store selector and verifier hash;
+only the dedicated browser cookie holds the plaintext verifier.
 
 ## Phase 1.1 Viewer Favourites Use
 
-Phase 1.1 adds no database migration. It activates the existing
-`viewer_favourites` table created by
-`202608180001_viewer_security_foundations.php`. The composite primary key
-`(viewer_account_id, image_id)` remains the duplicate/race backstop; account and
-image foreign keys continue to cascade only stale reference rows and never grant
-or mutate gallery/media access.
+Reuse `viewer_favourites` from `202608180001_viewer_security_foundations.php`.
+The composite account/image key prevents races and duplicate rows. Cascades
+remove stale references only, without granting or mutating media access.
 
-Favourite addition locks the owning `viewer_accounts` row with
-`SELECT ... FOR UPDATE`, verifies the active account/security version, counts
-current favourites while that owner lock is held, and applies the centralized
-`max_viewer_favourites_per_account` limit before inserting. Removal deletes only
-the current viewer's matching reference. No permission snapshot, gallery
-password, share token, visibility state, or media URL is stored in
-`viewer_favourites`.
-
-Read paths first load owned image ids, then re-evaluate the current canonical
-source-image authorization before rendering metadata. If an image/gallery
-becomes inaccessible, the saved reference may remain in storage but produces no
-image/gallery disclosure and grants no access. Image/account deletion continues
-to remove stale favourite rows through the established foreign-key cascades.
+Adds lock the account row with `SELECT ... FOR UPDATE`, verify active security
+version, count under lock and enforce `max_viewer_favourites_per_account`.
+Removal targets only the current viewer's reference. Persist no permission
+snapshot, gallery password, share token, visibility or media URL. Resolve
+owned image IDs through current source authorization before rendering; stale
+inaccessible references grant or disclose nothing. See [HTTP and UI ownership](ARCHITECTURE.md#phase-11-viewer-favourites).
 
 ## Phase 1.2 Viewer Account Lifecycle HTTP Use
 
-Phase 1.2 adds no database migration. It reuses the existing Phase 0.7 lifecycle
-schema from `202608180004_viewer_account_lifecycle_foundations.php` together
-with the previously established `viewer_accounts`, `viewer_sessions`,
-`viewer_remember_tokens`, `viewer_password_reset_tokens`,
-`viewer_email_change_requests`, `viewer_security_events`, favourites, dormant
-collection tables, and account-capacity state.
+Reuse `202608180004_viewer_account_lifecycle_foundations.php` with the existing
+viewer authority, content, event and capacity tables; no new migration.
+[Lifecycle HTTP](ARCHITECTURE.md#phase-12-viewer-account-lifecycle-http-wiring)
+delegates to the transactional [Phase 0.7 contract](docs/VIEWER_SECURITY_FOUNDATIONS.md#phase-07-final-lifecycle-and-content-authorization-boundary).
 
-Password change remains one atomic service transaction against the current
-viewer account/security version. On success the service updates the password
-hash and `password_changed_at`, increments `security_version`, revokes prior
-viewer session/remember/reset/email-change authority according to the Phase 0.7
-contract, and clears only viewer authentication state. No administrator table,
-Admin remember token, or Admin session key participates.
+Password change locks/revalidates account and security version, updates hash
+and timestamp, advances the version, revokes prior viewer authority and clears
+only viewer authentication. No Admin tables or session/remember keys participate.
 
-Email change never writes `viewer_accounts.email` at request time. A candidate
-address lives in `viewer_email_change_requests` with a high-entropy verification
-token stored only as a hash, expiry, current viewer account id, and current
-security version. Verification-link GET is non-consuming. Final confirmation
-locks both the account and request, rechecks expiry/cancellation/security
-version/uniqueness, updates the durable email and normalized email, increments
-the viewer security version, consumes exactly one request, and cancels competing
-pending requests. Replay, stale confirmation state, and concurrent losing
-transitions therefore fail without a second email switch.
+Email request stages only candidate/hash/expiry/account/version data. GET
+inspection consumes nothing. Confirmation locks account and request, rechecks
+expiry, cancellation, version and uniqueness, updates durable and normalized
+email, increments version, consumes one request and cancels competing requests.
+Replay, stale or losing confirmations cannot switch email again.
 
-Self-deletion remains the existing `viewer_account_delete()` transaction. It
-invalidates the account security version, revokes viewer-created collection
-share authority as defined by the foundation, writes the bounded deletion
-security event, deletes the viewer account, and relies on existing foreign-key
-cascades for viewer-owned sessions, remember/reset/verification/email-change
-records, favourites, collections/items/shares, and other viewer-owned authority.
-Gallery/image rows, Smart Galleries, and gallery share-link tables are not
-account-owned cascades and are not deleted by this lifecycle path.
+`viewer_account_delete()` invalidates the security version, revokes applicable
+collection shares, records a bounded security event and deletes the viewer.
+Account-owned sessions, tokens, staged changes and content cascade. Galleries,
+images, Smart Galleries and gallery-share rows never cascade from this action.
 
 ## Phase 2.0 Private Viewer Collections Use
 

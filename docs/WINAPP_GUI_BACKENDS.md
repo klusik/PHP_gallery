@@ -2,37 +2,20 @@
 
 ## Development and support policy
 
-WinApp ships Qt / PySide6 as its only desktop runtime. New desktop work, startup
-recovery, settings, gallery views, and update flows use the Qt application.
-There is no Tkinter runtime, selector, command-line override, or UI fallback.
-This is a binding Qt-only policy for all development and maintenance, not a
-Qt-first preference. No new or existing feature may depend on retired Tk/Tcl
-widgets, ttk, compatibility adapters or a second desktop backend.
+Apply [WinApp AGENTS.md](../winapp/AGENTS.md#qt-only-desktop-runtime-binding)
+to the Qt-only runtime and its shared owners. Earlier Qt-first, dual-backend
+and Tk maintenance instructions are superseded.
 
 ### Remove discovered Tk remnants in the same change
 
-Every implementation, fix, refactor and review must inspect affected code and
-callers. Whenever a retired Tk remnant is discovered, remove it in the same
-change, even if the original task concerns another feature. This applies to
-runtime imports, dead branches and modules, configuration selectors, build and
-installer inputs, active tests, benchmarks, CI registrations, translations and
-current instructions. Do not keep an executable obsolete path as a fallback.
-
-If a retired path still owns necessary behavior, move that behavior and its
-regression assertions to the existing Qt or toolkit-independent owner before
-removal. Preserve authorization, persistence, recovery, cancellation and data
-integrity. Verify affected callers, actual hosted Qt coverage and the shipped
-payload where applicable. A missing test report or skipped Qt case is not a
-native pass. Do not weaken tests or delete useful coverage to satisfy cleanup.
-
-Keep historical records, exact retired-test inventories, negative checks and
-predecessor upgrade fixtures that document or reject the old runtime. Preserve
-old user data and safe migration/cleanup mechanisms without executing Tk.
-Correct obsolete comments and docstrings rather than deleting them wholesale.
-If removal is genuinely blocked by a safety or compatibility dependency, record
-the exact blocker and leave the work incomplete; do not add another fallback.
-This policy supersedes every earlier Qt-first, dual-backend or Tk maintenance
-instruction in current or historical documentation.
+Inspect imports, branches, modules, dependencies, packaging, selectors, active
+tests and fixtures, benchmarks, CI registrations, translations and current
+instructions. Preserve authorization, persistence, recovery, cancellation and
+data integrity when transferring behavior. Keep immutable Tk records,
+retired-test inventories, original run/report identities, and exact
+predecessor/upgrade evidence including fixtures. Historical results cannot
+qualify the current build. Preserve negative regression assertions forbidding
+Tk and safe migration of old data without executing the retired backend.
 
 ### Automatic enforcement
 
@@ -61,6 +44,9 @@ SimConnect, and AI behavior remain in their domain owners. Test those contracts
 at the owning layer, then cover the Qt integration boundaries affected by a
 change. Hosted GitHub Actions provides native Windows packaging and startup
 qualification; Linux offscreen Qt checks do not replace it.
+
+Record native Qt and portable coverage separately. Missing reports and skipped
+Qt cases provide no native PASS.
 
 A failed supervised Qt startup is reported through the native Windows error
 dialog with repair instructions. The standard installer replaces the app-local
@@ -108,6 +94,22 @@ Qt application, and compare protected profile state before and after the
 upgrade. Hosted Windows qualification also inspects the installed runtime for
 Tcl/Tk payloads. The release workflow records the exact source SHA, installer
 hash, version, and native check results.
+
+## Fixture contracts
+
+- When bypassing a worker constructor, initialize its full current lifecycle
+  state and preserve existing consumer assertions.
+- Give widget constructor spies distinct instances per call. Model the invoking
+  toplevel's numeric geometry for dialog placement. Assert the parent's row and
+  each child control's row separately after nesting.
+- Scope simulated Windows attributes to the tested transport module namespace.
+  Preserve the runner platform for pathlib, profile lookup and diagnostic redaction.
+- Supply every required replay sample-builder field in every phase. Include
+  explicit zero vertical speed for fixed-altitude airborne and ground rows.
+  Review related builder calls and retain strict assertions.
+- Forward ReportLab canvas options at the document owner. Verify actual PDF
+  catalog metadata and stable output hashes after manifest loss. Keep binary
+  assertion messages concise and exact.
 
 ## Historical notes
 

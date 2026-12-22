@@ -5428,6 +5428,12 @@ and usage evidence justify retirement.
 
 ## Retiring a record
 
+For changed fallbacks, record the reason, protected behavior and environment,
+owning source, and retirement condition or permanent-support rationale.
+Record high-impact regression and usage evidence, marking unknown prevalence
+explicitly. Verify supported versions and actual usage before requesting
+authorized retirement.
+
 Do not delete a compatibility path because its record is old or its branch is
 not visible in a local search. The owner should update this entry with the
 proof that meets its retirement condition, identify migration and release-note
@@ -5900,13 +5906,8 @@ standalone consumers have migrated. Regression owners:
 the real autonomous HTTP fixture. New regional work never restarts its root scan
 merely because a work opportunity or process restart occurred.
 
-Workspace age records now bind their fixed anchor to the current producer marker
-and filesystem device/inode identity. An unbound historical age record is
-re-anchored conservatively, and changed identity is revalidated under the
-exclusive deletion lease before detachment. This protects a replacement at the
-same path from inheriting expiry. Producer-free legacy workspace usage is
-unknown; retain the conservative path while supported legacy roots remain.
-
+See [workspace identity and expiry](CACHE_MAINTENANCE.md#capacity-and-throughput)
+for the current lease and conservative legacy age rules.
 
 ## Historical flat download and updater archive ownership (#212, #220)
 

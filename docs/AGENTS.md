@@ -1,209 +1,112 @@
 # Documentation and manual instructions
 
-Read [the root contract](../AGENTS.md) first. These rules apply to documentation
-anywhere in the repository, including root Markdown and all four manual sources.
-Use [checked authoring examples](AGENT_AUTHORING.md) for source contracts.
-Release execution belongs to [RELEASE.md](../RELEASE.md) and
-[the release lifecycle](RELEASE_LIFECYCLE.md).
+Apply to all repository Markdown and maintained TeX. Use root AGENTS and
+[CODEMAP](../CODEMAP.md) to find owners, rule sections and tests for actual
+edited paths. Read relevant sections only.
 
 ## Maintaining instructions
 
-Keep root AGENTS at approximately 6-10 kB. Put cross-cutting essentials there
-and
-keep its explicit area map current; nested files are not automatically
-discovered
-when a session starts from the root. Keep each root-to-directory instruction
-chain comfortably below the documented default combined 32 KiB budget; linked
-references are read explicitly. This is an authoring budget, not a config
-change.
-[OpenAI documents instruction discovery and its combined limit](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
-
-Update existing topical rules/examples when learning from CI. Write affirmative,
-actionable guidance and remove duplicate formulations. Keep current operations
-separate from dated evidence, completed phases and finite transition exceptions.
-Historical records never authorize writes or install changed CI authority.
-Preserve the existing checked-example markers and examples: the registered test
-parses them directly. Use [existing reports](AGENT_AUTHORING.md#measuring-prevention)
-to measure first-pass authoring batches, repair commits and avoidable FULL starts.
+- Give each normative rule one owner. Link elsewhere. Replace superseded
+  instructions and remove duplicates. Update existing contracts when behavior,
+  ownership, verification or other current information changes. Issue
+  implementation alone does not warrant more prose.
+- Separate incidents, reports and completed phases from current instructions.
+  Use immutable references. Retain unique evidence, provenance, open promises,
+  executable examples, legal notices and release markers. Historical reports
+  provide no write or qualification authority.
+- Target 6–8 kB root AGENTS (10 kB upper), 6 kB scoped AGENTS (8 kB upper),
+  16 KiB discovery chains (20 KiB upper), 56 kB all AGENTS, 15 kB root indexes,
+  5–12 kB topical Markdown (20 kB upper), and 1,500,000 UTF-8 bytes non-exempt.
+  Preserve binding rules and document genuine exceptions. No fragmentation,
+  minification, bulk instruction loading or archive dumping. Exempt only
+  basenames README.md and PATCH_NOTES.md (case-insensitive). Keep redundant
+  policy and reports out of exempt files. Keep discovery chains comfortably
+  below the [default 32 KiB context cap](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
+- Preserve checked-example markers, order and valid examples in
+  [AGENT_AUTHORING.md](AGENT_AUTHORING.md). Use its
+  [reports](AGENT_AUTHORING.md#measuring-prevention) for first-pass authoring,
+  repair commits and avoidable FULL starts.
 
 ## WinApp Qt-only documentation (Binding)
 
-All current WinApp instructions, manuals, developer references and examples
-must describe Qt/PySide6 as the only supported desktop GUI. When any task
-uncovers a retired Tk implementation reference, remove or correct it in the
-same change. Do not recommend Tk maintenance, selectors, fallback or new Tk
-coverage. Mark dated Tk-era evidence as historical and retain its original
-measurements and provenance; do not rewrite old release facts. Keep current
-instructions aligned with the [Qt-only policy](WINAPP_GUI_BACKENDS.md).
+Describe only Qt/PySide6 in current WinApp guidance and examples. Correct
+retired Tk implementation references in the same change. Preserve dated results,
+provenance and release facts under the
+[Qt-only evidence policy](WINAPP_GUI_BACKENDS.md#remove-discovered-tk-remnants-in-the-same-change).
 
 ## Continuous Documentation Synchronization
 
-Every implementation batch that materially changes product behavior,
-administrator
-operations, security or compatibility policy, runtime ownership, migrations,
-deployment, updater behavior, CI, testing, tooling, or the developer workflow
-must review and update its permanent documentation **during that same batch**.
-This applies to maintainer-facing infrastructure changes even when the public
-UI does not change. Do not defer such explanations to a future release branch.
-
-Update the relevant Markdown references (for example `README.md`,
-`ARCHITECTURE.md`, `CODEMAP.md`, `DATABASE.md`, `TESTING.md`, and applicable
-`docs/*.md`). Document internal Git, CI, test, build and release workflows in
-the maintainer references, including `TESTING.md` and `RELEASE.md`. Cover
-product usage, administration, deployment and upgrades in the corresponding
-sections of **all four** maintained `docs/PHP_Gallery_Manual*.tex` sources.
-Describe current supported behavior in the existing topical sections.
-
-Review documentation impact before the final source commit and hosted
-preparation and
-the authoritative hosted handoff qualification. The documentation updates belong
-in the same source candidate as the implementation. For an internal change
-with no effect on using or administering the gallery, record
-`No TeX manual impact` with a brief reason in the implementation handoff or issue.
-
-During ordinary development update **TeX sources only**, preserving existing
-edition version/date markers. Do not compile, rewrite, inspect, or commit
-manual PDFs as part of routine source changes. The release workflow only
-updates release/version metadata and compiles existing TeX to PDF; it does
-not author the technical/manual prose. `PATCH_NOTES.md` remains reserved
-for explicit maintainer requests or the separate release preparation process;
-do not modify it for ordinary feature, bug-fix, or documentation batches.
+Update affected permanent contracts in the same batch as material product,
+admin, architecture, security, migration, deployment, compatibility, updater,
+CI, test, tooling or workflow changes. Capture current behavior at its owner.
+Review documentation impact before committing, hosted preparation and
+qualification. Keep internal Git, CI, test, build and release procedures in
+maintainer references. Record `No TeX manual impact` with the reason in the
+handoff or issue when usage and administration are unaffected.
 
 ## Runtime-plan policy documentation
 
-For runtime-plan policy work, keep architecture and test guidance aligned with
-the implemented authority. Separate hard graph invariants and absolute request
-resource limits from structural observations. Describe exact route coverage,
-measurement conditions, evidence provenance, review outcomes, and unsupported
-metrics explicitly. Never present an aging file/module count or timing sample
-as a current hard limit unless the implementation and trusted policy establish
-that role. Preserve dated baseline/history values as historical evidence.
-Internal CI-only changes record `No TeX manual impact` with a brief reason in
-the implementation handoff or issue; do not make manual changes for maintainer
-workflow behavior.
+Align architecture and verification with implemented authority. Separate hard
+graph invariants and request limits from structural observations. Record exact
+route coverage, measurement conditions, evidence provenance, review outcomes
+and unsupported metrics. Keep dated counts and timings historical unless
+trusted policy establishes a current bound.
 
 ## LaTeX Manual Typography
 
 ### TeX and Markdown source readability (advisory)
 
-Prefer source lines near 80 display columns; consider semantic wrapping at
-81-100
-and actively seek a readable split above 100. Wrap edited prose at existing
-spaces
-without adding/removing paragraph breaks or changing rendered meaning. Keep TeX
-non-breaking `~` bindings, commands/arguments, math, URLs and literal
-environments
-intact. Preserve Markdown headings, tables, link destinations, inline/fenced
-code,
-list continuation indentation and explicit hard breaks. Apply focused edits to
-the passage being changed; do not reformat entire manuals automatically. Long
-indivisible constructs are valid exceptions. This is advice, never a CI gate.
+Prefer semantic prose wraps at existing spaces. Preserve meaning, paragraphs,
+Markdown structure, TeX bindings, commands, arguments and literal blocks.
+Keep edits focused and retain indivisible constructs. Follow
+[advisory width guidance](CODE_READABILITY.md#rules-measurement-and-exceptions).
+Readability never gates CI.
 
 ### All manual language editions
 
-Every change to user or administrator guidance must keep all four maintained
-source editions aligned:
-`docs/PHP_Gallery_Manual.tex` (English), `docs/PHP_Gallery_Manual_CZ.tex`
-(Czech), `docs/PHP_Gallery_Manual_DE.tex` (German), and
-`docs/PHP_Gallery_Manual_SV.tex` (Swedish). Keep feature coverage, compatibility
-notes, and operating instructions equivalent across languages.
-`scripts/prepare_release.php` updates only the English edition
-markers, while hosted release preparation aligns all four version/date markers;
-neither writes missing manual prose. Updating English alone is not a completed
-manual-source handoff.
+Update affected user or admin guidance in all four EN/CZ/DE/SV
+`PHP_Gallery_Manual*.tex` sources in the same batch. Keep feature coverage,
+deployment, upgrades, compatibility and operating guidance equivalent.
+Edit sources only during ordinary development. No routine PDF build or commit.
+Follow [edition markers, build and English typography](LATEX_BUILD.md).
 
-During ordinary development, edit and review the Markdown/LaTeX sources without
-rebuilding tracked PDFs after each code or documentation change. PDF artifacts
-may intentionally lag behind their sources until final release preparation;
-routine documentation work does not require a local TeX installation. Build all
-four maintained PDFs together once after the final release source/metadata
-edits, before the final manifest and exact-candidate release audit. The
-GitHub-hosted release workflow owns this batch compilation and checks compiler
-success and relevant warnings. Use the local commands in `docs/LATEX_BUILD.md`
-only when an explicit local build is requested or a concrete compilation/layout
-failure needs diagnosis. Later changes to frozen release inputs require a new
-preparation and qualification run.
+After successful builds, review sources, compiler diagnostics and existing
+automated checks. Do not routinely extract PDF text, render pages, capture
+screenshots or contact sheets, or visually inspect PDFs. Inspect only affected
+pages on explicit request or for a concrete build/layout defect. No routine
+human PDF approval gate.
 
-Do not routinely read generated manual PDFs, extract their text, render pages,
-take screenshots, create contact sheets, or perform visual PDF review after a
-successful LaTeX build. The maintainer explicitly considers that redundant work.
-Validate the source, compiler result/warnings, and existing automated release
-consistency checks instead. Visual inspection is appropriate only when the user
-explicitly requests it or a concrete build/layout problem needs diagnosis;
-inspect only the affected pages in that case. This repository-specific
-preference overrides generic PDF skill review workflows and older release
-visual-review suggestions. Routine release preparation must not introduce a
-human PDF visual-approval gate.
-
-
-The administrator manual is permanent product documentation, not a release-news
-feed. Do not add version-by-version “What is new”, patch-note, or
-release-history sections near the beginning of `docs/PHP_Gallery_Manual.tex`.
-Put release history in `PATCH_NOTES.md`; if a future manual genuinely needs
-historical material, add it deliberately as a documented appendix rather than
-inserting news before the usage guide. Before release, confirm the manual
-proceeds from its purpose/reading guide into the usage guide without a
-release-news block.
-
-For human-readable prose in `docs/PHP_Gallery_Manual.tex`, do not leave short
-function words stranded at the end of a rendered line. Use LaTeX non-breaking
-spaces (`~`) to bind them to the following word or visible phrase. Apply this
-throughout the manual, including headings, captions, list text, footnotes, and
-explanatory table text.
-
-As a general rule, bind ordinary standalone one-letter words (normally `a` and
-`I`) and ordinary two-letter words forward. Also bind common three-letter
-function words where appropriate, including `the`, `and`, `for`, `but`, `nor`,
-`yet`, `are`, `was`, `can`, `may`, `has`, `had`, `did`, `not`, `per`, and `via`.
-Apply the rule case-insensitively in prose and chain bindings naturally, for
-example `a~thing`, `the~thing`, `on~the~menu`, and
-`The~gallery needs to~be~formatted like this.` Keep all-uppercase technical
-abbreviations and operators such as `UI`, `IP`, `OS`, `DB`, `ID`, `AND`, `OR`,
-and `NOT` untouched regardless of length.
-
-Do not insert these typography tildes into LaTeX commands or machine-readable
-material such as URLs, filesystem paths, setting names, labels, references,
-citation keys, index keys, math, code/literal strings, or
-`lstlisting`/verbatim-style environments. A short word at a source-code line
-wrap still belongs to the following prose word, so the non-breaking binding must
-survive source wrapping rather than only same-line text. When editing or adding
-manual prose, preserve this convention instead of relying on TeX to choose a
-line break automatically.
+Keep the manual permanent product documentation. Move directly from the
+purpose and reading guide to usage. Keep per-version news and patch notes out
+of the opening.
+Put release history in PATCH_NOTES.md or a deliberate manual appendix if needed.
 
 ## Patch Notes Guidelines
-Patch note generation rules are documented in `PATCH_NOTES_TEMPLATE.md`. When
-creating release notes, follow that template and the existing `PATCH_NOTES.md`
-style. Do not edit existing historical entries unless explicitly requested.
+
+Change PATCH_NOTES.md only on explicit request or during release preparation.
+Follow PATCH_NOTES_TEMPLATE.md and the existing style. Preserve historical
+entries unless explicitly asked to edit them.
 
 ## Release Preparation Artifact Policy
 
-Release preparation must not create deployment folders, release ZIPs, clean
-packaging staging trees, checksum files or handoff bundles in `deploy/` by
-default. The maintainer does not need these generated artifacts. Do not create
-them unless the user explicitly requests a particular package or archive. Keep
-central audit and qualification evidence in their existing ignored `cache/`
-locations.
+Create deployment folders, release ZIPs, clean packaging staging trees, checksum
+files or handoff bundles in `deploy/` only on explicit request for a particular
+package or archive. Keep central audit and qualification evidence in existing
+ignored `cache/` locations.
 
-The only normally needed distributable build artifact is the Windows installer
-in `winapp/dist/`, and rebuild it only when shipped WinApp code, assets,
-dependencies, runtime binaries or installer/build behavior changed since the
-previous installer. CMS-only release markers, documentation changes and
-test-only fixes do not require a new installer. Preserve the independent WinApp
-version unless the user requests its change; when no installer change is needed,
-leave `winapp/dist/` untouched. This default overrides packaging suggestions in
-`RELEASE.md`; release metadata, all four manual editions/PDFs, manifest
-freshness and the authoritative release audit remain required.
+Follow the [Windows installer contract](../RELEASE.md#windows-installer-change-detection).
+Require release metadata, all four manual editions/PDFs, manifest freshness
+and the authoritative release audit.
 
 ## Release Manifest Handoff Requirement
-Every change to an updater-managed release file must refresh
-`app/core-manifest.json` before a production archive, affected-files ZIP,
-release commit, or handoff is created. Hosted candidate preparation runs the
-canonical `php scripts/prepare_candidate.php` after the source commit, then its
-read-only `--check`; it generates the manifest last after runtime and inventory
-preparation. The production builder refuses stale integrity data before staging
-and verifies every selected file against its actual source bytes before
-publication. It does not repair generated state. If an affected-files ZIP
-contains any managed application file whose hash is covered by the manifest,
-include the freshly generated `app/core-manifest.json` in that ZIP as well. A
-stale manifest makes an otherwise valid GitHub release deterministically
+
+Refresh `app/core-manifest.json` after any updater-managed file change and before
+creating a production archive, affected-files ZIP, release commit or handoff.
+After the source commit, hosted preparation runs
+`php scripts/prepare_candidate.php` then read-only `--check`, generating the
+manifest last after runtime and inventory preparation. The production builder
+refuses stale integrity data before staging, verifies actual bytes for every
+selected file before publication, and never repairs generated state. Include
+the refreshed manifest in any affected-files ZIP containing a managed file
+with a covered hash. A stale manifest makes even a valid GitHub release
 uninstallable.

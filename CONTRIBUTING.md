@@ -31,8 +31,8 @@ architecture documentation before changing code. In particular:
   scope, consumers and rationale. Use the scanner-checked examples in
   [the authoring reference](docs/AGENT_AUTHORING.md); tag-only comments are
   incomplete.
-- Add schema changes as new timestamp-prefixed migration files. Preserve
-  upgrade compatibility and cover behavior through the central audit where
+- Add schema changes under the [migration authoring contract](DATABASE.md#migration-authoring-guidelines).
+  Preserve upgrade compatibility and cover behavior through the central audit where
   practical.
 - Update permanent Markdown for material changes in the same batch. Synchronize
   all four TeX manual sources when product usage or administration changes.

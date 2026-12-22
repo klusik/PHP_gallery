@@ -392,3 +392,58 @@ checking retained listeners and requests. Complete the existing zoom/fullscreen,
 mobile swipe, maps, voting, strip/carousel, slideshow, protected-media, and
 no-JavaScript browser matrix in `TESTING.md`. These operational checks remain
 open even when central deterministic contracts pass.
+
+## Lightbox zoom and media ownership
+Always exercise shared-link query flags through the anonymous request guard.
+For native fullscreen refusal, use the production CSS in a browser and assert
+decoded photographs have a nonzero stage on desktop and narrow viewports.
+
+The public lightbox zoom is a single-viewer feature. Keep `data-lightbox-stage`,
+`.lightbox-zoom-surface`, and
+`data-lightbox-img` as one coordinated presentation path rather than adding a
+parallel fullscreen viewer or a second
+media authorization route. Scale is bounded to 100-400%. The fitted 100%
+photograph is explicitly centered; the zoom
+surface owns the real enlarged CSS width/height and grows around that center,
+while translation-only transform moves the
+surface for pan. Do not restore compositor `scale()` zoom on the image itself or
+a fixed 100% clipping frame, because both
+regress full-quality repaint and cursor geometry.
+
+Pointer/pinch anchoring must be calculated from canonical fitted image
+dimensions, current scale, and current translation.
+Do not feed an in-flight animated `getBoundingClientRect()` back into the next
+zoom step. Repeated off-center zoom must
+keep the same fractional photograph point under the cursor/midpoint without
+accumulating top-left or bottom-right drift.
+Fullscreen must preserve both X and Y pan range and keep close/HUD controls
+above the transformed media layer for hit
+testing.
+
+At exactly 100%, passive quality selection may choose a larger authorized
+candidate for a large or high-DPI stage. Any
+deliberate zoom above 100% must synchronously assign the already-authorized
+active card `data-full-src` to the live
+`data-lightbox-img` in that same input task. It must not wait for fullscreen,
+resize, a debounce, detached decode,
+`requestAnimationFrame`, or another mode transition. Cancel pending preview
+cross-fades first, keep navigation/quality
+tokens scoped to the current image, restore the protected preview on failure,
+and never prefetch neighboring originals
+merely because the active photo is zoomed.
+
+After changing zoom markup, geometry, quality promotion, fullscreen CSS, or
+event routing, run the seven PHP
+`lightbox_zoom_*` contracts plus `node tests/lightbox_zoom_model_test.mjs`,
+JavaScript syntax checks, and the manual
+browser matrix in [TESTING.md](../TESTING.md). Preserve the scoped gesture split: ordinary
+mouse-wheel and two-finger trackpad scrolling pan a photo only above 100%, while
+Ctrl+wheel (including Chromium trackpad pinch) zooms only the photograph. Safari
+GestureEvents are the fallback for trackpad pinch; Command+wheel stays
+browser-owned. At 100% keep one-finger mobile swipe navigation; above 100% allow
+one-finger pan and two-finger pinch, including swipe-to-pinch and pinch-to-pan
+handoff. Keep the OFP viewer independent: unmodified wheel scrolls only the
+document, Ctrl+wheel/trackpad pinch zooms at the PDF cursor, touch pan/pinch
+works within the document stage, and HUD colors/scale are independent of gallery
+themes. Preserve maps, voting, strip/carousel controls, slideshow reset
+behavior, authorized media access, and the no-JavaScript fallback.
