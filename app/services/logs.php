@@ -1063,7 +1063,7 @@ function admin_log_export_payload(?array $rows = null): array
         'generated_at' => now_sql(),
         'row_count' => count($rows),
         'columns' => admin_log_export_columns(),
-        'logs' => array_map('admin_log_export_normalize_entry', $rows),
+        'logs' => array_map(admin_log_export_normalize_entry(...), $rows),
     ];
 }
 
@@ -1152,11 +1152,13 @@ function admin_log_export_row_batch(
  *
  * @param string $filePath File path filesystem path.
  * @param int $batchSize Maximum rows held in PHP memory at once.
+ * @param ?array{row_count:int,byte_limit:int,read_batch:\Closure(int,int):array} $snapshot Bounded source for a synchronous request.
  * @return void Writes the completed CSV and JSON archive to the requested path; throws when export cannot be completed.
  */
 function admin_log_create_export_zip_streamed(
     string $filePath,
     int $batchSize = ADMIN_LOG_EXPORT_BATCH_SIZE,
+    ?array $snapshot = null,
 ): void {
     if (!class_exists(ZipArchive::class)) {
         throw new RuntimeException('ZipArchive is not available.');
@@ -1197,7 +1199,7 @@ function admin_log_create_export_zip_streamed(
         fputcsv($csvHandle, $columns, ',', '"', '');
 
         // $rowCount is scalar metadata only and does not materialize row payloads.
-        $rowCount = admin_log_count();
+        $rowCount = $snapshot === null ? admin_log_count() : $snapshot['row_count'];
         $schemaJson = json_encode(
             'php-gallery-admin-logs-v1',
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
@@ -1234,9 +1236,12 @@ function admin_log_create_export_zip_streamed(
 
         $afterId = 0;
         $firstJsonRow = true;
+        $exportedRows = 0;
         while (true) {
             // $batch stores only one bounded keyset page at a time.
-            $batch = admin_log_export_row_batch($afterId, $batchSize);
+            $batch = $snapshot === null
+                ? admin_log_export_row_batch($afterId, $batchSize)
+                : ($snapshot['read_batch'])($afterId, $batchSize);
             if ($batch === []) {
                 break;
             }
@@ -1256,7 +1261,9 @@ function admin_log_create_export_zip_streamed(
                     }
                     $csvRow[] = $value;
                 }
-                fputcsv($csvHandle, $csvRow, ',', '"', '');
+                if (fputcsv($csvHandle, $csvRow, ',', '"', '') === false) {
+                    throw new RuntimeException('Unable to write the admin log CSV export.');
+                }
 
                 $encoded = json_encode(
                     $normalized,
@@ -1268,16 +1275,24 @@ function admin_log_create_export_zip_streamed(
                             . json_last_error_msg(),
                     );
                 }
-                fwrite(
-                    $jsonHandle,
-                    ($firstJsonRow ? "\n" : ",\n") . '    ' . $encoded,
-                );
+                $jsonLine = ($firstJsonRow ? "\n" : ",\n") . '    ' . $encoded;
+                if (fwrite($jsonHandle, $jsonLine) !== strlen($jsonLine)) {
+                    throw new RuntimeException('Unable to write the admin log JSON export.');
+                }
+                $exportedRows++;
+                if ($snapshot !== null && ($exportedRows > $rowCount
+                    || ftell($csvHandle) + ftell($jsonHandle) > $snapshot['byte_limit'])) {
+                    throw new \LengthException('Synchronous ZIP export exceeded its budget.');
+                }
                 $firstJsonRow = false;
                 $afterId = max($afterId, (int) ($entry['id'] ?? 0));
             }
-            if (count($batch) < max(50, min(2000, $batchSize))) {
+            if ($snapshot === null && count($batch) < max(50, min(2000, $batchSize))) {
                 break;
             }
+        }
+        if ($snapshot !== null && $exportedRows !== $rowCount) {
+            throw new \LengthException('The synchronous ZIP snapshot changed.');
         }
         fwrite($jsonHandle, ($firstJsonRow ? '' : "\n") . "  ]\n}\n");
         fclose($csvHandle);
@@ -1302,9 +1317,9 @@ function admin_log_create_export_zip_streamed(
                 'Unable to add streamed admin log export files to ZIP.',
             );
         }
-        $zip->close();
+        $closed = $zip->close();
         $zip = null;
-        if (!is_file($filePath)) {
+        if (!$closed || !is_file($filePath) || filesize($filePath) === 0) {
             throw new RuntimeException(
                 'Unable to finalize admin log ZIP export.',
             );

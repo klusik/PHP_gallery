@@ -415,18 +415,23 @@ function telemetry_run_maintenance(array $options = []): array
             $result['error'] = 'lock_release_failed';
         }
     }
-    try {
-        admin_log_event(
-            $result['ok'] ? 'info' : 'warning',
-            $result['ok']
-                ? 'telemetry.maintenance_completed'
-                : 'telemetry.maintenance_failed',
-            'Telemetry maintenance slice finished.',
-            $result,
-            ['category' => 'telemetry', 'route_name' => 'admin_telemetry'],
-        );
-    } catch (Throwable) {
-        // Operational logging must not change the committed maintenance outcome.
+    // Durable job receipts retain each slice. Report backlog completion and
+    // failures in Admin Logs, where routine continuations would drown them out.
+    if (!$result['ok'] || (!$result['has_more']
+        && ($result['rolled_up'] > 0 || array_sum($result['deleted']) > 0))) {
+        try {
+            admin_log_event(
+                $result['ok'] ? 'info' : 'warning',
+                $result['ok']
+                    ? 'telemetry.maintenance_completed'
+                    : 'telemetry.maintenance_failed',
+                'Telemetry maintenance slice finished.',
+                $result,
+                ['category' => 'telemetry', 'route_name' => 'admin_telemetry'],
+            );
+        } catch (Throwable) {
+            // Operational logging must not change the committed maintenance outcome.
+        }
     }
     return $result;
 }

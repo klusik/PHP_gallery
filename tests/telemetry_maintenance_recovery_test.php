@@ -158,11 +158,14 @@ namespace Gallery\Services {
     }
 
     /**
-     * Accept operational logging without a live database.
-     * @param scalar|array<array-key,mixed>|object|resource|null $args Arguments accepted for interface compatibility; unused by this fixture.
-     * @return void No return value; effects are recorded in the owned state.
+     * Capture operational outcomes without a live database.
+     * @param scalar|array<array-key,mixed>|object|resource|null $args Event arguments from the production telemetry worker.
+     * @return void Records the severity and event key in the fixture.
      */
-    function admin_log_event(mixed ...$args): void {}
+    function admin_log_event(mixed ...$args): void
+    {
+        $GLOBALS['tm']['logs'][] = [$args[0], $args[1]];
+    }
 }
 
 namespace Gallery\Models {
@@ -433,6 +436,7 @@ namespace {
         'settings' => [],
         'jobs' => [],
         'calls' => [],
+        'logs' => [],
         'backlog' => ['telemetry_events' => 9],
         'hours' => [$old => 3, $next => 3, $third => 3, $yesterday => 6],
         'daily' => [],
@@ -441,6 +445,10 @@ namespace {
     tm_assert(
         $first['ok'] && $first['has_more'],
         'First slice must remain resumable, not claim all history cleaned.',
+    );
+    tm_assert(
+        $GLOBALS['tm']['logs'] === [],
+        'Successful resumable slices should use the durable job receipt without adding an INFO event.',
     );
     tm_assert(
         $first['deleted']['telemetry_events'] === 4
@@ -541,6 +549,13 @@ namespace {
     tm_assert(
         $last['ok'] && !$last['has_more'],
         'Repeated bounded slices must eventually finish the backlog.',
+    );
+    tm_assert(
+        $GLOBALS['tm']['logs'] === [
+            ['warning', 'telemetry.maintenance_failed'],
+            ['info', 'telemetry.maintenance_completed'],
+        ],
+        'Maintenance should preserve failure warnings and emit a single completion event after the backlog drains.',
     );
     tm_assert(
         $GLOBALS['tm']['daily'][$next] === 3,

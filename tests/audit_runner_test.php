@@ -58,7 +58,11 @@ $leafPlan = \PhpGallery\Audit\audit_local_plan([
 audit_test_assert(!$leafPlan['full']
     && $leafPlan['owners']['php-regression'] === ['ui_component_ownership_test.php']
     && $leafPlan['owners']['node-full'] === ['frontend_operational_policy_test.mjs']
-    && $leafPlan['owners']['browser-map'] === ['admin_navigation_browser_test.mjs', 'admin_log_archive_refresh_browser_test.mjs']
+    && $leafPlan['owners']['browser-map'] === [
+        'admin_navigation_browser_test.mjs',
+        'admin_log_archive_refresh_browser_test.mjs',
+        'admin_log_export_jobs_browser_test.mjs',
+    ]
     && $leafPlan['reasons']['tests/fixtures/admin_log_exports.mjs']['owners'] === [
         'node-full' => ['frontend_operational_policy_test.mjs'],
     ],

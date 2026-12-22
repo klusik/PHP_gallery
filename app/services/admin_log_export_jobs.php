@@ -48,6 +48,33 @@ use function Gallery\Models\admin_log_export_job_model_snapshot;
  */
 const ADMIN_LOG_EXPORT_JOB_BATCH_ROWS = 200;
 
+/**
+ * Initialize the first adaptive TXT batch before a throughput sample exists.
+ * Type: int. Units: rows. Scope: one TXT construction segment.
+ * Consumers: build slice and persisted batch recommendation.
+ * Rationale: start below the SQL page ceiling to admit measured growth.
+ * Value: 100 rows.
+ */
+const ADMIN_LOG_EXPORT_JOB_INITIAL_ROWS = 100;
+
+/**
+ * Bound how far adaptive TXT batches can shrink.
+ * Type: int. Units: rows. Scope: one TXT construction segment.
+ * Consumers: build slice and retry checkpoints.
+ * Rationale: bound the cost of a small request while preserving steady progress.
+ * Value: 10 rows.
+ */
+const ADMIN_LOG_EXPORT_JOB_MIN_ROWS = 10;
+
+/**
+ * Target a construction time that leaves headroom for checkpoint persistence.
+ * Type: float. Units: seconds. Scope: one TXT construction segment.
+ * Consumers: measured batch recommendation.
+ * Rationale: reserve time in the worker opportunity for the durable write.
+ * Value: 1.5 seconds.
+ */
+const ADMIN_LOG_EXPORT_JOB_TARGET_SECONDS = 1.5;
+
 /** Bound one request's export processing time between completed row operations.
  * Type: int. Units: seconds. Scope: one request-scheduler or maintenance tick.
  * Consumers: admin_log_export_job_process_one.
@@ -55,6 +82,24 @@ const ADMIN_LOG_EXPORT_JOB_BATCH_ROWS = 200;
  * Value: 2 seconds per worker slice.
  */
 const ADMIN_LOG_EXPORT_JOB_SLICE_SECONDS = 2;
+
+/**
+ * Limit the number of records eligible for a synchronous ZIP.
+ * Type: int. Units: rows. Scope: one synchronous CSV/JSON ZIP.
+ * Consumers: Admin ZIP route admission.
+ * Rationale: preserve the historical quick path with a separate encoded byte budget.
+ * Value: 1000 rows.
+ */
+const ADMIN_LOG_EXPORT_JOB_SYNC_ZIP_MAX_ROWS = 1000;
+
+/**
+ * Limit the encoded input finalized in a single ZIP operation.
+ * Type: int. Units: bytes. Scope: one resumable ZIP part.
+ * Consumers: ZIP construction and verification.
+ * Rationale: cap the work in any single ZipArchive close or verification.
+ * Value: 2097152 bytes of encoded row content before ZIP framing.
+ */
+const ADMIN_LOG_EXPORT_JOB_ZIP_PART_TARGET_BYTES = 2097152;
 
 /** Bound the final uncompressed TXT artifact size for one export.
  * Type: int. Units: bytes. Scope: one Admin log export job.
@@ -80,11 +125,12 @@ const ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS = 2048;
  */
 const ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES = 469762048;
 
-/** Bound job directories retained on one installation.
+/**
+ * Bound retained results, reserving a terminal slot when admitting active work.
  * Type: int. Units: jobs. Scope: one application installation.
- * Consumers: job admission and stale-job cleanup.
- * Rationale: one active job and two recent results are enough for recovery
- *     while bounding retained artifact storage. Value: 3 job directories.
+ * Consumers: job admission and the export storage summary.
+ * Rationale: two results remain available for support, with no silent eviction
+ *     on completion. Value: 2 terminal slots.
  */
 const ADMIN_LOG_EXPORT_JOB_MAX_RETAINED_JOBS = 2;
 
@@ -146,6 +192,61 @@ const ADMIN_LOG_CLIPBOARD_MAX_BYTES = 16777216;
  * Value: 10 seconds.
  */
 const ADMIN_LOG_CLIPBOARD_MAX_SECONDS = 10;
+
+/**
+ * Conservative expansion of a normalized log row across two serialized formats.
+ * Type: int. Units: ratio. Scope: synchronous ZIP admission.
+ * Consumers: admin_log_export_small_zip_snapshot().
+ * Rationale: account for repeated CSV/JSON fields and escaping.
+ */
+const ADMIN_LOG_EXPORT_JOB_ZIP_ROW_EXPANSION = 4;
+
+/**
+ * Fixed normalized columns in a synchronous ZIP row estimate.
+ * Type: int. Units: bytes. Scope: synchronous ZIP admission.
+ * Consumers: admin_log_export_small_zip_snapshot().
+ * Rationale: budget for columns outside the stored variable-width fields.
+ */
+const ADMIN_LOG_EXPORT_JOB_ZIP_ROW_OVERHEAD_BYTES = 512;
+
+/**
+ * Capture a ZIP snapshot only when its quick path can remain within both budgets.
+ *
+ * @return ?array{row_count:int,byte_limit:int,read_batch:\Closure(int,int):array} Small snapshot or null for a resumable ZIP.
+ */
+function admin_log_export_small_zip_snapshot(): ?array
+{
+    if (admin_log_count() > ADMIN_LOG_EXPORT_JOB_SYNC_ZIP_MAX_ROWS) {
+        return null;
+    }
+    $snapshot = admin_log_export_job_model_snapshot(
+        [],
+        array_keys(admin_log_category_options()),
+        array_keys(admin_log_severity_options()),
+    );
+    // Normalization adds columns and escapes repeated JSON/CSV values. This
+    // estimate admits the fast path; the writer also caps actual encoded bytes.
+    $rowBudget = ADMIN_LOG_EXPORT_JOB_ZIP_ROW_EXPANSION
+        * (max(0, (int) ($snapshot['max_row_bytes'] ?? 0)) + ADMIN_LOG_EXPORT_JOB_ZIP_ROW_OVERHEAD_BYTES);
+    if ((int) $snapshot['row_count'] > ADMIN_LOG_EXPORT_JOB_SYNC_ZIP_MAX_ROWS
+        || (int) $snapshot['row_count'] * $rowBudget > ADMIN_LOG_EXPORT_JOB_ZIP_PART_TARGET_BYTES) {
+        return null;
+    }
+    return [
+        'row_count' => $snapshot['row_count'],
+        'byte_limit' => ADMIN_LOG_EXPORT_JOB_ZIP_PART_TARGET_BYTES,
+        'read_batch' => static fn(int $afterId, int $limit): array => admin_log_export_job_model_batch(
+            [],
+            $snapshot['high_water_id'],
+            $afterId,
+            $limit,
+            array_keys(admin_log_category_options()),
+            array_keys(admin_log_severity_options()),
+            null,
+            ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES,
+        ),
+    ];
+}
 
 /**
  * Prepare complete TXT in a request-owned stream without admitting a persistent job.

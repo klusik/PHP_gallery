@@ -8650,19 +8650,21 @@ skrivfel och avbrott kan ge luckor. Om urklipp inte är tillgängligt markerar e
 dialog den valda texten för manuell kopiering. TXT-hämtning fungerar även utan
 JavaScript.
 
-För stora historiker använder den fullständiga TXT-exporten ett återupptagbart
-jobb via den befintliga Admin-loggrutten. Välj \ui{Markerade}, \ui{Denna sida}
-eller \ui{Alla filtrerade}; markerade omfattar poster och grupper, medan
-sid- och filteromfång följer aktuell sida respektive filter. Högst ett jobb
-körs åt gången; ett urval omfattar högst 500 poster eller grupper, och högst tre
-privata jobbfiler behålls. Admin-loggskärmen visar förlopp och status. Endast den inloggade
-administratör som startade jobbet kan se status, och TXT-filen kan hämtas först
-efter kontroll av den fångade datamängden och filens integritet och endast av
-ägaren. En ändrad datamängd gör att jobbet misslyckas i stället för att
-publicera en felaktig fil. Privata
-jobb-filer behålls i 24 timmar och rensas sedan. Stora CSV/JSON-ZIP-exporter är
-fortfarande en enda begäran; använd den återupptagbara TXT-vägen för mycket
-stora historiker.
+Välj \ui{Markerade}, \ui{Denna sida} eller \ui{Alla filtrerade} för en
+fullständig TXT-export. Ett urval omfattar upp till 500 poster eller grupper.
+Om urklippsgränsen överskrids kan du starta en fullständig export från
+kopieringsmeddelandet.
+\ui{Exportjobb} bearbetar urvalet i omgångar anpassade efter serverns uppmätta
+prestanda. Panelen visar förloppet och låter dig pausa, fortsätta, avbryta,
+ladda ned eller ta bort efter behov. När du återvänder fortsätter jobbet från
+sparat läge. Schemaläggaren kan också bearbeta exporten.
+Endast ägaren kan ladda ned eller ta bort ett verifierat resultat. Ett jobb
+körs åt gången och reserverar en av två platser för sparade resultat. Resultat
+upphör efter 24 timmar. Ett jobb utan sparade framsteg under 24 timmar
+misslyckas. Ta bort en tidigare export för att frigöra plats.
+Små ZIP-exporter av hela historiken hämtas direkt. För större exporter laddar
+du efter verifiering ned manifestet och alla numrerade ZIP-delar. Varje del
+innehåller motsvarande \filepath{logs.csv} och \filepath{logs.json}.
 
 Dagligt administrationsarbete skapar användbar historik: uppladdningar,
 galleriändringar, säkerhetsbeslut, underhållsresultat, varningar och andra

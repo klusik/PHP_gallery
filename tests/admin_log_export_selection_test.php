@@ -25,6 +25,15 @@ namespace Gallery\Core {
     }
 
     /**
+     * Supply the UTC generation timestamp used by the ZIP formatter.
+     * @return string UTC timestamp in the application's SQL format.
+     */
+    function now_sql(): string
+    {
+        return gmdate('Y-m-d H:i:s');
+    }
+
+    /**
      * Escape fixture view values with the production HTML escaping semantics.
      * @param string $value Untrusted presentation text.
      * @return string HTML-safe UTF-8 text.
@@ -97,6 +106,19 @@ namespace Gallery\Core {
      */
     function redirect_to(string $url): void
     {
+    }
+}
+
+namespace Gallery\Services {
+    /**
+     * Provide the requested fallback string in the isolated controller fixture.
+     * @param string $key Catalog key.
+     * @param string $fallback Message fallback.
+     * @return string A deterministic label without a language session.
+     */
+    function t(string $key, string $fallback): string
+    {
+        return $fallback;
     }
 }
 
@@ -253,6 +275,20 @@ namespace {
     $database->exec(
         'CREATE TABLE admin_logs (id INTEGER PRIMARY KEY, user_id INTEGER, created_at TEXT, status TEXT, event_key TEXT, level TEXT, severity TEXT, category TEXT, message TEXT, context_json TEXT, request_id TEXT, route_name TEXT, status_updated_at TEXT)',
     );
+    if (class_exists(\ZipArchive::class)) {
+        $smallSnapshot = \Gallery\Services\admin_log_export_small_zip_snapshot();
+        assert_log_export(
+            $smallSnapshot !== null && $smallSnapshot['row_count'] === 0,
+            'An empty ZIP must be admitted by the synchronous byte and row budgets.',
+        );
+        $database->exec("INSERT INTO admin_logs (id, message) VALUES (1, 'empty ZIP fixture line')");
+        assert_log_export(
+            \Gallery\Services\admin_log_export_small_zip_snapshot()['row_count'] === 1,
+            'A single ordinary row must remain eligible for the synchronous download.',
+        );
+        $database->exec('DELETE FROM admin_logs WHERE id = 1');
+    }
+
     if (($argv[1] ?? '') === '--full-storage-copy-child') {
         $insertCopy = $database->prepare(
             'INSERT INTO admin_logs VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
@@ -278,7 +314,7 @@ namespace {
         try {
             \Gallery\Services\admin_log_export_job_create([], 7);
         } catch (\RuntimeException $exception) {
-            $atCapacity = $exception->getMessage() === 'Export job storage is at capacity.';
+            $atCapacity = $exception->getMessage() === 'Export job count limit reached.';
         }
         assert_log_export($atCapacity, 'The fixture must exhaust the real persistent export quota.');
         $root = \Gallery\Services\admin_log_export_job_ensure_root();
@@ -911,6 +947,165 @@ namespace {
     );
     \Gallery\Services\admin_log_export_job_remove_tree(
         (string) $recoveredAdmission['id'],
+    );
+    http_response_code(200);
+    unset($_SERVER['HTTP_ACCEPT']);
+    $fastBatch = \Gallery\Services\admin_log_export_job_next_batch(100, 100, 0.1, 0, false);
+    $stableBatch = \Gallery\Services\admin_log_export_job_next_batch(100, 80, 1, 120, false);
+    $deadlineBatch = \Gallery\Services\admin_log_export_job_next_batch(100, 40, 2, 100, true);
+    assert_log_export(
+        $fastBatch === ['rows' => 150, 'rate' => 1000.0]
+            && $stableBatch === ['rows' => 150, 'rate' => 110.0]
+            && $deadlineBatch === ['rows' => 30, 'rate' => 80.0],
+        'Measured throughput must grow gradually, smooth variation and shrink after a simulated deadline.',
+    );
+    $emptyJob = \Gallery\Services\admin_log_export_job_create(['q' => 'no-such-export-fixture'], 7);
+    $emptyId = (string) $emptyJob['id'];
+    $emptyStatus = finish_admin_log_export_job($emptyId);
+    assert_log_export(
+        $emptyStatus['download_ready'] && $emptyStatus['written_rows'] === 0,
+        'An empty TXT snapshot must publish a verified empty artifact.',
+    );
+    $downloadLease = \Gallery\Services\admin_log_export_job_lock($emptyId);
+    assert_log_export(is_resource($downloadLease), 'The download fixture must hold the job lease.');
+    assert_log_export(
+        \Gallery\Services\admin_log_export_job_mutate($emptyId, 7, 'delete') === 'busy',
+        'Deletion must wait for the download lease.',
+    );
+    fclose($downloadLease);
+    assert_log_export(
+        \Gallery\Services\admin_log_export_job_mutate($emptyId, 8, 'delete') === 'job_unavailable'
+            && \Gallery\Services\admin_log_export_job_mutate($emptyId, 7, 'delete') === 'ok',
+        'Only the owner can delete a completed job.',
+    );
+    assert_log_export(
+        \Gallery\Services\admin_log_export_job_mutate('../elsewhere', 7, 'delete') === 'job_unavailable',
+        'Invalid path coordinates must be refused.',
+    );
+    $activeJob = \Gallery\Services\admin_log_export_job_create([], 7);
+    $activeId = (string) $activeJob['id'];
+    assert_log_export(
+        \Gallery\Services\admin_log_export_job_mutate($activeId, 7, 'delete') === 'invalid_state'
+            && \Gallery\Services\admin_log_export_job_mutate($activeId, 7, 'cancel') === 'ok'
+            && \Gallery\Services\admin_log_export_job_mutate($activeId, 7, 'delete') === 'ok',
+        'An active job must be cancelled before it can be deleted.',
+    );
+    $quotaJob = \Gallery\Services\admin_log_export_job_create(['q' => 'no-such-export-fixture'], 7);
+    $quotaId = (string) $quotaJob['id'];
+    finish_admin_log_export_job($quotaId);
+    $quotaDirectory = \Gallery\Services\admin_log_export_job_directory($quotaId);
+    $artifact = fopen($quotaDirectory . '/result.txt', 'c+b');
+    if (!is_resource($artifact)) {
+        throw new RuntimeException('Quota fixture artifact could not be opened.');
+    }
+    assert_log_export(
+        ftruncate($artifact, \Gallery\Services\ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES),
+        'Quota fixture must reach the export storage ceiling without row seeding.',
+    );
+    fclose($artifact);
+    try {
+        \Gallery\Services\admin_log_export_job_create([], 7);
+        throw new RuntimeException('Byte quota must reject admission.');
+    } catch (RuntimeException $exception) {
+        assert_log_export(
+            $exception->getMessage() === 'Export job byte limit reached.',
+            'Byte and job count limits must be reported separately.',
+        );
+    }
+    $replacement = \Gallery\Services\admin_log_export_job_create(
+        ['q' => 'no-such-export-fixture'],
+        7,
+        replaceOldest: true,
+    );
+    assert_log_export(
+        !is_dir($quotaDirectory) && ($replacement['status'] ?? '') === 'queued',
+        'Explicit replacement must free owned quota and immediately admit the export.',
+    );
+    $replacementId = (string) $replacement['id'];
+    finish_admin_log_export_job($replacementId);
+    assert_log_export(
+        \Gallery\Services\admin_log_export_job_clear_results(7) === 'ok'
+            && \Gallery\Services\admin_log_export_job_status($replacementId, 7) === null,
+        'Clear completed exports must remove the owner result.',
+    );
+    $unsafeJob = \Gallery\Services\admin_log_export_job_create([], 7);
+    $unsafeId = (string) $unsafeJob['id'];
+    $unsafeDirectory = \Gallery\Services\admin_log_export_job_directory($unsafeId);
+    $outside = $jobRoot . '/unrelated-fixture.txt';
+    file_put_contents($outside, 'unrelated');
+    if (function_exists('symlink') && @symlink($outside, $unsafeDirectory . '/worker.lock')) {
+        assert_log_export(
+            \Gallery\Services\admin_log_export_job_mutate($unsafeId, 7, 'cancel') === 'busy'
+                && file_get_contents($outside) === 'unrelated',
+            'A symlink may neither supply a worker lease nor modify its destination.',
+        );
+        unlink($unsafeDirectory . '/worker.lock');
+    }
+    unlink($outside);
+    assert_log_export(
+        \Gallery\Services\admin_log_export_job_mutate($unsafeId, 7, 'cancel') === 'ok'
+            && \Gallery\Services\admin_log_export_job_mutate($unsafeId, 7, 'delete') === 'ok',
+        'Recovery after removing the unsafe entry must release the job.',
+    );
+    if (class_exists(\ZipArchive::class)) {
+        $database->prepare('UPDATE admin_logs SET message = ? WHERE id = 1')->execute(['žluťoučký, "kůň"']);
+        $recordsBefore = (int) $database->query('SELECT COUNT(*) FROM admin_logs')->fetchColumn();
+        $_SERVER['HTTP_ACCEPT'] = 'application/json';
+        $_POST = ['csrf_token' => 'fixture-csrf', 'export_all_zip' => '1'];
+        ob_start();
+        \Gallery\Controllers\cms_admin_log_export();
+        $zipReceipt = json_decode((string) ob_get_clean(), true);
+        assert_log_export(http_response_code() === 202, 'Large ZIP requests must start resumable work.');
+        parse_str((string) parse_url($zipReceipt['url'], PHP_URL_QUERY), $zipQuery);
+        $zipId = (string) $zipQuery['export_job'];
+        $zipStatus = finish_admin_log_export_job($zipId);
+        assert_log_export(
+            $zipStatus['download_ready'] && $zipStatus['parts'] > 1,
+            'Large ZIP exports must publish all bounded parts.',
+        );
+        $manifest = \Gallery\Services\admin_log_export_job_download_descriptor($zipId, 7);
+        $index = json_decode((string) file_get_contents($manifest['path']), true, flags: JSON_THROW_ON_ERROR);
+        $actualIds = [];
+        foreach ($index['parts'] as $partRecord) {
+            $part = \Gallery\Services\admin_log_export_job_download_descriptor($zipId, 7, $partRecord['number']);
+            assert_log_export($part !== null && $part['digest'] === $partRecord['sha256'], 'ZIP part must match its manifest.');
+            $archive = new \ZipArchive();
+            assert_log_export($archive->open($part['path'], \ZipArchive::CHECKCONS) === true, 'ZIP part must open.');
+            $rows = json_decode((string) $archive->getFromName('logs.json'), true, flags: JSON_THROW_ON_ERROR);
+            $csv = fopen('php://temp', 'w+b');
+            fwrite($csv, (string) $archive->getFromName('logs.csv'));
+            rewind($csv);
+            assert_log_export(fgetcsv($csv, escape: '') === $rows['columns'], 'CSV and JSON columns must agree.');
+            foreach ($rows['logs'] as $exportedRow) {
+                $values = fgetcsv($csv, escape: '');
+                assert_log_export(
+                    is_array($values) && (int) $values[0] === $exportedRow['id']
+                        && $values[array_search('message', $rows['columns'], true)] === $exportedRow['message'],
+                    'CSV and JSON must preserve matching IDs, Unicode and literal CSV punctuation.',
+                );
+                $actualIds[] = $exportedRow['id'];
+            }
+            assert_log_export(fgetcsv($csv, escape: '') === false, 'ZIP part must contain matching row counts.');
+            fclose($csv);
+            $archive->close();
+        }
+        $expectedIds = array_map('intval', $database->query('SELECT id FROM admin_logs ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
+        assert_log_export($actualIds === $expectedIds, 'ZIP parts must jointly contain every source ID exactly once.');
+        assert_log_export(
+            \Gallery\Services\admin_log_export_job_mutate($zipId, 7, 'delete') === 'ok'
+                && (int) $database->query('SELECT COUNT(*) FROM admin_logs')->fetchColumn() === $recordsBefore,
+            'Deleting ZIP artifacts must preserve the real log table.',
+        );
+        unset($_SERVER['HTTP_ACCEPT']);
+    }
+    $_SERVER['HTTP_ACCEPT'] = 'application/json';
+    $_POST = ['csrf_token' => 'fixture-csrf', 'export_scope' => 'selected'];
+    ob_start();
+    \Gallery\Controllers\cms_admin_log_export();
+    $errorReceipt = json_decode((string) ob_get_clean(), true);
+    assert_log_export(
+        http_response_code() === 422 && ($errorReceipt['code'] ?? null) === 'invalid_selection',
+        'Empty selections must return a structured error for inline export feedback.',
     );
     http_response_code(200);
     unset($_SERVER['HTTP_ACCEPT']);

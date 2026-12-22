@@ -5737,6 +5737,12 @@ Hosted database owners require individual PASS results for ordinary archive,
 TXT, crash recovery and no-ZIP retention tests. The central routine audit
 uses the existing 1,200-second watchdog.
 
+For the export capacity run, invoke
+`php scripts/gallery_workflow_run.php --log-capacity=export` with the disposable
+workflow database configuration. The fixture records exact output IDs, slice
+latency, sampled checkpoint storage, PHP peak allocation, batch bounds and
+final artifact size. Run against the exact candidate under qualification.
+
 Each of these same two fixtures accepts an explicit `--capacity` argument for
 the original 200,000-row workload. The central suites are `log-archive-capacity`
 and `log-export-capacity`. Both retain all identity and resource assertions.

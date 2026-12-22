@@ -120,14 +120,14 @@ assert_admin_log_scaling(
 assert_admin_log_scaling(
     php_source_contains(
         $controllerSource,
-        'admin_log_create_export_zip_streamed($filePath)',
+        'admin_log_create_export_zip_streamed($filePath, \Gallery\Services\ADMIN_LOG_EXPORT_JOB_BATCH_ROWS, $snapshot,)',
     )
         && php_source_contains($serviceSource, 'function admin_log_export_row_batch(')
         && php_source_contains(
             $serviceSource,
             'function admin_log_create_export_zip_streamed(',
         ),
-    'Complete Admin log ZIP export must use bounded streaming batches.',
+    'The small ZIP path must stream a bounded server snapshot.',
 );
 assert_admin_log_scaling(
     php_source_contains(

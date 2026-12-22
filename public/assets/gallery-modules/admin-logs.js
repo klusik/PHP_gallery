@@ -33,6 +33,14 @@
 import { i18n } from './admin-core.js?v=20261214-stage5b-qualification-r3';
 
 /**
+ * Pace sequential export requests between ordinary successful batches.
+ * Type: number. Units: milliseconds. Scope: one Admin export polling loop.
+ * Consumers: advance() and schedule().
+ * Rationale: allow rendering and other Admin actions between batches.
+ */
+const ADMIN_LOG_EXPORT_POLL_MILLISECONDS = 100;
+
+/**
  * Wait before refreshing logs after a live-filter change.
  * Type: number.
  * Units: milliseconds.
@@ -57,6 +65,179 @@ const ADMIN_LOG_ARCHIVE_ACTIVE_POLL_MILLISECONDS = 5000;
  * Value: 15000.
  */
 const ADMIN_LOG_ARCHIVE_WAIT_POLL_MILLISECONDS = 15000;
+
+/**
+ * Drive one owner-scoped export from its durable checkpoint while this tab is visible.
+ * @returns {void} Binds one sequential worker loop per active export.
+ */
+function setupAdminLogExportJobs() {
+    document.querySelectorAll('[data-export-job]').forEach(form => {
+        if (form.dataset.ready === '1') return;
+        form.dataset.ready = '1';
+        const labels = JSON.parse(form.dataset.labels || '{}');
+        const phase = form.querySelector('[data-export-job-phase]');
+        const count = form.querySelector('[data-export-job-count]');
+        const progress = form.querySelector('[data-export-job-progress]');
+        const estimate = form.querySelector('[data-export-job-estimate]');
+        const size = form.querySelector('[data-export-job-size]');
+        const expires = form.querySelector('[data-export-job-expires]');
+        const error = form.querySelector('[data-export-job-error]');
+        const toggle = form.querySelector('[data-export-job-toggle]');
+        const download = form.querySelector('[data-export-job-download]');
+        const parts = form.querySelector('[data-export-job-parts]');
+        const cancel = form.querySelector('[value="cancel"]');
+        const remove = form.querySelector('[value="delete"]');
+        let paused = false;
+        let running = false;
+        let failures = 0;
+        let busyAttempts = 0;
+        let recommendedRows = 0;
+        let timer = 0;
+        const schedule = delay => {
+            window.clearTimeout(timer);
+            if (!paused && !document.hidden && form.dataset.active === '1') {
+                timer = window.setTimeout(advance, delay);
+            }
+        };
+        const setPaused = value => {
+            paused = value;
+            toggle.textContent = paused ? labels.job_resume : labels.job_pause;
+        };
+        const advance = async () => {
+            if (running || paused || document.hidden || !form.isConnected) return;
+            running = true;
+            let delay = ADMIN_LOG_EXPORT_POLL_MILLISECONDS;
+            try {
+                const body = new FormData(form);
+                if (failures > 0) body.set('batch_rows', String(Math.floor(recommendedRows / 2 ** failures)));
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    body,
+                    headers: {'Accept': 'application/json'},
+                    signal: AbortSignal.timeout(15000),
+                });
+                if (response.redirected || [401, 403, 404].includes(response.status)) {
+                    error.textContent = labels.export_session_expired || labels.export_failed;
+                    setPaused(true);
+                    return;
+                }
+                if (!response.ok) throw new Error('Export batch unavailable');
+                const job = await response.json();
+                failures = 0;
+                recommendedRows = job.next_batch_rows || 0;
+                phase.textContent = labels['job_' + job.status] || job.status;
+                count.textContent = job.written_rows + ' / ' + job.expected_rows;
+                progress.value = job.progress_percent;
+                size.textContent = (job.output_bytes / 1048576).toFixed(1) + ' MiB';
+                expires.textContent = job.expires_at ? new Date(job.expires_at * 1000).toLocaleString() : '';
+                const rate = job.rows_per_second;
+                const remaining = Math.max(0, job.expected_rows - job.written_rows);
+                estimate.textContent = job.status === 'building' && rate > 0 && remaining > 0
+                    ? labels.job_estimate.replace('{rate}', String(Math.round(rate)))
+                        .replace('{seconds}', String(Math.ceil(remaining / rate)))
+                    : (['queued', 'building'].includes(job.status) ? labels.job_estimating : '');
+                error.textContent = job.error_code || '';
+                download.hidden = !job.download_ready;
+                if (job.download_ready && job.parts > 0) {
+                    const links = document.createDocumentFragment();
+                    for (let part = 1; part <= job.parts; part++) {
+                        const url = new URL(download.href);
+                        url.searchParams.set('part', String(part));
+                        const link = document.createElement('a');
+                        link.href = url.href;
+                        link.textContent = String(part);
+                        links.append(link, ' ');
+                    }
+                    parts.querySelector('div').replaceChildren(links);
+                    parts.hidden = false;
+                }
+                if (['completed', 'failed', 'cancelled'].includes(job.status)) {
+                    form.dataset.active = '0';
+                    toggle.hidden = true;
+                    cancel.hidden = true;
+                    remove.hidden = false;
+                    return;
+                }
+                busyAttempts = job.busy ? busyAttempts + 1 : 0;
+                if (busyAttempts >= 5) {
+                    error.textContent = labels.export_queue_busy || labels.export_failed;
+                    setPaused(true);
+                    return;
+                }
+                delay = Math.max(delay, job.busy ? 250 * 2 ** busyAttempts + Math.random() * 250 : 0,
+                    (job.retry_after || 0) * 1000);
+            } catch {
+                failures++;
+                error.textContent = labels.export_failed;
+                if (failures >= 5) setPaused(true);
+                delay = (2 ** failures) * 250 + Math.random() * 250;
+            } finally {
+                running = false;
+                schedule(delay);
+            }
+        };
+        form.addEventListener('submit', async event => {
+            const submitter = event.submitter;
+            if (submitter !== cancel && submitter !== remove) return;
+            event.preventDefault();
+            const wasPaused = paused;
+            setPaused(true);
+            window.clearTimeout(timer);
+            submitter.disabled = true;
+            const body = new FormData(form);
+            body.set('export_job_action', submitter.value);
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    body,
+                    headers: {'Accept': 'application/json'},
+                    signal: AbortSignal.timeout(15000),
+                });
+                if (response.redirected || !response.ok) throw new Error('Export update unavailable');
+                const result = await response.json();
+                const storage = result.storage;
+                const storageLabel = form.closest('.admin-log-export-jobs')?.querySelector('[data-export-job-storage]');
+                if (storage && storageLabel) {
+                    storageLabel.textContent = labels.job_storage
+                        .replace('{retained}', String(storage.retained))
+                        .replace('{limit}', String(storage.max_retained))
+                        .replace('{active}', String(storage.active))
+                        .replace('{used}', (storage.bytes / 1048576).toFixed(1))
+                        .replace('{quota}', String(storage.max_bytes / 1048576));
+                }
+                if (submitter === remove) {
+                    const panel = form.parentElement;
+                    form.remove();
+                    if (!panel.querySelector('[data-export-job]')) panel.hidden = true;
+                    return;
+                }
+                form.dataset.active = '0';
+                phase.textContent = labels.job_cancelled;
+                error.textContent = '';
+                toggle.hidden = true;
+                cancel.hidden = true;
+                remove.hidden = false;
+                remove.focus();
+            } catch {
+                error.textContent = labels.export_failed;
+                setPaused(wasPaused);
+                schedule(500);
+            } finally {
+                submitter.disabled = false;
+            }
+        });
+        if (form.dataset.active !== '1') return;
+        toggle.hidden = false;
+        toggle.addEventListener('click', () => {
+            setPaused(!paused);
+            failures = 0;
+            busyAttempts = 0;
+            schedule(0);
+        });
+        document.addEventListener('visibilitychange', () => schedule(0));
+        schedule(0);
+    });
+}
 
 /**
  * Bind the low-frequency, non-mutating maintenance workspace refresh.
@@ -369,7 +550,7 @@ function setupAdminLogExports() {
         const filters = document.querySelector('[data-admin-log-filter-form]');
         if (!filters) return;
         for (const [name, value] of new FormData(filters)) {
-            if (!['category', 'q', 'time_sort', 'severities[]'].includes(name)) continue;
+            if (!['category', 'q', 'time_sort', 'severities[]', 'grouped', 'per_page', 'log_page'].includes(name)) continue;
             const input = document.createElement('input');
             input.type = 'hidden';
             input.name = name;
@@ -385,6 +566,7 @@ function setupAdminLogExports() {
      */
     const requestCopyText = async button => {
         let response;
+        let copyBody;
         const rowUrl = button.dataset.adminLogCopyUrl;
         if (button.dataset.adminLogCopyGroup === '1') {
             const row = button.closest('[data-admin-log-row]');
@@ -395,6 +577,7 @@ function setupAdminLogExports() {
             body.delete('log_ids[]');
             body.delete('export_members[]');
             body.set('export_scope', 'selected');
+            copyBody = body;
             body.set('clipboard', '1');
             body.append('log_ids[]', choice.value);
             response = await fetch(toolbar.dataset.exportUrl, {
@@ -407,6 +590,7 @@ function setupAdminLogExports() {
         } else {
             syncFilters();
             const body = new FormData(bulkForm);
+            copyBody = body;
             body.set('clipboard', '1');
             response = await fetch(toolbar.dataset.exportUrl, {method: 'POST', body, headers: {'Accept': 'application/json, text/plain'}});
         }
@@ -428,9 +612,43 @@ function setupAdminLogExports() {
             const receipt = await response.json();
             const busy = labels.export_queue_busy || labels.export_failed;
             const recovery = labels.export_queue_recovery || labels.export_failed;
-            const capacity = labels.export_queue_capacity || labels.export_failed;
+            const job_limit = labels.export_queue_job_limit || labels.export_failed;
+            const byte_limit = labels.export_queue_byte_limit || labels.export_failed;
             const clipboard_limit = labels.clipboard_limit || labels.export_failed;
-            throw new Error({busy, recovery, capacity, clipboard_limit}[receipt.code] || labels.export_failed);
+            if (receipt.code === 'clipboard_limit' && copyBody) {
+                const start = document.createElement('button');
+                start.type = 'button';
+                start.className = 'ui-button ui-button--secondary';
+                start.textContent = labels.job_start_complete;
+                setStatus(clipboard_limit, 'error');
+                status?.append(' ', start);
+                start.addEventListener('click', async () => {
+                    start.disabled = true;
+                    copyBody.delete('clipboard');
+                    copyBody.set('complete_export', '1');
+                    try {
+                        const queued = await fetch(toolbar.dataset.exportUrl, {
+                            method: 'POST',
+                            body: copyBody,
+                            headers: {'Accept': 'application/json'},
+                        });
+                        const result = await queued.json();
+                        if (queued.status === 202) {
+                            const url = new URL(result.url, window.location.href);
+                            if (url.origin === window.location.origin) {
+                                window.location.assign(url.href);
+                                return;
+                            }
+                        }
+                        start.before(' ' + ({busy, recovery, job_limit, byte_limit}[result.code] || labels.export_failed) + ' ');
+                    } catch {
+                        start.before(' ' + labels.export_failed + ' ');
+                    }
+                    start.disabled = false;
+                });
+                return null;
+            }
+            throw new Error({busy, recovery, job_limit, byte_limit, clipboard_limit}[receipt.code] || labels.export_failed);
         }
         if (!response.ok || !contentType.startsWith('text/plain')) {
             throw new Error('Log export failed.');
@@ -545,7 +763,8 @@ function setupAdminLogExports() {
                 labels.clipboard_limit,
                 labels.export_queue_busy,
                 labels.export_queue_recovery,
-                labels.export_queue_capacity,
+                labels.export_queue_job_limit,
+                labels.export_queue_byte_limit,
             ];
             setStatus(error instanceof Error && safeMessages.includes(error.message)
                 ? error.message
@@ -556,10 +775,40 @@ function setupAdminLogExports() {
             setupAdminLogExports();
         }
     };
-    bulkForm.addEventListener('submit', event => {
-        if (!event.submitter?.matches('[data-admin-log-save-selection]')) return;
+    bulkForm.addEventListener('submit', async event => {
+        const submitter = event.submitter;
+        if (!submitter?.matches('[data-admin-log-save-selection]')) return;
         syncFilters();
         setStatus(labels.preparing);
+        if (submitter.name !== 'complete_export') return;
+        event.preventDefault();
+        if (submitter.disabled) return;
+        submitter.disabled = true;
+        const body = new FormData(bulkForm);
+        body.set('complete_export', submitter.value);
+        try {
+            const response = await fetch(toolbar.dataset.exportUrl, {
+                method: 'POST',
+                body,
+                headers: {'Accept': 'application/json'},
+            });
+            if (response.redirected || [401, 403].includes(response.status)) {
+                setStatus(labels.export_session_expired, 'error');
+                return;
+            }
+            const receipt = await response.json();
+            if (response.status === 202 && /^[a-f0-9]{32}$/.test(receipt.id)) {
+                const url = new URL(window.location.href);
+                url.searchParams.set('export_job', receipt.id);
+                window.location.assign(url.href);
+                return;
+            }
+            setStatus(labels['export_queue_' + receipt.code] || labels.export_failed, 'error');
+        } catch {
+            setStatus(labels.export_failed, 'error');
+        } finally {
+            submitter.disabled = false;
+        }
     });
     results.addEventListener('click', event => {
         const download = event.target.closest('[data-admin-log-save-url]');
@@ -583,6 +832,7 @@ function setupAdminLogExports() {
  */
 export function setupAdminLogStatusForms() {
     setupAdminLogArchiveRefresh();
+    setupAdminLogExportJobs();
     document.querySelectorAll('[data-admin-log-status-select]').forEach((select) => {
         if (select.dataset.adminLogStatusReady === '1') {
             return;
